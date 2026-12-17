@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aurora</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="wallpaper-local.css">
+</head>
+<body data-view="home">
+  <div id="bg"><img class="wp" id="wpA" alt=""><img class="wp" id="wpB" alt=""></div>
+  <div id="shade"></div>
+
+  <!-- top bar: centered pill tabs, time pill + control-center button on the right -->
+  <header id="top">
+    <nav id="tabs" class="glass pill">
+      <div class="tab f" data-view="home">Home</div>
+      <button id="pcTab" class="tab f" type="button" data-view="plex" aria-label="Open Plex">PC</button>
+      <button id="tvTab" class="tab f" type="button" aria-label="Open TV">TV</button>
+      <button id="animeTab" class="tab f" type="button" aria-label="Open Anime">Anime</button>
+      <div class="tab f" data-view="apps">Apps</div>
+      <div class="tab f" data-view="walls">Wallpapers</div>
+    </nav>
+    <div id="topRight">
+      <div id="timePill" class="glass pill"><span id="tTime">--:--</span><span id="tZone" class="tExtra" hidden></span><span id="tTemp" class="tExtra" hidden></span><span id="pillAvatar" class="avatar"></span></div>
+      <div id="qsBtn" class="glass round f" title="Control center"></div>
+    </div>
+  </header>
+
+  <!-- HOME -->
+  <section id="viewHome" class="view">
+    <div id="credit"></div>
+    <div id="hdmiRow"></div>
+    <div id="focusTitle"></div>
+    <div id="dockBar" class="glass"><div id="dock"></div></div>
+  </section>
+
+  <!-- APPS -->
+  <section id="viewApps" class="view hidden">
+    <h2 class="viewTitle">All apps</h2>
+    <div class="gridWrap"><div id="appGrid" class="grid"></div></div>
+  </section>
+
+  <!-- WALLPAPERS -->
+  <section id="viewWalls" class="view hidden">
+    <header class="wallHeader">
+      <h2>Bing wallpapers</h2>
+      <nav id="wallFilters" class="wallFilters" aria-label="Wallpaper categories">
+        <button type="button" class="btn f" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="btn f" data-filter="nature">Nature</button>
+        <button type="button" class="btn f" data-filter="animals">Animals</button>
+        <button type="button" class="btn f" data-filter="city">City</button>
+        <button type="button" class="btn f" data-filter="others">Others</button>
+        <button type="button" class="btn f" data-filter="favorites" aria-label="Favorites" title="Favorites">★</button>
+      </nav>
+      <div class="wallActions">
+        <button type="button" class="btn f" id="wallRefresh">Refresh</button>
+        <button type="button" class="btn f" id="wallRotation">Rotation</button>
+      </div>
+    </header>
+    <p id="wallStatus" class="wallStatus" role="status"></p>
+    <div class="gridWrap"><div id="wallGrid" class="grid walls"></div></div>
+  </section>
+
+
+  <!-- CONTROL CENTER -->
+  <aside id="cc" class="glass hidden">
+    <div class="ccHead">
+      <div class="ccClock">
+        <div id="ccTime">--:--</div>
+        <div class="ccClockDetails"><div id="ccDate"></div><div id="ccTemp">--°</div><div id="ccZone" hidden></div></div>
+      </div>
+      <div class="ccHeadBtns">
+        <div class="cbtn f" data-act="screenOff" data-icon="screenOff"></div>
+        <div class="cbtn f avatar" data-act="profile" id="ccAvatar"></div>
+      </div>
+    </div>
+    <!-- hold OK on a tile or a round button: Move (the order is saved in the backend's settings.json, ccOrder) -->
+    <div class="ccGrid">
+      <div class="tile f pictureCycle" data-act="pictureCycle"><div class="tIcon" data-icon="picture"></div><div><div class="tLabel">Picture mode</div><div class="tSub" id="ccPictureMode">Loading…</div></div><span class="pictureArrows">◀ ▶</span></div>
+      <div class="tile f" data-act="wifi"><div class="tIcon" data-icon="wifi"></div><div><div class="tLabel">Wi-Fi</div><div class="tSub" id="ccNet">…</div></div></div>
+      <div class="tile f" data-act="bluetooth"><div class="tIcon" data-icon="bluetooth"></div><div><div class="tLabel">Bluetooth</div><div class="tSub" id="ccBt">TV settings</div></div></div>
+      <div class="tile f" data-act="sleep"><div class="tIcon" data-icon="recent"></div><div><div class="tLabel">Sleep</div><div class="tSub" id="ccSleep">Off</div></div></div>
+      <div class="tile f" data-act="dashboard"><div class="tIcon" data-icon="game"></div><div><div class="tLabel">Dashboard</div><div class="tSub" id="ccDashboardState">Game Optimizer off</div></div></div>
+      <div class="tile f pixelCleaningTile" data-act="pixelCleaningBig" role="button" aria-label="Pixel Cleaning with history"><div class="tIcon" data-icon="spark"></div><div><div class="tLabel">Pixel Cleaning</div><div class="tSub" id="ccPixelActivated">Activated · …</div><div class="tSub" id="ccPixelFinished">Finished · …</div></div></div>
+      <div class="tile f" id="ccWallpaperCycle" data-act="wallpaperCycle"><div class="tIcon" data-icon="image"></div><div><div class="tLabel">Wallpaper</div><div class="tSub" id="ccWallpaperHint">OK to adjust</div></div><span class="wallpaperArrows"><span data-wall-step="-1">◀</span><span data-wall-step="1">▶</span></span></div>
+    </div>
+    <div class="slider f" data-act="brightness">
+      <div class="tIcon" data-icon="sun"></div>
+      <div class="track"><div class="fill" id="ccBrightFill"></div></div>
+      <div class="val" id="ccBrightVal">--</div>
+    </div>
+    <div class="ccRound"></div>
+    <div id="ccHint"></div>
+  </aside>
+
+  <section id="viewPlex" class="view hidden"></section>
+  <div id="layers"></div>
+  <div id="notes"></div>
+  <div id="menu" class="glass hidden"></div>
+  <div id="hint" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <canvas id="fw" class="hidden"></canvas>
+
+  <script src="app-local.js" defer></script>
+  <script src="fireworks.js" defer></script>
+  <script src="main.js" defer></script>
+  <script src="features.js" defer></script>
+</body>
+</html>

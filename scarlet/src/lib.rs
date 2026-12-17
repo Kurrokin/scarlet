@@ -1,0 +1,232 @@
+//! webOS native process. Only the display thread owns GL objects and SDL state.
+#![cfg_attr(feature = "diagnostics", allow(dead_code))]
+mod auxv;
+#[cfg(feature = "diagnostics")]
+mod check;
+mod decode;
+mod gl;
+mod model;
+#[cfg(feature = "diagnostics")]
+mod offscreen;
+mod pipeline;
+mod service;
+mod shell;
+use shell::{Key, Shell};
+use std::{
+    ffi::{c_char, c_void, CStr},
+    time::Instant,
+};
+type Handle = *mut c_void;
+extern "C" {
+    fn SDL_Init(bits: u32) -> i32;
+    fn SDL_GetError() -> *const c_char;
+    fn SDL_GL_SetAttribute(key: i32, value: i32) -> i32;
+    fn SDL_CreateWindow(title: *const u8, x: i32, y: i32, w: i32, h: i32, flags: u32) -> Handle;
+    fn SDL_GL_CreateContext(w: Handle) -> Handle;
+    fn SDL_GL_SetSwapInterval(interval: i32) -> i32;
+    fn SDL_GL_GetDrawableSize(w: Handle, x: *mut i32, y: *mut i32);
+    fn SDL_GetWindowSize(w: Handle, x: *mut i32, y: *mut i32);
+    fn SDL_GL_SwapWindow(w: Handle);
+    fn SDL_GL_DeleteContext(c: Handle);
+    fn SDL_DestroyWindow(w: Handle);
+    fn SDL_Quit();
+    fn SDL_WaitEventTimeout(evt: *mut Event, ms: i32) -> i32;
+    fn SDL_PushEvent(evt: *mut Event) -> i32;
+    fn SDL_PollEvent(evt: *mut Event) -> i32;
+    fn SDL_ShowCursor(visible: i32) -> i32;
+}
+// SDL_Event is a 56-byte union on webOS. Keep extra space and pointer alignment.
+#[repr(C, align(8))]
+#[derive(Default)]
+struct Event([i32; 16]);
+// Wake the idle display loop as soon as a remote shortcut or worker reply arrives.
+static EVENT_LOOP: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+fn wake() {
+    let alive = EVENT_LOOP.lock().unwrap();
+    if *alive {
+        let mut event = Event::default();
+        event.0[0] = 0x8000;
+        unsafe {
+            SDL_PushEvent(&mut event);
+        }
+    }
+}
+fn key(sc: i32, sym: i32) -> Option<Key> {
+    use Key::*;
+    Some(match sc {
+        80 => Left,
+        79 => Right,
+        82 => Up,
+        81 => Down,
+        40 | 88 | 44 => Ok,
+        41 | 42 | 270 => Back,
+        101 | 118 | 62 => Quick,
+        487 => Green,
+        486 => Inputs,
+        488 => Settings,
+        489 => Full,
+        _ => match sym {
+            461 | 27 => Back,
+            403 => Inputs,
+            404 => Green,
+            405 => Settings,
+            406 => Full,
+            13 => Ok,
+            _ => return None,
+        },
+    })
+}
+unsafe fn error() -> String {
+    CStr::from_ptr(SDL_GetError())
+        .to_string_lossy()
+        .into_owned()
+}
+unsafe fn run(window: Handle) -> Result<(), String> {
+    let (mut dw, mut dh, mut ww, mut wh) = (0, 0, 0, 0);
+    SDL_GL_GetDrawableSize(window, &mut dw, &mut dh);
+    SDL_GetWindowSize(window, &mut ww, &mut wh);
+    if dw <= 0 || dh <= 0 || ww <= 0 || wh <= 0 {
+        return Err("Invalid display size".into());
+    }
+    let sync = SDL_GL_SetSwapInterval(1) == 0;
+    let mut gpu = gl::Gpu::new([dw, dh])?;
+    let mut app = Shell::new();
+    let mut visible = true;
+    let mut draw = true;
+    let mut motion = false;
+    let mut last = Instant::now();
+    let mut ev = Event::default();
+    while !app.quit {
+        let wait = if visible && (draw || motion) {
+            0
+        } else if !visible {
+            500
+        } else if app.pending() {
+            12
+        } else {
+            250
+        };
+        let mut ready = SDL_WaitEventTimeout(&mut ev, wait) > 0;
+        while ready {
+            let v = &ev.0;
+            match v[0] {
+                0x100 | 0x101 => return Ok(()),
+                0x103 | 0x104 => visible = false,
+                0x106 => {
+                    visible = true;
+                    draw = true;
+                    app.resume()
+                }
+                0x200 => match v[3] & 255 {
+                    2 | 7 => visible = false,
+                    1 | 3 | 9 | 12 => {
+                        if !visible {
+                            app.resume()
+                        }
+                        visible = true;
+                        draw = true
+                    }
+                    14 => return Ok(()),
+                    _ => {}
+                },
+                0x300 if visible => {
+                    if let Some(k) = key(v[4], v[5]) {
+                        if v[3] & 0xff00 == 0
+                            || matches!(k, Key::Up | Key::Down | Key::Left | Key::Right)
+                        {
+                            SDL_ShowCursor(0);
+                            app.press(k);
+                            draw = true
+                        }
+                    }
+                }
+                0x400 | 0x401 if visible => {
+                    SDL_ShowCursor(1);
+                    draw |= app.pointer(
+                        v[5] as f32 * 1920. / ww as f32,
+                        v[6] as f32 * 1080. / wh as f32,
+                        v[0] == 0x401,
+                    );
+                }
+                0x403 if visible && v[5] != 0 => {
+                    app.press(if v[5] > 0 { Key::Up } else { Key::Down });
+                    draw = true
+                }
+                0x2000 | 0x2001 => return Err("Graphics device reset".into()),
+                _ => {}
+            }
+            ready = SDL_PollEvent(&mut ev) > 0;
+        }
+        if !visible {
+            continue;
+        }
+        draw |= app.update(&mut gpu)?;
+        if draw || motion {
+            let now = Instant::now();
+            let dt = (now - last).as_secs_f32().min(0.034);
+            last = now;
+            motion = app.frame(&mut gpu, dt);
+            gpu.flush();
+            SDL_GL_SwapWindow(window);
+            draw = false;
+            if !sync {
+                let period = std::time::Duration::from_micros(16667);
+                std::thread::sleep(period.saturating_sub(now.elapsed()))
+            }
+        }
+    }
+    Ok(())
+}
+unsafe fn startup() -> Result<(), String> {
+    libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    std::env::set_var("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
+    if SDL_Init(0x20) != 0 {
+        return Err(error());
+    }
+    for (attr, v) in [
+        (21, 4),
+        (17, 2),
+        (18, 0),
+        (5, 1),
+        (0, 8),
+        (1, 8),
+        (2, 8),
+        (6, 0),
+    ] {
+        SDL_GL_SetAttribute(attr, v);
+    }
+    let w = SDL_CreateWindow(b"Scarlet\0".as_ptr(), 0, 0, 1920, 1080, 7);
+    if w.is_null() {
+        return Err(error());
+    }
+    let c = SDL_GL_CreateContext(w);
+    if c.is_null() {
+        return Err(error());
+    }
+    *EVENT_LOOP.lock().unwrap() = true;
+    let result = run(w);
+    *EVENT_LOOP.lock().unwrap() = false;
+    SDL_GL_DeleteContext(c);
+    SDL_DestroyWindow(w);
+    result
+}
+#[cfg(all(not(test), feature = "diagnostics"))]
+#[no_mangle]
+pub extern "C" fn main() -> i32 {
+    check::check();
+    0
+}
+#[cfg(all(not(test), not(feature = "diagnostics")))]
+#[no_mangle]
+pub extern "C" fn main() -> i32 {
+    unsafe {
+        let result = startup();
+        SDL_Quit();
+        if let Err(e) = result {
+            eprintln!("Scarlet: {e}");
+            1
+        } else {
+            0
+        }
+    }
+}

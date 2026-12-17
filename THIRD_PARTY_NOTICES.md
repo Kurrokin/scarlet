@@ -1,0 +1,69 @@
+# Third-party notices
+
+Aurora’s integrated menus adapt the owner-supplied [ReWatched 1.0.2](https://github.com/Kurrokin/rewatched/tree/v1.0.2) and [ReAnime 1.0.8](https://github.com/Kurrokin/reanime-webos/tree/v1.0.8) source trees. Outfit is distributed with its [license](app/catalog/Outfit-LICENSE.txt). DM Sans (the Latin subset of the variable font, from Google Fonts / [googlefonts/dm-fonts](https://github.com/googlefonts/dm-fonts), SIL Open Font License 1.1) is distributed with its [license](app/catalog/DMSans-LICENSE.txt). The YouTube artwork was supplied by the owner. YouTube is a trademark of Google LLC.
+
+The Watched webOS tile uses the Watched logo from the owner-supplied Watched Android TV app.
+
+## Scarlet
+
+Scarlet embeds [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) under the [SIL Open Font License 1.1](scarlet/assets/OFL.txt). LG fonts are read from the TV at runtime. The native package includes license files and a dependency list generated from the locked Cargo graph, including image, fontdue, serde_json and libc. The shell uses the installed SDL2, OpenGL ES and libcurl libraries. The webOS SDK is a build dependency and is excluded from the package.
+
+## PlxNative
+
+Aurora's PC header opens the original PlxNative app by Gleb Linnik and contributors. It ships separately with its own
+GPL-3.0-or-later license, the Apache 2.0 exception for `plx_owp`, and the notices and licenses for its dependencies.
+The 0.10.1 package and source archive are available from the upstream release. [PlxNative release](https://github.com/plxnative/plx-native/releases/tag/v0.10.1)
+
+## Glasshouse
+
+Parts of the privacy features in this project are ported from **Glasshouse**
+(https://github.com/rorygallagher2024/glasshouse), which is released under the MIT License.
+The code was rewritten for Node 20 and for this project's own structure; the host names, the findings about LG's firmware
+behind them, the consent-flag logic and the service catalog are Glasshouse's work.
+
+| Here | Taken from Glasshouse | What |
+|---|---|---|
+| `tv/privacy.js` | `server/lib/privacy.js` | ad and telemetry host lists, regional name variants, hosts-file layering (`mountinfo`, slave mounts, other tools' lines), ACR and consent-flag logic, ad-tracking switch |
+| `tv/privacy.js` | `server/lib/apphosts.js` | refreshing the hosts copies in app sandboxes (`/var/palm/jail`) |
+| `tv/privacy.js` | `server/lib/lgsettings.js` | the table of LG's own ad and diagnostics-upload settings |
+| `tv/services.js` | `server/lib/services.js` | the background-service catalog and the way services are held down (runtime masks, Upstart stop) |
+| `tv/debloat.sh`, `tv/privacy.js` | `server/lib/apps.js` | the list of core apps that must never be removed or hidden |
+| `tv/home.js` | `server/lib/home-takeover.js`, `server/lib/samrescan.js` | replacing LG's Home: the staged app under Home's id, the bind mount, sam's reread with block + release (and `forceBlockSystemApp` on webOS 11), stopping LG's Flutter Home |
+| `docs/PRIVACY.md` | `docs/ACR.md` and the code comments | what LG's ACR is, the consent flags and which ones matter |
+
+Not ported: Glasshouse's "Everything" blocker tier (it blocks the servers the TV takes its clock from and needs a clock-sync
+wait), the Home Assistant, MQTT, Prometheus, dashboard and screensaver parts.
+
+```
+MIT License
+
+Copyright (c) 2026 Rory Gallagher
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## TMDB and JustWatch
+
+Movie and show data in the launcher's search comes from TMDB; where-to-watch data from JustWatch. See the credits line in
+Aurora settings. Check their current terms before sharing this project publicly.
+
+## lginputhook
+
+Remote button remapping uses **lginputhook** (https://github.com/Simon34545/lginputhook), installed separately from its release
+page. Nothing from it is copied into this project.

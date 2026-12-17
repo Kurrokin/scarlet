@@ -1,0 +1,13 @@
+dist/
+*.ipk
+*.tar
+tools/askpass.exe
+tv/tmdb.key
+watched.token
+plex.json
+app-local-key
+app-local.js
+github-update-token
+update-state.json
+github-report-token
+tv/github-report-token

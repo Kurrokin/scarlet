@@ -1,0 +1,175 @@
+# Aurora 2.6.7
+
+Quick Settings reads available tile data together while the overlay opens. Screen glass uses one quarter as many canvas pixels for the same nominal blur radius. The memory guard responds faster under pressure and rechecks the foreground app during cleanup.
+
+On the opted-in C4, Aurora pauses idle Wi-Fi Direct discovery while Miracast is off. Enabling Miracast restores discovery. This addresses a recurring activity seen in the last kernel fault. Ordinary Wi-Fi remains available.
+
+See the [C4 crash investigation and frame measurements](verification/2.6.7.md).
+
+# Aurora 2.6.6
+
+**Quick Settings and inputs.** Closing either menu over HDMI skips the screen capture. Dismissing the picker now keeps its window ready for the next press. Two presses during a capture cancel each other. In Launcher settings → Appearance → Screen glass, choose Off, 10%, 30%, 50% or 100%. The original picker look is 30%.
+
+**TV and Anime.** Holding an arrow updates the current scroll motion. Moving through grids and shelves usually checks only nearby cards. Anime loads episode stills as they approach the screen. A failed TV season change restores the previous episode controls.
+
+**Memory and privacy.** The launcher releases the previous wallpaper after its fade and caches small background tiles. Glasshouse skips unchanged hosts copies and retains both blocking and service controls. Multi-choice settings that read Off still open their list of choices.
+
+See the [C4 measurements and limitations](verification/2.6.6.md).
+
+# Aurora 2.6.5
+
+**Anime: a title page like the TV menu's.** Anime titles open on the same kind of page as TV titles: the series' backdrop and logo, facts (type, status, first aired, episodes, genres, studio, audio), your rating and Mark as watched, episode cards with each episode's picture, and related titles. Episode pictures come from Kitsu and AniList and appear as they load (One Piece: 53 of the first 60). Hold OK on an episode to rate it. TV menu → Anime → Settings → Episode layout: **Title page** (now the default), **Thumbnails** (the classic page with episode pictures), Classic, List or Grid.
+
+**Moving between titles glides.** In both menus the arrow keys move the page or shelf to the next title with a short eased glide (about a fifth of a second) instead of a jump; a held arrow keeps one continuous motion. The poster in focus lifts slightly.
+
+**Wheel.** The Magic Remote wheel scrolls the anime menu (and the TV menu) up and down also with the pointer over a shelf; shelves move sideways with a sideways wheel.
+
+**Aurora TV Player after an aurorad restart.** A stream playing through the relay moves to the restarted relay instead of losing it.
+
+**Player bar (TV and Anime).** The time sits at the far left, previous / play / next in the middle of the screen, and sound, server and settings at the right.
+
+**Green on the player.** A short press that hides the player's controls keeps them hidden: the small twitch of the Magic Remote's pointer when the button is pressed no longer brings them straight back. They return when the pointer really moves, or with any key.
+
+**Glass transparency (Launcher settings → Appearance).** Off, 10% (the default), 30%, 50% or 100%: how much of the glass surfaces' tint is taken away, so more of the frosted wallpaper shows through the dock, tabs, Quick Settings, panels and settings. Off is the look before 2.6.5. Over HDMI (where nothing frosted lies behind) at least 60% of the tint stays, for contrast.
+
+**Screen glass (Launcher settings → Appearance).** Off, 10 %, 30 % (the default), 50 % or 100 %. Over other apps and HDMI, Quick Settings and the input picker (and the panels opened from them) show a blurred picture of the screen behind them, as the picker alone did before; 30 % is the picker's look until now. The picture takes about 0.25 s to take, so with Screen glass on Quick Settings appears that much later; Off is the fastest.
+
+**Faster and smoother on the TV.** Quick Settings shows its last values on its first frame and the input picker appears at once over HDMI (it waited 650 ms before). First-second frame rates over HDMI depend on what the input shows: 51–58 fps for Quick Settings and 56 fps for the picker with a light picture (were 25–33 and 8), 24–36 and 38–40 with the PC busy on HDMI 3; in the launcher Quick Settings slides and fades in 0.24 s. aurorad uses less memory (37 MB instead of 52 MB) with two glibc memory pools, and the catalogs save their title index at most every 3 s, drop blurs that had nothing to blur and scroll their pages and shelves as GPU layers. Measurements: [verification/2.6.5.md](verification/2.6.5.md).
+
+**Launcher settings (Sidebar).** ▲ ▼ stay in their column, ▶ enters the first setting of a category, Power has its own pane, the wheel moves the focus, switches slide, the type is larger, the focused row's shadow is no longer cut and the pane fades on a category change.
+
+# Aurora 2.6.4
+
+**Wi-Fi switch in Quick Settings.** Quick Settings → Wi-Fi now has a switch across from the title that turns Wi-Fi on and off. On, the TV rejoins its saved network by itself (about 2 s on the C4); if it has not after 15 s, Aurora asks it to join the network it was on. Focus opens on the network list (Up reaches the switch), so one stray OK cannot cut the TV's only connection. The tile says **Wi-Fi off** while it is off.
+
+**Anime player: Server 1, Server 2.** The provider's HD-1 / HD-2 are shown as Server 1 / Server 2 in the control bar, player settings and messages.
+
+**No −10 / +10 / +30 buttons.** Both players' control bars lost the jump buttons. Left and right on the timeline and the remote's rewind / forward keys still jump.
+
+# Aurora 2.6.3
+
+**TV episodes no longer jump to the next one on their own.** The cause, found on the C4: when you jump forward, the video server answers with only a few megabytes, and the TV took that for the end of the episode; watched.cx then opened the next one. Aurora now streams these videos through a small relay on the TV that keeps asking the server for the rest, so jumps keep playing; a guard in Aurora TV Player catches anything that still looks like a false end. See [the checks](verification/2.6.3.md).
+
+**Watched API (TV menu → Settings → Connection).** On (default): the TV menu reads watched.cx's app API, which is faster, and plays direct streams in Aurora's own player when the API gives one. Off: the menu reads the website's pages and plays in Aurora TV Player as before. Either way the other one is the fallback.
+
+**Same way out as Anime.** BACK in a TV episode asks **Leave this episode?** (Stay / Back to episodes). Back to episodes returns to the title's episode list in Aurora with that episode selected; BACK again goes to the TV menu's Home, then to the launcher. Continue watching now keeps the position from Aurora TV Player.
+
+**New title page.** TV titles open on a page after watched.cx: logo, facts, Play/Resume, My list, your rating and Mark as watched, the facts panel, the season's episodes as picture cards, Cast and More like this. The page glides with the remote in one smooth movement. Seasons drop down from the Season button. Hold OK on an episode to rate it. TV menu → Settings → Appearance → Episode layout keeps Classic, List and Grid; **Font** chooses DM Sans (as on watched.cx), Outfit or the launcher's font.
+
+**Anime: next episode.** OK on the Up next card plays the next episode (it used to pause the current one, so the next never started). A pause at the very end also moves on, and a failed lookup is retried once. The Up next card is new: picture, episode, Play now / Cancel and a filling bar; the TV player has the same card. Both players ask **Leave this episode?** with the same card.
+
+**Launcher settings.** Switches no longer print "On" / "Off" under the knob.
+# Aurora 2.6.2
+
+Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser.
+
+The player has its own webOS storage. Phone approval from a different browser or app may not carry over. Sign in once in the new player when prompted. Watched controls session expiry and can require another confirmation. Aurora does not copy credentials or change that expiry.
+
+# Aurora 2.6.1
+
+Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched.
+
+# Aurora 2.6.0
+
+Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → Anime → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also keeps Watched 26, Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
+
+Both menus run inside Aurora without installing either app. Aurora Liquid Glass uses the launcher’s font, glass tint and wallpaper when available. Use Back to leave a title or return to the launcher. The More shortcuts moved into Settings → Browse. Press Green briefly for controls or hold for 650 ms to toggle player settings. Hold OK on a title and choose **Remove from Continue watching/Recently watched** to clear both lists and its resume point. My list stays intact.
+
+The YouTube icon is bundled. Catalog reads run in a worker, and shelf navigation avoids measuring the whole page on each horizontal move.
+
+Watched requires a top-level window for its hosted player. Aurora opens that page in the TV browser when direct video is unavailable. The website controls hosted playback. Green works in Aurora’s direct player and ReAnime’s episode controls. ReAnime’s provider-specific gear still requires the pointer.
+
+The C4 installer reported success for Aurora 2.6.0, ReAnime 1.0.9 and ReWatched 1.0.3. HDMI 3 stayed selected. All 122 Aurora tests and 25 tests per standalone app passed locally. No device or emulator testing of this release was performed.
+
+# Aurora 2.5.9
+
+- Quick Settings over HDMI and other apps opens directly into position and hides without waiting for a slide. Home skips delayed animations.
+- Added an optional, reversible block for repeated starts of LG's legacy DVB tuner service. Enabled on this C4 only. This may disable channel listings or recordings. [Verification and undo](verification/2.5.9.md).
+
+## Earlier releases
+
+# Aurora 2.5.8
+
+- Quick Settings can reuse its page after dismissal over HDMI and other apps. The C4 can prepare the page in the background while HDMI is active and memory is available.
+- Picture and network reads wait until the drawer finishes opening so TV service calls do not compete with the slide.
+
+# Aurora 2.5.7
+
+- Quick Settings opens over HDMI and other apps without waiting for a screenshot. The panel uses the chosen tint there. Home retains its wallpaper blur.
+- The drawer slides in over 140 ms and out over 100 ms. Pressing Settings again from Picture closes the panel and the drawer together.
+- Home and Quick Settings recover from damaged cached profiles. A failed background update can no longer block the next drawer update.
+- Home does less work when indexing apps, focusing the first tile and saving icon previews.
+
+# Aurora 2.5.6
+
+- System settings and the version popup show the version from the installed package.
+- Home requests apps immediately and can show saved dock icons while the TV services start. The launcher loads 23% fewer bytes of HTML, CSS and JavaScript up front.
+- Quick Settings starts reading picture and network state when it opens. The drawer defers expensive drawing until the slide finishes. A second press can reverse the slide without losing focus.
+- Apps, wallpapers and the dock reuse existing tiles. The settings editor loads on demand. PC library requests share results for up to 30 seconds, and solo fireworks stop rendering during quiet gaps.
+- Watched 26 remains the default TV tab. Browser and Live TV remain available in Launcher settings.
+
+Deployed to the C4 on December 13 with HDMI 3 left in front. The [physical C4 checks](https://github.com/Kurrokin/aurora-tv-os/blob/v2.5.6/docs/verification/2.5.6.md) include 67 passing tests and measurements in a background WebAppMgr frame. Full restart time and visible animation smoothness still require a live check.
+
+# Aurora 2.5.5
+
+- **TV submenu removed; the TV tab opens the browser, or Live TV by choice** (2026-12-12, the owner's request). The TV tab opens watched.cx in
+  LG's web browser. The TV submenu, the Watched player, the standalone Watched app, the Watched relay and the TV tab's app and
+  PlxNative modes are gone from the code and the TV, and the TV tab's Streaming theme setting with them. Settings that no longer exist
+  are dropped at start. Later the same day the TV tab got a choice in Launcher settings > TV & streaming > **TV tab**: Browser (the default) or Live TV. The C4 stays on Browser, and Live TV is blocked there. A new TV submenu is planned. Evidence: docs/verification/2.5.5.md, "TV submenu removed".
+- **Launcher settings pages, four designs**: every settings page (Appearance, Home & header, Quick Settings and the rest) comes in
+  **Split view** (the default: the category on the left, its settings in named groups on the right, each with a line that says
+  what it does), **Tiles**, **Sidebar** (every category down the left) or **Classic** (the look before 2.5.5). Choose in
+  Launcher settings > Appearance > **Settings pages**. On / Off settings are drawn as switches. The main Launcher settings list
+  is unchanged.
+- **Remote buttons picture**: redrawn after the owner's own remote: power, 1–9, LIST / 0 (Quick Access) / AD/SAP, the volume and
+  channel rockers with mute and the microphone, Home and Input, the wheel, BACK and Settings, the four colour keys, and NETFLIX,
+  Apps, Disney+, VIVO go, LG Channels and alexa. **Apps** and **••• (AD/SAP)** can now be remapped too. Every button's code
+  was checked with the owner's remote: LIST sends 362, ••• 994, Apps 1038 and VIVO go 1083.
+- **PC player: Next episode** in the player bar for the episodes Aurora groups from file names in the Torrents library (Plex keeps
+  those files as films with no next episode). Next plays the following file straight away; the PC player stays open in between.
+- **PC player checks**: the "failed" check of 2.5.3 was an upstream self-test that prints a failure on purpose; the run passed.
+- **SSH not reachable** (reproduced 2026-12-12: the TV stayed on Wi-Fi but the PC could not reach it for five minutes): every 15 s the
+  TV now pings its router and announces its address, and logs `LAN: router … answers / does not answer`.
+- **Remote picture**: the channel ▲ ▼ arrows are drawn (the TV's fonts lacked the characters used before).
+- **Sidebar design** now replaces the main Launcher settings menu too (hold OK on a category to move it).
+- **Quick Settings** is as in 2.5.4: the faster and smoother attempts of this release were taken back at the owner's request.
+- **Theme name**: the saved theme "Default" is now called **Default**.
+- **After a restart**: Aurora is steady at about 58 s instead of 101 s; it was closed and reopened four times while the TV started.
+- **Deploy** goes ahead with Aurora on screen and reopens it.
+
+Evidence: docs/verification/2.5.5.md.
+
+# Aurora 2.5.4
+
+- **PC player**: when a film ends and nothing is in front, Aurora opens its PC submenu instead of staying black. An input in front
+  makes Aurora wait for the player to quit first.
+- **Screensaver after a pause**: moving the pointer no longer restarts the wait. New setting **After a title is paused** (15 s to 10 min,
+  or the same as the screensaver delay). BACK while the screensaver is up only ends it.
+- **Launcher settings**: one **Power** entry with Restart the TV and Turn off the TV. Hold OK on a category to move it (Reorder
+  categories removed).
+- **Picture mode**: the name follows the preset you chose. **Show all presets** lists every kind of picture; presets can be hidden.
+- **Remote buttons**: a picture of the remote. Hover a button to see what it does; OK changes it (the TV's own, nothing, or an Aurora action).
+- **Pixel Cleaning**: the quick-menu hint shows when it last completed.
+- **Logs**: `logs/aurorad.log` on the TV keeps the power, network and SSH lines across restarts. `tools/wake-tv.ps1` wakes a TV in
+  standby from `deploy.ps1`.
+
+Evidence: docs/verification/2.5.4.md. Not verified there: the SSH failure itself, a pause with the remote held, other apps than the
+PC player, Wake-on-LAN on the C4, a real press on a remapped button, and Dolby Vision on screen.
+
+# Aurora 2.5.3
+
+- **Turn off the TV** in Launcher settings, next to Restart: every open app (the browser, the PC player, streaming apps)
+  is closed first, so nothing is left running.
+- **Remote buttons** in Launcher settings: Aurora's button layout on or off, all at once or one button at a time, and each
+  button says what Aurora makes it do. Off gives the button back to the TV.
+- **Send a report to GitHub** (Launcher settings > System), and a report by itself after the TV restarted from a kernel
+  fault. Reports are cleaned for the public repository (addresses, titles, keys removed).
+- **Caps key** on the launcher keyboard (picture preset names).
+- **Updater** reads releases without a token now that the repository is public.
+- **PC player**: a film started from Aurora's PC submenu goes back there when it ends, and the screen stays black between
+  Aurora and the film (no PC player Home in between).
+- **Since 2.5.0**: Quick Settings over the TV submenu, the screensaver keeps the screen and starts 15 s after a pause,
+  Watch on watched.cx, a memory guard against the out-of-memory restarts, captions through the backend, a 1920x1080
+  wallpaper copy, a faster cold start (about 42 s).
+
+Checks on the LG C4 are in docs/verification/ and TASKS.md.

@@ -1,0 +1,27 @@
+name: Crash or bug report from the TV
+description: A report for fixing Aurora. The TV files these by itself (Launcher settings > System > Send a report to GitHub, or after a kernel fault); use this form for one written by hand.
+title: "Report: "
+labels: ["crash-report"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What was on screen, what you pressed, what you expected.
+    validations:
+      required: true
+  - type: input
+    id: when
+    attributes:
+      label: When (TV clock or UTC)
+  - type: input
+    id: version
+    attributes:
+      label: Aurora version
+      description: Launcher settings > System > Aurora version.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines
+      description: Lines from /tmp/aurorad.log around that time, if you have them. Remove addresses and titles first; this repository is public.
+      render: text

@@ -1,0 +1,39 @@
+name: Check PC player
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+# The upstream test suites for the prepared PC player tree (the same tree pc-player.yml packages). They run on x86-64
+# Linux with the desktop SDL/GL libraries, as upstream's host checks do: its ARM64 runners cannot link the desktop
+# shell's tests, and the host checks need no webOS NDK.
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: aurora
+      - uses: actions/checkout@v4
+        with:
+          repository: plyn-tv/plyn
+          ref: f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7
+          path: pc-player
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare the same tree as the package workflow
+        run: python3 aurora/native/prepare-pc-player.py pc-player
+      - name: Commit the prepared tree
+        working-directory: pc-player
+        run: |
+          PIN_DATE=$(git show -s --format=%cI HEAD)
+          git add -u
+          GIT_AUTHOR_DATE="$PIN_DATE" GIT_COMMITTER_DATE="$PIN_DATE" git -c user.name=Aurora -c user.email=build@localhost commit -m 'Build isolated Aurora PC player'
+      - name: Install the host libraries the native checks link against
+        run: sudo apt-get update -q && sudo apt-get install -y -q libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev
+      - name: Install the pinned Rust toolchain
+        working-directory: pc-player
+        run: make setup-rust
+      - name: Verify native logic and shared player regressions
+        working-directory: pc-player
+        run: make check

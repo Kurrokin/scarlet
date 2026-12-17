@@ -1,0 +1,40 @@
+name: Crash report triage
+# The receiving side of the TV's bug reports (tv/report.js, tools/upload-reports.ps1): each new issue labelled
+# crash-report gets a short summary comment with the facts read from its body (kind, version, memory, kernel panic),
+# and a kernel fault also gets the "kernel-fault" label.
+on:
+  issues:
+    types: [opened, labeled]
+permissions:
+  issues: write
+jobs:
+  triage:
+    if: contains(github.event.issue.labels.*.name, 'crash-report')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarise the report
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const body = issue.body || '';
+            const comments = await github.rest.issues.listComments({ ...context.repo, issue_number: issue.number });
+            if (comments.data.some(c => c.body && c.body.startsWith('**Triage**'))) return;
+            const pick = name => (body.match(new RegExp('\\*\\*' + name + ':\\*\\*\\s*([^\\n]+)')) || [])[1] || '?';
+            const panic = /Kernel panic[^\n]*/.exec(body);
+            const oom = /Out of memory|oom-killer/.test(body);
+            const lines = [
+              '**Triage** (automatic)',
+              '- Kind: ' + pick('Kind'),
+              '- Aurora: ' + pick('Aurora'),
+              '- Memory: ' + pick('Memory'),
+              '- In front: ' + pick('In front'),
+              panic ? '- Kernel: `' + panic[0].slice(0, 160) + '`' + (oom ? ' (out of memory)' : '') : '- Kernel: no fault lines',
+              '',
+              'Read `docs/verification/2.5.2.md` (out-of-memory crash) and the log section below before changing code.'
+            ];
+            await github.rest.issues.createComment({ ...context.repo, issue_number: issue.number, body: lines.join('\n') });
+            if (panic) {
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels: ['kernel-fault'] }).catch(() => {});
+            }

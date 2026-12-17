@@ -1,0 +1,68 @@
+{
+  "test": "OSE 2.28 installed launcher 2.2.0",
+  "timing": {
+    "states": [
+      {
+        "at": 473.69999999925494,
+        "state": [
+          null,
+          null
+        ]
+      },
+      {
+        "at": 801.5999999977648,
+        "state": [
+          "true",
+          "true"
+        ]
+      },
+      {
+        "at": 2647.199999999255,
+        "state": [
+          "false",
+          "true"
+        ]
+      },
+      {
+        "at": 3594.7999999970198,
+        "state": [
+          "false",
+          "false"
+        ]
+      }
+    ],
+    "firstHome": 526.0999999977648,
+    "resources": [
+      {
+        "name": "/plex/status",
+        "start": 2566.199999999255,
+        "end": 2610
+      },
+      {
+        "name": "/watched/home",
+        "start": 2626,
+        "end": 3570.39999999851
+      }
+    ],
+    "paints": []
+  },
+  "launches": [
+    {
+      "attempt": 1,
+      "reused": true
+    },
+    {
+      "attempt": 2,
+      "reused": true
+    },
+    {
+      "attempt": 3,
+      "reused": true
+    },
+    {
+      "attempt": 4,
+      "reused": true
+    }
+  ],
+  "scope": "Renderer startup and warm app-manager launch; no TV power-cycle timing claimed"
+}

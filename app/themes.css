@@ -1,0 +1,553 @@
+/* Pop-up screens used by both themes, then the Glass theme itself */
+
+/* ---------- layers ---------- */
+#layers { position: absolute; inset: 0; z-index: 18; pointer-events: none; }
+#layers > * { pointer-events: auto; }
+/* Quick Settings opened over a screen (main.js syncCcStack): that screen stays, under the drawer (#cc is z-index 15). */
+body.ccOver #layers { z-index: 14; }
+.panel, .full, .backdrop, .shelf { position: absolute; }
+.panel h3, .dialog h3, .shelf h3, .search h3 { font-size: 24px; font-weight: 500; margin-bottom: 16px; }
+.help { margin-top: 14px; font-size: 15px; opacity: .65; text-align: center; min-height: 18px; }
+.details.hidden { display: none; }
+
+.panel {
+  top: 28px; right: 28px; width: 440px; min-height: 780px; max-height: 1024px; overflow: hidden; padding: 28px 22px;
+  border-radius: 34px; background: rgb(29,29,29); border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 24px 60px rgba(0,0,0,.45);
+}
+.rows { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 0 20px; border-radius: 18px; background: var(--soft); font-size: 20px; }
+.rLabel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rValue { flex: none; font-size: 16px; opacity: .7; }
+.row.focus, .btn.focus, .key.focus, .choice.focus, .pillBtn.focus { background: rgba(255,255,255,.95); color: #131313; }
+/* Wi-Fi panel (2.6.4): the title and the Wi-Fi switch on one line. */
+.panelHead { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.panelHead h3 { margin-bottom: 0; }
+.wifiSwitch { position: relative; flex: none; width: 68px; height: 40px; border-radius: 20px; background: rgba(255,255,255,.22);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.25); transition: background-color .18s, opacity .18s; }
+.wifiSwitch .knob { position: absolute; top: 4px; left: 4px; width: 32px; height: 32px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .2s cubic-bezier(.2,.8,.25,1); }
+.wifiSwitch.on { background: #34c759; }
+.wifiSwitch.on .knob { transform: translateX(28px); }
+.wifiSwitch.focus { box-shadow: inset 0 1px 2px rgba(0,0,0,.25), 0 0 0 3px #1d1d1d, 0 0 0 6px #fff; }
+.wifiSwitch.busy { opacity: .55; }
+
+.buttons { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 22px; justify-content: flex-end; }
+.buttons.center { justify-content: center; }
+.btn { height: 56px; line-height: 56px; padding: 0 30px; border-radius: 100px; background: rgba(255,255,255,.14); font-size: 20px; white-space: nowrap; }
+.btn.primary { background: #3d6fe0; }
+.btn.primary.focus { background: #fff; }
+
+.backdrop { inset: 0; background: rgba(0,0,0,.62); display: flex; align-items: center; justify-content: center; }
+.dialog { width: 1100px; padding: 34px; border-radius: 34px; background: rgba(33,33,33,.99); border: 1px solid rgba(255,255,255,.12); }
+.dialog.small { width: 640px; }
+
+/* ---------- profiles ---------- */
+.avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 600; }
+#pillAvatar { width: 38px; height: 38px; font-size: 19px; line-height: 1; }
+#timePill { display: flex; align-items: center; gap: 14px; padding: 0 11px 0 24px; }
+#timePill.focus { background: rgba(255,255,255,.94); color: #131313; }
+#timePill.focus #pillAvatar { color: #fff; }
+.cbtn.avatar { font-size: 24px; }
+.cbtn.avatar.focus { box-shadow: 0 0 0 4px #fff; }
+.avatars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px 8px; margin-top: 10px; }
+.person { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.person .face { width: 100px; height: 100px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 600; transition: transform .2s var(--ease); }
+.person .face.plus { background: var(--soft); font-weight: 300; }
+.person .label { font-size: 17px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person.focus .face { transform: scale(1.1); box-shadow: 0 0 0 4px #fff; }
+.swatches { display: flex; justify-content: center; gap: 22px; margin-top: 24px; }
+.swatch { width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 36px; font-weight: 600; }
+.swatch.focus { transform: scale(1.14); box-shadow: 0 0 0 4px #fff; }
+
+/* ---------- text field + keyboard ---------- */
+.field { height: 64px; line-height: 64px; padding: 0 24px; border-radius: 20px; background: var(--soft); font-size: 28px; white-space: pre; overflow: hidden; }
+.field.empty { color: rgba(255,255,255,.5); }
+.keyboard { margin-top: 12px; }
+.kbRow { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+.key { width: 60px; height: 56px; line-height: 54px; border-radius: 14px; background: var(--soft); text-align: center; font-size: 23px; }
+.key.wide { width: 120px; font-size: 18px; }
+/* Remote buttons (2.5.3): a button's description can take a second line */
+.settings .settingsCard .row.rowWrap { padding-top: 12px; padding-bottom: 12px; }
+.settings .settingsCard .row.rowWrap .rLabel { white-space: normal; overflow: visible; line-height: 1.3; }
+/* Caps on (2.5.3): a ring, so it reads as switched on in every theme and also while focused */
+.key.capsKey.on { box-shadow: inset 0 0 0 3px currentColor; font-weight: 700; }
+
+/* ---------- volume + sleep ---------- */
+.panel .slider .val { width: 48px; }
+.wheel { padding-top: 24px; }
+.wtimes { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.wcol { width: 130px; text-align: center; font-variant-numeric: tabular-nums; }
+.wcol .n { height: 68px; line-height: 68px; font-size: 32px; opacity: .45; border-radius: 18px; }
+.wcol .n.now { font-size: 56px; opacity: 1; }
+.wcol .n.far { opacity: .18; }
+.wcol.active .n.now { background: rgba(255,255,255,.94); color: #131313; }
+.colon { font-size: 52px; opacity: .7; }
+.wleft { margin-top: 26px; text-align: center; font-size: 20px; opacity: .8; }
+.woff { margin: 22px auto 0; width: 300px; height: 56px; line-height: 56px; text-align: center; border-radius: 100px; background: var(--soft); font-size: 19px; }
+.woff.active { background: rgba(255,255,255,.94); color: #131313; }
+.ccRound .cbtn.on { background: #3d8bff; }
+.ccRound .cbtn.on.focus { background: #fff; }
+.ccGrid .tile.cinema.on { background: linear-gradient(160deg, #6d4bd8, #2e2f75); }
+.ccGrid .tile.cinema.on.focus { background: rgba(255,255,255,.94); }
+
+/* ---------- notification banners ---------- */
+#notes { position: absolute; left: 40px; top: 118px; z-index: 25; pointer-events: none; }
+.note {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 20px; width: 560px; min-height: 108px; padding: 20px 26px;
+  border-radius: 34px; background: linear-gradient(150deg, rgba(81,81,81,.78), rgba(29,29,29,.86));
+  border: 1px solid rgba(255,255,255,.24); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 18px 44px rgba(0,0,0,.4);
+  backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+#notes .note { transform: translate3d(-660px, 0, 0); transition: transform .36s var(--ease-in); }
+#notes .note.show { transform: translate3d(0, 0, 0); }
+.nIcon { flex: none; min-width: 58px; font-size: 40px; font-weight: 300; text-align: center; }
+.nIcon svg { width: 50px; height: 50px; }
+.nText { flex: 1; min-width: 0; }
+.nTitle { font-size: 22px; font-weight: 500; }
+.nSub { margin-top: 4px; font-size: 16px; opacity: .75; line-height: 1.35; }
+.note.rain::after {
+  content: ''; position: absolute; left: 0; right: 0; top: -80px; bottom: 0; pointer-events: none; opacity: .35;
+  background-image: repeating-linear-gradient(105deg, transparent 0 22px, rgba(180,210,255,.8) 22px 23px, transparent 23px 41px);
+  -webkit-mask-image: repeating-linear-gradient(180deg, #000 0 14px, transparent 14px 40px);
+  animation: rain .45s linear 14;
+}
+@keyframes rain { from { transform: translateY(0); } to { transform: translateY(40px); } }
+.switch { flex: none; position: relative; width: 62px; height: 34px; border-radius: 40px; background: rgba(255,255,255,.22); }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .3s var(--ease); }
+.switch.on { background: #8d6bff; }
+.switch.on::after { transform: translateX(28px); }
+
+/* ---------- full screens ---------- */
+.full { inset: 0; background: rgba(10,10,10,.965); padding: 76px 120px; overflow: hidden; background-size: cover; background-position: center; }
+.full h2 { font-size: 34px; font-weight: 400; text-align: center; }
+.hscroll { position: relative; display: flex; gap: 26px; overflow: hidden; padding: 18px 30px 14px; scroll-behavior: auto; }
+.recents { display: flex; flex-direction: column; justify-content: center; }
+.recents .strip { align-self: center; max-width: 100%; margin-top: 54px; }
+.recents .tile { flex: none; width: 290px; }
+.recents .tile .check { display: none; }
+.recents .tile .label { margin-top: 18px; text-align: center; font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inputFace { width: 80px; height: 80px; }
+.inputFace svg, .inputFace img { width: 100%; height: 100%; object-fit: contain; }
+.settings .rows { width: 940px; margin: 44px auto 0; }
+.credits { position: absolute; left: 0; right: 0; bottom: 46px; text-align: center; font-size: 16px; opacity: .6; }
+.attribution { font-size: 13px; opacity: .55; text-align: center; margin-top: 10px; }
+
+/* ---------- movie cards + details ---------- */
+.mcard { flex: none; width: 300px; }
+.mpic { width: 300px; height: 169px; border-radius: 18px; overflow: hidden; background: #212121; transition: transform .22s var(--ease); }
+.mpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mname { margin-top: 14px; font-size: 17px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mcard.focus .mpic { transform: scale(1.07); box-shadow: 0 0 0 4px #fff, 0 14px 30px rgba(0,0,0,.55); }
+.mcard.focus .mname { opacity: 1; font-weight: 500; }
+.details { width: 940px; max-width: 100%; }
+.dTitle { font-size: 48px; font-weight: 600; line-height: 1.12; max-height: 110px; overflow: hidden; }
+.dMeta { margin-top: 12px; font-size: 19px; opacity: .85; white-space: pre-wrap; }
+.dOver { margin-top: 16px; font-size: 20px; line-height: 1.45; opacity: .9; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.dWhere { margin-top: 14px; font-size: 16px; opacity: .72; }
+.details .buttons { justify-content: flex-start; min-height: 56px; }
+.sheet { display: flex; align-items: center; }
+
+.search { padding: 46px 80px; }
+.search .field { width: 1000px; margin: 0 auto; }
+.search h3 { margin: 28px 30px 0; }
+
+.pills { display: flex; gap: 8px; justify-content: center; }
+.pillBtn { height: 48px; line-height: 48px; padding: 0 26px; border-radius: 100px; font-size: 19px; }
+.pillBtn.on { background: rgba(255,255,255,.2); }
+.pillBtn.on.focus { background: #fff; }
+
+.shelf {
+  left: 64px; right: 64px; bottom: 360px; padding: 22px 20px 12px; border-radius: 36px;
+  background: rgba(22,22,22,.93); border: 1px solid rgba(255,255,255,.12);
+}
+.shelf h3 { position: absolute; left: 36px; top: 32px; font-size: 20px; }
+.shelf .strip { min-height: 232px; }
+.shelf .help { margin: 0; }
+.shelf .attribution { margin-top: 2px; }
+body.shelfOpen #focusTitle, body.shelfOpen #credit { visibility: hidden; }
+
+/* ---------- Cinema Mode ---------- */
+.cinemaMode.full { background-color: #000; padding: 0; animation: dim 1.9s ease both; }
+@keyframes dim { from { opacity: 0; } to { opacity: 1; } }
+.note.inline { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); transition: opacity .5s; }
+.note.inline.gone { opacity: 0; }
+.stage { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 100px; }
+.stage h1 { font-size: 58px; font-weight: 300; text-align: center; }
+.stage .sub { margin-top: 18px; max-width: 1100px; text-align: center; font-size: 22px; line-height: 1.5; opacity: .72; }
+.dots { display: flex; gap: 12px; margin-bottom: 46px; }
+.dots span { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.22); }
+.dots span.done { background: #fff; }
+.choices { display: flex; gap: 22px; margin-top: 56px; }
+.choice { width: 260px; height: 156px; border-radius: 30px; background: rgba(255,255,255,.1); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 25px; transition: transform .2s var(--ease), background .15s; }
+.choice.focus { transform: scale(1.08); }
+.stage.results { align-items: stretch; justify-content: flex-end; padding: 40px 90px 26px; }
+.stage.results .pills { position: absolute; left: 0; right: 0; top: 40px; }
+.stage.results .strip { margin-top: 30px; padding-left: 10px; }
+.stage.results .details { margin-left: 10px; }
+.stage.results .help { margin: 0; }
+
+/* ---------- "hello" greeting ---------- */
+body.wallpaperPreview #top .glass, body.wallpaperPreview #dockBar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#intro {
+  position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
+  background: rgba(13,13,13,.45); backdrop-filter: blur(42px); -webkit-backdrop-filter: blur(42px);
+  transition: opacity .8s ease, backdrop-filter .8s ease;
+}
+#intro span { font-size: 170px; font-weight: 200; letter-spacing: 4px; animation: hello 1.3s var(--ease) both; }
+@keyframes hello { from { opacity: 0; transform: translateY(24px) scale(.96); } to { opacity: 1; transform: none; } }
+#intro.done { opacity: 0; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); pointer-events: none; }
+
+/* ============================================================ Glass theme */
+body[data-theme="glass"] #qsBtn, body[data-theme="glass"] #credit { display: none; }
+body[data-theme="glass"] #shade { background: linear-gradient(180deg, rgba(0,0,0,.22), transparent 20%, transparent 62%, rgba(0,0,0,.34)); }
+body[data-theme="glass"]:not([data-view="home"]) #shade { background: rgba(11,11,11,.74); }
+body[data-theme="glass"] .glass { background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(160deg, rgba(166,166,166,calc(.20 * var(--glass-keep, 1))), rgba(37,37,37,calc(.46 * var(--glass-keep, 1)))); border-color: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
+body[data-theme="glass"] #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(160deg, rgba(71, 71, 71, calc(.76 * var(--glass-keep, 1))), rgba(23, 23, 23, calc(.84 * var(--glass-keep, 1)))); }
+body[data-theme="glass"] #tabs { height: 52px; padding: 5px; }
+body[data-theme="glass"] .tab { padding: 0 22px; line-height: 40px; }
+body[data-theme="glass"] #timePill { height: 52px; padding: 0 18px; line-height: 50px; }
+body[data-theme="glass"] #dockBar { bottom: 36px; max-width: 1720px; height: 156px; border-radius: 38px; }
+body[data-theme="glass"] #dock { gap: 22px; padding: 0 26px; }
+body[data-theme="glass"] #dock .tile { width: 198px; }
+body[data-theme="glass"] #dock .tile .face { border-radius: 20px; }
+body[data-theme="glass"] #hdmiRow { bottom: 252px; }
+body[data-theme="glass"] #focusTitle { bottom: 204px; }
+body[data-theme="glass"] #hint { bottom: 332px; }
+body[data-theme="glass"] .shelf { bottom: 332px; }
+body[data-theme="glass"][data-view="apps"] #hint { bottom: 36px; }
+body[data-theme="glass"] .viewTitle { display: none; }
+body[data-theme="glass"] .gridWrap { top: 118px; bottom: 40px; left: 80px; right: 80px; }
+body[data-theme="glass"] #appGrid { grid-template-columns: repeat(6, 1fr); gap: 30px 32px; padding-top: 24px; }
+body[data-theme="glass"] #appGrid .face { border-radius: 24px; }
+body[data-theme="glass"] #appGrid .label { opacity: 0; }
+body[data-theme="glass"] #appGrid .focus .label { opacity: 1; }
+body[data-theme="glass"] #viewWalls .gridWrap { top: 208px; }
+/* a scrolling list inside a panel keeps the panel's own insets (the rule above is for the full-screen grids) */
+body[data-theme="glass"] .panel:not(.inputPicker) > .gridWrap.panelWrap { top: 84px; bottom: 60px; left: 22px; right: 22px; }
+
+/* ============================================================ motion: transform + opacity only (composited, no layout) */
+.view.enter { animation: viewIn .2s var(--ease-in) both; }
+@keyframes viewIn { from { opacity: 0; transform: translate3d(0, 12px, 0); } to { opacity: 1; transform: none; } }
+/* Pop-up screens: added with .pre (invisible), which main.js removes two frames later, so the slide starts once the screen
+   has been drawn (transitions, not animations: an animation starts in the frame the screen is built and loses its first
+   frames to that work). .entering gives the moving part its own GPU layer only while it moves. */
+#layers > .full, #layers > .backdrop { transition: opacity .16s ease; }
+#layers > .full.pre, #layers > .backdrop.pre { opacity: 0; }
+#layers > .panel { transition: opacity .16s ease, transform .22s var(--ease-in); }
+#layers > .panel.pre { opacity: 0; transform: translate3d(40px, 0, 0); }
+#layers > .backdrop > .dialog { transition: opacity .16s ease, transform .2s var(--ease-in); }
+#layers > .backdrop.pre > .dialog { opacity: 0; transform: scale(.96); }
+#layers > .entering, #layers > .entering > .dialog, #layers > .entering .recentsCard, #layers > .entering .strip { will-change: opacity, transform; }
+/* Closing (main.js leave): the same path back, quicker and accelerating, then the element is removed. */
+#layers > .leaving { pointer-events: none; will-change: opacity, transform; }
+#layers > .panel.leaving { opacity: 0; transform: translate3d(28px, 0, 0); transition: opacity .13s ease, transform .16s var(--ease-out); }
+#layers > .backdrop.leaving, #layers > .full.leaving { opacity: 0; transition: opacity .14s ease; }
+#layers > .backdrop.leaving > .dialog { transform: scale(.97); transition: transform .14s var(--ease-out); }
+#layers > .shelf.leaving { opacity: 0; transition: opacity .14s ease; }
+/* scrolling grids and rows glide instead of jumping (programmatic scrolls are animated by the compositor) */
+.gridWrap, .hscroll { scroll-behavior: smooth; }
+/* the few elements that animate all the time get their own layer; the big grids do not (too many layers costs more).
+   Not the control center's buttons: the whole panel moves as one layer (style.css) */
+#dock .tile .face, .tab { will-change: transform; }
+.tile .face, .wall .thumb, .mpic, .poster .pPic { transition-duration: .2s; }
+.tab { transition: background .14s, color .14s, opacity .14s, transform .2s var(--ease); }
+.tab.focus { transform: scale(1.04); }
+
+/* ============================================================ baked "liquid glass" (main.js bakeGlass): no live blur */
+:root { --glass-img: none; --glass-tint: rgba(26, 26, 26, calc(.46 * var(--glass-keep, 1))); }
+body[data-theme="glass"] { --glass-tint: rgba(49, 49, 49, calc(.34 * var(--glass-keep, 1))); }
+body.bakedGlass .glass, body.bakedGlass #cc {
+  background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+body.bakedGlass #tabs, body.bakedGlass #dockBar, body.bakedGlass #cc, body.bakedGlass #timePill, body.bakedGlass #qsBtn {
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+body.bakedGlass #cc { --glass-tint: rgba(25, 25, 25, calc(.52 * var(--glass-keep, 1))); }
+body.bakedGlass[data-theme="glass"] #cc { --glass-tint: rgba(53, 53, 53, calc(.50 * var(--glass-keep, 1))); }
+body.bakedGlass[data-theme="glass"] .glass { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 18px 44px rgba(0,0,0,.28); }
+
+/* ============================================================ tabs in the Glass theme (TV and Plex live there) */
+body[data-theme="glass"] #tabs { border-radius: 100px; }
+body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
+
+/* ============================================================ recent apps */
+.recentsGlass.full { background: radial-gradient(ellipse at 50% 60%, rgba(9,9,9,.35), rgba(9,9,9,.7)); padding: 0; justify-content: flex-end; align-items: center; }
+.recentsCard {
+  margin-bottom: 70px; max-width: 1760px; padding: 30px 36px 18px; border-radius: 46px; border: 1px solid rgba(255,255,255,.22);
+  transition: opacity .18s ease, transform .26s var(--ease-in);
+}
+#layers > .pre .recentsCard { opacity: 0; transform: translate3d(0, 56px, 0); }
+/* Classic recent apps: the row glides up a little as the dark screen fades in */
+.recentsClassic .strip { transition: transform .26s var(--ease-in); }
+#layers > .pre.recentsClassic .strip { transform: translate3d(0, 34px, 0); }
+.recentsCard h2 { font-size: 26px; font-weight: 500; text-align: left; padding-left: 30px; }
+.recentsCard .strip { margin-top: 10px; }
+.recentsCard .tile { width: 250px; }
+/* a close button (×) above each recent app */
+.recents .rcol { flex: none; display: flex; flex-direction: column; align-items: center; gap: 16px; transition: opacity .2s ease, transform .22s var(--ease); }
+.recents .rcol.gone { opacity: 0; transform: scale(.86); }
+.rclose { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,.14); display: flex; align-items: center; justify-content: center; transition: transform .18s var(--ease), background .15s; }
+.rclose svg { width: 22px; height: 22px; }
+.rclose.focus { background: #e5484d; transform: scale(1.14); }
+.recentsCard .tile .face { border-radius: 24px; }
+.recentsCard .help { margin-top: 6px; }
+
+/* ============================================================ poster cards (the PC catalog) */
+.grid.posters { grid-template-columns: repeat(8, 1fr); gap: 34px 26px; padding: 22px 26px 40px; }
+.poster { min-width: 0; }
+.poster .pPic { position: relative; aspect-ratio: 2 / 3; border-radius: 18px; overflow: hidden; background: #212121; transition: transform .2s var(--ease); display: flex; align-items: center; justify-content: center; }
+.poster .pPic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.poster .pPic .letter { font-size: 48px; opacity: .6; }
+.poster.focus .pPic { transform: scale(1.07); box-shadow: 0 0 0 4px #fff, 0 16px 34px rgba(0,0,0,.55); }
+.pName { margin-top: 12px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.pSub { font-size: 13px; opacity: .55; height: 17px; }
+.poster.focus .pName { opacity: 1; font-weight: 500; }
+/* ============================================================ round 9: long lists in panels, app shortcuts in quick settings */
+.panel.tall { height: 1024px; }
+.panelWrap { top: 84px; bottom: 60px; left: 22px; right: 22px; }
+.panel.tall .help { position: absolute; left: 22px; right: 22px; bottom: 18px; margin: 0; }
+.cbtn.appBtn { overflow: hidden; font-size: 22px; font-weight: 600; background: #181818; }
+.cbtn.appBtn img { width: 100%; height: 100%; object-fit: cover; }
+.cbtn.appBtn.focus { box-shadow: 0 0 0 4px #fff; }
+.settings .rows { gap: 7px; margin-top: 30px; }
+.settings .row { min-height: 54px; }
+
+/* ============================================================ overlay app (com.aurora.cc), over the app below */
+html.overlay, html.overlay body, html.overlay #bg { background: transparent !important; }
+html.overlay body > :not(#cc):not(#layers):not(#menu):not(#toast):not(#hint):not(#fw) { display: none !important; }
+html.overlay body:not(.bakedGlass) #cc { background: rgba(22, 22, 22, calc(.94 * var(--glass-keep, 1))) !important; background-image: none !important; }
+html.overlay #cc { box-shadow: 0 18px 44px rgba(0,0,0,.45); }
+html.overlay #cc { backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.overlay .recentsCard { background: rgba(22,22,22,.94); }
+
+/* ============================================================ profiles off (launcher settings): just the time, no profile circle */
+body.noProfiles #pillAvatar, body.noProfiles #ccAvatar { display: none; }
+body.noProfiles #timePill { padding: 0 24px; }
+/* launcher settings: two columns, so every row fits on the screen */
+.settings .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; width: 1560px; }
+
+.settings .settingsCard { width: 1260px; margin: 0 auto; padding: 42px 56px 54px; border-radius: 38px; }
+.settings .settingsCard h2 { text-align: left; font-size: 44px; }
+.settings .settingsCard .rows { width: auto; margin: 32px 0 0; gap: 14px; }
+.settings .settingsCard .row { min-height: 72px; }
+.settingsIcon { width: 28px; min-width: 28px; display: inline-flex; color: rgba(255, 255, 255, .86); }
+.settings .row.focus .settingsIcon { color: #404040; }
+.settingsIcon svg { width: 28px; height: 28px; stroke: currentColor; }      /* dark on the focused (white) row */
+.settingsIcon + .rLabel { margin-right: auto; }
+/* Launcher settings: a category picked up to move (hold OK, 2.5.4) */
+.settingsIndex .row.moving { box-shadow: 0 0 0 4px #7fb3ff, 0 10px 24px rgba(0, 0, 0, .45); transform: scale(1.02); }
+.settingsIndex .settingsMoveHint { margin: 12px 4px 0; opacity: .72; font-size: 20px; }
+/* Picture mode > Show all presets (2.5.4): presets for another kind of picture, and hidden ones */
+.row.presetUnavailable .rLabel, .row.presetHidden .rLabel { opacity: .55; }
+.row.presetUnavailable .rValue { font-size: 18px; opacity: .8; }
+.row.presetUnavailable.focus .rLabel, .row.presetHidden.focus .rLabel { opacity: .8; }
+.settingsCategory .settingsCard { width: 1100px; }
+.settingsCategory .settingsCard .rows { grid-template-columns: 1fr; }
+.settingsCredits { max-width: 780px; font-size: 16px; line-height: 1.45; opacity: .74; margin-top: 30px; }
+.recentsHeading { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-right: 24px; }
+.recentsClassic .recentsHeading { width: 1250px; align-self: center; }
+.recentsCloseAll { height: 38px; line-height: 38px; padding: 0 16px; font-size: 17px; }
+
+.inputPicker.panel { width: 465px; height: 480px; min-height: 360px; }
+.inputPicker .gridWrap.panelWrap { inset: 86px 22px 22px; padding: 5px 3px; }
+.inputPicker.tall .help { position: static; margin: 18px 0; }
+.inputPicker[data-picker-theme="regular"] { border-radius: 16px; background: #212121; }
+.inputPicker[data-picker-theme="regular"] .row { border-radius: 9px; }
+.inputPicker[data-picker-theme="glass"] { width: 510px; height: 460px; border-radius: 38px; }
+.inputPicker[data-picker-theme="glass"][data-picker-size="small"] { width: 430px; height: 415px; }
+.inputPicker[data-picker-theme="glass"][data-picker-size="large"] { width: 650px; height: 635px; }
+.inputPicker[data-picker-theme="glass"] .row { min-height: 64px; }
+
+/* ============================================================ Liquid Glass: one material everywhere (2.4.0)
+   Every Liquid Glass surface is the same material as Quick Settings and the dock: in the launcher, the blurred
+   wallpaper (main.js bakeGlass: --glass-img, lined up by placeGlass) under a neutral tint; over another app or
+   HDMI (the overlay app, or before the wallpaper is baked) a neutral graphite glass. No blue tint, no live blur over
+   video: the TV composites video on its own plane, which a backdrop-filter cannot read.
+   It applies with the Liquid Glass theme and with the Glass Home layout (data-theme="glass"), so the launcher's
+   glass dock and tabs, its panels, settings and input picker are one material.
+   body[data-settings-glass="on"] (Quick Settings > Glass TV settings) gives Aurora's settings screens, panels and
+   dialogs the same material in any theme. */
+body[data-theme="glass"],
+body[data-settings-glass="on"] {
+  --glass-tint: rgba(40, 40, 40, calc(.40 * var(--glass-keep, 1)));
+  --liquid-edge: rgba(255, 255, 255, .24);
+  --liquid-plain: linear-gradient(155deg, rgba(102, 102, 102, calc(.66 * var(--glass-keep, 1))), rgba(44, 44, 44, calc(.80 * var(--glass-keep, 1))) 62%, rgba(35, 35, 35, calc(.84 * var(--glass-keep, 1))));
+  --liquid-depth: inset 0 1px rgba(255, 255, 255, .30), inset 0 -1px rgba(0, 0, 0, .16), 0 18px 48px rgba(0, 0, 0, .30);
+  --liquid-leaf: rgba(255, 255, 255, .13);
+  --liquid-leaf-on: rgba(255, 255, 255, .26);
+  --liquid-scrim: rgba(20, 20, 20, calc(.56 * var(--glass-keep, 1)));
+}
+body[data-theme="glass"] #cc,
+body[data-theme="glass"] .panel,
+body[data-theme="glass"] .dialog,
+body[data-theme="glass"] .settingsCard,
+body[data-theme="glass"] .recentsCard,
+body[data-theme="glass"] .shelf,
+body[data-theme="glass"] #menu,
+body[data-theme="glass"] .note,
+body[data-settings-glass="on"] .panel,
+body[data-settings-glass="on"] .dialog,
+body[data-settings-glass="on"] .settingsCard,
+.inputPicker.liquidMaterial {
+  border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
+  background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, calc(.66 * var(--glass-keep, 1))), rgba(44, 44, 44, calc(.80 * var(--glass-keep, 1))) 62%, rgba(35, 35, 35, calc(.84 * var(--glass-keep, 1)))));
+  box-shadow: var(--liquid-depth, inset 0 1px rgba(255, 255, 255, .30), 0 18px 48px rgba(0, 0, 0, .30));
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+/* In the launcher, the same surfaces show the blurred wallpaper behind them, like the dock and Quick Settings. */
+body.bakedGlass[data-theme="glass"] #cc,
+body.bakedGlass[data-theme="glass"] #layers .panel,
+body.bakedGlass[data-theme="glass"] #layers .dialog,
+body.bakedGlass[data-theme="glass"] #layers .settingsCard,
+body.bakedGlass[data-theme="glass"] #layers .recentsCard,
+body.bakedGlass[data-theme="glass"] #layers .shelf,
+body.bakedGlass[data-theme="glass"] #menu,
+body.bakedGlass[data-settings-glass="on"] #layers .panel,
+body.bakedGlass[data-settings-glass="on"] #layers .dialog,
+body.bakedGlass[data-settings-glass="on"] #layers .settingsCard,
+body.bakedGlass #layers .inputPicker.liquidMaterial {
+  background-color: transparent;
+  background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+}
+html.overlay body[data-theme="glass"]:not(.bakedGlass) #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
+/* Over a full screen the wallpaper is not behind the drawer: the plain glass material instead. */
+body.ccOver[data-theme="glass"] #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
+/* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
+body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
+body[data-settings-glass="on"] #layers > .settings.full {
+  background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--liquid-scrim), var(--liquid-scrim)), var(--glass-img, none) center / 1920px 1080px no-repeat, #1e1e1e;
+}
+html.overlay body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
+html.overlay body[data-settings-glass="on"] #layers > .settings.full {
+  background: linear-gradient(var(--glass-color), var(--glass-color)), rgba(24, 24, 24, calc(.86 * var(--glass-keep, 1)));
+}
+body[data-theme="glass"] .backdrop,
+body[data-settings-glass="on"] .backdrop { background: rgba(12, 12, 12, .42); }
+/* Rows, buttons and tiles inside: clear leaves; the focused one turns white, as in Quick Settings. */
+body[data-theme="glass"] .row,
+body[data-theme="glass"] .btn,
+body[data-theme="glass"] .key,
+body[data-theme="glass"] .pillBtn,
+body[data-theme="glass"] .choice,
+body[data-theme="glass"] .ccGrid .tile,
+body[data-theme="glass"] .cbtn,
+body[data-theme="glass"] .slider,
+body[data-settings-glass="on"] #layers .row,
+body[data-settings-glass="on"] #layers .btn,
+body[data-settings-glass="on"] #layers .key,
+body[data-settings-glass="on"] #layers .pillBtn,
+body[data-settings-glass="on"] #layers .choice,
+.inputPicker.liquidMaterial .row {
+  background: var(--liquid-leaf, rgba(255, 255, 255, .13));
+  box-shadow: inset 0 1px rgba(255, 255, 255, .16);
+}
+/* The HDMI shortcuts on Home keep their dark tint over the wallpaper (the owner's choice), with the glass edge. */
+body[data-theme="glass"] .hdmi { border-color: var(--liquid-edge); box-shadow: inset 0 1px rgba(255, 255, 255, .14); }
+body[data-theme="glass"] .ccGrid .tile.on,
+body[data-theme="glass"] .pillBtn.on,
+body[data-theme="glass"] .btn.primary,
+body[data-settings-glass="on"] #layers .pillBtn.on,
+body[data-settings-glass="on"] #layers .btn.primary { background: var(--liquid-leaf-on); }
+body[data-theme="glass"] .row.focus,
+body[data-theme="glass"] .btn.focus,
+body[data-theme="glass"] .key.focus,
+body[data-theme="glass"] .pillBtn.focus,
+body[data-theme="glass"] .choice.focus,
+body[data-theme="glass"] .ccGrid .tile.focus,
+body[data-theme="glass"] .cbtn.focus,
+body[data-theme="glass"] .slider.focus,
+body[data-theme="glass"] .hdmi.focus,
+body[data-settings-glass="on"] #layers .row.focus,
+body[data-settings-glass="on"] #layers .btn.focus,
+body[data-settings-glass="on"] #layers .key.focus,
+body[data-settings-glass="on"] #layers .pillBtn.focus,
+body[data-settings-glass="on"] #layers .choice.focus,
+.inputPicker.liquidMaterial .row.focus {
+  color: #131313; background: rgba(255, 255, 255, .94); box-shadow: 0 8px 22px rgba(0, 0, 0, .26);
+}
+body[data-theme="glass"] .settingsIcon,
+body[data-settings-glass="on"] .settingsIcon { color: rgba(255, 255, 255, .86); }
+body[data-theme="glass"] .settings .row.focus .settingsIcon,
+body[data-settings-glass="on"] .settings .row.focus .settingsIcon { color: #131313; }
+body[data-theme="glass"] .poster .pPic,
+body[data-theme="glass"] .wall .thumb { border-radius: 24px; border: 1px solid var(--liquid-edge); }
+body[data-theme="glass"] .pSettings { border-radius: 28px; }
+@media (prefers-reduced-motion: reduce) {
+  body[data-theme="glass"] #layers > *,
+  body[data-theme="glass"] .view.enter { transition: none; animation: none; }
+}
+
+/* ============================================================ Liquid Glass tint (2.4.1, Launcher settings > Appearance)
+   An optional colour laid over every glass surface: the dock, tabs, Quick Settings, panels, dialogs, settings, the input
+   picker, notes and menus. None (the default) keeps the neutral glass. The same
+   colours tint Glass TV settings (tv/tv-settings-glass.js TINTS). */
+body { --glass-color: rgba(0, 0, 0, 0); --tint-a: .22; }
+body[data-glass-strength="light"] { --tint-a: .12; }
+body[data-glass-strength="strong"] { --tint-a: .34; }
+body[data-glass-tint="blue"] { --glass-color: rgba(64, 128, 255, var(--tint-a)); }
+body[data-glass-tint="purple"] { --glass-color: rgba(150, 95, 255, var(--tint-a)); }
+body[data-glass-tint="pink"] { --glass-color: rgba(255, 95, 170, var(--tint-a)); }
+body[data-glass-tint="red"] { --glass-color: rgba(255, 72, 72, var(--tint-a)); }
+body[data-glass-tint="orange"] { --glass-color: rgba(255, 150, 50, var(--tint-a)); }
+body[data-glass-tint="gold"] { --glass-color: rgba(255, 205, 60, var(--tint-a)); }
+body[data-glass-tint="green"] { --glass-color: rgba(70, 210, 120, var(--tint-a)); }
+body[data-glass-tint="teal"] { --glass-color: rgba(40, 200, 210, var(--tint-a)); }
+/* Over a full screen the wallpaper is not what lies behind, so a panel there (the
+   input picker opened with the Input button, a menu) is the plain glass material instead of the wallpaper glass. */
+body.bakedGlass[data-theme="glass"] #layers > .full:not(.settings) ~ .panel:not(.streamSurface),
+body.bakedGlass #layers > .full:not(.settings) ~ .inputPicker.liquidMaterial,
+body.bakedGlass[data-theme="glass"] #layers > .full:not(.settings) ~ .backdrop > .dialog {
+  background: linear-gradient(var(--glass-color), var(--glass-color)),
+    var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, calc(.66 * var(--glass-keep, 1))), rgba(44, 44, 44, calc(.80 * var(--glass-keep, 1))) 62%, rgba(35, 35, 35, calc(.84 * var(--glass-keep, 1)))));
+  background-size: auto;
+}
+
+/* Classic and None (2.4.1). Classic is the glass as it was before the tints: the dock, tabs and clock with their own lighter
+   tint over the wallpaper. None and the colours give the dock, tabs, clock and Liquid Glass HDMI shortcuts the same tint
+   as Quick Settings, so every bar reads as one material. */
+body.bakedGlass[data-theme="glass"]:not([data-glass-tint="classic"]) .glass,
+body.bakedGlass[data-theme="glass"]:not([data-glass-tint="classic"]) .hdmi { --glass-tint: rgba(53, 53, 53, calc(.50 * var(--glass-keep, 1))); }
+body.bakedGlass[data-theme="glass"][data-glass-tint="classic"] .hdmi { --glass-tint: rgba(40, 40, 40, calc(.40 * var(--glass-keep, 1))); }
+
+/* HDMI shortcuts on Home in Liquid Glass (Launcher settings > Home & header > HDMI shortcuts): the dock's material
+   instead of the dark tint; placeGlass() lines each one up with the wallpaper behind it. */
+body[data-hdmi-style="glass"] .hdmi {
+  background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(160deg, rgba(166, 166, 166, calc(.20 * var(--glass-keep, 1))), rgba(37, 37, 37, calc(.46 * var(--glass-keep, 1))));
+  border-color: rgba(255, 255, 255, .22); box-shadow: inset 0 1px rgba(255, 255, 255, .18);
+}
+body.bakedGlass[data-hdmi-style="glass"] .hdmi {
+  background-color: transparent;
+  background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+}
+body[data-hdmi-style="glass"] .hdmi.focus,
+body.bakedGlass[data-hdmi-style="glass"] .hdmi.focus { background: rgba(255, 255, 255, .94); color: #131313; }
+
+/* ============================================================ glass transparency (2.6.5, Appearance → Glass transparency)
+   --glass-keep is how much of each glass surface's tint stays (themes.css tints and Liquid Glass material use it):
+   Off keeps the look from before 2.6.5; 10% (the default) to 100% take tint away, so more of the frosted wallpaper behind
+   the dock, tabs, Quick Settings, panels and settings shows through. In the overlay app (over HDMI or another app) nothing
+   frosted lies behind the glass, so at least 60% of the tint stays there and text keeps its contrast. */
+html { --glass-keep: .9; }
+html[data-glass-clear="0"] { --glass-keep: 1; }
+html[data-glass-clear="30"] { --glass-keep: .7; }
+html[data-glass-clear="50"] { --glass-keep: .5; }
+html[data-glass-clear="100"] { --glass-keep: 0; }
+html.overlay[data-glass-clear="50"], html.overlay[data-glass-clear="100"] { --glass-keep: .6; }
+
+/* ============================================================ screen glass (2.6.5, Appearance → Screen glass)
+   Over other apps and HDMI (the overlay app) Quick Settings, the input picker and the panels opened from them show a blurred
+   picture of the screen behind them (main.js inputGlass, aurorad captureGlass). The value is how much of that picture shows
+   through the glass tint; 30 % is the picker's look before 2.6.5 (the tint at 0.9). Off takes no picture (main.js). */
+html.overlay body.bakedGlass { --glass-keep: .9; }
+html.overlay[data-screen-glass="10"] body.bakedGlass { --glass-keep: 1.4; }
+html.overlay[data-screen-glass="50"] body.bakedGlass { --glass-keep: .55; }
+html.overlay[data-screen-glass="100"] body.bakedGlass { --glass-keep: 0; }

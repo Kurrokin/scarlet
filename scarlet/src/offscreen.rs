@@ -1,0 +1,72 @@
+//! Optional hardware smoke check. EGL pbuffer only. No window, SDL, swap or screen capture.
+use std::{ffi::c_void, ptr};
+type E = *mut c_void;
+extern "C" {
+    fn eglGetDisplay(native: E) -> E;
+    fn eglInitialize(d: E, major: *mut i32, minor: *mut i32) -> u32;
+    fn eglChooseConfig(d: E, attrs: *const i32, cfg: *mut E, size: i32, count: *mut i32) -> u32;
+    fn eglCreatePbufferSurface(d: E, cfg: E, attrs: *const i32) -> E;
+    fn eglCreateContext(d: E, cfg: E, share: E, attrs: *const i32) -> E;
+    fn eglMakeCurrent(d: E, draw: E, read: E, ctx: E) -> u32;
+    fn eglGetError() -> u32;
+    fn eglDestroyContext(d: E, c: E) -> u32;
+    fn eglDestroySurface(d: E, s: E) -> u32;
+    fn eglTerminate(d: E) -> u32;
+    fn glGetError() -> u32;
+    fn glReadPixels(x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, p: *mut u8);
+}
+pub unsafe fn check(svc: crate::service::Service, data: crate::model::Data) {
+    let null = ptr::null_mut();
+    let display = eglGetDisplay(null);
+    if display.is_null() || eglInitialize(display, ptr::null_mut(), ptr::null_mut()) == 0 {
+        println!("Offscreen EGL unavailable ({:#x})", eglGetError());
+        return;
+    }
+    let mut cfg = null;
+    let mut count = 0;
+    // EGL_SURFACE_TYPE=PBUFFER_BIT, RENDERABLE_TYPE=OPENGL_ES2_BIT
+    let choose = [
+        0x3033, 1, 0x3040, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3038,
+    ];
+    if eglChooseConfig(display, choose.as_ptr(), &mut cfg, 1, &mut count) == 0 || count < 1 {
+        println!("No offscreen config ({:#x})", eglGetError());
+        eglTerminate(display);
+        return;
+    }
+    let p = eglCreatePbufferSurface(display, cfg, [0x3057, 192, 0x3056, 108, 0x3038].as_ptr());
+    let c = eglCreateContext(display, cfg, null, [0x3098, 2, 0x3038].as_ptr());
+    if !p.is_null() && !c.is_null() && eglMakeCurrent(display, p, p, c) != 0 {
+        let mut g = crate::gl::Gpu::new([192, 108]).expect("GLES2 startup");
+        g.begin();
+        g.glass([60., 60., 1800., 960.], 36.);
+        g.text(
+            "Scarlet",
+            [60., 160., 1600., 120.],
+            44,
+            crate::gl::WHITE,
+            true,
+        );
+        g.rect([900., 450., 120., 180.], 8., [1., 0., 0., 1.]);
+        g.flush();
+        let mut pixel = [0u8; 4];
+        glReadPixels(96, 54, 1, 1, 0x1908, 0x1401, pixel.as_mut_ptr());
+        assert_eq!(glGetError(), 0, "GL command failed");
+        assert!(
+            pixel[0] > 230 && pixel[1] < 20 && pixel[2] < 20,
+            "unexpected colour {pixel:?}"
+        );
+        println!("GLES2 shaders, glass, atlas and offscreen draw OK");
+        crate::shell::check_frames(&mut g, svc, data);
+        assert_eq!(glGetError(), 0, "Rendering a view failed");
+        eglMakeCurrent(display, null, null, null);
+    } else {
+        println!("Offscreen EGL context unavailable ({:#x})", eglGetError())
+    }
+    if !c.is_null() {
+        eglDestroyContext(display, c);
+    }
+    if !p.is_null() {
+        eglDestroySurface(display, p);
+    }
+    eglTerminate(display);
+}

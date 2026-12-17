@@ -1,0 +1,179 @@
+// Adapted from Kurrokin/ReWatched 1.0.2 for Aurora's built-in tv menu.
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const vm=require('node:vm');
+
+// Load the packaged application without starting webOS or requesting a stream.
+function harness(){
+  const source=readFileSync(join(__dirname,'../app/catalog/tv.js'),'utf8');
+  const listeners={},commands=[],values={},bar={
+    getBoundingClientRect:()=>({left:100,width:1000}),
+    classList:{add(){},remove(){}},style:{setProperty(){}},
+    setAttribute(k,v){values[k]=v},querySelector(){return {textContent:''}}
+  };
+  const video={set currentTime(value){commands.push(['seek',value])}};
+  const node={style:{},querySelector:s=>s==='video'?video:s==='.track'?bar:null,addEventListener(){}};
+  const context=vm.createContext({
+    document:{querySelector:s=>s==='.track'?bar:node,addEventListener:(k,f)=>listeners[k]=f},
+    history:{state:{tvControls:true}},window:{addEventListener(){}},addEventListener(){},
+    localStorage:{getItem(){return null},setItem(){}},setInterval(){},setTimeout(){},clearTimeout(){},console
+  });
+  const run=expr=>vm.runInContext(expr,context);
+  run(readFileSync(join(__dirname,"../app/catalog/motion.js"),"utf8"));
+  run(source.slice(0,source.lastIndexOf('frameElement.catalog.ready(')));
+  run("watch={time:50,durationSec:1000,row:'timeline',source:{name:'Source 1',language:'English',quality:'Auto'}};showControls=()=>{}");
+  return {run,commands,values,bar,context,listeners};
+}
+test('pointer uses the full timeline hit area and clamps both ends',()=>{
+  const {run,bar,context,commands,values}=harness();
+  for(const [x,expected] of [[0,0],[470,370],[600,500],[1200,999.9]]){
+    context.event={target:{closest:()=>bar},clientX:x};
+    run('jump(pointerTime(event))');
+    assert.deepEqual(commands.at(-1),['seek',expected]);
+    assert.equal(values['aria-valuenow'],Math.floor(expected));
+  }
+});
+test('seek actions stay on the timeline and reject invalid times',()=>{
+  const {run,commands}=harness();
+  run("action('forward');action('rewind');jump(NaN);jump(Infinity)");
+  assert.deepEqual(commands.map(x=>x[1]),[60,50]);
+  assert.equal(run('watch.row'),'timeline');
+});
+test('all seven layout choices, three themes and independent playback preferences',()=>{
+  const {run}=harness();
+  assert.equal(run('choices.layout.length'),7);
+  assert.equal(run('choices.theme.length'),3);
+  assert.equal(run('cfg.autoplay=false;cfg.auto'),true);
+  assert.equal(run("header().includes('class=\"brand\"')"),false);
+});
+test('next episode skips unavailable items and starts continuously',()=>{
+  const {run}=harness();
+  run('watch.n=2;state.data={episodes:[{n:3,play:false},{n:4,play:true}]};startEpisode=(n,continuous)=>{watch.n=n;watch.continuous=continuous};advance()');
+  assert.equal(run('watch.n'),4);assert.equal(run('watch.continuous'),true);
+});
+
+test('one TV toolbar has one timeline and one settings control',()=>{
+  const {run}=harness();
+  const toolbar=run("watch.a={title:{english:'Series'}};watch.n=1;controls()");
+  assert.equal(toolbar.match(/data-action="timeline"/g).length,1);
+  assert.equal(toolbar.match(/data-action="playerSettings"/g).length,1);
+  // 2.6.4: no −10 s / +10 s / +30 s buttons (the remote's left and right on the timeline and its rewind / forward keys stay).
+  assert.doesNotMatch(toolbar,/data-action="(rewind|forward|skipAhead)"|−10s|\+10s|\+30s/);
+  assert.doesNotMatch(toolbar,/quality|captions|\+85s|playerBrowser|provider|returnTV|screenshot|picture.in.picture|fullscreen/i);
+});
+test('browser action stays out of playback settings with fallback enabled',()=>{
+  const {run}=harness();
+  for(const alternate of [true,false]){
+    const html=run("cfg.showFallback=true;watch.lang='dub';watch.source={name:'HD-2',language:'English',quality:'Auto'};watch.alternate="+alternate+";playerSettingsContent()");
+    const actions=Array.from(html.matchAll(/data-action="([^"]+)"/g),m=>m[1]);
+    assert.equal(actions.includes('playerBrowser'),false);
+    assert.ok(actions.includes('server')&&actions.includes('quality')&&actions.includes('subtitle'));
+    assert.ok(actions.includes('applyQuality')&&actions.includes('playerLang'));
+    assert.match(html,/Video server<.*HD-2/);
+    assert.doesNotMatch(html,/screenshot|picture.in.picture|fullscreen/i);
+  }
+});
+
+test('the remote\'s forward key jumps 30 seconds and the timeline arrows 10',()=>{
+  const {run,commands}=harness();
+  run("action('skipAhead');action('forward');action('rewind')");
+  assert.deepEqual(commands.map(x=>x[1]),[80,90,80]);
+});
+test('bar visibility does not remove options from player settings',()=>{
+  const {run}=harness();
+  run("watch.a={title:{english:'Test'}};watch.lang='sub';watch.source={name:'HD-1',language:'Original',quality:'Auto'};watch.alternate=true");
+  assert.equal(run('cfg.bar'),'Server & soundtrack');
+  for(const [i,server,audio] of [[0,true,true],[1,true,false],[2,false,true],[3,false,false]]){
+    const html=run('cfg.bar=choices.bar['+i+'];controls()');
+    assert.equal(html.includes('data-action="server"'),server);
+    assert.equal(html.includes('data-action="playerLang"'),audio);
+    assert.match(run('playerSettingsContent()'),/playerLang.*Original.*server.*HD-1/);
+  }
+});
+test('episode layouts preserve numbers, titles and runtimes',()=>{
+  const {run}=harness();
+  // 2.6.3: the watched.cx title page is the default; the earlier three stay as choices.
+  assert.equal(run('cfg.episodeLayout'),'Watched');
+  assert.equal(run('choices.episodeLayout.join()'),'Watched,Classic,List,Grid');
+  assert.match(run("episodeButton({n:1164,t:'A & B',runtime:44,play:true})"),/<b>1164<\/b><span>A &amp; B<\/span><small>44 min<\/small>/);
+});
+test('Anime is opt-in, including in the service strip and local index',()=>{
+  const {run}=harness();
+  run("homeData={providers:[{key:'crunchyroll',name:'Crunchyroll'}]};remember([{key:'tv-12',anime:true,title:{english:'Test'}}])");
+  assert.doesNotMatch(run('header()+services()'),/page:Anime|crunchyroll/);
+  assert.equal(run('localResults().total'),0);
+  assert.match(run('cfg.showAnime=true;header()+services()'),/page:Anime.*crunchyroll/);
+  assert.equal(run('localResults().total'),1);
+});
+test('movie, TV and specials routes preserve season and episode',()=>{
+  const {run}=harness();
+  assert.equal(run("epPath({format:'Movie',key:'movie-771'},1)"),'/movie/771');
+  assert.equal(run("epPath({format:'Series',key:'tv-13',season:0},8)"),'/tv/13?s=0&e=8');
+});
+test('website shortcuts are opt-in and independent from the local Library',()=>{
+  const {run}=harness();
+  const header=run('header()');
+  assert.match(header,/page:Library/);
+  assert.doesNotMatch(header,/data-action="web"/);
+  const more=run("watch=null;state.page='More';content()");
+  const settings=run("let markup;sheet=(_,body)=>{markup=body};settings(null,'Connection');markup");
+  assert.match(settings,/data-action="showFallback"/);
+  assert.doesNotMatch(more+settings,/data-action="(?:web|open:)/);
+  assert.match(run('cfg.showFallback=true;header()'),/data-action="web"/);
+  assert.match(run("settings(null,'Connection');markup"),/data-action="web"/);
+  assert.doesNotMatch(header+more+settings,/account|sign[ -]?in|signedHome|profile/i);
+});
+test('Live TV can be hidden independently of Anime and website shortcuts',()=>{
+  const {run}=harness();
+  run("watch=null;state.page='More'");
+  assert.match(run('header()'),/page:Live TV/);
+  assert.match(run('content()'),/page:Live TV/);
+  assert.doesNotMatch(run('cfg.showLive=false;cfg.showAnime=cfg.showFallback=true;header()+content()'),/page:Live TV/);
+  assert.match(run('header()'),/page:Anime/);
+  assert.doesNotMatch(run("cfg.player='TV browser';hosted.toString()"),/browser\(/i);
+});
+
+test('title menu is ordered and changes with membership and recent history',()=>{
+  const {run}=harness();
+  run("const item={key:'item',title:{english:'Test'}}");
+  const actions=()=>Array.from(run("titleActions(item)").matchAll(/data-action="titleMenu:(\w+)"/g),m=>m[1]);
+  assert.deepEqual(actions(),['open','list']);
+  assert.match(run("titleActions(item)"),/Go to title.*Add to My list/);
+  run("saved=[item];historyList=[{...item,time:123}]");
+  assert.deepEqual(actions(),['open','list','recent']);
+  assert.match(run("titleActions(item)"),/Remove from My list.*Remove from Continue watching\/Recently watched/);
+  run('historyList[0].hideContinue=true');
+  assert.deepEqual(actions(),['open','list','recent']);
+});
+test('one history action clears both lists for one title',()=>{
+  const {run}=harness();
+  run("notify=()=>{};save=()=>{};state.page='Discover';const a={key:'a',time:42},b={key:'b'};saved=[a];historyList=[a,b];menuTitle=a;chooseTitleAction('recent')");
+  assert.equal(run("historyList.map(x=>x.key).join()"),'b');
+  assert.equal(run("continueItems().map(x=>x.key).join()"),'b');
+  assert.equal(run('saved[0].key'),'a');
+});
+test('color buttons act once per press, only in active playback',()=>{
+  const {run}=harness();
+  run("const prior=player.querySelector, calls=[];let hidden=false;player.querySelector=s=>s==='.controls'?{classList:{contains:()=>hidden}}:prior(s);hideControls=()=>{hidden=true;calls.push('hide')};showControls=()=>{hidden=false;calls.push('show')};swapSoundtrack=()=>calls.push('audio');toggleCaptions=()=>calls.push('captions')");
+  run("for(const keyCode of [404,404,405,406]){remoteColor({keyCode,preventDefault(){}});remoteColor({keyCode,repeat:true,preventDefault(){}});releaseGreen({keyCode})}");
+  assert.equal(run("calls.join()"),'hide,show,audio,captions');
+  assert.equal(run("watch=null;remoteColor({keyCode:405})"),false);
+});
+test('yellow selects only English or Japanese and blue restores the last captions without changing chapters',()=>{
+  const {run}=harness();
+  run("notify=()=>{};const v=player.querySelector('video');v.audioTracks=[{language:'en-US',enabled:true},{language:'es'},{language:'jpn'}];v.textTracks=[{kind:'chapters',mode:'hidden'},{kind:'subtitles',language:'ja',mode:'showing'},{kind:'captions',language:'en'}]");
+  assert.equal(run("swapSoundtrack();v.audioTracks.find(t=>t.enabled).language"),'jpn');
+  assert.equal(run("swapSoundtrack();v.audioTracks.find(t=>t.enabled).language"),'en-US');
+  assert.equal(run("toggleCaptions();v.textTracks.map(t=>t.mode).join()"),'hidden,disabled,disabled');
+  assert.equal(run("toggleCaptions();v.textTracks.map(t=>t.mode).join()"),'hidden,showing,disabled');
+});
+
+test('held green toggles player settings exactly once per press',()=>{
+  const {run}=harness();
+  run("let fire,toggles=0;setTimeout=fn=>{fire=fn};clearTimeout=()=>{};player.querySelector=s=>s==='.controls'?{}:null;togglePlayerMenu=()=>toggles++");
+  run("for(let i=0;i<2;i++){const e={keyCode:404,preventDefault(){}};remoteColor(e);remoteColor({...e,repeat:true});fire();releaseGreen(e)}");
+  assert.equal(run('toggles'),2);
+});

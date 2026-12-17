@@ -1,0 +1,425 @@
+diff --git a/rust-modules/media/src/route/plan.rs b/rust-modules/media/src/route/plan.rs
+index d5a2dcb..6c13d66 100644
+--- a/rust-modules/media/src/route/plan.rs
++++ b/rust-modules/media/src/route/plan.rs
+@@ -2053,34 +2053,33 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
+             // legacy owner session.
+             let active_profile = plx_plex::plex::session::current_snapshot();
+             let mut account_subtitles = None;
+-            let account_audio = match active_profile.user.as_ref() {
+-                Some(user) => match plx_plex::plex::session::plex_tv_credential(user) {
+-                    Some(credential) => {
+-                        let stored_session = plx_plex::plex::session::peek();
+-                        if stored_session.client_id.is_empty() {
+-                            AccountAudioLanguage::NoCredential
+-                        } else {
+-                            match plx_plex::plex::account::AccountClient::audio_preferences(
+-                                &stored_session.client_id, &credential, user, active_profile.generation,
+-                            ) {
+-                                plx_plex::plex::account::AudioPreferencesOutcome::Available(prefs) => {
+-                                    account_subtitles = Some((prefs.subtitle_language.clone(), prefs.subtitle_mode, prefs.subtitle_forced));
+-                                    match prefs.language {
+-                                    Some(language) => AccountAudioLanguage::Set(language),
+-                                    None => AccountAudioLanguage::NotSet {
+-                                        auto_select_audio: prefs.auto_select_audio,
+-                                        stated_language: prefs.stated_language,
+-                                    },
+-                                } },
+-                                plx_plex::plex::account::AudioPreferencesOutcome::TimedOut =>
+-                                    AccountAudioLanguage::TimedOut,
+-                                plx_plex::plex::account::AudioPreferencesOutcome::Failed =>
+-                                    AccountAudioLanguage::Unavailable,
+-                            }
+-                        }
++            let stored_session = plx_plex::plex::session::peek();
++            let preferences = if let Some(local) = plx_plex::plex::session::stored_audio_preferences(
++                &stored_session, &active_profile.seat(),
++            ) {
++                Some(plx_plex::plex::account::AudioPreferencesOutcome::Available(local))
++            } else {
++                active_profile.user.as_ref().and_then(|user| {
++                    let credential = plx_plex::plex::session::plex_tv_credential(user)?;
++                    (!stored_session.client_id.is_empty()).then(||
++                        plx_plex::plex::account::AccountClient::audio_preferences(
++                            &stored_session.client_id, &credential, user, active_profile.generation,
++                        ))
++                })
++            };
++            let account_audio = match preferences {
++                Some(plx_plex::plex::account::AudioPreferencesOutcome::Available(prefs)) => {
++                    account_subtitles = Some((prefs.subtitle_language.clone(), prefs.subtitle_mode, prefs.subtitle_forced));
++                    match prefs.language {
++                        Some(language) => AccountAudioLanguage::Set(language),
++                        None => AccountAudioLanguage::NotSet {
++                            auto_select_audio: prefs.auto_select_audio,
++                            stated_language: prefs.stated_language,
++                        },
+                     }
+-                    None => AccountAudioLanguage::NoCredential,
+                 },
++                Some(plx_plex::plex::account::AudioPreferencesOutcome::TimedOut) => AccountAudioLanguage::TimedOut,
++                Some(plx_plex::plex::account::AudioPreferencesOutcome::Failed) => AccountAudioLanguage::Unavailable,
+                 None => AccountAudioLanguage::NoCredential,
+             };
+             // A unit test has no plex.tv to ask, so it states the account's subtitle rule itself.
+diff --git a/rust-modules/plex/src/plex/account.rs b/rust-modules/plex/src/plex/account.rs
+index 3d810a3..02b96ee 100644
+--- a/rust-modules/plex/src/plex/account.rs
++++ b/rust-modules/plex/src/plex/account.rs
+@@ -243,22 +243,7 @@ pub const AUDIO_PREFERENCES_SUCCESS_TTL: Duration = Duration::from_secs(5 * 60);
+ pub const AUDIO_PREFERENCES_FAILURE_TTL: Duration = Duration::from_secs(45);
+ const AUDIO_PREFERENCES_FAILURE_TTL_MAX: Duration = Duration::from_secs(10 * 60);
+ 
+-/// The account-language input consumed by the playback route. `None` is a successful, explicit
+-/// "do not auto-select audio" / unset answer, distinct inside the cache from a failed request.
+-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+-pub struct AudioPreferences {
+-    pub language: Option<String>,
+-    /// What plex.tv actually answered, kept only so an unset `language` can say WHY on the route
+-    /// log: auto-select off and no language set otherwise read identically.
+-    pub auto_select_audio: Option<bool>,
+-    pub stated_language: Option<String>,
+-    pub subtitle_language: Option<String>,
+-    /// Plex autoSelectSubtitle: 0 manually selected, 1 foreign audio, 2 always.
+-    pub subtitle_mode: i64,
+-    /// Plex defaultSubtitleForced: 0 prefer non-forced, 1 prefer forced,
+-    /// 2 only forced, 3 only non-forced.
+-    pub subtitle_forced: i64,
+-}
++pub use super::session::AudioPreferences;
+ 
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ struct AudioPreferencesKey { id: i64, uuid: String, generation: u32 }
+diff --git a/rust-modules/plex/src/plex/account/preferences.rs b/rust-modules/plex/src/plex/account/preferences.rs
+index 0562765..9469438 100644
+--- a/rust-modules/plex/src/plex/account/preferences.rs
++++ b/rust-modules/plex/src/plex/account/preferences.rs
+@@ -17,6 +17,8 @@ pub struct PreferenceRequest {
+     credential: String,
+     user: crate::plex::session::UserRef,
+     key: AudioPreferencesKey,
++    writer: Option<crate::plex::session::ProfileWrite>,
++    local: Option<AudioPreferences>,
+ }
+ 
+ #[derive(Clone, Debug)]
+@@ -66,10 +68,13 @@ impl PreferenceRequest {
+         let current = crate::plex::session::current_snapshot();
+         let user = current.user.clone()?;
+         let credential = crate::plex::session::plex_tv_credential(&user)?;
+-        let client_id = crate::plex::session::peek().client_id.clone();
++        let stored = crate::plex::session::peek();
++        let local = crate::plex::session::stored_audio_preferences(&stored, &current.seat());
++        let writer = crate::plex::session::ProfileWrite::capture().filter(|w| w.seat() == current.seat());
++        let client_id = stored.client_id.clone();
+         if client_id.is_empty() { return None; }
+         Some(Self { stamp: current.stamp.clone(), key: AudioPreferencesKey::new(&user, current.generation),
+-            client_id, credential, user })
++            client_id, credential, user, writer, local })
+     }
+ 
+     /// Marker reads may prove the implicit owner through the captured account's Home roster.
+@@ -106,7 +111,41 @@ impl PreferenceRequest {
+         plx_base::testlock::assert_held("account preference receipt fixture");
+         let key = AudioPreferencesKey::new(&user, generation);
+         (Self { stamp: String::new(), client_id: "preference-fixture-client".into(), credential: "synthetic-token".into(),
+-            user, key: key.clone() }, PreferenceSnapshot { preferences, key, revision: 0 })
++            user, key: key.clone(), writer: None, local: None }, PreferenceSnapshot { preferences, key, revision: 0 })
++    }
++
++    /// Read and freeze this PC player's profile defaults. The optional account read is GET-only;
++    /// later choices and offline launches use the isolated persisted bundle.
++    pub fn load_pc(&self) -> Result<PreferenceSnapshot, PreferenceError> {
++        let _io = PREFERENCE_IO.lock().unwrap_or_else(|e| e.into_inner());
++        if !self.is_current() { return Err(PreferenceError::Stale); }
++        let writer = self.writer.as_ref().ok_or(PreferenceError::Unavailable)?;
++        let preferences = self.local.clone().unwrap_or_else(|| {
++            match AccountClient::audio_preferences(&self.client_id, &self.credential, &self.user, self.key.generation) {
++                AudioPreferencesOutcome::Available(value) => value,
++                AudioPreferencesOutcome::Failed | AudioPreferencesOutcome::TimedOut => AudioPreferences::default(),
++            }
++        });
++        let flight = super::AUDIO_PREFERENCES_CACHE.begin_settings(self.key.clone(), None)?;
++        let result = if self.is_current() && crate::plex::session::persist_profile_audio(writer, preferences.clone()) {
++            Ok(preferences)
++        } else { Err(PreferenceError::Stale) };
++        finish(&super::AUDIO_PREFERENCES_CACHE, flight, result, || self.is_current())
++    }
++
++    /// Save to this install's typed profile record, never PUT to a Plex account endpoint.
++    pub fn save_pc(&self, snapshot: &PreferenceSnapshot, update: PreferenceUpdate)
++        -> Result<PreferenceSnapshot, PreferenceError>
++    {
++        let _io = PREFERENCE_IO.lock().unwrap_or_else(|e| e.into_inner());
++        if snapshot.key != self.key || !self.is_current() { return Err(PreferenceError::Stale); }
++        let writer = self.writer.as_ref().ok_or(PreferenceError::Unavailable)?;
++        let (_, preferences) = update.apply(&snapshot.preferences)?;
++        let flight = super::AUDIO_PREFERENCES_CACHE.begin_settings(self.key.clone(), Some(snapshot.revision))?;
++        let result = if crate::plex::session::persist_profile_audio(writer, preferences.clone()) {
++            Ok(preferences)
++        } else { Err(PreferenceError::Stale) };
++        finish(&super::AUDIO_PREFERENCES_CACHE, flight, result, || self.is_current())
+     }
+ 
+     pub fn load(&self) -> Result<PreferenceSnapshot, PreferenceError> {
+@@ -292,7 +331,7 @@ mod tests {
+             token: "pms-only-token".into(), plex_tv_token: Some("account-only-token".into()),
+             ..Default::default() };
+         PreferenceRequest { stamp: String::new(), client_id: "fixture-client".into(), credential: "account-only-token".into(),
+-            key: AudioPreferencesKey::new(&user, 4), user }
++            key: AudioPreferencesKey::new(&user, 4), user, writer: None, local: None }
+     }
+     fn response(body: &str) -> plx_net::net::Resp {
+         plx_net::net::Resp { status: 200, body: body.as_bytes().to_vec(), peer_pin: None, etag: None }
+@@ -439,6 +478,31 @@ mod tests {
+         assert_eq!(first.join().unwrap().unwrap().preferences.subtitle_mode, 2);
+         assert_eq!(second.join().unwrap().unwrap_err(), PreferenceError::Stale);
+     }
++    #[test]
++    fn pc_save_is_local_persistent_and_fences_stale_receipts() {
++        let _g = plx_base::testlock::serial();
++        let session = crate::plex::session::TempSession::new("pc-local-receipt");
++        session.seated("pc-profile", "account-token");
++        let profile = crate::plex::session::current_snapshot();
++        let user = profile.user.clone().unwrap();
++        let request = PreferenceRequest {
++            stamp: profile.stamp.clone(), client_id: "cid-test".into(), credential: String::new(),
++            key: AudioPreferencesKey::new(&user, profile.generation), user,
++            writer: crate::plex::session::ProfileWrite::capture(), local: Some(AudioPreferences::default()),
++        };
++        let initial = request.load_pc().unwrap();
++        let saved = request.save_pc(&initial, PreferenceUpdate {
++            audio_language: Some("en".into()), subtitle_language: Some("ja".into()),
++            subtitle_mode: Some(2), subtitle_forced: Some(1), ..Default::default()
++        }).unwrap();
++        assert_eq!(saved.preferences.language.as_deref(), Some("en"));
++        let stored = crate::plex::session::load();
++        assert_eq!(crate::plex::session::stored_audio_preferences(&stored, &profile.seat()), Some(saved.preferences.clone()));
++        assert_eq!(request.save_pc(&initial, PreferenceUpdate::default()).unwrap_err(), PreferenceError::Stale);
++        session.seated("another-profile", "account-token");
++        assert_eq!(request.save_pc(&saved, PreferenceUpdate::default()).unwrap_err(), PreferenceError::Stale);
++    }
++
+ }
+ 
+ /// Viewer capabilities from Plex Web's authenticated `/api/v2/features` collection. A server's
+diff --git a/rust-modules/plex/src/plex/session.rs b/rust-modules/plex/src/plex/session.rs
+index a2f3fb4..ca2f041 100644
+--- a/rust-modules/plex/src/plex/session.rs
++++ b/rust-modules/plex/src/plex/session.rs
+@@ -60,7 +60,7 @@ use super::probe::Location;
+ mod playback_options;
+ pub use playback_options::{DetailAutoplay, DolbyVisionMode, InstantDpadSeeking, MarkerSkipMode, UriEngine};
+ 
+-pub use prefs::{IntroSkipPref, CreditsSkipPref, DetailAutoplayPref, DolbyVisionModePref, InstantDpadSeekingPref, UriEnginePref, HoldHintTaughtPref, effective, effective_hud, own_prefs, persist_profile_hud, persist_profile_pref, put_own, stored_effective, stored_effective_hud, tenure, HudSelectionPref, AudioEnhancementsPref,
++pub use prefs::{IntroSkipPref, CreditsSkipPref, DetailAutoplayPref, DolbyVisionModePref, InstantDpadSeekingPref, UriEnginePref, HoldHintTaughtPref, AudioPreferences, persist_profile_audio, stored_audio_preferences, effective, effective_hud, own_prefs, persist_profile_hud, persist_profile_pref, put_own, stored_effective, stored_effective_hud, tenure, HudSelectionPref, AudioEnhancementsPref,
+     DeckPressPref, DirectPlayModePref, HdrOverlayBrightnessPref, NextEpisodeModePref, Preferences, ProfilePrefs, ProfilePrefsPref,
+     ProfilePrefsRecord, ProfileSetting, ProfileWrite, QualityPref, Row, Setting, SkipIntervalPref,
+     SubtitlePositionPref, SubtitleSizePref, SubtitleTonePref, TrailerAutoplayPref, HudEndTimePref, UiResolutionPref, UnderPostersPref};
+diff --git a/rust-modules/plex/src/plex/session/prefs.rs b/rust-modules/plex/src/plex/session/prefs.rs
+index 9b618e8..68b0076 100644
+--- a/rust-modules/plex/src/plex/session/prefs.rs
++++ b/rust-modules/plex/src/plex/session/prefs.rs
+@@ -56,7 +56,7 @@ mod track_memory_document_tests;
+ #[cfg(test)]
+ mod track_memory_tests;
+ pub use profile_prefs::{
+-    effective, effective_hud, own_prefs, persist_profile_hud, persist_profile_pref, put_own_hud, stored_effective_hud, put_own, stored_effective, ProfilePrefs, ProfilePrefsPref,
++    AudioPreferences, persist_profile_audio, stored_audio_preferences, effective, effective_hud, own_prefs, persist_profile_hud, persist_profile_pref, put_own_hud, stored_effective_hud, put_own, stored_effective, ProfilePrefs, ProfilePrefsPref,
+     ProfilePrefsRecord, ProfileSetting, ProfileWrite,
+ };
+ pub use recent_channels::{RecentChannelEntry, RecentChannelsPref, MAX_RECENT};
+diff --git a/rust-modules/plex/src/plex/session/prefs/profile_prefs.rs b/rust-modules/plex/src/plex/session/prefs/profile_prefs.rs
+index 7c201ce..07f181e 100644
+--- a/rust-modules/plex/src/plex/session/prefs/profile_prefs.rs
++++ b/rust-modules/plex/src/plex/session/prefs/profile_prefs.rs
+@@ -49,6 +49,25 @@ use crate::plex::session::{
+ use crate::plex::AudioEnhancements;
+ use serde::{Deserialize, Serialize};
+ 
++/// The account-language input consumed by the playback route. `None` is a successful, explicit
++/// "do not auto-select audio" / unset answer, distinct inside the cache from a failed request.
++#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(default)]
++pub struct AudioPreferences {
++    pub language: Option<String>,
++    /// What plex.tv actually answered, kept only so an unset `language` can say WHY on the route
++    /// log: auto-select off and no language set otherwise read identically.
++    pub auto_select_audio: Option<bool>,
++    pub stated_language: Option<String>,
++    pub subtitle_language: Option<String>,
++    /// Plex autoSelectSubtitle: 0 manually selected, 1 foreign audio, 2 always.
++    pub subtitle_mode: i64,
++    /// Plex defaultSubtitleForced: 0 prefer non-forced, 1 prefer forced,
++    /// 2 only forced, 3 only non-forced.
++    pub subtitle_forced: i64,
++}
++
++
+ /// One profile's own setting values; `None` is "this profile has no value of its own".
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+ #[serde(default)]
+@@ -99,6 +118,9 @@ pub struct ProfilePrefs {
+     /// The chosen player HUD's package id ([`HudSelectionPref`]); `None` reads the legacy install-wide key.
+     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "super::de_soft_opt")]
+     pub hud_selection: Option<String>,
++    /// PC player only. This install never writes Plex's account-wide language preferences.
++    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "super::de_soft_opt")]
++    pub pc_audio_preferences: Option<AudioPreferences>,
+ }
+ 
+ impl ProfilePrefs {
+@@ -220,6 +242,24 @@ pub fn stored_effective_hud(session: &Session, seat: &Seat) -> String {
+     effective_hud(&session.prefs, own_for(session, seat))
+ }
+ 
++/// The captured profile's local language choices; an absent bundle may use Plex's defaults.
++pub fn stored_audio_preferences(session: &Session, seat: &Seat) -> Option<AudioPreferences> {
++    own_for(session, seat).and_then(|p| p.pc_audio_preferences.clone())
++}
++
++pub(super) fn put_own_audio(records: &mut Vec<ProfilePrefsRecord>, user: &str, stamp: &str, value: AudioPreferences) -> bool {
++    if stamp.is_empty() || own_prefs(records, user, stamp).and_then(|p| p.pc_audio_preferences.as_ref()) == Some(&value) {
++        return false;
++    }
++    records.prune_foreign(stamp);
++    let at = records.position_of(user, stamp).unwrap_or_else(|| {
++        records.push(ProfilePrefsRecord { user: user.to_string(), account: stamp.to_string(), ..Default::default() });
++        records.len() - 1
++    });
++    records[at].prefs.pc_audio_preferences = Some(value);
++    true
++}
++
+ /// [`put_own`] for [`HudSelectionPref`]: the same refusals (an empty stamp, a pick the profile already holds) and
+ /// the same pruning.
+ pub fn put_own_hud(records: &mut Vec<ProfilePrefsRecord>, user: &str, stamp: &str, id: &str) -> bool {
+@@ -282,7 +322,7 @@ pub(crate) fn fill_absent(dest: &mut ProfilePrefs, src: &ProfilePrefs) {
+         playback_quality, direct_play_mode, subtitle_tone, subtitle_size, subtitle_position,
+         hdr_overlay_brightness, next_episode_mode, skip_interval, instant_dpad_seeking, uri_engine,
+         dolby_vision_mode, intro_skip, credits_skip, deck_press, under_posters, audio_enhancements,
+-        trailer_autoplay, detail_autoplay, hud_end_time, hud_selection,
++        trailer_autoplay, detail_autoplay, hud_end_time, hud_selection, pc_audio_preferences,
+     } = src;
+     macro_rules! keep {
+         ($($field:ident),* $(,)?) => {$(
+@@ -293,7 +333,7 @@ pub(crate) fn fill_absent(dest: &mut ProfilePrefs, src: &ProfilePrefs) {
+         playback_quality, direct_play_mode, subtitle_tone, subtitle_size, subtitle_position,
+         hdr_overlay_brightness, next_episode_mode, skip_interval, instant_dpad_seeking, uri_engine,
+         dolby_vision_mode, intro_skip, credits_skip, deck_press, under_posters, audio_enhancements,
+-        trailer_autoplay, detail_autoplay, hud_end_time, hud_selection,
++        trailer_autoplay, detail_autoplay, hud_end_time, hud_selection, pc_audio_preferences,
+     );
+ }
+ 
+@@ -384,7 +424,13 @@ pub fn persist_profile_hud(w: &ProfileWrite, id: &str) -> bool {
+     persist_profile_with(w, move |records, stamp| put_own_hud(records, &user, stamp, &id))
+ }
+ 
+-/// The read-modify-write both doors share: `put` edits the record list and says whether it changed.
++/// Language choices use the same account, credential and sign-out guards as every player setting.
++pub fn persist_profile_audio(w: &ProfileWrite, value: AudioPreferences) -> bool {
++    let user = w.user.clone();
++    persist_profile_with(w, move |records, stamp| put_own_audio(records, &user, stamp, value))
++}
++
++/// The read-modify-write all profile doors share: `put` edits the record list and says whether it changed.
+ /// The stamp it writes is the session's [`super::super::account_stamp`] after any older-build
+ /// token stamp has been adopted, so the write does not prune the record it just adopted.
+ fn persist_profile_with(w: &ProfileWrite, put: impl FnOnce(&mut Vec<ProfilePrefsRecord>, &str) -> bool) -> bool {
+diff --git a/rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs b/rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs
+index ba5f7da..de5ae98 100644
+--- a/rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs
++++ b/rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs
+@@ -68,6 +68,7 @@ fn the_record_has_one_field_for_each_setting_with_a_legacy_fallback() {
+         detail_autoplay: Some(DetailAutoplay::ThemeMusic),
+         hud_end_time: Some(false),
+         hud_selection: Some("com.example.hud".into()),
++        pc_audio_preferences: None,
+     };
+     let fields: BTreeSet<String> = serde_json::to_value(&full).unwrap().as_object().unwrap().keys().cloned().collect();
+     let rows: BTreeSet<String> = DESCRIPTORS
+@@ -662,3 +663,47 @@ fn detail_autoplay_migrates_legacy_trailer_autoplay_per_profile_and_install() {
+     assert!(put_own::<DetailAutoplayPref>(&mut mixed.prefs.profile_prefs, "kid", STAMP, DetailAutoplay::ThemeMusic));
+     assert_eq!(own_prefs(&mixed.prefs.profile_prefs, "kid", STAMP).and_then(|p| p.trailer_autoplay), Some(false));
+ }
++
++#[test]
++fn pc_language_bundle_is_soft_parsed_and_explicit_empty_is_an_own_value() {
++    let p = prefs_with(json!([
++        record("a", STAMP, json!({"pc_audio_preferences": {"subtitle_mode": 2, "subtitle_forced": 1}})),
++        record("b", STAMP, json!({"pc_audio_preferences": "garbage", "subtitle_size": "large"})),
++    ]));
++    let a = own_prefs(&p.profile_prefs, "a", STAMP).unwrap();
++    let bundle = a.pc_audio_preferences.as_ref().unwrap();
++    assert_eq!((bundle.language.as_deref(), bundle.subtitle_mode, bundle.subtitle_forced), (None, 2, 1));
++    let b = own_prefs(&p.profile_prefs, "b", STAMP).unwrap();
++    assert!(b.pc_audio_preferences.is_none());
++    assert_eq!(b.subtitle_size, Some(SubtitleSize::Large));
++    let mut records = Vec::new();
++    assert!(put_own_audio(&mut records, "a", STAMP, AudioPreferences::default()));
++    assert!(!records[0].prefs.is_empty(), "explicit Original/Manual never falls through to account defaults");
++    let bytes = serde_json::to_vec(&records).unwrap();
++    let round_trip: Vec<ProfilePrefsRecord> = serde_json::from_slice(&bytes).unwrap();
++    assert_eq!(round_trip[0].prefs.pc_audio_preferences, Some(AudioPreferences::default()));
++}
++
++#[test]
++fn pc_language_choices_persist_per_profile_and_refuse_changed_credentials() {
++    let _g = plx_base::testlock::serial();
++    let session = TempSession::new("pc-audio-isolation");
++    let stamp = session.seated("a", "account-token");
++    let before = without_profile_prefs(&stored());
++    let a = ProfileWrite::capture().unwrap();
++    let english = AudioPreferences { language: Some("en".into()), auto_select_audio: Some(true),
++        stated_language: Some("en".into()), subtitle_language: Some("en".into()), subtitle_mode: 2, subtitle_forced: 1 };
++    assert!(persist_profile_audio(&a, english.clone()));
++    assert!(persist_profile_audio(&a, english.clone()), "an unchanged choice remains saved");
++    session.seated("b", "account-token");
++    let b = ProfileWrite::capture().unwrap();
++    assert!(persist_profile_audio(&b, AudioPreferences::default()));
++    let seat = |user: &str| Seat::Seated { user: user.into(), stamp: stamp.clone() };
++    assert_eq!(stored_audio_preferences(&stored(), &seat("a")), Some(english.clone()));
++    assert_eq!(stored_audio_preferences(&stored(), &seat("b")), Some(AudioPreferences::default()));
++    assert_eq!(without_profile_prefs(&stored()), before, "no shared install or session value changed");
++    assert!(stored_audio_preferences(&stored(), &Seat::Unseated).is_none());
++    assert!(stored_audio_preferences(&stored(), &Seat::Seated { user: "a".into(), stamp: OTHER_STAMP.into() }).is_none());
++    assert!(crate::plex::session::update(|cur| Some(Session { account_token: "different-account".into(), ..cur.clone() })));
++    assert!(!persist_profile_audio(&a, AudioPreferences::default()), "a stale account cannot edit this profile");
++}
+diff --git a/rust-modules/screens/src/preferences.rs b/rust-modules/screens/src/preferences.rs
+index 1e1c1a8..7962e7c 100644
+--- a/rust-modules/screens/src/preferences.rs
++++ b/rust-modules/screens/src/preferences.rs
+@@ -266,8 +266,8 @@ impl Txn {
+         self.saving = matches!(&command, PreferenceCmd::Save { .. });
+         // placeholder-exempt: SCOPE decision, not a non-placeholder: this is a real wait caption, left uncounted because the demo storyboard never shows Settings (a driver that does must count it)
+         io.status = if self.saving {
+-            plx_os::i18n::msg::settings_audio_saving()
+-        } else { plx_os::i18n::msg::settings_audio_loading() }.into();
++            plx_os::i18n::msg::settings_playback_saving()
++        } else { plx_os::i18n::msg::browse_library_loading() }.into();
+         self.pending = Some(Pending::Account(rx)); io.busy = true;
+         fx.push(Fx::App(AppFx::Preferences(command)));
+     }
+diff --git a/rust-modules/src/app/preferences.rs b/rust-modules/src/app/preferences.rs
+index 50c25f2..1c8a91c 100644
+--- a/rust-modules/src/app/preferences.rs
++++ b/rust-modules/src/app/preferences.rs
+@@ -63,14 +63,14 @@ pub(super) fn execute(command: PreferenceCmd) {
+             // A refused spawn drops the reply sender. The screen reports its disconnected
+             // receipt as retryable without claiming that an account call ran.
+             plx_base::task::spawn_small("acct-prefs", move || {
+-                let outcome = request.load();
++                let outcome = request.load_pc();
+                 let _ = reply.send(AccountPreferenceReply { request: Some(request), outcome });
+                 plx_machine::present::wake_from_worker();
+             });
+         }
+         PreferenceCmd::Save { request, base, update, reply } => {
+             plx_base::task::spawn_small("acct-prefs", move || {
+-                let outcome = request.save(&base, update);
++                let outcome = request.save_pc(&base, update);
+                 let _ = reply.send(AccountPreferenceReply { request: Some(request), outcome });
+                 plx_machine::present::wake_from_worker();
+             });

@@ -1,0 +1,5 @@
+# These run on the TV (or in Git Bash): keep Linux line endings even on Windows
+*.sh              text eol=lf
+tv/init.d/aurora  text eol=lf
+tv/debloat.conf   text eol=lf
+tv/hosts-block.txt text eol=lf

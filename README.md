@@ -1,0 +1,341 @@
+# Scarlet 0.1 for webOS
+
+**[Scarlet 0.1](scarlet/README.md)** is the native preview of Aurora 3.0, installed as the C4's primary Home and startup launcher. The Aurora 2.6.7 companion handles advanced screens and fallback. Scarlet uses OpenGL ES for Home, apps, inputs, Quick Settings, settings pages, wallpaper selection and TV and Anime browsing. The preview kit also adds **Launcher settings → Appearance → Use Launcher navigation in TV settings** to Aurora. Switching it off restores LG's layout. See the [hardware checks and remaining work](docs/verification/scarlet-0.1.md).
+
+[Download the complete installation kit](https://github.com/Kurrokin/scarlet/releases/tag/scarlet-0.1.0). The standalone IPK needs the matching companion service. See the [build instructions](scarlet/README.md) for both packages.
+
+## Aurora compatibility components
+
+**Aurora 2.6.7** combines Quick Settings reads, reduces work for Screen glass and checks memory pressure more frequently. On the opted-in C4, turning off Miracast also pauses idle Wi-Fi Direct discovery. Ordinary Wi-Fi stays connected. Turning Miracast back on restores discovery. See the [release notes](docs/release-notes.md) and [C4 checks](docs/verification/2.6.7.md).
+
+Choose **Launcher settings → Appearance → Screen glass** for a blurred snapshot behind Quick Settings and the picker over HDMI and apps. The available levels are 10%, 30%, 50% and 100%. The original picker look is 30%. Choose Off to skip the snapshot.
+
+Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → TV & streaming → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also offers Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
+
+This C4 also blocks repeated starts of LG's legacy DVB tuner service. This optional block can prevent guide updates and TV recordings. Run `node /media/developer/aurora/broadcast.js unblock` on the TV to remove it. The Live TV app has a separate setting.
+
+**Aurora 2.4.1** also lets the Input button open the picker over whatever Aurora shows (no more jump to Home), brings
+back the dark HDMI shortcuts on Home with faster status dots, and adds **Liquid Glass tint** colours (Launcher settings >
+Appearance, now with a Classic option). The input picker over HDMI or other apps blurs the screen behind it.
+Home HDMI shortcuts can be Liquid Glass (Home & header), and TV settings glass no longer shows one big box.
+It fixes the TV submenu's streams (Watched's new regional provider hosts, a provider whose segments fail is
+skipped, a server at its stream limit no longer stops playback) and shows newly released episodes (long seasons in pages of 40,
+anime episodes that aired before TMDB lists them, and "New episode" in Continue watching). Liquid Glass now follows the Glass
+Home layout too, every surface colour is neutral grey instead of navy, captions are timed by Aurora itself, and Glass TV
+settings paints the C4's own settings panels as glass. Details: [docs/verification/2.4.1.md](docs/verification/2.4.1.md).
+
+**Aurora 2.4.0** rebuilds the TV submenu on the same layout and Watched API: rows and pages glide, artwork loads as you reach
+it, and pages you have seen open at once. Every Liquid Glass surface, including the input picker and the TV submenu, now
+uses the same glass as Quick Settings and the dock instead of a blue tint. Home and Quick Settings can show a second clock and
+the temperature (Launcher settings > Home & header and > Quick Settings). Quick Settings and panels open and close faster
+and smoother. **Glass TV settings** (a Quick Settings button) gives Aurora's settings and the TV's own Settings app the
+Liquid Glass look. After a restart or when the TV turns on, Aurora comes to the front instead of the last HDMI input
+(Launcher settings > System > Start on Aurora at power-on). Details: [docs/verification/2.4.0.md](docs/verification/2.4.0.md).
+
+The **2.2.0 checkpoint** adds advertised anime quality choices, editable picture presets, Liquid Glass input/PC surfaces,
+deferred PC/TV loading, a separate current-wallpaper file, picture/input refresh changes, and SSH/idle recovery changes.
+Native PC player integration uses the complete pinned upstream client with a separate app identity and native Settings link.
+Its final settings-isolation build and remaining hardware checks are tracked explicitly in [TASKS.md](TASKS.md).
+The private GitHub updater is implemented; its TV credential setup is deferred at the owner's request.
+
+Aurora **2.5.5** (2026-12-12) redesigns every Launcher settings page in four designs to choose from in Appearance > **Settings pages**: **Split view** (the default), **Tiles**, **Sidebar** and **Classic** (the look before). The Remote buttons picture follows the owner's own remote, and the PC player shows **Next episode** for the Torrents episodes Aurora groups from file names. Details: [docs/verification/2.5.5.md](docs/verification/2.5.5.md).
+
+Aurora **2.5.5** also removes the TV submenu and the Watched app (2026-12-12, the owner's request), then puts Watched 26 (`cx.watched.webos`, an installed web app that is not Aurora's) in the TV tab as its default, with Browser (watched.cx) and Live TV (blocked on the C4) as choices. Details: [docs/verification/2.5.5.md](docs/verification/2.5.5.md).
+
+Aurora **2.5.4** (2026-12-11) stops the PC player's black screen after a film ends (Aurora opens its PC submenu), keeps the screensaver's paused wait when the pointer moves, and adds **After a title is paused** to the screensaver settings. Launcher settings get one **Power** entry (Restart and Turn off), hold-to-move categories, **Show all presets** for picture modes, and a picture of the remote for Remote buttons, where each button can be remapped. SSH diagnostics persist in `logs/aurorad.log`. Details: [docs/verification/2.5.4.md](docs/verification/2.5.4.md).
+
+Aurora **2.5.2** (2026-12-09) stops the TV running out of memory from the watched.cx browser (a memory guard and trips that close
+the browser first), screens after 15 seconds of a paused title, and adds **Watch on watched.cx** to the TV submenu's playback settings.
+Aurora **2.5.1** keeps the screen in place under the screensaver and fixes Quick Settings and PC Stop (2.5.1 notes in ARCHITECTURE.md).
+Aurora **2.1.1** requests bilingual anime streams and prefers sources with both Japanese and English. The TV tab
+relays HLS playlists, segments and keys for the LG native player and can reopen the selected audio rendition at the current
+position. Pointer seeking survives native range controls releasing capture, and skip requests recover from stale native seek acknowledgements.
+Version **2.0.3** fixed seeking on Watched MP4 streams. Version **2.0.2** fixed pointer dragging on the timeline.
+Version **2.0.1** refined checkpoint **2.0**. Daily wallpapers recover from an older saved date, Quick Settings reorders mixed-width
+tiles correctly, and playback recovery preserves the bar visibility set with Green. Quick Settings and the player reuse unchanged UI.
+Checkpoint **2.0.0** added pointer seeking and the Green-button playback bar toggle, adjustable Quick Settings tile widths, and daily wallpapers at 7 AM.
+Version 1.18.5 resolved playback through Watched's server API and added small and large Pixel Cleaning shortcuts.
+Version 1.18.4 added streaming categories, webOS keep-alive for Home and Back from themed PC playback.
+The Aurora 1.1 checkpoint introduced the wallpaper library and appearance reset. Releases before True 1.0 retain their original
+beta version numbers.
+
+Records: [HANDOFF.md](HANDOFF.md) (where things stand), [TASKS.md](TASKS.md) (done and open work), [RULES.md](RULES.md) (how to work
+on this project), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRIVACY.md](docs/PRIVACY.md).
+
+```
+app/        launcher web app, packaged twice by build.sh: com.aurora.launcher (the launcher, also LG Home)
+            and com.aurora.cc (the same files as a transparent overlay: only the control center, over any app)
+tv/         runs on the TV as root
+  aurorad.js       backend: app list/launch, 4K Bing wallpaper, idle screensaver, screen-off lock, button actions, BACK takeover
+  home.js          Aurora in LG Home's place
+  plex.js          the PC (Plex) library: sign-in by code, libraries, posters (cached on the TV), playback
+  catalog-tv.js    TV menu reader (watched.cx pages); catalog-tv-api.js reads watched.cx's app API (Settings → Watched API)
+  stream-relay.js  serves progressive video streams in full ranges, so the TV's player keeps playing after a jump
+  tvplayer-guard.js / tvplayer-page.js  Aurora TV Player helper: false-end guard, relay, BACK → "Leave this episode?"
+  media.js         movie / show info from TMDB (search, Cinema Mode)
+  tvctl.sh         button actions, called by lginputhook
+  config.json      idle time, screensaver type, weather city, brightness step...
+  privacy.js       ad & telemetry blocker, privacy switches, LG ad settings (from Glasshouse, MIT)
+  services.js      switch off LG telemetry / promotion background services (from Glasshouse, MIT)
+  connectivity.js Quick Settings service controls and runtime masks
+  ssh.js          recover the configured Homebrew SSH listener
+  privacyctl.sh    command line for the above, over ssh
+  hosts-block.txt  static fallback table, used only if node fails at boot
+  debloat.sh/.conf optional manual app debloat (see HANDOFF.md before using)
+  init.d/aurora    Homebrew Channel boot script: supervise and recover aurorad, then reapply privacy settings
+  install.sh       installer run on the TV by deploy.ps1
+build.sh    rebuilds the IPK (Git Bash)
+deploy.ps1  copies everything to the TV and installs it
+```
+
+## 1. Install (one time)
+
+The TV uses the installed `com.aurora.launcher` app. webOS's app manager keeps the original LG Home blocked across restarts.
+Home shows a local preview of the selected wallpaper while the UHD image loads from the TV.
+Aurora opens at startup and on wake. The Home button also opens Aurora.
+
+The original LG Home and previous Aurora package were backed up on the TV under
+`/media/developer/aurora/backups/launchers-20261128`, with verified copies on the PC under
+`work/launchers-backup-20261128`. LG Home's files live in read-only firmware.
+
+1. On the TV, open **Homebrew Channel → Settings** and turn on **SSH Server**. Root status must show as rooted.
+2. On the PC, run `.\deploy.ps1` from this folder and enter the TV's root SSH password when asked.
+   It installs the launcher, backend, boot script and hosts block. The new Aurora loads on the next Home press.
+
+## 2. Remote buttons (lginputhook)
+Install **lginputhook** (https://github.com/Simon34545/lginputhook, from its Releases page) and launch it once.
+For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste the command, then **Save changes**.
+
+| Button | ID | What it does |
+|---|---|---|
+| Channel ▲ / ▼ | 402 / 403 | brightness +5 / −5 (`bright-up` / `bright-down`) |
+| Alexa | 1086 | brightness 0, pressed again back (`bright-zero`) |
+| Disney+ | 1042 | screen off (`screen-off`) |
+| LG Channels | 1043 | Eco, pressed again Cinema (`eco`) |
+| VIVO go | 1083 | fireworks on / off (`screensaver`) |
+| Apps | 1038 | the TV's own (can be remapped in Launcher settings > Remote buttons) |
+| ••• (AD/SAP) | 994 | the TV's own (can be remapped) |
+| Home | 773 | Aurora's Home tab (`launcher`; Aurora is also LG Home) |
+| Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
+| Input | 241 | Aurora's HDMI picker over whatever is on screen (`inputs`) |
+| BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
+| LIST / Channel List | 362 / 787 | switched off (`ignore`): LIST, left of 0 on the owner's remote, sends 362 (checked 2026-12-12) |
+| Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
+| Red | 398 | Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
+
+`deploy.ps1` preserves the TV's current remote bindings. To apply Aurora's button layout, run `.\deploy.ps1 -RemoteButtons`.
+Use `.\deploy.ps1 -SoundbarButton` to update just the red button.
+Use `.\deploy.ps1 -DisableMicrophoneButton` to disable the Magic Remote microphone button and preserve the other bindings.
+Use `.\deploy.ps1 -InputButton` to assign just the Input button. The previous bindings are saved in
+`/media/developer/aurora/keybinds-before-input-picker.json`.
+A short Back press on the bare Home screen opens Recently opened.
+The first existing layout is backed up to `/media/developer/aurora/keybinds-before-aurora.json`. Blue-hold Game Optimizer is enabled
+when Aurora bindings are installed. IDs come from LG's own key map on the TV, `/etc/webos-profile/common/profile_keymap.json`, or from
+lginputhook's log (`/tmp/lginput-hook-lginput2.log`, `uinput_code=N`). To give BACK back to webOS, remove "412" from `tv/keybinds.json`.
+
+lginputhook's own boot script deletes itself when its first call fails while the TV is still starting. Without the hook, Home does
+nothing, because LG Home is blocked. Aurora's boot script therefore checks the hook after every TV start: it starts the hook when it is
+missing and restores lginputhook's boot script. `deploy.ps1` runs the same check and reports "The remote button hook is loaded."
+To run it by hand: `sh /var/lib/webosbrew/init.d/aurora --inputhook` over SSH. It does not change what is on screen.
+
+* Pressing Alexa a second time restores your previous brightness. Remote shortcuts show no pop-ups.
+* Brightness changes the picture setting **OLED Pixel Brightness** (`backlight`) in steps of 5. Change the step in `config.json`.
+* Screen-off stays off even when YouTube or another app tries to wake the screen. Press any button to turn the screen back on.
+* **Remote buttons picture (2.5.4; drawn after the owner's remote in 2.5.5).** Launcher settings > Remote buttons shows a picture of the remote. Hover a button to read what it does now and Aurora's preset; OK changes it to the TV's own, nothing, or one of Aurora's actions (`POST /remote {code, action}`). BACK can only be Aurora's or the TV's.
+
+## 3. Screensaver
+`aurorad` starts the screensaver after **15 seconds** without activity in Aurora or other apps when media is idle, paused or stopped.
+App switches, input changes and TV wake restart the countdown. Change the delay in **Aurora settings → Screensaver → Screensaver
+starts after** or in the Fireworks panel. Automatic fireworks skip HDMI and other live inputs. In other apps, the TV
+requires explicit idle playback state and confirms the foreground before the saver appears. Remote activity dismisses
+the overlay. The saver keeps the screen you are on: the PC submenu and a title stay in place under it (2.5.1). **Screen off** blanks the panel once, and Home restores the picture if the TV still reports Screen Off.
+**Paused media (2.5.2).** When the app in front has paused its media and nothing plays, the saver starts **15 seconds** after the last key
+press, in every app (the PC player, YouTube). `pausedIdleSeconds` in `settings.json` or `tv/config.json` sets
+it; 0 turns it off.
+**After a title is paused (2.5.4).** Aurora settings > Screensaver has **After a title is paused**: 15 s, 30 s, 1, 2, 5 or 10 min, or the same as **Screensaver starts after**. Pointer motion from a held Magic Remote no longer restarts that wait; button presses do. BACK while the saver lies over an app only ends the saver; the saver closes whatever is in front.
+Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
+Tap **Fireworks** in Quick Settings or press the VIVO go button (1083) to toggle it. Hold the Quick Settings shortcut to choose its speed.
+LG's own clock screensaver is switched off by aurorad
+(`"lgScreensaver": true` in `tv/config.json` gives it back).
+
+## 4. Privacy, ACR and ad blocking
+**Aurora settings → Privacy → Privacy & ads** (or `privacyctl.sh` over ssh). Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
+* **Ad & telemetry blocker** (on by default): LG's ad, ACR (Alphonso), usage-report and remote-diagnostics servers are blocked in
+  `/etc/hosts`, including the copies in app sandboxes. HDMI, eARC, SIMPLINK/CEC and the LG Content Store are not touched.
+* **Screen recognition (ACR)**, **agreements**, **Limit ad tracking**, LG's **on-screen ads** and **diagnostics uploads** can each be
+  switched off, one at a time or all at once with **Switch off everything that tracks me**.
+* **Background services** that report to LG or push ads can be held down (nothing is deleted, nothing is held down until you choose).
+* The same switches exist in the TV's own menus, which is the other way to do it:
+  * **Settings → General → System → Additional Settings → Live Plus: Off** (this is the HDMI ACR)
+  * **Settings → Support → Privacy & Terms → User Agreements**: decline *Viewing Information* and *Interest-Based Recommendations*
+  * **Settings → General → System → Additional Settings → Home Settings**: turn off *Home Promotion* and *Content Recommendation*
+* Firmware updates: the Homebrew Channel can block them (its own setting). Aurora keeps that block's lines when it rewrites `/etc/hosts`.
+* Credit: the host lists, consent logic and service catalog are ported from [Glasshouse](https://github.com/rorygallagher2024/glasshouse)
+  (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Using the launcher
+### Themes
+Open **Aurora settings → Appearance → Overall theme** to choose **Aurora** or **Liquid Glass**. Aurora keeps the existing appearance
+and offers Classic and Glass Home layouts. Liquid Glass applies across Aurora Home, Quick Settings, settings categories,
+pickers, dialogs, Recents, and the PC interface.
+Hold OK on **Aurora** or **Liquid Glass** in **Overall theme** to restore that theme’s default appearance. The reset covers
+Home layout and the input picker’s theme and size. Hold OK on one of those setting rows to reset it individually.
+On the TV with the saved **Default** preset, choose **Default** to recall its Home and PC appearance, shortcut layout, and
+wallpaper. Hold OK on **Default** to copy the Aurora or Liquid Glass style into the preset.
+**Appearance → Glass transparency** (2.6.5): Off, 10 % (the default), 30 %, 50 % or 100 %, how much of the glass surfaces' tint is taken away so the frosted wallpaper shows through.
+**Appearance → Screen glass** (2.6.5): Off, 10 %, 30 % (the default), 50 % or 100 %: over HDMI and other apps, Quick Settings and the input picker show a blurred picture of the screen behind them (Off opens Quick Settings fastest).
+
+### Basics
+* **OK** opens an app. **BACK** goes back. **Hold BACK** shows Recently opened over the current app or HDMI input.
+* **Hold OK** (or hold the pointer click) opens a menu. In the dock: Open, Move, Remove, Add apps…
+* In **Apps**, hold OK to hide a tile or select **Delete app** for an uninstallable app. The **Hidden apps** tile restores
+  hidden entries. Deleting an app requires confirmation.
+  The PC player (`com.aurora.pcplayer`), LG Input Hook (`org.webosbrew.inputhook`) and Watched 26 (`cx.watched.webos`) have no tile in Apps, the Quick Settings app picker
+  or the app list, and never appear under Hidden apps (2.5.5). They stay installed; the PC player still opens from the PC tab, and its
+  name and icon still show in Recently opened. PlxNative stays installed and visible.
+* The first three HDMI shortcuts stay above the Home app bar. Their indicators are green for on or connected and idle,
+  red for off or inactive, and absent when unplugged. Hold OK on a shortcut to change its icon.
+* The remote's **Input** button and **Quick Settings → Inputs** open the HDMI picker. It shows available ports, including a
+  connected PC whose display is blank when the TV still marks its port active. **Manage inputs** changes picker visibility.
+  Select its style and Liquid Glass size in **Aurora settings → Inputs**.
+* **Close all** in Recently opened closes running user apps, exits the active input to Aurora Home, and clears input history.
+
+### Control center
+Opened by the remote's Settings button (over any app, as an overlay) or the time pill. The header shows the time, date and current
+temperature for the configured weather location. Tiles include Wi-Fi (the networks, and a switch across from the title that turns Wi-Fi off and on; on, the TV rejoins its saved network),
+Bluetooth (opens TV settings), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
+Fireworks, Wallpaper (OK picks a random wallpaper), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
+**Aurora settings → Quick Settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
+Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.
+**Launcher settings** opens in the overlay when Quick Settings is over another app or input.
+**Power (2.5.4).** Launcher settings > Power has **Restart the TV** and **Turn off the TV** in one entry. Hold OK on a category in Launcher settings to pick it up; ◀ ▶ ▲ ▼ or the pointer move it, OK saves, and BACK puts it back.
+**Settings pages (2.5.5).** Launcher settings > Appearance > **Settings pages** chooses how every settings page looks: **Split view** (the default: the category's icon and summary on the left, its settings in named groups on the right with a line on what each does), **Tiles** (a tile per setting), **Sidebar** (every category down the left; moving onto one shows it, ◀ goes back to it) or **Classic** (the single list from before 2.5.5). On / Off settings are switches in the new designs. The main Launcher settings list stays the same.
+Quick Settings opens over a playing title (2.5.1). BACK or the Settings button closes only the drawer.
+
+**Sleep** schedules a full TV shutdown. Open the picker and choose **Cancel sleep timer**, or hold OK on the Sleep
+tile and choose the same action from its menu. The picker also offers **Turn TV off now**. With a remote, press Right
+past the minutes column to reach the picker actions.
+
+**Pixel Cleaning** is available as a round shortcut and a large Quick Settings tile. Both ask for confirmation
+before starting LG's built-in cycle. The large tile shows the most recent recorded activation and completion.
+[LG Pixel Cleaning guide](https://www.lg.com/us/support/help-library/how-to-fix-lines-or-spots-on-your-lg-oled-tv-with-pixel-cleaning-CT10000018-20155393779174)
+
+AirPlay, Chromecast, Miracast, Device discovery and Voice listener have small shortcuts and default to off where Aurora
+recognizes their dedicated services. **Optional webOS services** defaults to on. It controls the optional services listed
+under **Privacy & ads → Background services** and respects each service's existing privacy setting. Core TV services keep
+running. A shortcut shows **Unavailable on this TV** when the firmware exposes no recognized service.
+
+**Aurora settings → Quick Settings → Large quick settings shortcuts** controls the large tiles. Hold OK or the pointer button on a
+large tile and select **Use full width** or **Use half width**. On the large **Wallpaper** tile,
+press OK once to enable adjustment. Left and Right change the wallpaper, and OK again opens the gallery.
+Back leaves adjustment mode. This shortcut also opens the gallery when the Wallpapers tab is hidden.
+
+The round **Soundbar power** button beside **Sync PC** sends the configured LG Universal Control Power command while leaving
+the TV's audio output selected. Aim the Magic Remote at the soundbar if there is no connected IR blaster. The shortcut is also
+available in **Aurora settings → Quick Settings → Quick settings buttons**.
+
+The larger **Picture mode** tile supports ◀ ▶ to cycle through the available modes. **Show all presets** (2.5.4) lists the presets of every kind of picture, marked with the kind each one needs; those that do not match the picture are not selectable. Hide in a preset's hold menu takes it off the list and off ◀ ▶; Show brings it back. OK opens the mode list, including **Advanced picture
+settings**, which opens LG's settings for the current input and picture.
+The round **Game Optimizer** button beside **Sync PC** controls LG Game Optimizer for the current supported input. Its indicator
+and the **Dashboard** tile both follow LG's switch. Turning Game Optimizer off restores the previous picture preset when available.
+**Dashboard** is gray when LG Game Optimizer is off for the current input and blue when it is on. OK opens the native
+Game Dashboard when it is available. When Game Optimizer is off, OK opens its settings panel.
+
+### Wallpapers
+Aurora switches to the same day's Bing image at **07:00 TV time**. It tries the configured market first and checks other regions if
+that edition is late. If the TV was asleep or no region has published the image, Aurora applies it when available. Manual selections
+after that switch stay active until the next daily image or the next configured rotation.
+
+**Refresh** looks for up to 50 new 4K wallpapers from Bing’s regional editions. Aurora uses the recent regional feeds and
+fills a small library from the monthly [Bing Wallpaper Archive](https://github.com/npanuhin/Bing-Wallpaper-Archive) indexes.
+It downloads image files from Bing when selected and verifies a minimum resolution of 3840 × 2160.
+
+Use **All**, **Nature**, **Animals**, **City**, **Others**, or the **★** favorites filter. Hold OK on a wallpaper to mark it
+as a favorite or remove it from the library. Removed images stay out after a refresh. At the 150-item limit Aurora clears
+the oldest eligible entries and their cached images, preserving favorites and the wallpaper on screen. Each picture also gets a 1920x1080 copy for Home (2.5.1); the gallery keeps 4K.
+
+**Rotation** saves its interval, category, and sequential or random order. Intervals range from one minute to one day.
+The timer runs on the TV independently of the launcher screen.
+
+### Aurora settings
+Related settings are grouped in categories. Hold OK on a category to pick it up; move it with ◀ ▶ ▲ ▼ or the pointer, press OK to save, or BACK to put it back (2.5.4; the Reorder categories entry was removed). **Home & header → Header tabs** shows or hides PC, TV, Apps and Wallpapers. **Restart the TV** remains last.
+
+### PC (Plex) tab
+Select **PC** in the header or in Quick Settings to open PlxNative. The native app provides Plex sign-in, libraries,
+profiles, search, watchlist and hardware-decoded playback. **Launcher settings → PC → PC appearance** can restore the
+saved Aurora PC theme for browsing libraries. The saved PC theme sets only the layout; its colours and glass follow the
+launcher's theme (Aurora layout: neutral dark; Glass layout: the dock's glass). Back from a title selected there returns to
+the PC catalog. The
+catalog's **Settings** item guides you to PlxNative's gear. The native release exposes direct launch links for titles.
+[PlxNative launch links](https://github.com/plxnative/plx-native/blob/v0.10.1/docs/launch-links.md)
+
+On a fresh TV, install PlxNative from Homebrew Channel before using PC. For PlxNative 0.10.1, the optional
+`tools/plxnative-no-splash.py` repack changes only the webOS launch flags in the manifest. Use the exact release IPK as
+input and write the output as `dist/com.beb.plxnative_0.10.1_arm.ipk` before deployment. The native app ID and version
+stay the same so the install can retain its sign-in. [PlxNative 0.10.1 release](https://github.com/plxnative/plx-native/releases/tag/v0.10.1)
+
+If the TV needs to reach its Plex server through the LAN router, deploy with both `-PlexServerAddress` and `-PlexGatewayAddress`.
+Aurora refreshes this saved route as the TV reconnects. Use PlxNative for playback settings and library management.
+
+**Resume (2.3.0, not yet checked on the TV).** Opening the PC player again should resume a film where you stopped. Aurora sends
+the resume setting with each launch that names no title, so the TV does not replay an older launch.
+**Back during a film (2.5.0, checked on the C4 in 2.5.1).** With the themed PC catalog, Back while a film is open goes to the player,
+which asks **Stop watching?** while it plays; a paused film leaves. Before 2.5.0 aurorad ended the film at once. On the player's
+own screens Back returns to the PC catalog.
+**Next episode for Torrents episodes (2.5.5).** The Torrents library has no Plex show data, so Plex keeps every file as a film. An
+episode opened from a show Aurora grouped from file names carries the episodes after it, and the PC player's bar shows **Next**:
+it plays the following file at once, with the screen black in between and without going back to Aurora. When a film ends, Stop
+or BACK still bring Aurora's PC submenu back (the owner's choice, 2026-12-12).
+
+**Stop question and Green (installed, not yet checked with the owner).** In the Aurora build of the PC player (installed on the
+C4, `plxnative` SHA-256 `8b3b38c2…`), Back during playback asks **Stop watching?** with **Keep watching** (selected) and **Stop**.
+**Stop** and a paused film leave at once. After Stop (or Back on a paused film) Aurora opens its PC submenu, the one the film came
+from, and closes the player (2.5.1). **Green** closes an open player menu; otherwise it shows or hides the playback bar, and it
+never leaves the film.
+
+**Empty screen after a film (2.5.4).** When the player quits and nothing is in front, Aurora opens its PC submenu after 1.2 s (Home after other titles). When an input is in front, Aurora waits up to 5 s for the player to quit, then opens the PC submenu.
+
+### TV and Anime
+
+Both menus run inside Aurora without installing either app. Titles open on a title page after watched.cx (TV) and the same kind of page for anime, with each episode's picture (anime pictures from Kitsu and AniList; Settings → Episode layout also offers Thumbnails, Classic, List and Grid). Arrow moves glide between titles and the wheel scrolls the page. In the players the time sits at the left and previous / play / next in the middle; a short press of Green hides or shows the controls. TV menu → Settings → Connection → Watched API reads watched.cx's app API (on by default) or its pages. Aurora Liquid Glass uses the launcher’s font, glass tint and wallpaper when available. Use Back to leave a title or return to the launcher. The More shortcuts moved into Settings → Browse. Press Green briefly for controls or hold for 650 ms to toggle player settings. Hold OK on a title and choose **Remove from Continue watching/Recently watched** to clear both lists and its resume point. My list stays intact.
+
+Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser.
+
+The player has its own webOS storage. Phone approval from a different browser or app may not carry over. Sign in once in the new player when prompted. Watched controls session expiry and can require another confirmation. Aurora does not copy credentials or change that expiry.
+
+
+### Other features
+* **“hello” greeting** at start. Any key skips it; it can be turned off.
+* **Notification banners:** weather, strong wind in the forecast (not an official warning) and newly installed apps.
+  Do Not Disturb silences them.
+* **Profiles:** each has its own name, picture, app dock and theme. They are not locked and are not a parental control.
+* **Cinema Mode:** switches to the Cinema picture mode and Do Not Disturb, asks four questions and suggests titles.
+  Turning it off puts both settings back. “With the kids” and “Family” apply a kid-friendly filter based on TMDB's data.
+  That data is not guaranteed.
+* `tvctl.sh control-center` can be bound to a remote button.
+* The time pill and Quick Settings clock use 24-hour time.
+* Weather uses Open-Meteo for the city chosen in Aurora settings (London by default).
+
+### Search and Cinema Mode setup
+Both need your own free TMDB key: see `tv/TMDB_KEY.txt`. The key stays on your PC and TV. Set `tmdbRegion` in `config.json`
+(default `IL`). Nothing is streamed by Aurora: **Open Netflix** (and so on) opens the official app, not necessarily on that title.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Where-to-watch data comes from JustWatch.
+
+## Troubleshooting
+* Backend log: `ssh root@10.0.0.6 tail -f /media/developer/aurora/logs/aurorad.log` (2.5.4: kept across restarts; the older `/tmp/aurorad.log` is cleared at each restart). For a black screen or a jump to Home, look for `front: a -> b` (each app
+  change), `launcher error` or `rejection`, and `memory low` (2.5.1). For 2.5.2 also look for `network:` (Wi-Fi and internet
+  changes), `watched.cx in the browser: ... | MemAvailable ...`, `closed <app> (<why>)`, `paused 15s in <app> -> screensaver`, and
+  `memory low: ... MB swap free`.
+* TV turned off or restarted by itself: the kernel's last fault log is in `/var/spool/klog-formatter/previous_fault_kernel_logs.tar.gz`.
+  The 2.5.2 crash was out of memory (`vm.panic_on_oom=1`) while the LG browser was on watched.cx.
+* SSH not answering while the TV is on Wi-Fi: open item (2.5.2 and 2.5.4; `docs/verification/2.5.4.md` section 1, not reproduced yet). Read `/media/developer/aurora/logs/aurorad.log` for `power:`, `network:` and `SSH on` lines. `tools/wake-tv.ps1` wakes a TV in standby; `deploy.ps1` runs it when port 22 is closed.
+* Test a button action: `ssh root@10.0.0.6 /media/developer/aurora/tvctl.sh eco`
+* After changing `app/`, run `sh build.sh` in Git Bash (it builds both packages), then `.\deploy.ps1`. Deploying never changes what is
+  on screen when an input or another app is in front: Aurora is reloaded in the background. With Aurora itself on screen, its pages
+  are replaced and Aurora reopens with the new version (2.5.5).
+* Slow start: a real restart of the LG C4 showed Aurora at 41.9 s (2.5.1; it was 62.3 s before 2.5.0). webOS shows its first app at
+  13 s, so under 10 s is not reachable with the files available. The measured boot log is in `docs/verification/2.5.1.md`
+  (section 7) and `docs/verification/2.5.0.md`.
+* BACK stopped working: `ssh root@10.0.0.6 /media/developer/aurora/tvctl.sh back` should print nothing; check `/tmp/aurorad.log` for
+  `could not send BACK`. Removing "412" from `tv/keybinds.json` and deploying hands BACK back to webOS.

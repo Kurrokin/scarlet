@@ -1,0 +1,795 @@
+# Handoff for Scarlet
+
+_Updated 2026-12-17 · Scarlet 0.1 installed on the C4 · Aurora 2.6.7 compatibility components_
+
+This file tells whoever picks this up next (a person or an AI session) where things stand.
+**Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
+fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
+
+## Start here (next session)
+
+**State on 2026-12-17.** The C4 uses Scarlet for Home and startup. This is the private Kurrokin/scarlet repository. The upstream Aurora repository stays separate. The owner is watching a movie and requested uninterrupted playback. Do not open menus, switch inputs, relaunch apps, deploy or restart services during viewing. The Wi-Fi Direct guard is enabled locally with permission. Miracast is off. See [the crash investigation and measurements](docs/verification/2.6.7.md). Future on-screen testing needs separate permission.
+
+**2.6.5 · 2026-12-17.** Anime title page (default episode layout "Title page", stills from Kitsu / AniList through `tv/catalog-anime.js` kind `stills`) and "Thumbnails" layout; arrow moves glide in both catalogs (`glide()` / `focusScroll()` in `app/catalog/tv.js` and `anime.js`; new pages are drawn without a glide); wheel scrolls pages over shelves; player bar re-laid out (time left, transport centred); green on the timeline ignores a pointer twitch (`quietPointer`); Glass transparency (`glassClear`, `--glass-keep` in `app/themes.css`); Screen glass (`screenGlass`: Quick Settings and the picker over HDMI on a blurred screen picture, 30 % = the picker's old look; aurorad captures before opening, about 0.25 s); Codec and Layoutc reviews applied (instant picker over HDMI, Quick Settings first-frame values and slide-and-fade, `/status` from the subscription, deferred picker glass bake, `MALLOC_ARENA_MAX=2` in `tv/init.d/aurora`, batched catalog index saves, fireworks buffer release, catalog scrolling layers, settings Sidebar focus / Power pane / wheel / type / switch). Numbers in [docs/verification/2.6.5.md](docs/verification/2.6.5.md); open "measure first" items in TASKS.md (December 17, 2.6.5). 144 tests pass on the TV.
+
+**2.6.4 · 2026-12-17.** Quick Settings → Wi-Fi has a switch across from the title (aurorad `/wifi/state` and `/wifi/power`; LG's connection manager, connman as the fallback; the TV rejoined its saved network in 1–2 s on the C4; the network it was on is kept in `state.json` as `wifiJoined`). Focus opens on the list, so a stray OK cannot cut the TV's only connection (no cable). The anime player shows Server 1 / Server 2 for HD-1 / HD-2; both players lost the −10 / +10 / +30 buttons (the timeline arrows and the remote's rewind / forward keys still jump). Codec reviewed it (findings applied); 142 tests pass on the TV. Every request of the 2.6.3 / 2.6.4 session is checked in [docs/owner-requests-check-2026-12-17.md](docs/owner-requests-check-2026-12-17.md).
+
+**2.6.3 · 2026-12-16.** Local `main` was fast-forwarded to GitHub's 2.6.2 (`edad409`) first; the older local `aurora-2.4` commits (2.5.6 YouTube/Anime-tab items) stay on that branch and are superseded by 2.6.x. What changed and why: [release notes](docs/release-notes.md), [architecture](docs/ARCHITECTURE.md) (2.6.3), evidence in [docs/verification/2.6.3.md](docs/verification/2.6.3.md).
+- TV episode skip: root cause found on the C4: the CDN answers a seek's open range with a 2.35 MB piece, the TV's media pipeline takes it for the end of the file and reports `ended`, and watched.cx then opens the next episode. Fixed with a stream relay in aurorad (`tv/stream-relay.js`, verified on the TV: a seek to 20:00 keeps playing) plus the Aurora TV Player guard as a safety net (aurorad attaches to the player page over the TV's DevTools port and installs `tv/tvplayer-page.js`). This lifts 2.6.2's "no script in the hosted page" rule for this one guard (no key, no launcher API, binding accepted only from the page's own main frame).
+- TV exit route like Anime; new watched.cx-style title page (default episode layout, Font setting); anime next-episode fix and new Up next / Leave cards; settings switch text fix.
+- Reviews: Codec (code) and Layoutc (layout and motion) are project agents in `.claude/agents/` (not in Git: `.claude` is ignored globally). Their findings were applied before deploying; both asked for checks on the TV that are listed under Not verified in the evidence file.
+- Watched API setting (TV menu Settings → Connection, default on), from the owner's OpenAPI file of the Watched Fire TV app: catalog from the app API, direct streams in Aurora's own player; the website pages and Aurora TV Player are the fallback. Its stream lookup (`/server`) is rate limited ("Too many streams", 429) after many plays in a row.
+- Measurements for the owner's questions (RAM, frame rates) are in docs/verification/2.6.3.md; the answers are in docs/owner-answers-2026-12-16.md.
+- Owner's anime tasks of December 16 (episode thumbnails; a layout like the TV title page): done in 2.6.5.
+- Desktop preview of the TV catalog without the TV: serve the repository root (`.claude/launch.json` "aurora-catalog-preview") and open `/tools/catalog-preview.html?title=tv-100001`.
+- The owner allows Claude to take over the TV for Aurora tests without asking (2026-12-16); put it back on HDMI 3 afterwards.
+
+**2.6.2.** Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser. The player has its own webOS storage. Phone approval from a different browser or app may not carry over. Sign in once in the new player when prompted. Watched controls session expiry and can require another confirmation. Aurora does not copy credentials or change that expiry.
+
+**2.6.1 · December 14.** Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched. The C4 accepted the Watched 26 removal request. No tests or follow-up verification requested.
+
+**Previous build, December 14.** The C4 installer reported success for Aurora 2.6.0, ReAnime 1.0.9 and ReWatched 1.0.3. HDMI 3 stayed selected. All 122 Aurora tests and 25 tests per standalone app passed locally. No device or emulator testing of this release was performed. [Release record](docs/verification/2.6.0.md)
+
+**C4 tuner policy.** LG's legacy DVB backend repeatedly initialized, even with Live TV blocked by SAM. The owner requested a fix or a block. The reversible block is enabled on this set only. Guide and DVR functions may be unavailable. Run `node /media/developer/aurora/broadcast.js unblock` on the TV to undo this layer. Keep the independent HDMI service running. No definitive tuner crash or link to the launcher or the earlier Wi-Fi Direct panic was established.
+
+**Earlier local build, 2026-12-12.** The original baseline was `aurora-2.4` at `4b18d4b`. The C4's installed 2.5.5 files matched this branch. Home, Quick Settings and the rest of the launcher have been optimized. See [C4 verification](docs/verification/2.5.6.md) for measurements, test commands and limits. Two IPKs were built and checked on the C4. No deployment, commit, push or PR.
+
+**The owner wants checks only on the physical TV. Never use the emulator.** This supersedes the desktop testing preference for this work. Leave the foreground alone. The C4 can run `tools/check-launcher.js` in a hidden frame while Aurora is already in the background. Never launch Aurora, send keys, switch inputs or restart the TV without the owner's agreement. A full reboot measurement and visible motion check remain outstanding.
+
+**Earlier on 2026-12-12, Aurora 2.5.5, Watched 26 as the TV tab.** Deployed to the C4 at about 16:41 UTC on 2026-12-12 with `.\deploy.ps1` (Aurora was on screen and reopened with the new version; HDMI 3 was in front and left alone). The TV tab opens Watched 26 (`cx.watched.webos`, not Aurora's) by default, behind a short curtain while it opens. Browser and Live TV stay as choices (Launcher settings > TV & streaming > TV tab). Watched 26 has no tile in Apps, like the PC player and LG Input Hook. Done in code and deployed; not checked on the TV screen. Not committed or pushed (the owner has not asked). Next: the owner's checks on the TV (ask before any TV action, RULES.md 3). Not done: a hidden preload for the first open (an open option only). Evidence: `docs/verification/2.5.5.md`, "Watched 26 as the TV tab" and its "Not verified" list.
+- The TV submenu, its player and the standalone Watched app were removed earlier on 2026-12-12 (deployed about 16:07 UTC). Evidence: `docs/verification/2.5.5.md`, "TV submenu removed".
+
+- Before the removal, in the same round: the 2.5.5 deploy at about 23:45 UTC on 2026-12-11 (HDMI 3 stayed in front), then a second deploy that installed the PC player with Next and a third that carried the button-check codes.
+- Earlier on 2026-12-12 (deployed before the removal): Sidebar design replaces the main settings menu too; Quick Settings is back to 2.5.4 at the owner's request (its 2.5.5 changes were reverted; see TASKS.md); after a restart
+  Aurora is steady at 58 s instead of 101 s (the privacy pass's per-service systemd reloads restarted WebAppMgr four times; six
+  leftover boot activities removed); deploys go ahead with Aurora on screen and reopen it (RULES.md 4 updated). The owner asked
+  to assume the TV is on whenever we work on Aurora. A second SSH dropout (08:00–08:12 UTC) had the router answering the TV
+  throughout; the TV now also pings the computers that came over SSH. Evidence: `docs/verification/2.5.5.md`.
+- Owner decisions: a film from the PC submenu keeps returning to Aurora's PC submenu when it ends (closed); Next episode is wanted for the Torrents episodes; all four Launcher settings designs were built (the owner chooses); `ngfts.lge.com` stays unblocked.
+- Remote buttons picture redrawn after the owner's photo. Remote button check done with the owner on 2026-12-12 (quiet mode, about 07:35 UTC): LIST sends 362, ••• (AD/SAP) 994, Apps 1038, VIVO go 1083; the picture and `tv/remote.js` use these codes (Apps and AD/SAP can be remapped). Not yet judged on the TV screen.
+- Launcher settings: Split view (default), Tiles, Sidebar, Classic. Checked in Chromium against the C4 backend. The C4's `settingsDesign` was left at `split`.
+- Next episode (PC player bar, `native/pc-next.patch`): GitHub Build 48901834623 and Check 48901837824 passed (152 of 152 steps); the package (sha256 `be243011…`) is installed on the C4 (second deploy of the round, HDMI 3 stayed in front). Not yet tried with a real Torrents episode.
+- Node tests on the C4 (Node v20.12.2): 87 of 87 before the button check fixes, and 64 of 64 after the TV submenu removal (`docs/verification/2.5.5.md`). See Git below.
+- SSH not reachable: reproduced on 2026-12-12 (about 07:44 to 07:49 UTC; TV on, Wi-Fi associated, its own SSH answering, the PC got nothing). Mitigation deployed: aurorad pings the router and announces the TV every 15 s (`LAN:` lines in `logs/aurorad.log`). Evidence: `docs/verification/2.5.5.md`, "SSH not reachable".
+- Channel ▲ ▼ arrows on the remote picture (owner, 2026-12-12): the TV fonts lacked the characters; now drawn as icons and deployed.
+
+**Previous (2026-12-11, Aurora 2.5.4).** Deployed to the C4 in several runs between about 21:40 and 22:25 UTC, with `.\deploy.ps1`. The PC player package was left out of those runs (the same build was already installed). Evidence: `docs/verification/2.5.4.md`, including its "Not verified" list.
+- Checked on the C4: the PC player black screen after exiting media (an empty foreground opens Aurora's PC submenu after 1.2 s); the screensaver 15 s after a paused PC film; the Pixel Cleaning last-completed hint ("last completed Dec 11, 11:13 PM"); the Power entry (Restart and Turn off; Turn off itself not run).
+- Checked in Chromium against the C4 backend, and seen on the C4 screen: hold-to-move settings categories, Show all presets and Hide, the Remote buttons picture (Yellow → Nothing → the TV's own). The picture preset names were checked with the launcher state set by hand; no Dolby Vision picture was on screen.
+- SSH not reachable: not reproduced (the TV answered SSH from 21:43 to 22:25 UTC). Logs persist in `/media/developer/aurora/logs/aurorad.log`; `tools/wake-tv.ps1` runs from `deploy.ps1` when port 22 is closed.
+- Node 86 of 86 on the C4 (Node v20.12.2); every `.js` file passed `node --check` there.
+- Not committed. The owner did not ask for an upload.
+- The first deploy of the round filed the old kept report `report-1796927042787.md` as GitHub issue https://github.com/Kurrokin/aurora-tv-os/issues/2 (existing `deploy.ps1` behaviour from 2.5.3).
+
+**Previous (2026-12-10, Aurora 2.5.3).** Deployed to the C4 at about 18:25 UTC. Evidence: `docs/verification/2.5.3.md`.
+- The PC player check on GitHub (`Check PC player`, run 48612291607) FAILED on a `plx_base` test TMPDIR leftover. Fix or confirm it before trusting the PC package (it carries `native/pc-return.patch`).
+- The TV was off for part of the round; it answered SSH only after Wake-on-LAN. The screensaver and turn-off paths are not verified on the TV.
+- Reports: the TV keeps them in `/media/developer/aurora/reports/`; `deploy.ps1` files them with the GitHub CLI.
+- Next: Next episode in the PC submenu player bar (not started); the owner's checks in TASKS.md.
+
+**Where the last session stopped (2026-12-09, about 16:19 UTC).** Aurora 2.5.2 is deployed to the C4 and is what runs.
+Nothing is half-edited. Everything since commit `72feb0b` (2.4.1 fourth batch to 2.5.2) is committed and pushed to GitHub branch `aurora-2.4` (2026-12-09; see `git log`).
+- Every deployed file matches the local build by SHA-256. Hashes: `main.js` 230b34918650 (also in the overlay
+  `com.aurora.cc`), `watched-player.js` caeef98956df, `features.js` c87e6fe1cf98, `aurorad.js` 0dc8bf190e58, `idle.js` 5e690627952d.
+  The 2.5.1 hashes below are replaced for these files.
+- The TV was left on HDMI 3, where the owner had put it.
+- The owner's open item is SSH reachability (TASKS.md, 2.5.2 block; evidence section 4). It is not reproduced yet.
+- RULES.md still applies (ask first before any change on the TV).
+- Evidence: `docs/verification/2.5.2.md` (sections 1 to 4, and "Not verified"). The owner's checks are under "Next work" below.
+
+**State of the LG C4 (`10.0.0.6`).**
+- Earlier installed baseline, Aurora 2.5.5 (deployed 2026-12-12, about 16:41 UTC, with Watched 26 as the TV tab and hidden from Apps; Aurora was on screen and reopened). Deployed hashes (first 12, SHA-256 of the local build, matched on the C4): `app/main.js` 89d043fe769c (launcher and `com.aurora.cc`), `app/features.js` 68dfe94dbb65, `app/style.css` fcd784fa0eea, `tv/aurorad.js` 6c9550aef831. They replace `app/main.js` 99b5ca9d4983 (16:22), `app/features.js` 29fa11fa0dc5 and `tv/aurorad.js` c4ea8a77886e. `GET /settings` gives `tvTab: "watched"`; settings.json has no `tvTab` saved; aurorad runs with no errors in `logs/aurorad.log`. The three helper apps are all installed; lginput2 still has libinputhookpp loaded; `release.json` and `appinfo.json` read 2.5.5. 64 of 64 Node tests passed on the C4's Node v20.12.2 (the Watched 26 round changed no test). Earlier 2.5.5 hashes not listed here (`app/themes.css` 33bb9878d9ed, `tv/install.sh` c1436e621108, `app/pc-catalog.js` cae6d7b4f6ab, `tv/remote.js` 5653c2817b84) are unchanged by this round.
+
+- TV tab: **Watched 26 by default**, Browser or Live TV by choice (setting `tvTab`: `watched`, `browser`, `livetv`; Launcher settings > TV & streaming > TV tab). Watched 26 (`cx.watched.webos`, not Aurora's) opens behind the curtain described in `docs/verification/2.5.5.md`, "Watched 26 as the TV tab". Browser opens https://watched.cx/tvui in LG's web browser through `openSiteTrip()`, covered by the memory guard below. Live TV is blocked on the C4 (`blockLiveTv: true`), so the TV tab then shows "Live TV is blocked on this TV". `settingsResponse()` always sends `tvTab` (`watched` when none is saved): the launcher keeps a stored copy of its settings (localStorage `aurora.settings`) with the defaults filled in, and copies from before this change hold `browser`, which would keep the C4 on the browser. The settings `tvLaunchMode`, `tvAppId` and `streamingTheme` are dropped at start (`RETIRED_SETTINGS`). `com.aurora.watched` is no longer on the TV. The TV tab has not been pressed on the TV.
+
+- Memory guard (`tv/aurorad.js`, every 2 s, reads `/proc/meminfo`): every watched.cx trip (the TV header) goes through `openSiteTrip()` (fresh
+  browser, heavy background apps closed, browser closed 3 s after the viewer leaves it). Short memory closes heavy background
+  apps; about to run out with the browser in front closes the browser and opens Aurora with the note. Watched 26 (`cx.watched.webos`) is in `HEAVY_BACKGROUND` last: the guard closes it last, and `openSiteTrip` closes it for a browser trip. Checked on the C4 except
+  the last resort (not triggered on purpose). The crash that caused it: kernel out-of-memory at 07:41 TV clock on 2026-12-09.
+- Network: aurorad logs every connection change as `network: wifi connected 10.0.0.6 ch 60, wired disconnected, internet yes`.
+  The C4 is on Wi-Fi channel 60 (a DFS channel). Power saving off, port 22 listening, SSH keeper every 15 s.
+- Screensaver: `pausedIdleSeconds` (default 15, 0 = off) starts the screensaver 15 s after the app in front pauses its media.
+  Checked on the C4 in the PC player and YouTube (the TV submenu's player was removed on 2026-12-12).
+- New log lines in `/tmp/aurorad.log`: `network: ...`, `watched.cx in the browser: ... | MemAvailable ...`, `closed <app> (<why>)`,
+  `paused 15s in <app> -> screensaver`, `memory low: ... MB swap free`.
+- Cold start on a real restart: Aurora in front at 41.9 s (boot-done 51.6 s; was 62.3 s before 2.5.0). webOS shows its first
+  app (HDMI 3) at 13 s, so under 10 s is not reachable on a cold start with the files available. `bootActivity` works.
+- Idle screensaver: the C4's setting is `fwSpeed: off` (a black screen) after `idleSeconds: 60`. Aurora now keeps the
+  screen in place under it; a key ends it.
+- PC player: reaches Plex on the home network through `tv/plex-route.js` (route last set to `10.0.0.5` via `10.0.0.138`,
+  per the 2.5.0 addendum). The player is closed after a stopped film. Its build is the final one (`plxnative` SHA-256
+  `8b3b38c2…`); it is back in `dist/`, so the next `.\deploy.ps1` reinstalls it when the PC player is not in front.
+- Diagnostics in `/tmp/aurorad.log` (cleared on restart): `front: a -> b` for every app change, `launcher start`, `error`
+  and `rejection` from `POST /launcher-event` (with MemAvailable), and `memory low` under 120 MB. Read it first if a black
+  screen or a Home reload comes back. The memory at the audit: 45 MB free and 414 MB of swap in use (19:24 UTC).
+- Driving the C4 (`/tmp` is cleared at every restart):
+  - Copy `tools/cdp.js` to `/tmp` on the TV after every restart and run it there (`node cdp.js eval …`, `keys …`). WebAppMgr
+    DevTools is on port 9998. A page that is not in front is suspended, so only synchronous evaluation works then.
+  - BACK, and other remote keys, go in as press and release lines appended to `/tmp/lginput-hook-lginput2.log`
+    (for BACK: `state=1/0 uinput_code=412`). aurorad reads these from the remote.
+  - RIGHT, ENTER, PAUSE and DOWN went into the window in front with
+    `luna-send -n 1 luna://com.webos.service.networkinput/sendSpecialKey '{"key":"RIGHT"}' </dev/null` (an unknown name
+    answers `invalid key`).
+  - Screen capture: `luna-send -n 1 luna://com.webos.service.capture/executeOneShot '{"path":"/tmp/cap.png","method":"DISPLAY","width":1920,"height":1080,"format":"PNG"}'`
+    (smaller sizes come back black).
+  - Deploys no longer refuse with Aurora in front (2.5.5): `install.sh` replaces its pages and reopens it. With an input or another app in front, Aurora is reloaded in the background and that app is left alone.
+  - Deploy command last used: `.\deploy.ps1 -PlexServerAddress 10.0.0.5 -PlexGatewayAddress 10.0.0.138`. A plain
+    `.\deploy.ps1` leaves `plex-lan-route` as it is.
+  - PC title test (2.5.4): `POST /launch {id:com.aurora.pcplayer, returnToPc:true, params}` with Aurora in front, where `params`
+    come from `GET /plex/native?key=1`. BACK through the hook-log lines works (see above). Keep tests short: the owner is often
+    using the TV.
+
+**Git.** Branch `aurora-2.4`. The TV submenu removal (2026-12-12) is not committed or pushed (the owner has not asked); `git status` shows it. Earlier 2.5.5 work is committed and pushed to GitHub (commit `65e09de` and the button-check
+commit after it; see `git log`). The PC player Next patch went up first in `189d11c`, `0ead2ae` and `3305754` so GitHub could build
+it. Nothing is merged to `main`, and there is no PR. Commit, push or open a PR only when the owner asks (RULES.md 14).
+Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d58b, `tv-submenu.js` 70a3b7f926f5,
+`streaming.css` 909082aef42e, `main.js` 1dc9b79f3e5e, `watched.js` bbdfecc9970b, `aurorad.js` 1afa6ba8970f, `watched-hls.js`
+3e4ef31ccefc. The 2.5.1 hashes above replace them.
+
+**Next (the owner's plan, not started): a new TV submenu.** The owner will describe it. Ask before any change on the TV (RULES.md 3). The TV's `/media/developer/aurora/watched-library.json` (watchlist and resume positions) is kept for it.
+
+**Next work, in order.**
+1. Next episode on the C4 with a real Torrents episode (TASKS.md, 🟡): the PC player with `native/pc-next.patch` is installed.
+   Open a show Aurora grouped from file names in the PC submenu (Torrents), play an episode, press Next in the player bar.
+2. Owner checks on the C4 (the owner watches; the TV is on HDMI 3 unless a check needs it; keep tests short, RULES.md 3):
+   - The remote picture on the TV screen (2.5.5, checked in Chromium only).
+   - The four Launcher settings designs on the TV screen; the owner picks one (the C4 is on `split`).
+   - A pause with the remote held in the hand (pointer motion), and in other apps (Netflix, Apple TV).
+   - The TV tab on the TV (Browser on the C4). Live TV is blocked there; do not try it unless the owner lifts the block.
+   - A real press on a remapped button (Yellow → Nothing → the TV's own).
+   - The Dolby Vision preset name on screen (the owner's "Dolby vision" is Cinema Home at backlight 33).
+   - Turn off the TV (not run yet; it closes open apps first).
+3. SSH reachability: reproduced three times on 2026-12-12 (in the third, 15:35 UTC, the TV itself lost its router for 28 s). The owner restarts the TV each time Claude reports it unreachable; those restarts are not the TV's own; the router answered the TV throughout the second one while the PC got nothing. Mitigations deployed (router ping, ARP announce, ping to the SSH computers every 15 s). If it happens again, read `logs/aurorad.log` (`LAN:`, `network:`, `SSH on`); the next step is the router (client isolation, ARP or bridge settings) or a wired connection for the TV. Ask the owner before any change on the TV (RULES.md 3).
+4. Quick Settings: back to 2.5.4 at the owner's request (the 2.5.5 attempts felt slower and choppier to the owner). Start again only with the owner; the measurements are in docs/verification/2.5.5.md.
+5. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it needs the TV near its memory limit.
+6. Older checks still open from 2.5.1 and 2.5.2: Quick Settings over a playing title (the look was not judged on the screen); the TV submenu's player checks (its no-source note) no longer apply, the submenu was removed on 2026-12-12; crashes and slow Home (read the log if they come back); wake from standby with Aurora in front.
+7. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title; picture-preset editing (external picture-mode refresh and HDMI connection refresh).
+8. Privacy (Round 4): `ngfts.lge.com` stays unblocked (owner, 2026-12-12); `homeprv.lge.com` and `rdl.lge.com` no longer resolve. Open: the owner's "Switch off everything that tracks me" choice, (the TV tab is Browser by default and Live TV by choice since 2026-12-12; the C4 stays on Browser).
+9. Kitsune when its segments stop answering 502 (both anime audio languages). Title A S1E11 still has no server. Tanuki and Prism are behind Cloudflare Turnstile and stay out of Aurora; the viewer completes that check on watched.cx.
+10. Commit and push only when the owner asks.
+
+**Emulator (for checks that must not touch the TV).**
+- Start the VM: `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm aurora-ose-2.28 --type headless`.
+- SSH: `ssh -p 6622 root@127.0.0.1` (no password). Run `luna-send` there with stdin from `/dev/null`, or it prints nothing.
+- After a VM start the backend is not running: `sh /var/lib/webosbrew/init.d/aurora --boot` over SSH starts it.
+- WebAppMgr DevTools is on port 9998 once a developer app runs. `tools/cdp.js` drives a page (eval, keys, screenshots); run it
+  inside the emulator. `tools/measure-inputs.js` times the Input button. Copy files out with `ssh … 'cat file' > file`
+  (the image has no sftp-server, so scp fails).
+- The emulator's VirtualBox image does not play HLS (MP4 only). Use local MP4 fixtures with a mocked catalog for playback checks.
+- Install there with the real `tv/install.sh`, leaving the ARM `com.aurora.pcplayer` IPK out of `dist/`, and with another app
+  (for example `bareapp`) in front. Node tests run there on Node v20.12.2.
+- Desktop Chromium loop: tunnel the backend (`ssh -L 7777:127.0.0.1:7777 -N root@<host>`), serve `app/` on
+  `http://127.0.0.1:8765` (`.claude/launch.json`: `aurora-app`) with that host's `app-local.js` copied into `app/` for the
+  test only (gitignored; remove it before `build.sh`, which packages `app/`).
+
+## Where things stand (latest first)
+
+**2026-12-17 · Scarlet 0.1.** Installed com.aurora.scarlet 0.1.0 alongside matching 2.6.7 compatibility packages. Verified the webOS registry, native ARMv7 binary, static AArch64 worker, web companion and service against the build. The C4 stayed on HDMI 3 throughout deployment. See the [build guide](scarlet/README.md) and [C4 check record](docs/verification/scarlet-0.1.md).
+
+Home and startup use Scarlet. The compatibility launcher remains necessary for playback, full catalogs, advanced controls and recovery. Turn off Use Scarlet for Home to switch back. A backup of earlier preferences and service files is on the C4 under the Aurora backups directory. Foreground launch, remote and pointer, Back, suspend and real frame timing still need an authorized screen session.
+
+* **2026-12-17 · 2.6.7 installed.** The repeated Wi-Fi Direct channel events stopped after a runtime pause. No newer fault archive surfaced over the next four hours. The memory guard and reporting were updated. All 158 tests passed. The last overlay timing change has no post-install FPS measurement. See [evidence](docs/verification/2.6.7.md).
+
+* **2026-12-17 · 2.6.6 installed.** Both overlay closes skip capture. The input picker now parks on dismissal. Catalog motion and small background caches are shared. Glasshouse retains privacy and service controls. The C4 passed 149 tests. [HDMI 3 results](docs/verification/2.6.6.md) include fallback-glass limitations. The read-only critic is in `.codex/agents/critic.toml`.
+
+* **2.6.2.** The new player ships alongside the launcher and overlay. No playback or phone sign-in checks requested. Long-term sign-in depends on the site.
+
+* **2.6.1.** Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched.
+
+* **2026-12-14 · 2.6.0.** Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → TV & streaming → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also offers Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs. The owner requested deployment only. Do not run tests on the TV or an emulator.
+
+* **2026-12-13 · 2.5.9 installed.** On HDMI 3 the first fully open positions were sampled after 221 and 129 ms. Verified the DVB block, restoration of the original file and reapplication, including one mount after daemon restart. The final build passed 71 Node tests and eight WebAppMgr cases on the TV. No reboot. [Details](docs/verification/2.5.9.md).
+
+* **2026-12-13 · 2.5.8 installed.** HDMI 3 stayed selected. Both packages, local version scripts and backend verified. 67 Node tests and eight WebAppMgr checks passed. The owner's presses on 2.5.7 showed a median 830 ms from launch to window visibility. Ordinary dismissals now hide the overlay, with a close fallback. See [checks](docs/verification/2.5.8.md).
+
+* **2026-12-13 · 2.5.7 installed.** HDMI 3 remained in front. All 67 tests, eight background cases and isolated Settings routing passed. Installed files matched. Nine paired runs showed median cached Home setup of 42 ms and overlay setup of 52 ms. Visible animation remains unverified. Both windows now report script errors locally. The last saved system crash was a December 12 kernel panic in the Wi-Fi Direct path. No changes to the driver or network settings.
+
+* **2026-12-13 · 2.5.6 deployed.** Both packages installed, backend running, remote hook loaded and source files verified. HDMI 3 stayed on screen. All 67 tests passed again. The release branch is `main` and the tag is `v2.5.6`. Full restart timing and visible animation smoothness remain unverified.
+
+* **2026-12-13 · Packaged 2.5.6 locally.** Both IPKs match the December 12 checksums. The C4 timed out over SSH on retry. No live installation, power cycle or on-screen check was performed. See [verification](docs/verification/2.5.6.md).
+
+* **2026-12-12 · 2.5.6 built locally.** Cold Home now reads cached apps and starts refreshing them immediately. Quick Settings prepares shortcuts at idle on Home, starts picture and status reads on open and defers expensive drawing through the slide. The launcher reuses tiles and shares reads. The settings editor and media tools load separately. All 67 Node tests and the background WebAppMgr checks passed on the physical C4. Paired medians were 150 → 74 ms for cached Home setup and 32 → 14 ms for opening the prepared drawer in Home. See [verification](docs/verification/2.5.6.md) for the scope of those timings. Installed release remains 2.5.5.
+
+* **2026-12-12 (TV submenu removed, TV tab choice): Aurora 2.5.5, deployed to the C4 at about 16:07 UTC and 16:15 UTC on 2026-12-12; not committed.** The owner asked
+  to delete the TV submenu and the Watched app and leave only the browser for now ("we gonna make a new one"). The TV tab opens
+  watched.cx in LG's browser (default) or Live TV when chosen (the C4 stays on Browser; Live TV is blocked there); the Watched player, the standalone app and the relay are gone from code and the TV. The TV tab choice (`tvTab`) was checked in desktop Chromium with the requests intercepted; not pressed on the TV. Checks:
+  `node --check` on every `app/*.js` and `tv/*.js`; 64 of 64 Node tests on the C4; desktop Chromium against the C4 backend; the
+  deployed files match by SHA-256. Evidence: `docs/verification/2.5.5.md`, "TV submenu removed". Aurora's `com.aurora.watched` was
+  already gone from the TV when checked (source not known). Next: the owner's plan for a new TV submenu (not started).
+
+* **2026-12-12: Aurora 2.5.5, deployed to the C4 (about 23:45 UTC on 2026-12-11); committed and pushed.**
+  Round of the owner's 2026-12-12 list (TASKS.md, "New from the owner — 2026-12-12" and "Aurora 2.5.5 — 2026-12-12"). The PC
+  submenu return after a film is closed (keep as now). The remote picture follows the owner's photo, and the button check with the owner set its codes (LIST 362,
+  AD/SAP 994, Apps 1038, VIVO go 1083; picture checked in Chromium only). Four Launcher settings designs (Split view default, Tiles,
+  Sidebar, Classic); the owner chooses. Next episode for Torrents episodes passed GitHub's checks and is installed on the C4 (not yet tried with a real episode). The
+  `ngfts.lge.com` decision is made (unblocked). 87 of 87 Node tests on the C4. Evidence: `docs/verification/2.5.5.md`.
+
+* **2026-12-11: Aurora 2.5.4, deployed to the C4 (about 21:40 to 22:25 UTC), not committed.** Round of the owner's
+  2026-12-11 list (TASKS.md, "New from the owner — 2026-12-11"). Checked on the C4: the PC player black screen after exiting media
+  (fixed in `tv/aurorad.js`: an empty foreground opens Aurora's PC submenu after 1.2 s), the screensaver 15 s after a paused PC
+  film, the Pixel Cleaning last-completed hint, and the Power entry. Checked in Chromium against the C4 backend: hold-to-move
+  categories, picture preset names, Show all presets and Hide, and the Remote buttons picture with remap (`POST /remote {code,
+  action}`). SSH: not reproduced; logs persist in `logs/aurorad.log`. Node 86/86 on the C4. Not done: the launcher submenu
+  redesign (left out by the owner). Evidence: `docs/verification/2.5.4.md`.
+
+* **2026-12-09: Aurora 2.5.2, deployed to the C4 (last deploy about 16:19 UTC), not committed.** The owner's report
+  "my TV crashed today" was a kernel out-of-memory panic (`vm.panic_on_oom=1`) at 07:41 TV clock: the LG browser on watched.cx
+  held about 950 MB, and the TV tab had been set to Browser mode two minutes before. Fixed in `tv/aurorad.js`: `openSiteTrip()`
+  for every watched.cx trip, and a memory guard every 2 s that closes heavy background apps, or the browser when the TV is about
+  to run out (with a note). Checked on the C4 except the last resort. Screensaver 15 s after media is paused, in every app
+  (`pausedIdleSeconds`, `tv/idle.js`), checked on the C4. "Watch on watched.cx" row in the TV submenu's Playback settings, checked
+  on the C4. New owner task: SSH not answering while the TV is on Wi-Fi (open, not reproduced; evidence section 4). Node 81/81
+  on the C4. Evidence: `docs/verification/2.5.2.md`. The owner's items are in TASKS.md, "New from the owner — 2026-12-09".
+
+* **2026-12-08: Aurora 2.5.1, deployed to the C4 (last deploy about 19:57 UTC), not committed.** Round of the owner's
+  five items (TASKS.md, "New from the owner — 2026-12-08, next session"). Crash audit: the "black screen" was the idle
+  screensaver closing every screen under it; it now keeps the screen (`app/main.js`). Quick Settings opens over the TV
+  submenu and over a playing title, and BACK closes only the drawer. The player's no-source state keeps "Play on watched.cx"
+  with a note; Home from the browser returns to the same submenu. PC player Stop returns Aurora to the PC submenu and closes
+  the player (`tv/aurorad.js`). Captions read through the backend first (Phoenix's links redirect to a decoy video). Screen-size
+  wallpaper copy, icon retry at cold start, memory and launcher diagnostics in `/tmp/aurorad.log`. Measured cold start 41.9 s.
+  Node 80/80 on the C4. Evidence: `docs/verification/2.5.1.md`. Owner checks are under "Next work" above.
+
+* **2026-12-08: Aurora 2.5.0, deployed to the C4 (about 15:20 and 15:35 UTC), not committed.** Owner's new message
+  (TASKS.md, "Aurora 2.5.0" section): the TV submenu's Refresh reads every catalog again; hold OK on a title for the Watchlist;
+  streams and new episodes: the root cause is Kitsune's 502s and Phoenix not listing unaired-on-TMDB episodes, and the site's
+  Tanuki and Prism sit behind Cloudflare Turnstile, which Aurora does not bypass; a title no server can play shows "Play on
+  watched.cx"; the backend tries Watched's box hosts in parallel and leaves a failing provider out for 10 minutes; the PC player's
+  BACK goes to the player while a film is open (`pcFilmOpen`), so the "Stop watching?" card can show; cold-start activity
+  (`bootActivity`) for start-up, measured cold start 62.3 s in front, target under 10 s not reachable on a cold start. Node 78/78
+  on the C4. Owner checks listed under "Next work". Evidence: `docs/verification/2.5.0.md`.
+  The PC submenu and the Liquid Glass HDMI shortcuts were approved by the owner and are closed in TASKS.md.
+
+* **2026-12-08: fourth batch in 2.4.1, deployed to the C4, not committed.** The PC submenu follows the theme: the
+  saved PC theme sets only the layout (Home Theater's library rail); colours and material follow the launcher theme. Aurora
+  layout gets a neutral dark rail; Glass layout gets the dock's glass with `.viewGlass` lined up by `placeGlass()`. A panel
+  inset bug in the Glass layout (scroll lists squeezed to 280px) is fixed in `app/themes.css`. Deployed at about 14:03 UTC
+  with `.\deploy.ps1`; the installed copies match the local build by SHA-256. Checked in desktop Chromium against the C4's
+  backend only; no on-screen C4 capture of the PC submenu yet. Also rechecked in desktop Chromium: caption rendering over
+  Phoenix, the glass HDMI shortcuts and every Launcher settings page. Evidence: `docs/verification/2.4.1.md`, "Fourth batch".
+
+* **2026-12-08 (latest): third batch in 2.4.1.** Liquid Glass tint gained Classic (the earlier look) and None now matches Quick
+  Settings; Quick Settings and the input picker over other apps blur a capture of the screen (`/glass-shot.jpg`); a Liquid Glass
+  option for the Home HDMI shortcuts (Home & header); TV settings no longer paint LG's full-height containers as one big
+  glass box. The C4 was checked with captures; see `docs/verification/2.4.1.md`, "Third batch". Documentation was updated
+  and pushed to GitHub `aurora-2.4` (not merged to `main`).
+
+* **2026-12-08: Aurora 2.4.1 deployed to the C4 and checked on the C4 only** (the owner's rule for this round: no emulator).
+  Fixes the TV submenu's streams (regional Watched box hosts, segment probe that skips Kitsune while its segments answer 502,
+  Phoenix's 429 stream limit no longer stops playback, player leaves a failing server after three opens), newly released
+  episodes (paged long seasons, AniList-aired anime episodes, "New episode" in Continue watching), the blue tint (Liquid Glass
+  follows the Glass layout; all surfaces neutral grey), Glass TV settings on the C4's real panels (rules derived from its own
+  stylesheet), captions (timed by `app/captions.js`; the C4 never loaded a blob `<track>`) and start on Aurora after a cold
+  start (aurorad looks again). Evidence: `docs/verification/2.4.1.md`. The C4's HDMI 3 is this PC: the owner watched the
+  session there. Heavy testing put Phoenix at its stream limit (429) for a while; avoid many play resolutions in a row.
+
+* **2026-12-07: Aurora 2.4.0 deployed to the C4 (web packages and backend).** The TV submenu is rebuilt on the same layout
+  and API (`app/tv-submenu.js`; the player moved unchanged to `app/watched-player.js`). Every Liquid Glass surface uses the
+  dock's glass material. Home and Quick Settings can show a second clock and the temperature. Quick Settings and panels open
+  and close faster, and the overlay drawer slides in over HDMI. Glass TV settings restyles Aurora's settings and the TV's own
+  Settings app (bind mounts, off by default). Aurora comes to the front at a start or wake instead of the last input. The
+  launcher starts with less work. The native PC player's checks are aligned with its Small default; its verified build is
+  queued for install on the C4. A real TV restart (by the owner, about 20:19 UTC) confirmed the boot hook check. Evidence:
+  `docs/verification/2.4.0.md`.
+
+* **2026-12-07: Aurora 2.3.0 deployed to the C4 (web packages and backend).** Covers the TV submenu overhaul (Watched TV layout,
+  Watchlist, Continue watching, Refresh, `watched-library.json`), TV submenu playback defaults, the faster input picker and
+  PC player resume (launch parameters). Verified only in the webOS OSE 2.28.0 emulator; 64/64 Node tests passed there.
+  The native PC player with the Stop question and Green key is in build (run 47860775765) and is not installed yet.
+  Evidence: `docs/verification/2.3.0.md`.
+
+* **2026-12-07: Home stopped opening Aurora, now fixed.** lginputhook's own boot script deletes itself when its first
+  `start` call fails during a TV start. The hook then stays unloaded and Home goes nowhere, because LG Home is blocked.
+  The hook was restored over SSH and its boot script recreated. HDMI 3 stayed in front, and Home presses reached Aurora afterwards.
+  `init.d/aurora` now runs `ensure_inputhook` after each TV start, and `install.sh` runs it via `--inputhook`; see
+  docs/ARCHITECTURE.md. 61/61 tests passed on the C4. It is deployed, but the boot path still needs one real restart to confirm it.
+  **If Home ever does nothing again:** `sh /var/lib/webosbrew/init.d/aurora --inputhook` over SSH.
+
+* **The user requested an immediate documented checkpoint, GitHub upload and TV deployment before more feature work.**
+  Open tasks are listed at the top of TASKS.md. Do not mark the batch complete or describe the diagnostic native build as
+  containing the latest local language-setting fix. Source checkpoint `0f5f8cc` is on GitHub. All three 2.2.0 web packages and
+  the 2.2.0 backend are deployed; installed JS hashes match the local candidate, including the staged Home copy. HDMI 3 and
+  the original 15-second idle setting were preserved. The TV lock is released. Final C4 preflight passed 56/56 tests; OSE also
+  passed 56/56 before the final two small backend guards. Deployment proof is `docs/verification/2.2.0/deployed-checkpoint.json`.
+  Private updater credentials remain explicitly deferred.
+
+* **2.2.0 web/backend checkpoint is deployed; the full batch is still in progress.** It adds advertised HLS quality
+  choices, picture preset editing, Liquid Glass materials, deferred header/catalog loading, a separate current-wallpaper copy,
+  refresh fixes, SSH banner recovery, and idle-media confirmation. 56 Node test entries passed on the C4.
+  webOS OSE played Title A E2 at 1080p, 720p, 480p and 360p, with English and Japanese at every resolution,
+  followed by pointer/skip/Green/Back regressions. Partial evidence is in `docs/verification/2.2.0/`.
+* **Native PC player build work.** Complete pinned PlxNative source is transformed by `native/prepare-pc-player.py` into
+  `com.aurora.pcplayer`, with separate DB8 IDs, session identity and runtime directory, a direct Settings launch intent,
+  Small subtitle defaults, upstream Dolby Vision Auto and the connecting caption removed. The diagnostic IPK at
+  `ef3b39d` is installed on the C4. Final native build at `e496bd6` also routes language/subtitle choices through guarded
+  local profile persistence rather than Plex account PUTs. Both patch hashes must match the final artifact metadata.
+  Normal Plex PIN authorization linked the separate player using the existing Aurora account; no legacy sessions were copied.
+  Crash reporting and product analytics were both declined and library onboarding is complete.
+  Every native test restored HDMI 3 and released the native TV lock. The launcher/backend are now at 2.2.0;
+  the native PC player remains the earlier diagnostic build until its full verification workflow passes.
+* **Private GitHub updater credential setup is deferred at the user's request (“skip for now”).** The candidate has authenticated
+  release download, checksum and archive validation, a settings UI and release workflow. No TV-only Contents-read credential
+  is configured. Direct self-update cannot be verified without it; GitHub publishing and SSH deployment remain authorized.
+
+* **2.1.1 was verified in the installed LG C4 player and webOS emulator.** Both Title A episodes and Title B S2E6
+  and S2E7 played with Japanese and English. The C4 exposed the active `jpn` and `eng` tracks, and native TV screenshots
+  captured the decoded video. The TV passed pointer seeking, both skip buttons during playback, Green and Back.
+  All three packages are deployed, and 49 Node tests passed on the C4 and in the emulator. The original idle setting and HDMI 3
+  were restored. [Evidence and screenshots](docs/verification/2.1.1.md)
+* **Why the earlier checks missed the failures.** The anime request omitted `audio=dual` and `server=all`, and a Japanese-only
+  API source could win over the bilingual anime provider. Direct HLS failed on the physical C4. The local HLS relay now supplies
+  native media routes, and the player prefers a bilingual source. The seek code also cancelled on LG's premature pointer-capture
+  release and accepted stale native seek acknowledgements. Both are handled in 2.1.1. The installer refreshes the staged Home copy.
+
+* **Aurora 2.1b restores the reported anime streams.** The installed webOS emulator played Title A S1E1 and S1E2
+  and Title B S2E6 and S2E7. Watched supplied Japanese AAC audio in all four checked streams. The English dub exists
+  on Crunchyroll. English audio in the Watched streams remains unverified. The TV tab switched between both languages in
+  a generated bilingual HLS fixture. The emulator also verified pointer seeks, both skip buttons during playback,
+  the Green button, Back, the catalog tabs and automatic provider recovery. [Verification evidence](docs/verification/2.1b.md)
+* **2.1b deployed to the LG C4.** The three packages reported `2.1.0` and all 46 Node tests passed. The TV's backend fetched
+  media data for all four reported episodes. The regression checks confirmed the new caption host and the existing MP4 seek relay.
+  HDMI 3 stayed on screen. The release uses the Git tag `v2.1b`.
+
+* **Redeployed Aurora 2.0.4 to the LG C4.** All three packages installed, the installed streaming files matched the local build,
+  and the TV tab stayed in **Watched in Aurora** mode. The backend loaded Home and fetched media bytes for TV, Movies and Anime.
+  The installer left HDMI 3 in front. Title A episode 2 still returned zero sources, and the Kitsune hostname still failed DNS resolution.
+
+* **Reapplied the Watched API to the TV tab on December 5.** Reinstalled all three Aurora 2.0.4 packages on the LG C4
+  and saved **Watched in Aurora** as the TV tab mode. Home, TV, Movies and Anime loaded from the deployed backend.
+  The TV fetched playable media bytes for a TV episode, a movie and Frieren episode 1. HDMI 3 stayed in front.
+  Title A episode 2 still has no source. Watched's Kitsune hostname returned NXDOMAIN, Phoenix returned HTTP 404,
+  and the alternative Watched access routes also failed to provide a stream.
+
+* **Aurora 2.0.4 adds playback through Kitsune.** Watched's Phoenix endpoint
+  returned no source for Title A episode 2, and Aurora previously skipped the Kitsune route Watched supplied.
+  Aurora now resolves that signed route and preserves the returned HLS streams and subtitles. All three 2.0.4 packages
+  were rebuilt and redeployed to the LG C4. The deployed backend returned two HLS sources and 13 subtitle tracks for episode 2,
+  and the TV downloaded a stream segment and a WebVTT subtitle. A Vega movie still resolved through the MP4 seek relay.
+  All 43 Node test entries passed on the C4, and HDMI 3 stayed in front during deployment.
+  The installed webOS emulator app played episode 2 and completed six seeks, including forward and backward ten-second
+  skips during playback. Playback controls were tested in the emulator. The LG C4 checks exercised the deployed backend.
+
+* **Aurora 2.0.3 fixes seeking with actual Watched streams.** With the previous build and a real TV episode, the
+  emulator received an unknown-duration value from the native player and never completed the seek. The local media
+  relay supplies the exact file length and byte ranges. With the same episode and the new build, the player reported
+  a 55-minute duration and completed jumps to 120 and 45 seconds. A real Anime episode passed both timeline jumps
+  and both ten-second buttons during playback, with jumps from 50.78 to 60.78 seconds and from 62.79 to 52.79 seconds.
+* **2.0.3 deployment.** All 41 Node test entries passed on the LG C4. All three packages report 2.0.3, and the
+  deployed TV, Movie and Anime sources returned byte-identical HTTP 206 responses against their original providers at
+  50 MiB. The TV stayed on HDMI 3. Playback controls were exercised in the installed webOS emulator app.
+* **Aurora 2.0.2 was deployed.** All three packages reported 2.0.2, the backend returned HTTP 200, and the installed
+  player, stylesheet and wallpaper scheduler matched the release files. HDMI 3 stayed in front. The Git checkpoint
+  remains `v2.0.0`.
+* **Through 2.0.2, Aurora fixed 4 bugs and made 2 performance improvements after checkpoint 2.0.** The 2.0.1 pass fixed the
+  saved daily wallpaper date, mixed-width tile reordering and the Green-hidden bar reopening after playback recovery.
+  It reduced DOM work in Quick Settings and the player. The 2.0.2 pass fixed the remaining pointer drag failure.
+* **TV seeking.** In webOS OSE 2.28.0, the 2.0.1 launcher stayed at
+  10 seconds after a forward drag and emitted no seek completion event. The fix captures the pointer, previews
+  during the drag and commits on release. The installed 2.0.2 emulator build passed **12 seeks** through pointer clicks
+  and drags, the ten-second buttons, and D-pad navigation. During playback, the forward button moved from **16.74 s
+  to 26.74 s**, and the backward button moved from **31.75 s to 21.75 s**.
+* **Emulator test method.** The installed app ran in the guest's Web App Manager after selecting the `wayland-egl`
+  compositor integration in the QEMU snapshot. A local catalog supplied a 106-second H.264 MP4. The native media element
+  emitted trusted `seeked` events and the media server served byte ranges. The emulated display did not independently
+  verify picture output. All 39 Node test entries also passed. [Qt Wayland compositor integration](https://doc.qt.io/qt-6/qtwaylandcompositor-index.html)
+* **Other checkpoint controls.** The installed webOS emulator app hid and restored the playback bar with Green.
+  The installed Quick Settings overlay saved Wi-Fi at full width and Picture mode at half width.
+  Simulated Luna and input-hook events verified that the Screensaver
+  shortcut closes the running saver. Clock-controlled tests covered 7 AM TV time and late regional feeds. The deployed
+  TV recorded the December 4 daily wallpaper and retained its separate selected wallpaper. A live 7 AM rollover and
+  the physical remote buttons remain unobserved.
+
+* **2.0.1 verification.** All 39 Node test entries passed on the LG C4 and in webOS OSE 2.28.0 running in QEMU.
+  Desktop Chromium covered the launcher and playback controls during that release. The TV reported all three packages at 2.0.1 and served the
+  December 4 wallpaper after that upgrade. HDMI 3 stayed in front during deployment. The live 7 AM rollover and
+  physical remote input remain unobserved. [webOS OSE release](https://github.com/webosose/build-webos/releases/tag/v2.28.0)
+
+* **Checkpoint 2.0 was deployed.** All three Aurora packages reported version 2.0.0. The backend returned HTTP 200
+  and HDMI 3 stayed in front. The TV passed 38 Node test entries.
+* **TV playback and Quick Settings.** Chromium verified pointer click and drag seeking, the two ten-second buttons
+  and the Green toggle. Hold a large shortcut to set its width. Quick Settings and the Movies remote key toggle
+  Fireworks. The remote-key sequence passed with mocked Luna and input events.
+* **Daily wallpaper.** The 7 AM schedule uses the TV clock. If the preferred feed is late, Aurora checks for the
+  same date in other regions. Simulated-clock tests covered the 7 AM boundary, late feeds and manual picks.
+
+* **Aurora 1.18.5 is deployed.** The supplied API showed that Watched's initial playback response can be a placeholder.
+  Aurora now resolves it through Watched's advertised servers. A title from each of Home, TV, Movies and Anime
+  returned video bytes from the deployed backend, and Chromium decoded video frames from all four samples.
+  All 37 Node test entries passed on the TV. Prime Video stayed in front during installation.
+* **Pixel Cleaning.** Quick Settings now offers a large tile with activation and completion times and a small shortcut.
+  Both ask for confirmation before starting LG's native cycle. The deployed tile can read the last completion from the
+  TV's counters. Earlier activation times are unavailable. Chromium exercised confirmation and cancellation with a
+  mocked setter. The physical cycle was not started during verification.
+  [LG Pixel Cleaning guide](https://www.lg.com/us/support/help-library/how-to-fix-lines-or-spots-on-your-lg-oled-tv-with-pixel-cleaning-CT10000018-20155393779174)
+
+* **Aurora 1.18.4 was deployed.** Verified all three packages and a single running backend. Netflix stayed in front.
+  All 35 Node test entries passed on the TV. The live Watched catalogs returned 20 TV titles, 18 movies and 110 anime entries.
+* **Sleep and PC.** **Cancel sleep timer** is in the Sleep picker and the Sleep tile's hold menu. A short Back from
+  a PlxNative title launched by the themed PC catalog requests Stop and returns to that catalog. Its **Settings**
+  item opens a shortcut and directions to the native gear. PlxNative 0.10.1 only exposes direct launch links for titles.
+  [PlxNative launch links](https://github.com/plxnative/plx-native/blob/v0.10.1/docs/launch-links.md)
+* **Home and streaming.** Home requests webOS keep-alive and preserves the current Home page on a warm return.
+  Streaming scripts load when the TV tab is first opened. TV, Movies and Anime use the Watched site's catalogs.
+  The player tries a lower available quality after a sustained stall and resumes at the saved position. Chromium verified
+  category navigation, retained PC focus and stalling recovery. The physical remote return and playback smoothness remain
+  unmeasured on the television.
+* **Additional audit fixes.** A backend that was terminating could hold port 7777 and block its replacement.
+  The installer now verifies the old process and clears it if it is stuck. Verified the fix during the final redeploy.
+  Late catalog replies also used to redraw the wrong tab after a quick switch. Requests are now scoped to the selected tab.
+  Wallpaper decoding and covered catalog rendering wait while the player is active.
+
+* **Aurora 1.18.3 was deployed.** Verified all three Aurora packages, daemon and recovery copy on the TV.
+  SAM reports Live TV blocked, and Aurora omits it from its app list and TV tab choices. HDMI 3 remained in front.
+* **Black-screen safeguards.** Home no longer preloads a renderer over apps or HDMI. Automatic fireworks skip all HDMI
+  app variants and require explicit playback state in other apps. Aurora closes an unresponsive fireworks window
+  and accepts real remote activity as a dismissal signal. Screen off blanks the panel once and uses the TV's picture-on
+  action on a Home press when the panel is off.
+* **SSH recovery.** Aurora checks the Homebrew SSH listener during picture-off, screensaver and active states, and can
+  restore a missing listener with its existing host key when Homebrew SSH is enabled. SSH access was verified after
+  deployment. Controlled checks covered listener recovery, picture-off behavior, overlay timeouts and foreground races.
+  All 34 Node test entries passed on the TV. The intermittent black screen and SSH loss were not reproduced in a live
+  viewing session.
+
+* **Aurora 1.18.2 was deployed.** Verified the launcher, Quick Settings overlay, Watched app, daemon and recovery copy
+  on the TV. The final installation left HDMI 3 in front. The 32 Node test entries passed on the TV.
+* **PC and Home.** PC opens PlxNative by default. webOS reports the PlxNative launch splash and spinner are disabled.
+  The installed PlxNative binary matches the official 0.10.1 release. To browse in the
+  saved **Home Theater** style, select **Launcher settings → PC → PC appearance → Home Theater (previous)**.
+  Selected titles still open in PlxNative. Home requests reuse the running launcher, overlapping requests share one
+  launch, cached visuals paint before the UHD wallpaper loads, and the dock distinguishes a press from a hold.
+  Cold startup starts the backend before the privacy work and recovers missing backend files from a separate copy.
+* **Sleep and Quick Settings.** The TV firmware advertises the shutdown method and accepts both configured reason
+  names. The picker has separate timer-cancel and immediate power-off actions. On the TV, all six systemd units
+  for AirPlay, Chromecast provisioning, Miracast, SSDP discovery and voice are masked and stopped. Optional webOS
+  services remains on. Individual privacy masks still apply.
+* **Wallpaper.** At 07:11 TV time Bing's configured US feed still reported December 3 as its latest image.
+  Aurora checks again every five minutes when the next daily image is pending.
+* **Verification scope.** Mock Luna checks, boot file restoration and Chromium remote and pointer tests passed.
+  The emulator launcher source was downloaded at
+  commit `3faa1b358cb8315ba9f337bea9a4d5a8a17eccdb`.
+  The Windows PC lacks the VirtualBox runtime and a webOS OSE image. Visual checks used Chromium. Physical shutdown,
+  cold-start timing and the first native Plex playback after deployment remain untested on the TV.
+  [webOS OSE emulator guide](https://www.webosose.org/docs/tools/sdk/emulator/virtualbox-emulator/emulator-user-guide/)
+
+* **Aurora 1.18.1 was deployed.** The PC header launches the full PlxNative 0.10.1 application through webOS. It retains the
+  upstream catalog, account screens, settings, native layout and hardware player. PC has no embedded Aurora catalog or player.
+  All three Aurora packages and the daemon were verified on the TV. The installed PlxNative binary matched the official
+  release package. YouTube remained in front through deployment. [PlxNative release](https://github.com/plxnative/plx-native/releases/tag/v0.10.1)
+* **The reliability changes are deployed.** App, input and power transitions reset the idle countdown.
+  Foreground checks bracket the media probes, and tokened fireworks reports keep old windows from clearing a newer saver.
+  Home recovers its visible state on relaunch. The wallpaper scheduler selects the primary Bing image at 06:00 TV time
+  and retries if the new image is late. Aurora refreshes the configured PC route after the TV's network interface changes.
+* **Startup work** fixes the independent Home boot command, restricts automatic Home launches to a safe foreground,
+  coalesces overlapping app and input requests, and moves wallpaper copies and image responses away from synchronous file reads.
+  The TV has no measured startup timing for this revision.
+* **Verification** passed all 29 Node test entries on the TV, all three Aurora IPK builds and the Chromium launcher checks.
+  The PC header sends one launch for the official native ID. The mock Luna run confirmed a shared startup app-list read
+  and rejected a late automatic overlay after switching to HDMI. Physical Plex playback, HDMI switching and cold-boot timing
+  remain untested in this deployment to keep the foreground session in place.
+
+* **Aurora 1.3 is deployed** as webOS package version `1.18.0`. Both streaming entry points share an animation-frame wheel and focus
+  controller. Direction keys follow poster rows and grids. A 16-shelf browser check covered accumulated wheel events, held
+  keys, focus restoration, hidden scrollbars and reduced motion. Both entry points passed live playback checks in desktop Chrome.
+  The TV reported all three updated packages, and HDMI 3 stayed in front.
+* **Default is deployed and selected.** The TV-local preset captured the existing Aurora palette, Glass Home layout, PC
+  Cinema appearance, shortcut layout, and UHD wallpaper. The launcher and standalone app use its saved base style.
+  Hold OK on Default under Overall theme to copy Aurora or Liquid Glass into it. The wallpaper copy matched the original file,
+  the packages stayed at `1.17.0`, and HDMI 3 stayed in front during deployment.
+* **Follow-up TV audit.** Live Plus, recognition consent, remote diagnostics consent, and LG debug and fault log uploads
+  were off. The five recommended diagnostic and advertising service masks remained in effect. AirPlay, Cast provisioning,
+  Miracast, local discovery, and voice listeners were active. A 50-second public-socket sample found connections belonging to
+  Chromecast, Netflix, WebAppMgr, `iconnectivity`, `sdx`, and ConnMan. The sample recorded socket metadata only.
+* **Aurora 1.2 is deployed** as webOS package version `1.17.0`. The streaming catalog, featured carousel and player share Aurora,
+  Liquid Glass and Midnight Cinema appearances across the launcher and standalone app. OS Settings stores the theme choice.
+  Desktop checks covered live catalog art, wheel and D-pad navigation, theme persistence and reloading, playback and seeking.
+  The TV reported all three packages at `1.17.0`. Both streaming surfaces had the verified stylesheet and HDMI 3 stayed in front.
+* **Aurora 1.1** uses webOS package version `1.16.0`. The wallpaper library imports verified 4K Bing photos across regional
+  feeds, tracks favorites and removals, and rotates by category and interval. A live import found 50 images from eight
+  regions. Desktop navigation checks covered refresh, filters, long-press actions, rotation, Live TV and the appearance reset.
+* **True 1.0 is deployed.** The three packages use webOS version `1.15.0` so TVs can upgrade from `1.14.1`.
+  Earlier named releases are beta builds. The TV stayed on HDMI 3. The backend detected HDMI 1 off, HDMI 2 connected
+  and idle with no video signal, HDMI 3 on, and HDMI 4 unplugged.
+  The desktop release checks covered category ordering, overall themes, picker settings and Home HDMI independence, the Apps
+  hide and delete actions, Recents, PC libraries and grouped episodes. The Watched player was checked against a live on-demand stream.
+* **Post-release TV audit.** Live Plus, the ACR consent flags, remote diagnostics consent, and LG debug and fault report uploads
+  were off. The 206-host blocklist was active. The five LG daemons covered by the recommended service block were runtime-masked.
+  The ACR executable was briefly present during the status inventory. The 50-second socket sample found public connections
+  from Netflix, Prime Video, Chromecast's `com.webos.chromecast.cell` service, WebAppMgr, `iconnectivity`, `sdx`, and ConnMan.
+  The sampled socket metadata
+  does not establish what those services transmitted. AirPlay, Cast provisioning, Miracast, local device discovery and voice
+  listeners were active. The audit did not change settings or stop services.
+* **v1.14.1 is deployed.** The Home dock displays `youtube.leanback.v4` as YouTube. The Magic Remote's Input button
+  opens the same HDMI-only picker as Quick Settings. The picker skips disconnected ports and ports without a video
+  signal. HDMI shortcuts on Home keep their existing rules. The release checks ran on the TV's Node and the
+  picker was exercised in desktop Chrome against the TV backend. Deployment left HDMI 3 in front.
+* **v1.14.0 is deployed.** The installed launcher uses `com.aurora.launcher`. SAM rejects the original stock Home ID and
+  saves the block in its persistent list. The Home button binding still calls Aurora. The cold boot path and active
+  standby listener both opened Aurora automatically on the TV. The cold Home window appeared at about 121 seconds.
+  LG's read-only files and the previous Aurora Home mount are backed up. After testing the TV was returned to HDMI 3.
+* **Quick Settings.** Hidden large shortcuts are removed from layout. Press OK on Wallpaper to enter adjustment, then
+  use Left and Right to cycle. Press OK again to open the gallery. Large-tile visibility and both OK actions were
+  checked on the TV. The arrow cycling passed in the desktop browser.
+
+* **v1.13.0 is deployed.** Quick Settings opens Launcher Settings in the overlay. Both restart entry points share the
+  same confirmation. The TV reported Dolby Vision while PlxNative played the Aurora-selected Profile 8 MKV at Original
+  quality. A separate TV-tab option opens the native PlxNative client.
+* **Verified startup on HDMI 3.** The Quick Settings confirmation restarted the TV. The fresh boot log recorded HDMI 3
+  becoming visible with zero visible Home events. Aurora's service returned and the app manager identified Aurora
+  v1.13.0 as Home. The previous LG startup values are backed up in `lg-startup-before-aurora.json` on the TV.
+* **v1.12.0** updates the in-launcher Watched catalog and player, PC playback defaults and track controls, Torrent
+  grouping, Home Back, picture-mode refresh, the microphone binding and idle playback detection. Desktop checks
+  exercised live Watched streaming, remote-style controls, Plex text subtitles without a reload and a simulated
+  SDR-to-Dolby picture-mode change. v1.13.0 includes these changes and applied the microphone button binding.
+
+* **v1.10.1 consolidates Aurora under Home.** The active identity is `com.webos.app.home`, titled Aurora. After verifying
+  backups, the removable `com.aurora.launcher` package was uninstalled. `home-standalone` tells the backend, installer and
+  remote fallback to use `home-app` directly. Deployments copy `app/` there and skip installing the duplicate package.
+* **Launcher backups** are in `/media/developer/aurora/backups/launchers-20261128` and the PC's
+  `work/launchers-backup-20261128`. Both archives were verified with SHA-256. The original LG Home is a Flutter app
+  in read-only firmware. Its original files cannot be physically removed from that filesystem. Aurora replaces the active
+  Home entry and the LG Home process is stopped. `home.js release` can restore the firmware Home.
+* **v1.11** uses a local wallpaper preview before UHD decoding and packages Watched as a standalone webOS app
+  with a Luna service. The TV played, paused and sought within *Metropolis*. The wallpaper was present in the first
+  capture on a warm HDMI 3 → Home switch. The first launch after a Home restart still produced black frames.
+
+* **v1.10.0 is deployed.** The TV tab can browse and stream Watched inside Aurora. Desktop Chrome played
+  *Metropolis* using the live API and verified pause, both seek directions and Back. The optional personal Watched session
+  is read by aurorad. Deployment installed the backend and all three packages while HDMI 3 stayed on screen.
+  The TV's Node lacks global fetch, so Watched uses built-in HTTPS. The installed backend loaded ten Watched collections.
+
+* **v1.9.1 is deployed.** The red button was reaching Aurora, but the old handler only changed selected audio output. The TV reports
+  a Samsung optical Universal Control profile with a Power key. The red button and small round Soundbar shortcut now use that
+  native command. HDMI 3 stayed on screen. A software-triggered command was accepted without waking the soundbar. The owner then
+  aimed the Magic Remote at the soundbar and pressed red. The soundbar woke and the deployed Power handler logged acceptance.
+* **v1.9.0** added an uninstall confirmation for removable apps in Apps. Aurora settings can select an installed
+  TV app or Watched in the browser, and can select Aurora player or PlxNative. Aurora playback has Original quality, English audio
+  preference, track and subtitle controls, sizing and seeking. Browser tests used mocked playback and app uninstall.
+* **The v1.9.0 installer** updated the red binding through `deploy.ps1 -SoundbarButton` and preserved the others. That binding also
+  invokes the native Power command in v1.9.1.
+* **v1.8.5 is deployed.** The round Game Optimizer shortcut beside Sync PC sets LG's `gameMode` on the current supported input and
+  switches the picture preset. Dashboard and the shortcut show the same state. No functional test was run for this deployment.
+* **v1.8.4** enables the screensaver in Aurora and other apps after idle, pause or stop. HDMI remains excluded.
+  In an app, the screensaver draws in the Aurora overlay and closes back to the same running app. The deployment left HDMI 3 in
+  front and included no functional tests.
+* **v1.8.3** introduced idle YouTube support. On HDMI 3, webOS had kept an unfocused HDMI
+  receiver allocated behind Aurora Home. The guard now accepts that background receiver while preserving playback checks.
+  The Fireworks panel has a zero-firework option. The Glass header and dock are smaller, the moving Classic clock is gone, and
+  Quick Settings has the date and temperature alongside its time. Do Not Disturb is an optional Quick Settings button.
+  The owner requested installation without tests for this release. The installer left HDMI 3 in front.
+* **Dashboard** was verified in both states on v1.8.2. With Game Optimizer on, the blue tile opened LG's native Game Dashboard.
+  The gray tile opened the Game Optimizer settings panel when off. The HDMI 3 setting was restored afterward.
+* **PC playback** uses PlxNative. The TV has a persistent host route to `10.0.0.4` via `10.0.0.138`, saved by the installer.
+  A launcher-selected episode played the original 1080p file on that connection with English audio. Original quality and English
+  were already set on the active PlxNative profile.
+* **Watched** opens the signed-in LG Web Browser session from the TV tab or app shortcut. The catalog and Continue Watching loaded.
+  Playback and seeking remain unverified.
+* **v1.7.0 introduced** the previous six engineering changes. Automatic fireworks are limited to idle Aurora with
+  successful media and pipeline checks. The overlay loads two scripts and skips launcher background startup. Quick settings adds a
+  picture-mode tile and LG Advanced Settings shortcut. Remapping is opt-in. The critic's fixes and scores are in docs/REVIEW.md.
+* **TV observations** confirmed Home, Apps, Wallpapers, PC posters, the transparent overlay over HDMI 3, picture cycling and LG's
+  Advanced Settings panel. The TV header opened Watched's TV interface in LG Web Browser. Plex video started with readyState 4.
+  Plex playback advanced past 27 seconds without fireworks. The firmware reports playState:"playing", which the guard now handles.
+  Cold launch into PC also passed after launch parameters were deferred until all feature scripts load. HDMI 3 was restored.
+  The later check with a temporary 15-second timeout was interrupted by foreground-app changes and remote input.
+  The user's original idleSeconds:0 (Never) was restored. A full uninterrupted idle-timeout check and Watched playback remain unverified.
+* **User decisions** for this round approved screen-changing tests and declined the historical debloat plan. Keep installed apps.
+  A personal TMDB key is absent. Search/Cinema live data depend on configuring it. Direct Plex LAN access depends on the home network.
+* **Verification** includes all JavaScript syntax checks on the TV's Node v20.12.2 and 55 passing test assertions. Desktop checks
+  covered remote/pointer launch, picture controls, overlay startup, delayed library replies, episode retry and Privacy focus.
+* **v1.6.0 (rounds 9-10)** is deployed and pushed. New since round 7: BACK takeover (short = BACK sent on release, hold = Recently
+  opened; webOS's long-BACK action can no longer fire), LG's clock screensaver off, fireworks without trails, the control center as an
+  overlay app `com.aurora.cc` over any app (Settings button), many launcher settings (weather place, profiles on/off, screensaver time,
+  quick-settings buttons and app shortcuts, PC library order and names, restart the TV), 4K-only wallpapers, Plex shown as "PC",
+  24-hour clock, Sync PC and Game Optimizer buttons, blue held = Game Optimizer. Details: TASKS.md rounds 8-10.
+* **Historical checklists** below retain earlier observations. They are superseded by this release summary.
+* **Plex is slow** because the TV (Wi-Fi) cannot reach the server PC 10.0.0.4 on the LAN (router client isolation likely). Network fix,
+  not code.
+* The user watches HDMI 3 while asking for changes: deploys leave the screen alone; never launch or inject anything on the TV without
+  asking (RULES.md).
+
+## The setup
+
+| Thing | Value |
+|---|---|
+| TV | LG OLED C4, webOS 24, **rooted** (Homebrew Channel, root status: rooted) |
+| TV IP | `10.0.0.6` (LAN) |
+| CPU / userland | aarch64 kernel, **32-bit ARM userland** (`process.arch === 'arm'`, input_event = 16 bytes) |
+| Node on TV | `/usr/bin/node` v20.12.2 |
+| Root SSH | port 22, **key login only from the dev PC**: `~/.ssh/aurora_tv_ed25519` (password `alpine` is still the default) |
+| Dev PC | Windows 11, PowerShell 5.1. **`cmd.exe` returns no output on this PC** and console password prompts do not take keyboard input, so the scripts avoid both |
+| Remote | LG Magic Remote (MR2x series) |
+
+## Round 7 (2026-11-27, v1.5.0): read this first
+
+Deployed (backend 1.5.0 + app 1.5.0) while the user watched HDMI 3; nothing on screen changed. Details and status per item in
+TASKS.md "Round 7". The essentials:
+
+* **Buttons now**: Channel ▲/▼ brightness ±5 · Alexa brightness 0/restore · Disney+ (1042) screen off · LG Channels (1043) Eco ↔ Cinema ·
+  Movies (1083) fireworks on/off · Home (773) Aurora's Home tab · Channel List (787) and Guide (362) ignored (one of them is "left of 0") ·
+  **BACK (412) taken over** (round 8): short = one BACK sent on release through networkinput/sendSpecialKey, hold 450 ms = Recently
+  opened. If BACK ever stops working: check `tvctl.sh back` and `/tmp/aurorad.log` (`could not send BACK`), or remove "412" from
+  `tv/keybinds.json` and deploy. LG's clock screensaver is switched off by aurorad (`lgScreensaver` in config.json).
+  Key names come from LG's `/etc/webos-profile/common/profile_keymap.json` on the TV; read it before guessing a code.
+* **Launch parameters carry `_t`** (aurorad `launch()`): the launcher handles a launch once and ignores old ones. webOS replays the
+  previous parameters on a relaunch without any; that caused the fireworks after HDMI → Home.
+* **Deploying no longer pulls the user off what they watch**: `install.sh` closes the Aurora pages in the background and reopens Aurora
+  only if it was in front; aurorad's boot launch skips when an input/app is in front.
+* **Plex goes through Plex's relay** because the TV (Wi-Fi) cannot reach the server PC 10.0.0.4 (ARP fails from the TV, works from the
+  wired dev PC). Network fix for the user: router client isolation off, or Ethernet. Aurora picks the LAN up by itself.
+* **Testing the launcher on the PC against the real TV backend**: `ssh -L 7777:127.0.0.1:7777 root@10.0.0.6 -N`, serve `app/` on
+  `http://127.0.0.1:<port>` (use 127.0.0.1, not localhost: aurorad refuses image requests from other sites), open it at 1920x1080.
+  Careful: launching apps, closing recents or starting fireworks there acts on the TV. After faking fireworks, `POST /screensaver
+  {"showing":false}` or the next remote press opens Aurora on the TV.
+* New test: `node test/plex.test.js` (file-name parsing, posters). There is no Node on the dev PC: copy `tv/` and `test/` to the TV
+  and run them there (`node --check` every file too).
+
+## What is deployed and verified on the TV
+
+All of this was checked on the real TV on 2026-11-26.
+
+* **Aurora launcher** (`com.aurora.launcher`): installed in `/media/developer/apps/...`, opens at boot and on the Home button.
+* **aurorad** backend (`/media/developer/aurora/aurorad.js`) runs as root under a supervisor loop started by
+  `/var/lib/webosbrew/init.d/aurora`. HTTP API on `127.0.0.1:7777`.
+* **Bing wallpaper**: downloaded and served; app icons are served via `/icon?p=`.
+* **ACR / ad host blocking**: 20 hosts, bind-mounted over `/etc/hosts` at boot.
+* **lginputhook v1.5.1** (`org.webosbrew.inputhook`): installed from GitHub Releases, sha256 verified against its manifest, autostarts
+  via `/var/lib/webosbrew/init.d/inputhook`. Bindings in `/home/root/.config/lginputhook/keybinds.json` (copy in `tv/keybinds.json`).
+* **Buttons verified working**: Channel ▲/▼ (brightness ±5), Alexa (brightness 0 / restore), Home (Aurora).
+* **Buttons bound but not yet pressed by the user**: LIST 787 (screen off), LG Channels 1043 (Eco), Movies 1083 (screensaver).
+
+Button IDs were read from the hook log (`/tmp/lginput-hook-lginput2.log`, lines like `uinput_code=1043`).
+
+## Ready to deploy (in this repo, NOT yet on the TV)
+
+The app is at version 1.2.0: UI rewrite, HDMI shortcuts, two themes and the features from the reference video. It was tested only in desktop headless Chromium (1920x1080), with the real
+`aurorad.js` running against a fake `luna-send`. **Nothing from round 2 has been checked on the TV.**
+
+| Request | State |
+|---|---|
+| Screensaver opened on screen switches and ignored the remote (**high priority**) | Backend + UI done. Any key, click or wheel closes the fireworks and relaunches `returnTo` (not for Aurora or LG Home). |
+| No toast when changing brightness from the remote | Done (`brightnessToasts: false`). |
+| Eco button pressed again → back to the previous picture mode | Done (`toggleEco`, remembered in `state.json`). |
+| Weather location → London | Done (`tv/config.json` and the launcher's built-in default). |
+| Everything smaller + clock moves every 2 minutes | Done. The clock cycles through 6 spots. |
+| HDMI shortcuts above the app bar | Done (PS5, PC, streamer icons; own drawings, replaceable with `tv/logos/*.png`). |
+| Layouts and features from the reference video, in English | Done as two themes (Classic, Glass) plus features. Own icons and styling; none of the creator's assets or name. See the differences below. |
+| Control-center wallpaper button (OK = next, hold = gallery) | Done. |
+| Debloat unimportant apps, with backups | **Script written, never run on the TV.** Needs the user to approve the list (see below). |
+| Sleep timer tile (idea list) | Done. |
+| Control center from a remote button (idea list) | Command done; no button bound yet. |
+| Header with movie/TV search that plays from watched.cx | **Declined.** watched.cx streams current movies, shows and live TV for free with no account, i.e. unlicensed content; we won't build scraping/playback for it. Legit alternative offered: search that hands off to Jellyfin (the user has it) or to the official app. Waiting on the user. |
+
+### Round 6 (2026-11-27, v1.4.0): deployed and partly checked on the TV
+
+Details per item in TASKS.md. New files: `tv/home.js` (Aurora as Home), `tv/plex.js` + `app/plex.js` (Plex). The TV is on **webOS 11.2**
+("Rockhopper release 11.2.0"), not webOS 9 as assumed earlier: LG's Home is Flutter, and sam needs `forceBlockSystemApp:false`.
+
+* **Aurora is the Home app.** `GET /home` shows `{taken, launcherId}`. aurorad launches Aurora as `com.webos.app.home` while taken.
+  Undo: set `"homeTakeover": false` in `tv/config.json` and deploy, or `node /media/developer/aurora/home.js release` over ssh.
+* **Removals use LG's own block list** (`applicationManager/blockSystemApp`, the call LG itself uses per country; the TV's
+  `blockedSystemAppList/ISR.json` already had 5 LG apps). Kept in `removed-apps.json` and re-applied if LG rewrites its list.
+  sam refuses apps with a fixed launch point ("exist in listLaunchPoint").
+* **Settings cache:** the launcher keeps settings in localStorage, so new defaults don't reach a TV that has run Aurora before; the
+  backend's `settings.json` wins. Glass + no greeting were written there with `POST /settings`.
+* **Plex token** lives in `/media/developer/aurora/plex.json` (0600, never committed). Media URLs with the server token go only to the
+  local launcher.
+* **Do not test UI changes on the TV while the user is watching it** (2026-11-27: an injected long BACK pulled them off HDMI 3).
+
+**Test round 6 (with the user):** Home button / BACK out of an app / power-on → Aurora; smoothness while moving and opening the control
+center; fireworks speed; Disney+ button (confirm ID 1042 in the hook log) and Movies start/stop the fireworks, brightness buttons close
+them; hold BACK in YouTube → recent apps; Plex: open a film (direct play or HLS), seek, BACK, resume position shows in Continue.
+
+### Root was removed and put back (2026-11-27): what it wiped, and how it was restored
+
+The user un-rooted and re-rooted the TV. That **wiped `/media/developer`**: the `aurora` folder (backend, wallpapers, dock,
+settings), the Aurora app, **lginputhook** and its boot script, and other dev apps (e.g. "Watched Stream"). It did **not** wipe
+`/home/root` (keybinds.json and the SSH key survived) or `/var/lib/webosbrew/init.d/aurora` (an old copy, pointing at missing files).
+
+Restored the same day and checked on the TV: `.\deploy.ps1` (backend 1.3.1, privacy modules, boot script, bindings), the Aurora app,
+lginputhook v1.5.1 (sha256 checked against its release manifest, launched once so it re-creates `init.d/inputhook`; its log shows the
+bindings loaded). **To recover from another wipe:** `.\deploy.ps1`, then reinstall lginputhook the same way (see the round-1 notes)
+and launch it once.
+
+First real run of the privacy module on the TV (webOS 24): status read correctly; ACR client names `acrOnAllowed`; Live Plus, all
+consent flags except the locked ones and `additional3Allowed`, Limit ad tracking and LG's ad/upload settings were already off
+(except `livePromotion`); `uploadd`, `rdxd`, `contentminer`, `nudge`, `remotelogger` run and are **not** held down (user's choice).
+
+Gotchas found:
+* `install.sh` used `luna-send -n 12` for the app install; the TV sends ~26 status messages and closing the subscription early
+  **abandons the install** (no app, empty log). Now it listens until `"installed"`.
+* A long script fed to `sh -s` that starts with `exec </dev/null` stops being read part-way (the shell's own input is gone). Wrap the
+  script in `{ ... } </dev/null` instead.
+
+### Round 4: privacy features ported from Glasshouse (2026-11-27)
+
+The user asked for the privacy control, debloating and ad & telemetry blocker of
+https://github.com/rorygallagher2024/glasshouse (MIT) to be brought in. Done as a port, not a copy: `tv/privacy.js`, `tv/services.js`,
+`app/privacy-ui.js`, `tv/privacyctl.sh`, plus changes to `aurorad.js`, `init.d/aurora`, `install.sh`, `debloat.sh`. Read
+[docs/PRIVACY.md](docs/PRIVACY.md) first, and keep [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with the code.
+
+* **Tested:** `test/privacy.test.js` (27 tests, in-memory filesystem + fake settings service). There is no Node on the dev PC: the tests were
+  run in the browser pane through a CommonJS shim; on the TV run `node test/privacy.test.js` (copy `test/` and `tv/` there). The Privacy
+  screen was driven with remote-style key presses against a mock backend.
+* **Not tested:** anything on the real TV. The TV was unreachable (off/standby) when this was written, so **rounds 2 to 4 are all still
+  undeployed**. `install.sh` syntax-checks the new modules with the TV's node and aborts before changing anything if they fail.
+* **Why this blocker is smaller than Glasshouse's:** it never blocks `nextlgsdp.com` / `tv.wiselg.com` (the TV's clock comes from them)
+  and drops three platform names v1 blocked. See "What is deliberately not blocked" in docs/PRIVACY.md.
+* **Nothing destructive happens on deploy:** the blocker is the only part on by default (it replaces the v1 table, same mount). The
+  agreement/ACR/ad-tracking changes, the service masks and the debloat only run when the user chooses them.
+* **Watch for on first run:** (1) the new table must keep the Homebrew Channel's `snu.lge.com` line; (2) the TV's clock and the Content
+  Store after a reboot; (3) `privacy.js status` output; (4) the consent write result (`privacyctl.sh acr off` is a small first try).
+* Gotchas: PowerShell variable names are case-insensitive (`$P` and `$p` are the same variable): bit the mock backend. Rebuilding a
+  screen's rows while another is on top drops the focus the layer restores (the Privacy screen repaints in place for that reason).
+
+### Check on the TV after deploying
+
+1. Idle 15 s in an app (not playing video) → fireworks. Press OK or an arrow → back in that app.
+2. Control center picture modes: the IDs in `PICTURE_MODES` (`app/main.js`) are assumptions. A toast appears if the reported mode
+   doesn't match. HDR / Dolby Vision content uses different mode IDs.
+3. Inputs button: tries `com.webos.app.inputcommon`, then `com.webos.app.homeconnect` (neither ID verified).
+   `homeconnect` is also on the debloat candidate list.
+4. Settings / Network (`com.palm.app.settings`) and LG Home (`com.webos.app.home`) buttons.
+5. Scrolling smoothness with the three blurred surfaces (tabs, dock, control center).
+6. Real app icons in the 16:9 tiles (tests used letter placeholders).
+7. Sleep timer: set 15 min and check that the TV powers off. The power-off calls are unverified; if both fail, only the screen
+   turns off (see `/tmp/aurorad.log`).
+8. **Hold BACK** shows recent apps, and a short BACK still goes back. This depends on webOS sending a key-up for BACK (unverified).
+   If a short press opens recent apps, report it.
+9. The app still talks to the backend (aurorad now refuses website origins; the packaged app should send none or `file://`).
+10. Volume panel (`com.webos.audio`), Wi-Fi list (`wifi/findnetworks`) and recent apps: calls are unverified on webOS.
+11. Glass theme and greeting: smoothness (blur), and emoji avatars (the TV font may lack them; letters always work).
+12. With a TMDB key: posters load, search typing works with the remote, **Trailer** opens the video in YouTube
+    (`contentTarget` deep link is unverified), provider names match your installed apps.
+13. A sleep timer longer than 4 hours (the limit is now 24 h; the timer is lost if the TV or backend restarts).
+
+### Differences from the reference video
+
+* No "Continue watching" or personal shelves: Aurora has no access to what you watch inside other apps.
+* The video's TV settings screen isn't copied. **Aurora settings** covers the launcher; **TV settings** opens LG's.
+* Bluetooth opens TV settings (no device list). The Wi-Fi list is view only. No voice search or cast button.
+* Notifications cover weather, forecast wind and newly installed apps, not app updates.
+* **Open <app>** starts the official app, not necessarily on the chosen title.
+* If you ever share this project publicly, check TMDB's current terms (they also cover use of their logo) and JustWatch attribution.
+
+### Debloat (only after the user approves)
+
+```sh
+# on the TV as root, after deploying
+/media/developer/aurora/debloat.sh plan         # changes nothing; check every line
+/media/developer/aurora/debloat.sh apply --yes  # backs up + uninstalls "user" apps, hides "builtin" ones
+/media/developer/aurora/debloat.sh restore      # un-hides built-ins
+```
+
+* Edit `tv/debloat.conf` to keep something (deploying overwrites the TV's copy).
+* Backups hold app files only, not logins or app data. Uninstalled apps must be reinstalled from the store; a backup is not a one-step restore.
+* Unverified on webOS: whether bind-mounted built-ins also disappear from the app list, and the store-app `remove` call.
+* If something breaks after a reboot: `touch /media/developer/aurora/debloat.off` and reboot.
+* `homeconnect` is hidden by the list, and the Inputs button may use it as its fallback.
+
+The reference video isn't in this repo. The Glass theme was built from frames of it and has not been compared on the real TV.
+
+## How to work on it
+
+```powershell
+# deploy everything (uses the SSH key; no password needed after tools/add-key.ps1)
+.\deploy.ps1
+# run any shell script on the TV as root, script goes over stdin (avoids quoting problems in PowerShell)
+.\tools\tvrun.ps1 -Script .\some-check.sh
+```
+
+Build the IPK with `./build.sh` in Git Bash (needs `tar` + `ar`). `install.sh` runs `node --check` on `aurorad.js` and `media.js`
+before replacing anything.
+
+For search and Cinema Mode, the user creates `tv/tmdb.key` (see `tv/TMDB_KEY.txt`) before deploying.
+
+## Gotchas learned the hard way
+
+* `luna-send` inside a script fed over stdin **eats the rest of stdin**. Start TV scripts with `exec </dev/null`.
+* PowerShell 5.1 strips the inner double quotes when it passes arguments to `ssh`. Send scripts over stdin with `tools/tvrun.ps1`.
+* Reading `/dev/input/event*` with `fs.createReadStream` ties up one libuv worker thread per device (the TV has 32), which starved
+  file I/O and DNS. `UV_THREADPOOL_SIZE=48` plus synchronous file reads for HTTP fixed it.
+* `pkill -f aurorad.js` also matches the supervisor loop's command line. `install.sh` stops the loop by its PID file first.
+* `listApps` icon paths are relative to `folderPath`; prefer `extraLargeIcon` (192 px).
+* Bing's `HPImageArchive` JSON has no CORS header, so the launcher can't fetch it directly. The backend fetches it.
+* `getForegroundAppInfo` on an HDMI input returns `com.webos.app.hdmiN`; the media service doesn't report HDMI as "playing", so
+  the idle watcher skips HDMI / live TV explicitly.

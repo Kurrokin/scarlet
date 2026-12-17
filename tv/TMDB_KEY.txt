@@ -1,0 +1,6 @@
+Search and Cinema Mode need your own free TMDB key.
+
+1. Make an account at https://www.themoviedb.org, then open Settings > API.
+2. Copy the "API Read Access Token" (or the "API Key").
+3. Save it as tv/tmdb.key (one line, nothing else). Git ignores this file; never commit it.
+4. Run  sh build.sh  and then  .\deploy.ps1

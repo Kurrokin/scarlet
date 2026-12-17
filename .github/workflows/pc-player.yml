@@ -1,0 +1,79 @@
+name: Build PC player
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+# The result is the television's package (webOS, 32-bit ARM). The pinned webOS NDK is published for Linux on
+# ARM64 and for macOS hosts; this runs on GitHub's Linux ARM64 runner, as the upstream project's own cross-build
+# does. The upstream test suites run in pc-player-checks.yml, on x86-64 Linux like upstream's host checks.
+jobs:
+  native:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: aurora
+      - uses: actions/checkout@v4
+        with:
+          repository: plyn-tv/plyn
+          ref: f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7
+          path: pc-player
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare isolated identity, native settings link and Aurora's playback controls
+        run: python3 aurora/native/prepare-pc-player.py pc-player
+      - name: Verify native identity rules
+        working-directory: pc-player
+        run: python3 ci/flavor.py --selftest
+      - name: Commit the exact prepared native tree for verification
+        working-directory: pc-player
+        run: |
+          PIN_DATE=$(git show -s --format=%cI HEAD)
+          git add -u
+          GIT_AUTHOR_DATE="$PIN_DATE" GIT_COMMITTER_DATE="$PIN_DATE" git -c user.name=Aurora -c user.email=build@localhost commit -m 'Build isolated Aurora PC player'
+      - name: Install rustup when the runner has none
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install native toolchain
+        working-directory: pc-player
+        run: PATH="$HOME/.cargo/bin:$PATH" make setup-env
+      - uses: actions/cache@v4
+        with:
+          path: |
+            pc-player/rust-modules/target
+            ~/.cache/plxnative
+          key: pc-player-linux-arm64-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch', 'aurora/native/pc-controls.patch', 'aurora/native/pc-return.patch', 'aurora/native/pc-next.patch') }}
+          restore-keys: pc-player-linux-arm64-f1fdf6b-
+      - name: Build complete native client
+        working-directory: pc-player
+        run: make -j"$(nproc)" FLAVOR=stable RELEASE=1 PLX_SENTRY_DSN= PLX_POSTHOG_KEY= PLX_SENTRY_DSN_DEV= PLX_POSTHOG_KEY_DEV= ipk
+      - name: Preserve corresponding source
+        run: |
+          cd pc-player
+          git ls-files -z | tar --null -T - -czf ../pc-player-source.tar.gz
+          cd ..
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          artifact = next(pathlib.Path('pc-player/pkg').glob('com.aurora.pcplayer_*.ipk'))
+          pathlib.Path('pc-player-build.json').write_text(json.dumps({
+              'source': 'f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7',
+              'patch': hashlib.sha256(pathlib.Path('aurora/native/prepare-pc-player.py').read_bytes()).hexdigest(),
+              'audioPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-audio.patch').read_bytes()).hexdigest(),
+              'controlsPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-controls.patch').read_bytes()).hexdigest(),
+              'returnPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-return.patch').read_bytes()).hexdigest(),
+              'nextPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-next.patch').read_bytes()).hexdigest(),
+              'ipk': artifact.name, 'sha256': hashlib.sha256(artifact.read_bytes()).hexdigest()
+          }))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-player
+          path: |
+            pc-player/pkg/com.aurora.pcplayer_*.ipk
+            pc-player-source.tar.gz
+            pc-player-build.json
+          if-no-files-found: error

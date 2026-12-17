@@ -1,0 +1,10 @@
+ℹ tests 49
+ℹ suites 0
+ℹ pass 49
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9865.1162
+0376041212a385ea5ade234923ae512a6ed0e97e8cbb2f628aeffffe72908abb  /media/developer/apps/usr/palm/applications/com.aurora.launcher/watched.js
+{"emulatorLiveRequest":true,"id":100001,"season":1,"episode":1,"status":200,"provider":"kitsune","bilingual":true}

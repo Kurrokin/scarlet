@@ -1,0 +1,137 @@
+diff --git a/rust-modules/gfx/src/gfx.rs b/rust-modules/gfx/src/gfx.rs
+index 87deb2b4f..03163eb4b 100644
+--- a/rust-modules/gfx/src/gfx.rs
++++ b/rust-modules/gfx/src/gfx.rs
+@@ -730,6 +730,17 @@ pub fn clip_set(x: f32, y: f32, w: f32, h: f32) {
+ }
+ /// Remove the scissor clip set by [`clip_set`].
+ ///
++/// Aurora: one opaque black sheet over the whole frame, the curtain of `app::deeplink` (a film Aurora started is on its
++/// way in or has just ended): the clip off first, so nothing a page left armed narrows it.
++pub fn aurora_curtain() {
++    if backdrop::discovering() { return; }
++    clip_clear();
++    unsafe {
++        set_clear_color(0.0, 0.0, 0.0, 1.0);
++        glClear(GL_COLOR_BUFFER_BIT);
++    }
++}
++
+ /// While a render-target override is active this restores that target's LIVE BOX rather than
+ /// disabling the test: the box is the direct pass's only clamp on where the page may write, and a
+ /// bare `glDisable` in the middle of the scene draw would let the rest of the page spill across
+diff --git a/rust-modules/src/app/deeplink.rs b/rust-modules/src/app/deeplink.rs
+index 3472bbeb2..d50092759 100644
+--- a/rust-modules/src/app/deeplink.rs
++++ b/rust-modules/src/app/deeplink.rs
+@@ -82,8 +82,63 @@ pub(crate) enum Parsed {
+ }
+ 
+ /// Read a launch payload: SAM puts the caller's params under `parameters` in `argv[1]`.
++/// Aurora: a title Aurora's PC submenu started (`parameters.aurora.returnOnStop`) goes back to Aurora when its film ends
++/// (Stop, a BACK that leaves, the end): the app quits instead of showing its Home, and webOS brings Aurora back. Until the
++/// film is up, and while the app quits, the screen stays black (the curtain), so the app's own Home never flashes between
++/// Aurora and the film. Any other launch clears it.
++static AURORA_RETURN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++static AURORA_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++static CURTAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++static CURTAIN_AT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// The longest the curtain stays without a film (a title that cannot open, a sign-in that is needed).
++const CURTAIN_MS: u32 = 12_000;
++
++fn note_aurora(v: &serde_json::Value) {
++    use std::sync::atomic::Ordering::Relaxed;
++    if v.get("parameters").is_none() { return; }
++    let link = v.pointer("/parameters/plex/ratingKey").is_some();
++    let back = link && v.pointer("/parameters/aurora/returnOnStop").and_then(|b| b.as_bool()) == Some(true);
++    AURORA_RETURN.store(back, Relaxed);
++    if back && v.pointer("/parameters/plex/action").and_then(|a| a.as_str()) == Some("play") { curtain_on(); }
++    else if !back { CURTAIN.store(false, Relaxed); }
++}
++
++/// Aurora: the black curtain is up from now (see [`AURORA_RETURN`]).
++pub(crate) fn curtain_on() {
++    use std::sync::atomic::Ordering::Relaxed;
++    CURTAIN_AT.store(0, Relaxed);
++    CURTAIN.store(true, Relaxed);
++}
++
++/// Aurora: whether this frame of a non-player route is drawn black. The first frame starts the clock; the curtain lifts
++/// by itself after [`CURTAIN_MS`] so a title that never opens leaves the app usable.
++pub(crate) fn curtain(now: u32) -> bool {
++    use std::sync::atomic::Ordering::Relaxed;
++    if !CURTAIN.load(Relaxed) { return false; }
++    let at = CURTAIN_AT.load(Relaxed);
++    if at == 0 { CURTAIN_AT.store(now.max(1), Relaxed); return true; }
++    if now.wrapping_sub(at) > CURTAIN_MS { CURTAIN.store(false, Relaxed); return false; }
++    true
++}
++
++/// Aurora: the film is on screen (the player route draws); the curtain is down.
++pub(crate) fn curtain_lift() { CURTAIN.store(false, std::sync::atomic::Ordering::Relaxed); }
++
++/// Aurora: the player's leave ritual ran. A film Aurora started quits the app (the next loop turn) behind the curtain.
++pub(crate) fn aurora_left_player() {
++    use std::sync::atomic::Ordering::Relaxed;
++    if AURORA_RETURN.swap(false, Relaxed) {
++        curtain_on();
++        AURORA_QUIT.store(true, Relaxed);
++    }
++}
++
++/// Aurora: whether the loop should end now (see [`aurora_left_player`]).
++pub(crate) fn aurora_quit_requested() -> bool { AURORA_QUIT.swap(false, std::sync::atomic::Ordering::Relaxed) }
++
+ pub(crate) fn parse(raw: &str) -> Parsed {
+     let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else { return Parsed::None };
++    note_aurora(&v);
+     if v.pointer("/parameters/aurora/settings").and_then(|v| v.as_bool()) == Some(true) {
+         return Parsed::Settings;
+     }
+diff --git a/rust-modules/src/app/playback.rs b/rust-modules/src/app/playback.rs
+index 9acc1662c..aa7f80bc5 100644
+--- a/rust-modules/src/app/playback.rs
++++ b/rust-modules/src/app/playback.rs
+@@ -1000,6 +1000,8 @@ pub(crate) fn player_requests(
+             PlayerReq::Exit => {
+                 performed.exiting = true;
+                 exit_player(player, pa, repause_at, refresh_hubs, pages);
++                // Aurora: a film Aurora's PC submenu started goes back there (the app quits behind a black frame).
++                super::deeplink::aurora_left_player();
+             }
+         }
+     }
+diff --git a/rust-modules/src/app/run.rs b/rust-modules/src/app/run.rs
+index 8e2fb11ff..2ff234ebe 100644
+--- a/rust-modules/src/app/run.rs
++++ b/rust-modules/src/app/run.rs
+@@ -124,6 +124,8 @@ pub(crate) unsafe fn run(app: &mut App) {
+             hint_taught: &mut hint_taught, pace: None };
+         plx_ui::dispatch::Dispatcher::product_frame(&mut runtime);
+         if runtime.fr.present { watchdog.presented(); }
++        // Aurora: the film Aurora started has ended; the app quits so webOS brings Aurora back (deeplink.rs).
++        if super::deeplink::aurora_quit_requested() { runtime.app.running = false; }
+     }
+ }
+ 
+@@ -3355,6 +3357,8 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
+             plx_ui::profile::phase("frame.ui", || {
+                 plx_ui::guard(|| {
+                     if fr.player {
++                        // Aurora: the film is up, the black curtain is down (deeplink.rs).
++                        super::deeplink::curtain_lift();
+                         // `clear_opaque_region()` used to be called here. It is
+                         // §3.3 step 10's privileged call and belongs at the container library's
+                         // OWN draw entry, which `app.pages.draw` below reaches in this same frame:
+@@ -3508,6 +3512,11 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
+                         drop(_visible_walk);
+                         glass.draw_nav_blur(bridge.navigation_presentation(&pages.nav));
+                         glass.draw_dial();
++                        // Aurora: between Aurora and a film it started (and while the app quits after it), black
++                        // instead of the app's own Home (deeplink.rs). Last on this route, over everything drawn.
++                        if super::deeplink::curtain(fr.now) {
++                            plx_gfx::gfx::aurora_curtain();
++                        }
+                         // The on-screen counter, off the player route (chrome over video). It draws
+                         // the last completed `fps=` window — frames actually swapped, not loop
+                         // iterations. It necessarily HOLDS its last painted value on a settled

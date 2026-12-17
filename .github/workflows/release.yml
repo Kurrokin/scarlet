@@ -1,0 +1,42 @@
+name: Release Aurora
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify release version and tests
+        run: |
+          node -e 'const a=require("./app/appinfo.json"),r=require("./tv/release.json");if(a.version!==r.version || process.env.GITHUB_REF_NAME!=="v"+a.version)throw Error("Tag and package versions must match")'
+          find app tv -name '*.js' -exec node --check {} \;
+          node --test test/*.test.js
+          sh -n tv/install.sh
+          sh -n tv/apply-update.sh
+          sh -n tv/init.d/aurora
+      - name: Build launcher packages
+        run: sh build.sh
+      - name: Fetch the verified PC player build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN=$(gh run list --workflow pc-player.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$RUN"
+          gh run download "$RUN" --name pc-player --dir "$RUNNER_TEMP/pc-player"
+          node native/package-release.cjs "$RUNNER_TEMP/pc-player"
+      - name: Publish private release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p 'require("./app/appinfo.json").version')
+          gh release create "v$VERSION" --verify-tag --title "Aurora $VERSION" --notes-file docs/release-notes.md \
+            dist/*.ipk dist/aurora-update.json dist/aurora-update-*.tar.gz dist/pc-player-source.tar.gz dist/pc-player-build.json

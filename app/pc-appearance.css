@@ -1,0 +1,54 @@
+/* The themed PC catalog (Launcher settings > PC > PC appearance > previous). The saved PC theme (pcTheme) sets only the
+   layout: columns, and the library rail of Home Theater. Colours and material follow the launcher's theme, like the
+   Apps view: neutral surfaces with a white focus in Aurora, and in the Glass layout (Liquid Glass)
+   the dock's material with the chosen Liquid Glass tint. No colours of its own (2.4.1). */
+.pcLibraries { position: absolute; left: 0; right: 0; top: 116px; }
+#viewPlex .pcPosters { top: 182px; bottom: 30px; left: 70px; right: 70px; }
+/* Isolate poster decodes from the library rail and adjacent cards. */
+#viewPlex .pPic { contain: layout paint; }
+#viewPlex .pPic img { position: absolute; inset: 0; }
+#viewPlex .pcProgress { position: absolute; height: 5px; bottom: 0; left: 0; background: rgba(255, 255, 255, .92); }
+#viewPlex[data-theme="native"] .posters { grid-template-columns: repeat(10,minmax(0,1fr)); gap: 26px 20px; }
+#viewPlex[data-theme="cinema"] .pcLibraries {
+  top: 132px; left: 75px; right: auto; width: 258px; max-height: 860px;
+  padding: 14px; border-radius: 26px;
+  overflow-y: auto; flex-direction: column; justify-content: flex-start; align-items: stretch;
+}
+#viewPlex[data-theme="cinema"] .pcLibraries .pillBtn { text-align: left; border-radius: 14px; min-height: 48px; }
+#viewPlex[data-theme="cinema"] .pcPosters { left: 350px; top: 130px; }
+#viewPlex[data-theme="cinema"] .posters { grid-template-columns: repeat(6,minmax(0,1fr)); }
+#viewPlex[data-theme="fusion"] .pcLibraries { justify-content: flex-start; padding-left: 88px; }
+#viewPlex[data-theme="showcase"] .posters { grid-template-columns: repeat(7,minmax(0,1fr)); }
+.pcMessage { position: absolute; left: 0; right: 0; top: 300px; text-align: center; }
+.pcMessage p { font-size: 24px; margin-bottom: 20px; }
+.pcMessage .btn + .btn { margin-left: 14px; }
+.pcMore { align-self: start; justify-self: start; }
+.pcEpisodeList .panelWrap { display: grid; align-content: start; gap: 8px; }
+
+/* Aurora: the launcher's own dark surfaces and clear buttons (a focused button turns white, themes.css). */
+#viewPlex .pcLibraries .pillBtn:not(.on):not(.focus) { background: var(--soft); }
+#viewPlex[data-theme="cinema"] .pcLibraries {
+  background: rgba(29, 29, 29, .92); border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+
+/* Liquid Glass (the Glass layout): the rail is the dock's glass, lined up with the wallpaper behind it (main.js
+   placeGlass, .viewGlass), with the tint; the buttons are clear leaves and the selected library a brighter leaf, as in
+   Quick Settings; posters wait on a clear leaf with the glass edge. */
+body[data-theme="glass"] #viewPlex .pcLibraries .pillBtn:not(.on):not(.focus) { background: var(--liquid-leaf, rgba(255, 255, 255, .13)); }
+body[data-theme="glass"] #viewPlex .pcLibraries .pillBtn.on:not(.focus) { background: var(--liquid-leaf-on, rgba(255, 255, 255, .26)); }
+body[data-theme="glass"] #viewPlex[data-theme="cinema"] .pcLibraries {
+  border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
+  background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84)));
+  box-shadow: var(--liquid-depth, inset 0 1px rgba(255, 255, 255, .30), 0 18px 48px rgba(0, 0, 0, .30));
+}
+body.bakedGlass[data-theme="glass"] #viewPlex[data-theme="cinema"] .pcLibraries {
+  background-color: transparent;
+  background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+}
+/* the same tint as the dock, tabs and Quick Settings (themes.css, Classic and None) */
+body.bakedGlass[data-theme="glass"]:not([data-glass-tint="classic"]) #viewPlex .pcLibraries { --glass-tint: rgba(53, 53, 53, .50); }
+body[data-theme="glass"] #viewPlex .pPic {
+  background: linear-gradient(var(--glass-color), var(--glass-color)), rgba(255, 255, 255, .10);
+  border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
+}

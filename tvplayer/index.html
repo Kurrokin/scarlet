@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Aurora TV Player</title>
+  <style>
+    body { margin:0; background:#000; color:white; font:26px "LG Smart UI",sans-serif; display:grid; height:100vh; place-items:center; }
+    #status:empty { width:36px; height:36px; border:4px solid #480712; border-top-color:#ff2545;
+      border-right-color:#ff2545; border-radius:50%; animation:spin .8s linear infinite; will-change:transform; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+  </style>
+  <script src="player.js" defer></script>
+</head>
+<body><div id="status" role="status"></div></body>
+</html>

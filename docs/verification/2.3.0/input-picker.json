@@ -1,0 +1,23 @@
+{
+  "environment": "webOS OSE 2.28.0 emulator (VirtualBox 7.2.22, VM aurora-ose-2.28), installed com.aurora.cc overlay over com.webos.app.imageviewer",
+  "method": "tools/measure-inputs.js: sends /cmd/inputs (the Input button's request), then watches the overlay page through WebAppMgr's DevTools port until the HDMI rows are drawn. Times are milliseconds from the request.",
+  "before": {
+    "build": "2.3.0 candidate without the picker change (2.2.0 picker code)",
+    "runs": [
+      { "pageStarted": 42, "pickerShown": 272, "inputsShown": 1807 },
+      { "pageStarted": 12, "pickerShown": 87, "inputsShown": 1596 },
+      { "pageStarted": 21, "pickerShown": 133, "inputsShown": 1673 }
+    ],
+    "cause": "The picker's first read waited for its 1.5 s poll because the overlay window is still hidden while webOS brings it up, and the overlay did not use the last known input list."
+  },
+  "after": {
+    "build": "2.3.0",
+    "runs": [
+      { "pageStarted": 27, "pickerShown": 213, "inputsShown": 213 },
+      { "pageStarted": 17, "pickerShown": 122, "inputsShown": 122 },
+      { "pageStarted": 20, "pickerShown": 194, "inputsShown": 194 }
+    ],
+    "withoutCachedList": { "pageStarted": 19, "pickerShown": 111, "inputsShown": 121 }
+  },
+  "notes": "The emulator has no com.webos.service.eim, so the backend answers at once there. On the LG C4 the EIM read now starts when the Input button is pressed (aurorad readInputStatus) and is reused for 0.8 s. The physical button-to-picker time on the C4 has not been measured."
+}

@@ -1,0 +1,226 @@
+diff --git a/rust-modules/appkit/src/player_hud/command.rs b/rust-modules/appkit/src/player_hud/command.rs
+index e2edb31..bde343e 100644
+--- a/rust-modules/appkit/src/player_hud/command.rs
++++ b/rust-modules/appkit/src/player_hud/command.rs
+@@ -185,7 +185,11 @@ impl HudCommand {
+         use plx_media::route::{cur_rk, queue_neighbor, QueueStep};
+         let rk = match self {
+             HudCommand::Previous => queue_neighbor(ps, QueueStep::Previous)?.rk,
+-            HudCommand::Next => queue_neighbor(ps, QueueStep::Next)?.rk,
++            HudCommand::Next => match queue_neighbor(ps, QueueStep::Next) {
++                Some(row) => row.rk,
++                // Aurora 2.5.5: the title Aurora's PC submenu named after this one (no Plex queue successor).
++                None => plx_os::tv::launch::aurora_next_after(&cur_rk(ps))?.1,
++            },
+             HudCommand::FromBeginning => cur_rk(ps),
+             HudCommand::TogglePlay
+             | HudCommand::Seek(_)
+diff --git a/rust-modules/appkit/src/player_hud/state.rs b/rust-modules/appkit/src/player_hud/state.rs
+index 608b234..46d9b93 100644
+--- a/rust-modules/appkit/src/player_hud/state.rs
++++ b/rust-modules/appkit/src/player_hud/state.rs
+@@ -51,7 +51,14 @@ pub struct Controls {
+ impl Controls {
+     pub const NONE: Self = Self { previous: false, next: false };
+     pub fn now(ps: &plx_media::route::PlaybackSession) -> Self {
+-        if plx_media::route::cur_kind(ps) != "episode" { return Self::NONE; }
++        if plx_media::route::cur_kind(ps) != "episode" {
++            // Aurora 2.5.5: an episode Aurora's PC submenu grouped from its file name (Plex keeps it as a film) has Next
++            // when Aurora named the one after it.
++            if plx_os::tv::launch::aurora_has_next(&plx_media::route::cur_rk(ps)) {
++                return Self { previous: false, next: true };
++            }
++            return Self::NONE;
++        }
+         let (previous, next) = plx_media::route::queue_neighbors(ps);
+         Self::for_item(true, previous, next)
+     }
+diff --git a/rust-modules/os/src/tv/launch.rs b/rust-modules/os/src/tv/launch.rs
+index e887d3d..75f9544 100644
+--- a/rust-modules/os/src/tv/launch.rs
++++ b/rust-modules/os/src/tv/launch.rs
+@@ -47,10 +47,61 @@ pub fn take_all() -> Vec<String> {
+     std::mem::take(&mut *PENDING.lock().unwrap_or_else(|p| p.into_inner()))
+ }
+ 
++/// Aurora 2.5.5: the titles that follow the one Aurora's PC submenu started (`parameters.aurora.next`), for the Next
++/// button of a title Plex keeps no queue successor for (an episode Aurora grouped from file names). The app's link
++/// reader sets it for each launch; the player's controls read it.
++struct AuroraNext {
++    rk: String,
++    server: Option<String>,
++    next: Vec<String>,
++}
++static AURORA_NEXT: Mutex<Option<AuroraNext>> = Mutex::new(None);
++/// Set with `AURORA_NEXT`, so the per-frame [`aurora_has_next`] skips the lock when Aurora named nothing.
++static AURORA_NEXT_ANY: AtomicBool = AtomicBool::new(false);
++
++/// Aurora: `next` follows `rk` (from `server`, `None` for the current one). An empty `rk` or `next` forgets it.
++pub fn aurora_next_set(rk: &str, server: Option<&str>, next: Vec<String>) {
++    let mut slot = AURORA_NEXT.lock().unwrap_or_else(|p| p.into_inner());
++    let any = !rk.is_empty() && !next.is_empty();
++    *slot = any.then(|| AuroraNext { rk: rk.to_owned(), server: server.map(str::to_owned), next });
++    AURORA_NEXT_ANY.store(any, Ordering::Release);
++}
++
++/// Aurora: whether Aurora named a title after `rk`.
++pub fn aurora_has_next(rk: &str) -> bool {
++    if !AURORA_NEXT_ANY.load(Ordering::Acquire) {
++        return false;
++    }
++    AURORA_NEXT.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|a| a.rk == rk)
++}
++
++/// Aurora: the title Aurora named after `rk`, as `(server, ratingKey, the ones after it)`.
++pub fn aurora_next_after(rk: &str) -> Option<(Option<String>, String, Vec<String>)> {
++    if !AURORA_NEXT_ANY.load(Ordering::Acquire) {
++        return None;
++    }
++    let slot = AURORA_NEXT.lock().unwrap_or_else(|p| p.into_inner());
++    let a = slot.as_ref().filter(|a| a.rk == rk)?;
++    let (first, rest) = a.next.split_first()?;
++    Some((a.server.clone(), first.clone(), rest.to_vec()))
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn aurora_next_names_the_title_after_the_playing_one() {
++        let _serial = plx_base::testlock::serial();
++        aurora_next_set("5", Some("m1"), vec!["6".to_owned(), "7".to_owned()]);
++        assert!(aurora_has_next("5") && !aurora_has_next("6"));
++        assert_eq!(aurora_next_after("5"), Some((Some("m1".to_owned()), "6".to_owned(), vec!["7".to_owned()])));
++        assert_eq!(aurora_next_after("6"), None);
++        aurora_next_set("7", None, Vec::new());
++        assert!(!aurora_has_next("7") && !aurora_has_next("5"));
++        assert_eq!(aurora_next_after("5"), None);
++    }
++
+     #[test]
+     fn hands_the_argument_over_once() {
+         let _serial = plx_base::testlock::serial();
+diff --git a/rust-modules/src/app/deeplink.rs b/rust-modules/src/app/deeplink.rs
+index d500927..aeb9f4a 100644
+--- a/rust-modules/src/app/deeplink.rs
++++ b/rust-modules/src/app/deeplink.rs
+@@ -101,8 +101,57 @@ fn note_aurora(v: &serde_json::Value) {
+     AURORA_RETURN.store(back, Relaxed);
+     if back && v.pointer("/parameters/plex/action").and_then(|a| a.as_str()) == Some("play") { curtain_on(); }
+     else if !back { CURTAIN.store(false, Relaxed); }
++    // Aurora 2.5.5: the titles Aurora named after this one (an episode its PC submenu grouped from file names), for the
++    // Next button of a title Plex keeps no queue successor for. Any other launch forgets them.
++    let rk = if back { key_text(v.pointer("/parameters/plex/ratingKey")) } else { None };
++    let server = v.pointer("/parameters/plex/server").and_then(|s| s.as_str()).map(str::trim).filter(|s| !s.is_empty());
++    match rk {
++        Some(rk) => plx_os::tv::launch::aurora_next_set(&rk, server, aurora_next_list(v)),
++        None => plx_os::tv::launch::aurora_next_set("", None, Vec::new()),
++    }
++}
++
++/// Aurora: a ratingKey as the launch wrote it (a string or a whole number), digits only.
++fn key_text(value: Option<&serde_json::Value>) -> Option<String> {
++    let key = match value? {
++        serde_json::Value::String(s) => s.trim().to_owned(),
++        serde_json::Value::Number(n) if n.is_u64() => n.to_string(),
++        _ => return None,
++    };
++    (!key.is_empty() && key.len() <= 20 && key.bytes().all(|b| b.is_ascii_digit())).then_some(key)
+ }
+ 
++/// Aurora: the ratingKeys of `parameters.aurora.next`, in order, digits only (Aurora's launcher sends the episodes after
++/// the started one; the launch payload bounds how many).
++fn aurora_next_list(v: &serde_json::Value) -> Vec<String> {
++    v.pointer("/parameters/aurora/next").and_then(|n| n.as_array())
++        .map(|list| list.iter().filter_map(|k| key_text(Some(k))).collect())
++        .unwrap_or_default()
++}
++
++/// Aurora 2.5.5: set when Next asked for the title Aurora named after the playing one; the leave that follows is that
++/// switch, not the end Aurora waits for, so the app stays (see [`aurora_left_player`]). Holds the frame time of the
++/// press (0: none); stale after [`SWITCH_MS`].
++static AURORA_SWITCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// How long after Next the leave it causes is still taken for that switch.
++const SWITCH_MS: u32 = 8_000;
++
++/// Aurora 2.5.5: Next on a title Aurora named a successor for plays that one, the way a new link from Aurora would: the
++/// link leaves this film and plays the next behind the curtain, which carries the titles after it. False when Aurora
++/// named none. `now` is the frame clock.
++pub(crate) fn aurora_play_next(rk: &str, now: u32) -> bool {
++    let Some((server, next, rest)) = plx_os::tv::launch::aurora_next_after(rk) else { return false };
++    let mut plex = serde_json::json!({ "ratingKey": next, "action": "play" });
++    if let Some(server) = server { plex["server"] = serde_json::Value::String(server); }
++    let payload = serde_json::json!({ "parameters": { "plex": plex, "aurora": { "returnOnStop": true, "next": rest } } });
++    AURORA_SWITCH.store(now.max(1), std::sync::atomic::Ordering::Relaxed);
++    plx_os::tv::launch::offer(&payload.to_string());
++    true
++}
++
++/// Aurora 2.5.5: whether a leave at frame time `now` is the switch Next asked for at `at` (0: none).
++fn is_switch(at: u32, now: u32) -> bool { at != 0 && now.wrapping_sub(at) < SWITCH_MS }
++
+ /// Aurora: the black curtain is up from now (see [`AURORA_RETURN`]).
+ pub(crate) fn curtain_on() {
+     use std::sync::atomic::Ordering::Relaxed;
+@@ -125,8 +174,13 @@ pub(crate) fn curtain(now: u32) -> bool {
+ pub(crate) fn curtain_lift() { CURTAIN.store(false, std::sync::atomic::Ordering::Relaxed); }
+ 
+ /// Aurora: the player's leave ritual ran. A film Aurora started quits the app (the next loop turn) behind the curtain.
+-pub(crate) fn aurora_left_player() {
++pub(crate) fn aurora_left_player(now: u32) {
+     use std::sync::atomic::Ordering::Relaxed;
++    // Aurora 2.5.5: this leave is Next's switch to the following title, which plays behind the curtain.
++    if is_switch(AURORA_SWITCH.swap(0, Relaxed), now) {
++        curtain_on();
++        return;
++    }
+     if AURORA_RETURN.swap(false, Relaxed) {
+         curtain_on();
+         AURORA_QUIT.store(true, Relaxed);
+@@ -594,6 +648,20 @@ mod tests {
+         assert!(!link.step(LinkEvent::Frame, &e).open_settings);
+     }
+ 
++    #[test]
++    fn aurora_next_reads_only_whole_keys_in_order() {
++        let v: serde_json::Value = serde_json::from_str(
++            r#"{"parameters":{"plex":{"ratingKey":"5"},"aurora":{"next":["6", 7, " 8 ", "x9", "", -1, "123456789012345678901"]}}}"#).unwrap();
++        assert_eq!(aurora_next_list(&v), vec!["6".to_owned(), "7".to_owned(), "8".to_owned()]);
++        let none: serde_json::Value = serde_json::from_str(r#"{"parameters":{"plex":{"ratingKey":"5"}}}"#).unwrap();
++        assert!(aurora_next_list(&none).is_empty());
++        assert_eq!(key_text(Some(&serde_json::json!(42))), Some("42".to_owned()));
++        assert_eq!(key_text(Some(&serde_json::json!("4a"))), None);
++        assert_eq!(key_text(None), None);
++        assert!(is_switch(100, 5_000) && !is_switch(0, 5_000) && !is_switch(100, 100 + SWITCH_MS));
++        assert!(is_switch(u32::MAX - 10, 100), "the frame clock wraps");
++    }
++
+     fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {
+         fx.iter().map(|f| match f {
+             Fx::Log(LogLine(line)) => format!("log:{line}"),
+diff --git a/rust-modules/src/app/playback.rs b/rust-modules/src/app/playback.rs
+index aa7f80b..bc1eb3a 100644
+--- a/rust-modules/src/app/playback.rs
++++ b/rust-modules/src/app/playback.rs
+@@ -1001,7 +1001,7 @@ pub(crate) fn player_requests(
+                 performed.exiting = true;
+                 exit_player(player, pa, repause_at, refresh_hubs, pages);
+                 // Aurora: a film Aurora's PC submenu started goes back there (the app quits behind a black frame).
+-                super::deeplink::aurora_left_player();
++                super::deeplink::aurora_left_player(now);
+             }
+         }
+     }
+@@ -1565,6 +1565,11 @@ pub(crate) fn perform_hud_command(
+             return;
+         }
+         HudCommand::Next => {
++            // Aurora 2.5.5: no Plex queue successor, and Aurora's PC submenu named the title after this one.
++            if !plx_media::route::queue_neighbors(&player.session).1
++                && super::deeplink::aurora_play_next(&plx_media::route::cur_rk(&player.session), now) {
++                return;
++            }
+             queue_transport::step(&mut player.session, pa, QueueStep::Next, pages, bridge);
+             return;
+         }

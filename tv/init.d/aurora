@@ -1,0 +1,130 @@
+#!/bin/sh
+# Homebrew Channel hook and fallback supervisor for the local launcher.
+BASE=/media/developer/aurora
+RECOVERY=/var/lib/webosbrew/aurora-backend
+PIDFILE=/tmp/aurora.loop
+
+restore_backend() {
+  mkdir -p "$BASE" || return 1
+  for name in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings-glass.js tv-settings-glass.css updater.js updater-worker.js apply-update.sh release.json; do
+    if [ ! -s "$BASE/$name" ]; then
+      [ -s "$RECOVERY/$name" ] || return 1
+      cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1
+      echo "Recovered $name"
+    fi
+  done
+  for name in config.json tvctl.sh broadcast.js catalog-worker.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js; do
+    if [ ! -s "$BASE/$name" ] && [ -s "$RECOVERY/$name" ]; then
+      cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1
+      echo "Recovered $name"
+    fi
+  done
+}
+
+# lginputhook carries the remote's Home button and Aurora's other shortcuts to Aurora. Its own boot script deletes itself when
+# its first service call fails, which can happen while the TV is still starting. LG Home is blocked, so Home then does nothing.
+HOOK_SERVICE=org.webosbrew.inputhook.service
+HOOK_SERVICES=${AURORA_HOOK_SERVICES:-/media/developer/apps/usr/palm/services}
+HOOK_BOOT=${AURORA_HOOK_BOOT:-/var/lib/webosbrew/init.d/inputhook}
+HOOK_PROC=${AURORA_HOOK_PROC:-/proc}
+HB_FAILSAFE=${AURORA_HB_FAILSAFE:-/var/luna/preferences/webosbrew_failsafe}
+HOOK_POLL=${AURORA_HOOK_POLL:-5}
+
+hook_log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [aurora boot] $*"; }
+
+inputhook_loaded() {
+  PIDS=$(pidof lginput2) || return 1
+  for PID in $PIDS; do grep -q libinputhookpp "$HOOK_PROC/$PID/maps" 2>/dev/null || return 1; done
+}
+
+# ensure_inputhook <tries to load the hook> <tries to wait for the Homebrew startup run>; each try waits HOOK_POLL seconds.
+# Returns 0 when the hook is loaded, 1 when it is not, 2 when lginputhook is not installed.
+ensure_inputhook() {
+  [ -d "$HOOK_SERVICES/$HOOK_SERVICE" ] || return 2
+  TRIES=$1; STARTED=0
+  until inputhook_loaded; do
+    if [ "$TRIES" -le 0 ]; then
+      hook_log "The remote button hook is not loaded, so Home and Aurora's remote shortcuts cannot reach Aurora."
+      return 1
+    fi
+    # The service injects the hook when it loads. Its /tmp/inputhook marker prevents a second injection.
+    if pidof lginput2 >/dev/null &&
+       luna-send -n 1 -w 5000 "luna://$HOOK_SERVICE/start" '{}' </dev/null 2>/dev/null | grep -Eq '"returnValue": *true'; then
+      STARTED=1
+    fi
+    sleep "$HOOK_POLL"
+    TRIES=$((TRIES - 1))
+  done
+  [ "$STARTED" = 1 ] && hook_log "Started the remote button hook."
+  # lginputhook's boot script runs after this one. The Homebrew startup run clears its failsafe flag once all scripts are done.
+  TRIES=$2
+  while [ -e "$HB_FAILSAFE" ] && [ "$TRIES" -gt 0 ]; do sleep "$HOOK_POLL"; TRIES=$((TRIES - 1)); done
+  if [ ! -e "$HOOK_BOOT" ]; then
+    luna-send -n 1 -w 5000 "luna://$HOOK_SERVICE/autostart" '{}' </dev/null >/dev/null 2>&1
+    if [ -e "$HOOK_BOOT" ]; then hook_log "Restored lginputhook's boot script."
+    else hook_log "lginputhook's boot script is missing and could not be restored."; fi
+  fi
+  return 0
+}
+
+if [ "$1" = --inputhook ]; then   # install.sh
+  ensure_inputhook 4 0
+  RESULT=$?
+  case $RESULT in
+    0) echo "The remote button hook is loaded." ;;
+    2) echo "lginputhook is not installed, so the remote's Home button cannot open Aurora (README, section 2)." ;;
+  esac
+  exit $RESULT
+fi
+
+if [ "$1" = --supervise ]; then
+  ARG=$2
+  while true; do
+    if restore_backend; then
+      # 2.6.5 (Codec): two glibc memory pools instead of one per thread. aurorad runs 48 pool threads and a worker,
+      # and memory freed in those threads otherwise often stays with the process.
+      UV_THREADPOOL_SIZE=48 MALLOC_ARENA_MAX=2 node "$BASE/aurorad.js" "$ARG"
+      ARG=--recover
+    else
+      echo "Aurora backend is incomplete and its recovery copy is unavailable."
+    fi
+    sleep 2
+  done
+fi
+
+EVENT="${1:---boot}"
+start_supervisor() {
+  if [ -r "$PIDFILE" ]; then
+    read -r PID < "$PIDFILE"
+    case "$PID" in
+      ''|*[!0-9]*) ;;
+      *) if kill -0 "$PID" 2>/dev/null &&
+            tr '\000' '\n' < "/proc/$PID/cmdline" 2>/dev/null | grep -qx -- --supervise; then return 1; fi ;;
+    esac
+  fi
+  sh "$0" --supervise "$EVENT" 9>&- </dev/null >> /tmp/aurorad.log 2>&1 &
+  echo $! > "$PIDFILE"
+}
+
+(
+  if command -v flock >/dev/null 2>&1; then flock -n 9 || exit 1; fi
+  start_supervisor
+) 9>/tmp/aurora.start.lock || exit 0
+
+# The daemon can answer Home while the existing privacy policy is reapplied. The privacy run is a second Node process
+# at the busiest moment of a TV start: it runs at a lower CPU priority, so Aurora's daemon and Home come up first.
+if [ "$EVENT" != --recover ]; then
+  LOW_PRIORITY=
+  if command -v nice >/dev/null 2>&1; then LOW_PRIORITY="nice -n 10"; fi
+  (
+    if [ -f "$BASE/privacy.js" ] && UV_THREADPOOL_SIZE=8 $LOW_PRIORITY node "$BASE/privacy.js" boot; then
+      :
+    elif [ -f "$BASE/hosts-block.txt" ] && [ "$(cat "$BASE/adblock.mode" 2>/dev/null)" != off ] && ! grep -q aurora-block /etc/hosts; then
+      cat /etc/hosts "$BASE/hosts-block.txt" > /tmp/aurora-hosts && mount --bind /tmp/aurora-hosts /etc/hosts
+    fi
+  ) </dev/null >> /tmp/aurorad.log 2>&1 &
+fi
+
+if [ "$EVENT" = --boot ]; then
+  ensure_inputhook 24 36 </dev/null >> /tmp/aurorad.log 2>&1 &
+fi

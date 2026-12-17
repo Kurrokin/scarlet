@@ -1,0 +1,16 @@
+{
+  "402": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh bright-up" },
+  "403": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh bright-down" },
+  "787": { "action": "ignore" },
+  "362": { "action": "ignore" },
+  "428": { "action": "ignore" },
+  "1086": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh bright-zero" },
+  "1043": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh eco" },
+  "1083": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh screensaver" },
+  "1042": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh screen-off" },
+  "773": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh launcher" },
+  "139": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh control-center" },
+  "241": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh inputs" },
+  "398": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh soundbar" },
+  "412": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh back" }
+}

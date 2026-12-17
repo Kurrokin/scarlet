@@ -1,0 +1,329 @@
+/* Runs inside the watched.cx pages that Aurora TV Player (com.aurora.tvplayer) opens. tv/tvplayer-guard.js installs it
+ * over the TV's own DevTools port (127.0.0.1:9998); the page gets nothing else from Aurora: no key, no launcher API.
+ * It reads only the <video> element and the address, and talks back through one binding (window.auroraTvPlayer).
+ *
+ * 1. False ends (the "next episode on its own" bug, 2.6.3). On the C4, a seek in some providers' progressive streams can
+ *    make the media pipeline report the end: the position jumps to the duration and the video fires pause + ended, with
+ *    no error and no seek. Recorded on 2026-12-16 (A Quiet Series S6 E4): a click at 6:35 on the seek bar,
+ *    playing at 6:35, then 1.8 s later pause + ended at 33:58 of 33:58. watched.cx takes ended as the end of the episode
+ *    and opens the next one at once (its ended handler skips the Up next countdown). Such an end is stopped here, before
+ *    the site sees it, and playback goes on from the last real position.
+ * 2. BACK asks "Leave this episode?" (Stay / Back to episodes), like Aurora's own players; Back to episodes returns to
+ *    Aurora's episode list. Anywhere else on the site BACK goes straight back to Aurora. */
+(function () {
+  'use strict';
+  if (window.__auroraTv || (window.top && window.top !== window)) return;   // the player page only, not its frames
+  var api = window.__auroraTv = {};
+  var positions = new WeakMap();
+  var send = function (type, data) {
+    try { if (typeof window.auroraTvPlayer === 'function') window.auroraTvPlayer(JSON.stringify(Object.assign({ type: type }, data))); }
+    catch (e) { /* Aurora is not listening: nothing to do */ }
+  };
+  var video = function () { return document.querySelector('video'); };
+  var place = function () { return location.pathname + location.search; };
+  var onPlayer = function () { return /^\/(?:tv|movie)\/\d+/.test(location.pathname) && !!video(); };
+  function state(v) {
+    var s = positions.get(v);
+    if (!s) { s = { last: 0, lastAt: 0, target: null, targetAt: 0, rescues: 0, rescueAt: 0, blockedAt: 0, reloading: false, pending: false }; positions.set(v, s); }
+    return s;
+  }
+  function media(e) { return e.target && e.target.tagName === 'VIDEO' ? e.target : null; }
+
+  /* ---- 0. The stream relay (the root-cause fix, see tv/stream-relay.js) ---------------------------------------------
+   * The provider's server answers a seek's open range with a few MB only; the C4's media pipeline takes that for the end
+   * of the file. Progressive (non-HLS) video addresses the site gives the <video> element are handed to the pipeline
+   * through aurorad's relay on 127.0.0.1, which keeps asking the server until the range is complete. The site still
+   * reads back its own address (src, currentSrc). aurorad puts the relay's address of this start in place of the
+   * marker below; without it nothing is changed. */
+  var RELAY = '__AURORA_RELAY__';
+  var RELAY_FORM = /^http:\/\/127\.0\.0\.1:\d+\/relay\/[0-9a-f]+\/$/;
+  var originals = new WeakMap();
+  var failed = new Set();      // addresses the relay could not serve: played directly from then on
+  var relayOn = RELAY_FORM.test(RELAY) && typeof HTMLMediaElement !== 'undefined';
+  // The same addresses the relay accepts (tv/stream-relay.js target()): https on a named host, port 443, no manifests.
+  function relayable(url) {
+    return relayOn && url.length <= 4096 && !failed.has(url) && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::443)?\/./i.test(url) &&
+      !/\.(m3u8|mpd)(\?|#|$)/i.test(url);
+  }
+  function relayed(real) { return /^http:\/\/127\.0\.0\.1:\d+\/relay\//.test(real); }
+  function toRelay(url) {
+    return RELAY + btoa(unescape(encodeURIComponent(url))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '/video.mp4';
+  }
+  function setRelayed(v, url) { originals.set(v, url); srcProp.set.call(v, toRelay(url)); }
+  api.setRelay = function (base) { if (relayOn && RELAY_FORM.test(base)) RELAY = base; };
+  var srcProp = relayOn && Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+  var currentProp = relayOn && Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentSrc');
+  if (srcProp && srcProp.set && srcProp.get && currentProp && currentProp.get) {
+    // The site reads back its own address everywhere (src, currentSrc, getAttribute), never the relay's.
+    var shown = function (v, real) { var o = originals.get(v); return o && relayed(real) ? o : real; };
+    Object.defineProperty(HTMLMediaElement.prototype, 'src', { configurable: true, enumerable: srcProp.enumerable,
+      get: function () { return shown(this, srcProp.get.call(this)); },
+      set: function (value) {
+        var url = String(value);
+        if (this.tagName === 'VIDEO' && relayable(url)) setRelayed(this, url);
+        else { originals.delete(this); srcProp.set.call(this, value); }
+      } });
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentSrc', { configurable: true, enumerable: currentProp.enumerable,
+      get: function () { return shown(this, currentProp.get.call(this)); } });
+    var setAttr = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, value) {
+      if (this.tagName === 'VIDEO' && String(name).toLowerCase() === 'src' && relayable(String(value))) return setRelayed(this, String(value));
+      return setAttr.apply(this, arguments);
+    };
+    var getAttr = Element.prototype.getAttribute;
+    Element.prototype.getAttribute = function (name) {
+      var value = getAttr.apply(this, arguments);
+      return this.tagName === 'VIDEO' && typeof value === 'string' && String(name).toLowerCase() === 'src' ? shown(this, value) : value;
+    };
+    // The relay could not serve the address. After an aurorad restart (the guard handed over a new relay address) the
+    // stream goes through the new relay once; otherwise (a redirect, a host it refuses) the site's own address plays
+    // directly from where the video was, once. A further failure reaches the site as before.
+    window.addEventListener('error', function (e) {
+      var v = media(e), url = v && originals.get(v), real = v && srcProp.get.call(v);
+      if (!url || !relayed(real)) return;
+      e.stopImmediatePropagation();
+      var s = state(v), at = s.target !== null ? s.target : s.last;
+      if (real.indexOf(RELAY) !== 0 && !s.relayAgain) { s.relayAgain = true; return reloadAt(v, at, null, true); }
+      failed.add(url); originals.delete(v);
+      reloadAt(v, at, url);
+    }, true);
+  } else relayOn = false;
+  var play = function (v) { var p = v.play(); if (p && p.catch) p.catch(function () { /* the site's controls take over */ }); };
+
+  /* ---- 1. False ends -------------------------------------------------------------------------------------------- */
+  /* What the pipeline log showed (C4, 2026-12-16, a 1.36 GB MP4 the provider serves as image/png): after a seek its
+   * demuxer restarts at the old position, its input reaches end-of-stream within a second, the buffered seconds play
+   * out and the video reports ended at its full duration. A later seek on the same pipeline does the same, so a false
+   * end is answered with a fresh load of the same address at the wanted position (a new request from the pipeline).
+   * s.last: the position the video really played; s.target: where the viewer last asked to go (kept 20 s). A move is
+   * "real play" when it is no longer than the wall-clock time since the last one allows (so a page that was suspended
+   * for a while, or a stall, does not freeze s.last). */
+  window.addEventListener('seeking', function (e) {
+    var v = media(e); if (!v) return;
+    var s = state(v);
+    if (s.reloading || Date.now() - s.blockedAt < 400) return;     // our own seek
+    s.target = v.currentTime; s.targetAt = Date.now();
+    // A seek in a progressive stream the page set before this script came in: go to the relay right there (the
+    // pipeline's own seek would end the video a few seconds later).
+    // After the site's own seeking handlers: a load inside this event would show them position 0.
+    var src = v.currentSrc || v.src;
+    if (relayable(src) && originals.get(v) !== src && v.duration > 120 && !s.switching) {
+      var at = s.target;
+      s.switching = true;
+      setTimeout(function () { s.switching = false; if (v.isConnected) reloadAt(v, at); }, 0);
+    }
+  }, true);
+  window.addEventListener('timeupdate', function (e) {
+    var v = media(e); if (!v) return;
+    var s = state(v);
+    // The jump to the end, and the zero positions while the stream reloads, never reach the site (it would save them).
+    if (s.reloading || falseEnd(v)) { e.stopImmediatePropagation(); return; }
+    if (v.seeking) return;
+    var t = v.currentTime, now = Date.now();
+    var budget = s.lastAt ? (now - s.lastAt) / 1000 * Math.max(1, v.playbackRate || 1) + 2 : 4;
+    if (s.target !== null && Math.abs(t - s.target) < 8) { s.last = t; s.target = null; }
+    else if (t >= s.last - 1 && t - s.last <= budget) s.last = t;   // continuous play (also a seek that did not take)
+    s.lastAt = now;
+    if (s.target !== null && now - s.targetAt > 20000) s.target = null;
+  }, true);
+  ['emptied', 'loadstart'].forEach(function (name) {
+    window.addEventListener(name, function (e) {
+      var v = media(e); if (!v) return;
+      var s = state(v);
+      if (!s.reloading) { s.last = 0; s.lastAt = 0; s.target = null; s.rescues = 0; }
+    }, true);
+  });
+  function falseEnd(v) {
+    var d = v.duration, s = state(v);
+    if (!isFinite(d) || d < 120 || v.currentTime < d - 1.5) return false;
+    var real = Math.max(s.last, s.target === null ? 0 : s.target);
+    return real > 0 && real < d - 30;
+  }
+  function settle(v) {
+    var s = state(v);
+    setTimeout(function () {
+      s.reloading = false;
+      // A false end that came while the stream was reloading is answered now.
+      if (s.pending) { s.pending = false; if (v.isConnected && falseEnd(v)) { s.blockedAt = Date.now(); rescue(v); } }
+    }, 1500);
+  }
+  function reloadAt(v, at, direct, again) {
+    var s = state(v), src = direct || v.currentSrc || v.src, done = false;
+    s.reloading = true; s.blockedAt = Date.now();
+    if (!src || /^(blob|mediasource):/i.test(src)) {   // a stream the site feeds itself: a seek is all there is
+      try { v.currentTime = at; } catch (err) { /* not seekable */ }
+      s.last = at; s.lastAt = Date.now(); s.target = null; play(v); settle(v);
+      return;
+    }
+    function go() {
+      if (done) return;
+      done = true; v.removeEventListener('loadedmetadata', go);
+      // The site moved on (another episode or server) meanwhile: leave that load alone.
+      if (!v.isConnected || (v.currentSrc || v.src) !== src) { s.reloading = false; return; }
+      try { v.currentTime = at; } catch (err) { /* not seekable */ }
+      s.last = at; s.lastAt = Date.now(); s.target = null; play(v); settle(v);
+    }
+    v.addEventListener('loadedmetadata', go);
+    setTimeout(function () { if (!done) { done = true; v.removeEventListener('loadedmetadata', go); s.reloading = false; } }, 15000);
+    // Not on the relay yet (an address set before this script came in): move it there, which is the actual remedy.
+    // Otherwise the same source again, a fresh request from the pipeline. direct: the site's own address, off the relay.
+    if (direct) srcProp.set.call(v, direct);
+    else if (again || (relayable(src) && originals.get(v) !== src)) setRelayed(v, src);
+    else v.load();
+  }
+  function rescue(v) {
+    var s = state(v), now = Date.now();
+    s.rescues = now - s.rescueAt < 60000 ? s.rescues + 1 : 1;
+    s.rescueAt = now;
+    // First where the viewer asked to go; when that keeps failing, where the video really was.
+    var wanted = s.target !== null && s.rescues < 3 ? s.target : s.last;
+    var at = Math.max(0, Math.min(wanted, v.duration - 40));
+    send('rescue', { path: place(), at: Math.round(at), from: Math.round(s.last), duration: Math.round(v.duration), count: s.rescues });
+    setTimeout(function () { if (v.isConnected) reloadAt(v, at); }, 0);
+  }
+  ['pause', 'ended'].forEach(function (name) {
+    window.addEventListener(name, function (e) {
+      var v = media(e); if (!v || !falseEnd(v)) return;
+      var s = state(v);
+      // Five rescues in a minute: give up and let the site see the end (its own handling) rather than loop.
+      if (s.rescues >= 5 && Date.now() - s.rescueAt < 60000) return;
+      e.stopImmediatePropagation();
+      if (s.reloading || Date.now() - s.blockedAt <= 1500) { s.pending = true; return; }
+      s.blockedAt = Date.now(); rescue(v);
+    }, true);
+  });
+
+  /* ---- Where the viewer is: Aurora's episode list follows the site to a next episode -------------------------------- */
+  var lastPlace = '';
+  function noteRoute() { var p = place(); if (p !== lastPlace) { lastPlace = p; send('route', { path: p }); } }
+  ['pushState', 'replaceState'].forEach(function (name) {
+    var original = history[name];
+    history[name] = function () { var r = original.apply(this, arguments); setTimeout(noteRoute, 0); return r; };
+  });
+  window.addEventListener('popstate', function () { setTimeout(noteRoute, 0); });
+  noteRoute();
+  function progress() {
+    var v = video();
+    if (!v || !onPlayer() || !(v.duration > 0) || falseEnd(v)) return null;
+    return { path: place(), time: Math.round(v.currentTime), duration: Math.round(v.duration) };
+  }
+  setInterval(function () { var p = progress(); if (p && p.time > 0) send('progress', p); }, 10000);
+
+  /* ---- 2. BACK: "Leave this episode?" ---------------------------------------------------------------------------- */
+  var dialog = null;
+  function clock(n) {
+    n = Math.max(0, Math.floor(n || 0));
+    var h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60), s = n % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+  }
+  function episodeLabel() {
+    var m = /^\/tv\/\d+/.test(location.pathname) && /[?&]s=(\d+)&e=(\d+)/.exec(location.search);
+    return m ? 'Season ' + m[1] + ' · Episode ' + m[2] : 'Movie';
+  }
+  var CSS = ':host{all:initial}' +
+    '.scrim{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;' +
+    'background:radial-gradient(ellipse at 50% 55%,rgba(5,5,8,.55),rgba(5,5,8,.82));opacity:0;transition:opacity .22s ease-out;' +
+    'font-family:"DM Sans","LG Smart UI",system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}' +
+    '.scrim.on{opacity:1}' +
+    '.card{width:640px;box-sizing:border-box;padding:44px 48px 40px;border-radius:28px;' +
+    'background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,.04) 46%,rgba(255,255,255,.07)),rgba(22,23,31,.94);' +
+    'border:1px solid rgba(255,255,255,.14);box-shadow:0 40px 90px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.16);' +
+    'transform:translateY(14px) scale(.97);transition:transform .32s cubic-bezier(.2,.85,.25,1)}' +
+    '.scrim.on .card{transform:none}' +
+    '.kicker{font-size:15px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.6);margin:0 0 14px}' +
+    'h2{font-size:40px;line-height:1.1;font-weight:700;letter-spacing:-.01em;margin:0 0 10px}' +
+    '.show{font-size:21px;color:rgba(255,255,255,.78);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.time{display:flex;align-items:center;gap:16px;margin:26px 0 34px;font-size:18px;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.7)}' +
+    '.bar{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.16);overflow:hidden}' +
+    '.bar i{display:block;height:100%;border-radius:3px;background:#f4eef0}' +
+    '.actions{display:flex;gap:16px}' +
+    'button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:12px;height:64px;' +
+    'padding:0 34px;border-radius:999px;font-size:20px;font-weight:600;letter-spacing:.02em;cursor:pointer;color:#fff;' +
+    'background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);' +
+    'transition:background-color .18s,color .18s,transform .18s cubic-bezier(.2,.85,.25,1),box-shadow .18s}' +
+    'button.sel{background:#f4eef0;color:#1a1014;border-color:transparent;transform:scale(1.04);box-shadow:0 10px 30px rgba(0,0,0,.35)}' +
+    'button svg{width:20px;height:20px;fill:currentColor}' +
+    '@media (prefers-reduced-motion:reduce){.scrim,.card,button{transition:none}}';
+  function openDialog() {
+    var v = video();
+    var host = document.createElement('div');
+    var root = host.attachShadow({ mode: 'closed' });
+    var duration = v && v.duration > 0 ? v.duration : 0, time = v ? v.currentTime : 0;
+    var name = (document.title || '').replace(/\s*[·|-]\s*watched\s*$/i, '');
+    root.innerHTML = '<style>' + CSS + '</style><div class="scrim"><section class="card" role="dialog" aria-label="Leave episode">' +
+      '<p class="kicker"></p><h2>Leave this ' + (/^\/movie\//.test(location.pathname) ? 'movie' : 'episode') + '?</h2><p class="show"></p>' +
+      '<div class="time"><span class="now"></span><div class="bar"><i></i></div><span class="end"></span></div>' +
+      '<div class="actions"><button class="stay"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>Stay</button>' +
+      '<button class="leave">Back to episodes</button></div></section></div>';
+    root.querySelector('.kicker').textContent = episodeLabel();
+    root.querySelector('.show').textContent = name;
+    root.querySelector('.now').textContent = clock(time);
+    root.querySelector('.end').textContent = duration ? clock(duration) : '';
+    root.querySelector('.bar i').style.width = duration ? Math.min(100, time * 100 / duration).toFixed(2) + '%' : '0';
+    if (/^\/movie\//.test(location.pathname)) root.querySelector('.leave').textContent = 'Back to the movie page';
+    var buttons = [root.querySelector('.stay'), root.querySelector('.leave')];
+    dialog = { host: host, root: root, buttons: buttons, index: 0, playing: !!(v && !v.paused), video: v };
+    buttons.forEach(function (b, i) {
+      b.addEventListener('mouseenter', function () { select(i); });
+      b.addEventListener('click', function (e) { e.stopPropagation(); i ? leave() : stay(); });
+    });
+    root.querySelector('.scrim').addEventListener('click', function (e) { if (e.target === e.currentTarget) stay(); });
+    select(0);
+    if (v && !v.paused) v.pause();
+    // Over the site's fullscreen player too: a fullscreen element is drawn above everything else in the page.
+    (document.fullscreenElement && document.fullscreenElement.tagName !== 'VIDEO' ? document.fullscreenElement : document.documentElement).appendChild(host);
+    if (document.fullscreenElement && document.fullscreenElement.tagName === 'VIDEO' && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+    void root.querySelector('.scrim').offsetWidth;
+    root.querySelector('.scrim').classList.add('on');
+  }
+  function select(i) {
+    if (!dialog) return;
+    dialog.index = i;
+    dialog.buttons.forEach(function (b, n) { b.classList.toggle('sel', n === i); });
+  }
+  function closeDialog() {
+    if (!dialog) return;
+    var d = dialog; dialog = null;
+    var scrim = d.root.querySelector('.scrim');
+    scrim.classList.remove('on');
+    setTimeout(function () { d.host.remove(); }, 240);
+    return d;
+  }
+  function stay() {
+    var d = closeDialog();
+    if (d && d.playing && d.video && d.video.isConnected) { var p = d.video.play(); if (p && p.catch) p.catch(function () {}); }
+    return 'stay';
+  }
+  function leave() {
+    var d = closeDialog(), p = progress() || { path: place() };
+    if (d && d.video && !d.video.paused) d.video.pause();
+    send('leave', p);
+    // Aurora's service closes the player. If it is not listening (restarting), go back to the player's own first page,
+    // which closes the player as in 2.6.2.
+    setTimeout(function () { if (!document.hidden && history.length > 1) history.go(1 - history.length); }, 1500);
+    return 'leave';
+  }
+  api.back = function () {
+    if (dialog) return stay();
+    if (!onPlayer()) return leave();
+    openDialog();
+    return 'dialog';
+  };
+  api.progress = progress;
+  // Keys: while the question is up it takes every key; BACK on its own (when Aurora does not take BACK) opens it.
+  window.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    if (dialog) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.repeat && k === 13) return;
+      if (k === 37 || k === 39) select(k === 37 ? 0 : 1);
+      else if (k === 13) dialog.index ? leave() : stay();
+      else if (k === 461 || k === 27 || k === 8) stay();
+      return;
+    }
+    if (k === 461 || k === 27) { e.preventDefault(); e.stopImmediatePropagation(); api.back(); }
+  }, true);
+  ['keyup', 'keypress'].forEach(function (name) {
+    window.addEventListener(name, function (e) { if (dialog) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  });
+})();

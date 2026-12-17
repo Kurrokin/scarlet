@@ -1,0 +1,179 @@
+diff --git a/rust-modules/screens/src/player/mod.rs b/rust-modules/screens/src/player/mod.rs
+index b87fd8c5..32a1de2d 100644
+--- a/rust-modules/screens/src/player/mod.rs
++++ b/rust-modules/screens/src/player/mod.rs
+@@ -195,6 +195,9 @@ pub struct PlayerScreen {
+     /// The page's one decision card: the sandbox repair's confirmation.
+     repair_alert: plx_ui::decision_alert::DecisionAlert,
+     repair_scroll: u32,
++    /// Aurora: the decision card is asking whether to stop the film (a BACK during playback), not the
++    /// sandbox repair. Cleared once the card has left the screen.
++    exit_ask: bool,
+     /// Which control of the failure read-out's row holds focus — an index into
+     /// `player_hud::FailureReadout::actions`, reset to the primary each time a failure takes the
+     /// frame. The screen owns it the way `HudNav` owns the transport's highlight.
+@@ -247,6 +250,7 @@ impl PlayerScreen {
+                 alert
+             },
+             repair_scroll: 0,
++            exit_ask: false,
+             failure_sel: 0,
+             failure_seen: None,
+             clock_warm: Default::default(),
+@@ -698,6 +702,9 @@ impl PlayerScreen {
+ const GROUP_REPAIR: GroupId = GroupId(6);
+ const REPAIR_CANCEL: u32 = 40_000;
+ const REPAIR_CONFIRM: u32 = REPAIR_CANCEL + 1;
++/// Aurora: whether a BACK that would end a playing film asks first (`leave_on_back`). The 32-bit ARM Linux
++/// build is the television's; the host test suites keep the upstream one-press exit they pin.
++const CONFIRM_BACK_EXIT: bool = cfg!(all(target_arch = "arm", target_os = "linux"));
+ 
+ 
+ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen {
+@@ -1020,9 +1027,12 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen
+                     self.hud.nav.focus = self.rest_group();
+                     Self::repair_focus(fx, self.rest_group());
+                 }
+-                let stale = !H::session(cx).jail_load_blocked;
++                // Aurora: the stop question leaves with a failure; the repair rule below is not its own.
++                if self.exit_ask && failed && self.repair_alert.is_open() { self.repair_alert.close(); }
++                let stale = !H::session(cx).jail_load_blocked && !self.exit_ask;
+                 if self.repair_alert.visible() && stale { self.repair_alert.close(); }
+                 self.repair_alert.update(tick.dt());
++                if self.exit_ask && !self.repair_alert.visible() { self.exit_ask = false; }
+                 // The control row's springs and the resume clock are stepped once per FRAME and
+                 // never from `draw_hud` — this row is not drawn on every frame of the route, so a
+                 // spring advanced in the draw would run at a rate that depended on which overlay
+@@ -1106,6 +1116,18 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen
+                                 self.back_cursor(crate::registry::BackCursorChange::Release, fx);
+                             }
+                         }
++                        // Aurora: GREEN shows or hides the transport (`green_key`). A live channel and a
++                        // failure read-out keep their own keys.
++                        if *wcode == consts::WCODE_GREEN && !plx_media::route::is_live(ps)
++                            && !player_hud::readout_owns_frame(self.busy)
++                        {
++                            if *edge == Edge::Down {
++                                self.hud.note_fresh_press(ps, input.at.ms, H::transport_paused(cx));
++                                let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
++                                self.green_key(ps, input.at.ms, chapters, fx);
++                            }
++                            return Handled::Yes;
++                        }
+                         // A live channel has no transport: its keys are its own (`live.rs`), except the failure
+                         // read-out's, which own the frame on a live channel as on any other.
+                         if plx_media::route::is_live(ps) && !player_hud::readout_owns_frame(self.busy) {
+@@ -1355,9 +1377,56 @@ impl PlayerScreen {
+     fn repair_answer<H: AppLike>(&mut self, confirm: bool, fx: &mut Effects<'_, H>) {
+         if !self.repair_alert.is_open() { return; }
+         self.repair_alert.dismiss();
++        if self.exit_ask {
++            // Aurora: Stop ends the film; Keep watching returns to the transport. The card keeps its labels
++            // until it has gone (`exit_ask` clears on the Tick).
++            if confirm { Self::ask(fx, PlayerReq::Exit); } else { Self::repair_focus(fx, self.rest_group()); }
++            return;
++        }
+         if confirm { Self::ask(fx, PlayerReq::RepairSandbox); }
+         Self::repair_focus(fx, GROUP_FAILURE);
+     }
++    /// Aurora: a BACK that would end a film that is PLAYING asks first, so a BACK pressed by mistake does not
++    /// end it. A paused or loading film, STOP and the failure read-out leave at once. The question reuses the
++    /// page's decision card, whose first answer (focused when it opens) keeps the film. Only the television
++    /// build asks ([`CONFIRM_BACK_EXIT`]): the host suites keep pinning the upstream one-press exit.
++    fn leave_on_back<H: AppLike>(&mut self, ps: &plx_media::route::PlaybackSession, fx: &mut Effects<'_, H>) {
++        let playing = !self.model.paused && !plx_media::player::loading(ps);
++        if CONFIRM_BACK_EXIT && playing && !self.repair_alert.visible() {
++            self.exit_ask = true;
++            self.repair_scroll = 0;
++            self.repair_alert.open(c"Stop watching?");
++            Self::repair_focus(fx, GROUP_REPAIR);
++        } else {
++            Self::ask(fx, PlayerReq::Exit);
++        }
++    }
++
++    /// Aurora: the GREEN key, as in Aurora's own player. Over an open section it closes that section, as BACK
++    /// does; otherwise it hides the transport when it is on screen and raises it when it is not. It never
++    /// leaves the film.
++    fn green_key<H: AppLike>(&mut self, ps: &plx_media::route::PlaybackSession, now: u32, chapters: bool,
++        fx: &mut Effects<'_, H>)
++    {
++        if self.hud.sections.any() {
++            if let Some(latest) = self.hud.sections.latest() {
++                self.close_section(latest, chapters, now, fx);
++            }
++            return;
++        }
++        self.hud.nav.focus = self.rest_group();
++        Self::repair_focus(fx, self.rest_group());
++        if self.hud.visible_at_press {
++            self.scrub.ns = -1;
++            self.scrub.disengage();
++            self.hud.hide(plx_media::player::loading(ps));
++            self.back_cursor(crate::registry::BackCursorChange::Hide, fx);
++            self.publish();
++        } else {
++            self.hud.extend(now, input::HUD_LINGER_MS);
++        }
++    }
++
+     /// The confirmation's answers as an accessibility id names them: `repair.cancel`, and
+     /// `repair.confirm` while the alert offers two.
+     fn repair_answers(&self) -> plx_ui::decision_alert::AlertAnswers {
+@@ -1661,7 +1730,7 @@ impl PlayerScreen {
+                 Handled::Yes
+             }
+             Key::Back if edge == Edge::Down && self.hud.back_leaves_at_press => {
+-                Self::ask(fx, PlayerReq::Exit);
++                self.leave_on_back(ps, fx);
+                 Handled::Yes
+             }
+             // **BACK over an offered stand-in dismisses the OFFER, not the transport.** A Skip
+@@ -1689,12 +1758,18 @@ impl PlayerScreen {
+                 self.publish();
+                 Handled::Yes
+             }
+-            Key::Stop | Key::Back => {
++            Key::Stop => {
+                 if edge == Edge::Down {
+                     Self::ask(fx, PlayerReq::Exit);
+                 }
+                 Handled::Yes
+             }
++            Key::Back => {
++                if edge == Edge::Down {
++                    self.leave_on_back(ps, fx);
++                }
++                Handled::Yes
++            }
+             // **UP and DOWN travel through the FocusEngine** (`Screen::links`, the groups' edge
+             // rules). A fresh press on a transport that is on screen is left unhandled for it: the
+             // landing arrives as `FocusMoved` and `step` carries the travel's side effects. A
+@@ -3192,7 +3267,11 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Screen<H> for PlayerScreen {
+         plx_appkit::player_hud::classic::draw_readout(self.presentation.failure.as_deref(), self.busy, now, self.failure_sel, f.measure);
+         if self.repair_alert.visible() {
+             self.repair_alert.draw_scrim(f);
+-            self.repair_alert.draw(plx_os::i18n::msg::settings_cancel_c(), plx_os::i18n::msg::widgets_repair_action_c(), f.measure, f.route_navigation(), f.press);
++            if self.exit_ask {
++                self.repair_alert.draw(c"Keep watching", c"Stop", f.measure, f.route_navigation(), f.press);
++            } else {
++                self.repair_alert.draw(plx_os::i18n::msg::settings_cancel_c(), plx_os::i18n::msg::widgets_repair_action_c(), f.measure, f.route_navigation(), f.press);
++            }
+         }
+         self.record_stops(f, hud_drawn);
+     }
+diff --git a/rust-modules/ui/src/consts.rs b/rust-modules/ui/src/consts.rs
+index e5685ca0..f16e10bd 100644
+--- a/rust-modules/ui/src/consts.rs
++++ b/rust-modules/ui/src/consts.rs
+@@ -246,6 +246,10 @@ pub const WCODE_CH_DOWN_KEY: c_uint = 301;
+ /// `WCODE_CH_*_KEY` (300/301) rather than replacing it so both evdev paths stay bound.
+ pub const WCODE_CH_UP_REMOTE: c_uint = 480;
+ pub const WCODE_CH_DOWN_REMOTE: c_uint = 481;
++/// Aurora: the Magic Remote's GREEN key. The LG C4's `libSDL2-2.0.so.0.14.0` maps the remote's four
++/// colour keys (evdev 289-292) to 486-489 in its evdev->scancode table, so GREEN arrives as 487 with
++/// `sym = 0`; the PC player's own event log recorded 487 presses on that set. Only the player reads it.
++pub const WCODE_GREEN: c_uint = 487;
+ 
+ /// OK/confirm press — RETURN, keypad ENTER, or the remote's SELECT. The ONE OK predicate
+ /// (app.rs + the login/profiles screens all route through it).

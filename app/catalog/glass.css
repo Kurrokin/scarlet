@@ -1,0 +1,64 @@
+/* Aurora Liquid Glass. The launcher passes its current tint, wallpaper and
+   material properties through the document root. Standalone defaults match Home. */
+:root {
+  --glass-color: rgba(0,0,0,0);
+  --glass-tint: rgba(40,40,40,.40);
+  --liquid-edge: rgba(255,255,255,.24);
+  --liquid-plain: linear-gradient(155deg,rgba(102,102,102,.66),rgba(44,44,44,.80) 62%,rgba(35,35,35,.84));
+  --liquid-depth: inset 0 1px rgba(255,255,255,.30),inset 0 -1px rgba(0,0,0,.16),0 18px 48px rgba(0,0,0,.30);
+  --liquid-leaf: rgba(255,255,255,.13);
+  --liquid-leaf-on: rgba(255,255,255,.26);
+  --liquid-scrim: rgba(20,20,20,.56);
+  --launcher-font: "Google Sans","Product Sans","LG Smart UI","Roboto","Segoe UI",sans-serif;
+  --glass-img: linear-gradient(180deg,#0b1a3c 0%,#1d3a63 45%,#d9805d 72%,#2a2450 100%);
+}
+body.glass.aurora {
+  --bg:#141414; --ink:white; --hot:white; --line:var(--liquid-edge); --panel:var(--liquid-leaf);
+  --soft:rgba(255,255,255,.78); font-family:var(--launcher-font);
+  background:linear-gradient(var(--glass-color),var(--glass-color)),linear-gradient(var(--liquid-scrim),var(--liquid-scrim)),var(--glass-img) center/cover no-repeat,#1e1e1e;
+}
+body.aurora header,body.aurora header.solid {
+  height:128px; gap:14px; justify-content:center; padding:0;
+  background:linear-gradient(#0007,transparent); backdrop-filter:none; border:0;
+}
+body.aurora header nav,body.aurora header .tools,body.aurora .sheet,body.aurora .hero .copy,
+body.aurora .qualityPanel,body.aurora .confirmBox {
+  border:1px solid var(--liquid-edge); box-shadow:var(--liquid-depth);
+  background:linear-gradient(var(--glass-color),var(--glass-color)),var(--liquid-plain);
+  border-radius:34px; backdrop-filter:none;
+}
+body.aurora header nav,body.aurora header .tools {
+  display:flex; gap:4px; padding:6px; margin:0; height:60px; border-radius:100px;
+}
+body.aurora header nav button,body.aurora header .tools .round {
+  padding:0 26px; border:0; height:46px; line-height:46px; border-radius:100px;
+  font:400 20px var(--launcher-font); background:transparent; color:white; opacity:.82; box-shadow:none;
+}
+body.aurora header .round,body.aurora header .tools .round { width:46px; padding:0; }
+body.aurora header nav button.active { background:rgba(255,255,255,.18); opacity:1; }
+body.aurora header nav button.active:after { display:none; }
+body.aurora .sheet { margin:28px; padding:28px; background-color:#1e1e1e; }
+body.aurora .setting,body.aurora .line,body.aurora .btn:not(.primary):not(.selected),body.aurora .round {
+  background:var(--liquid-leaf); border:1px solid transparent; box-shadow:none; border-radius:18px; backdrop-filter:none;
+}
+body.aurora .btn.primary,body.aurora .btn.selected { color:white; background:var(--liquid-leaf-on); }
+/* Match adjacent Aurora controls without a live backdrop pass while the hero scrolls. */
+body.aurora .siteHero .duo { background:var(--liquid-plain); backdrop-filter:none; }
+body.aurora .pic { border:1px solid var(--liquid-edge); border-radius:24px; }
+body.aurora .card { border-radius:24px; }
+body.aurora header button:focus,body.aurora .sheet button:focus,body.aurora button.btn:focus,
+body.aurora .round:focus,body.aurora .setting:focus,body.aurora .line:focus {
+  outline:none; color:#131313; background:rgba(255,255,255,.94); opacity:1;
+  box-shadow:0 8px 22px rgba(0,0,0,.26);
+}
+body.aurora button:focus small { color:inherit; }
+body.aurora .sideHome header { height:100%; flex-direction:column; }
+body.aurora .sideHome nav { height:auto; flex-direction:column; border-radius:30px; }
+.startup .spinner {
+  will-change:transform; transform-origin:center;
+  animation:aurora-spin .8s linear infinite;
+}
+@keyframes aurora-spin {
+  from { transform:translateZ(0) rotate(0deg); }
+  to { transform:translateZ(0) rotate(360deg); }
+}

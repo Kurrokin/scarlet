@@ -1,0 +1,13 @@
+{
+  "idleSeconds": 15,
+  "screensaver": "aurora",
+  "launchLauncherOnBoot": true,
+  "blockLiveTv": true,
+  "brightnessStep": 5,
+  "toasts": true,
+  "brightnessToasts": false,
+  "bingMarket": "en-US",
+  "weather": { "city": "London", "lat": 51.5074, "lon": -0.1278 },
+  "idleIgnoreApps": [],
+  "tmdbRegion": "US"
+}

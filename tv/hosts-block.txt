@@ -1,0 +1,26 @@
+# aurora-block : STATIC FALLBACK, used by init.d/aurora only if node fails at boot.
+# install.sh replaces this file with a generated one (node privacy.js block). Normally privacy.js builds the table itself.
+# Network-level only - HDMI, CEC/SIMPLINK, eARC and the app store are untouched.
+0.0.0.0 alphonso.tv
+0.0.0.0 api.alphonso.tv
+0.0.0.0 tkacrs.alphonso.tv
+0.0.0.0 acr.alphonso.tv
+0.0.0.0 prov-lg.alphonso.tv
+0.0.0.0 eulacheck.alphonso.tv
+0.0.0.0 lgads.tv
+0.0.0.0 lgad.cjpowercast.com
+0.0.0.0 lgsmartad.com
+0.0.0.0 ad.lgsmartad.com
+0.0.0.0 info.lgsmartad.com
+0.0.0.0 us.ad.lgsmartad.com
+0.0.0.0 us.info.lgsmartad.com
+0.0.0.0 eu.ad.lgsmartad.com
+0.0.0.0 eu.info.lgsmartad.com
+0.0.0.0 in.ad.lgsmartad.com
+0.0.0.0 in.info.lgsmartad.com
+0.0.0.0 il.ad.lgsmartad.com
+0.0.0.0 il.info.lgsmartad.com
+0.0.0.0 ad.lgappstv.com
+0.0.0.0 ibs.lgappstv.com
+0.0.0.0 rdx.lgtvcommon.com
+0.0.0.0 aic.lgtvcommon.com

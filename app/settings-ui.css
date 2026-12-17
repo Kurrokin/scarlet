@@ -1,0 +1,165 @@
+/* ============================================================ Remote buttons (2.5.4): the remote drawn; point at a
+   button to read what it does, OK changes it. Blue ring: Aurora's action; amber: changed from Aurora's preset; dimmed:
+   the TV keeps it. */
+.remotePage.full { padding-top: 26px; }
+.settings .remoteCard { width: 1120px; padding: 22px 56px 24px; }
+.settings .remoteCard h2 { margin: 0; }
+.remoteWrap { display: flex; gap: 80px; align-items: flex-start; margin-top: 12px; }
+/* 2.5.5: drawn after the owner's remote (a photo, 2026-12-12): a long graphite body with a rounded top, glossy keys, the
+   black wheel with its scroll centre and pointer arc, the app keys on one dark panel, the NFC mark below. */
+.remoteBody { position: relative; flex: none; width: 260px; height: 880px; border-radius: 120px 120px 104px 104px / 70px 70px 120px 120px;
+  background: linear-gradient(90deg, #1c1c1e 0%, #39393c 16%, #313134 50%, #39393c 84%, #1c1c1e 100%);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .07), inset 0 14px 18px rgba(255, 255, 255, .05), 0 18px 40px rgba(0, 0, 0, .5); }
+.remoteBody::before { content: ''; position: absolute; left: 18px; top: 689px; width: 224px; height: 114px; border-radius: 14px 14px 18px 18px;
+  background: #19191b; box-shadow: inset 0 1px rgba(255, 255, 255, .08); }
+.remoteBody::after { content: ''; position: absolute; left: 137px; top: 40px; width: 4px; height: 22px;
+  background: radial-gradient(circle, #111 1.6px, transparent 2px) 0 0 / 4px 7px repeat-y; opacity: .9; }
+.remoteKey { position: absolute; display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  text-align: center; font-size: 15px; line-height: 1.15; white-space: pre-line; color: #f1f1f2;
+  background: radial-gradient(circle at 50% 30%, #4a4a4e, #2a2a2d 75%);
+  border-radius: 12px; box-shadow: inset 0 1px rgba(255, 255, 255, .14), inset 0 -2px 0 rgba(0, 0, 0, .45), 0 2px 3px rgba(0, 0, 0, .5);
+  transition: transform .12s, box-shadow .12s; }
+.remoteKey.round { border-radius: 999px; }
+.remoteKey svg { width: 22px; height: 22px; }
+.remoteKey.homeKey svg { width: 26px; height: 26px; }
+.remoteKey.digitKey { font-size: 24px; font-weight: 600; }
+.remoteKey.powerKey { color: #ff4b55; background: radial-gradient(circle at 50% 35%, #3a3a3d, #202022 75%); }
+.remoteKey.powerKey svg { width: 30px; height: 30px; }
+.remoteKey.rocker { border-radius: 23px; font-size: 26px; line-height: .9; font-weight: 300; }
+.remoteKey.rockerTop { border-radius: 23px 23px 6px 6px; padding-top: 8px; }
+.remoteKey.rockerBottom { border-radius: 6px 6px 23px 23px; padding-bottom: 8px; }
+.remoteKey.rockerTop svg, .remoteKey.rockerBottom svg { width: 26px; height: 26px; }
+.remoteKey.wheel { border-radius: 50%; background: radial-gradient(circle at 50% 50%, #0c0c0d 0 37%, #161618 38% 58%, #0e0e0f 59% 100%);
+  box-shadow: inset 0 0 0 2px #050505, inset 0 3px 6px rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .6); }
+.remoteKey.wheel::after { content: ''; position: absolute; left: 50%; top: 50%; width: 92px; height: 92px; margin: -46px 0 0 -46px;
+  border-radius: 50%; border: 2px dotted rgba(255, 255, 255, .55); border-color: transparent transparent rgba(255, 255, 255, .55) rgba(255, 255, 255, .55);
+  transform: rotate(-20deg); }
+.remoteKey.okKey { background: repeating-linear-gradient(180deg, #3d3d41 0 3px, #29292c 3px 6px); border: 3px solid #1d1d1f;
+  box-shadow: inset 0 0 8px rgba(0, 0, 0, .7), 0 0 0 2px #2c2c2e; }
+.remoteKey.appKey { font-size: 17px; font-weight: 600; border-radius: 8px; background: #1f1f21; box-shadow: inset 0 1px rgba(255, 255, 255, .06); }
+.remoteKey.appKey.smallApp { font-size: 14px; letter-spacing: -.01em; }
+.remoteKey.netflixKey { color: #e50914; font-weight: 800; letter-spacing: .02em; }
+.remoteKey.colour { font-size: 9px; letter-spacing: 1px; color: rgba(255, 255, 255, .9); border-radius: 9px; }
+.remoteKey.red { background: #e04650; }
+.remoteKey.green { background: #3bb7a2; }
+.remoteKey.yellow { background: #f2d55c; color: rgba(0, 0, 0, .55); }
+.remoteKey.blue { background: #5b8ef0; }
+.remoteCaption { position: absolute; transform: translate(-50%, 0); font-size: 10px; line-height: 1.05; letter-spacing: .04em;
+  color: rgba(255, 255, 255, .75); text-align: center; white-space: pre-line; pointer-events: none; }
+.remoteNfc { position: absolute; transform: translate(-50%, -50%); width: 22px; height: 26px; box-sizing: border-box;
+  border: 1.6px solid rgba(255, 255, 255, .45); border-radius: 4px; font-size: 15px; line-height: 22px; text-align: center;
+  color: rgba(255, 255, 255, .45); font-weight: 700; pointer-events: none; }
+.remoteKey.fixedKey { opacity: .62; }
+.remoteKey.wheel.fixedKey, .remoteKey.okKey.fixedKey { opacity: .75; }
+.remoteKey.mapped { box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .35), 0 0 0 3px rgba(127, 179, 255, .8); }
+.remoteKey.changed { box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .35), 0 0 0 3px rgba(255, 190, 80, .95); }
+.remoteKey.focus { z-index: 2; opacity: 1; transform: scale(1.14); box-shadow: 0 0 0 4px #fff, 0 8px 20px rgba(0, 0, 0, .55); }
+.remoteInfo { flex: 1; min-width: 0; padding-top: 28px; }
+.remoteInfo .remoteKeyName { font-size: 40px; margin: 0 0 18px; }
+.remoteInfo .remoteNow { font-size: 28px; line-height: 1.35; margin: 0 0 14px; }
+.remoteInfo .remotePreset, .remoteInfo .remoteNote { font-size: 20px; line-height: 1.45; }
+.remoteInfo .remoteAll { margin-top: 36px; min-height: 72px; }
+
+/* ============================================================ Settings pages (2.5.5): four designs for every Launcher
+   settings page (Appearance > Settings pages); the main Launcher settings list is the same in all of them.
+   Shared: a setting's name with a line that says what it does (.rDesc), and On / Off drawn as a switch. */
+.rText { display: flex; flex-direction: column; justify-content: center; gap: 5px; min-width: 0; margin-right: auto; }
+.rText .rLabel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rDesc { font-size: 16px; line-height: 1.3; opacity: .62; white-space: normal; }
+.row.focus .rDesc { opacity: .7; }
+.row.isSwitch .rValue { position: relative; flex: none; width: 60px; height: 34px; border-radius: 17px; opacity: 1;
+  background: rgba(255, 255, 255, .22); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .25); transition: background .15s; }
+.row.isSwitch .rValue::after { content: ''; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); transition: transform .15s; }
+.row.isSwitch.switchOn .rValue { background: #34c759; }
+.row.isSwitch.switchOn .rValue::after { transform: translateX(26px); }
+.row.isSwitch.focus .rValue { background: rgba(0, 0, 0, .2); }
+.row.isSwitch.focus.switchOn .rValue { background: #2fb14f; }
+.settingsSummary { font-size: 22px; line-height: 1.4; opacity: .72; margin: 6px 0 0; }
+.settingsScroll { overflow: hidden; }
+/* Split view: the category on the left, its settings in named groups on the right. */
+.settingsCategory.settingsDesign-split.full, .settingsCategory.settingsDesign-sidebar.full { display: flex; gap: 34px; padding: 60px 84px; align-items: stretch; }
+.settingsCategory.settingsDesign-split .settingsCard, .settingsCategory.settingsDesign-sidebar .settingsCard { margin: 0; box-sizing: border-box; }
+.settingsCategory.settingsDesign-split .settingsSplitSide { width: 500px; flex: none; padding: 64px 48px; display: flex; flex-direction: column; align-items: flex-start; }
+.settingsHeroIcon { display: inline-flex; width: 132px; height: 132px; align-items: center; justify-content: center; border-radius: 36px;
+  background: rgba(255, 255, 255, .12); box-shadow: inset 0 1px rgba(255, 255, 255, .2); }
+.settingsHeroIcon svg { width: 76px; height: 76px; stroke: currentColor; }
+.settings .settingsSplitSide h2 { font-size: 54px; margin: 34px 0 10px; }
+.settingsSplitSide .settingsSummary { font-size: 24px; }
+.settingsSplitSide .settingsCredits { margin-top: auto; }
+.settingsCategory.settingsDesign-split .settingsSplitMain { flex: 1; width: auto; min-width: 0; padding: 0; position: relative; }
+.settingsSplitMain .settingsScroll { position: absolute; inset: 34px 40px; }
+.settingsCategory.settingsDesign-split .settingsCard .rows { display: block; margin: 0; }
+.settingsGroup + .settingsGroup { margin-top: 28px; }
+.settingsGroupName { margin: 0 0 12px 10px; font-size: 16px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; opacity: .58; }
+.groupRows { display: grid; gap: 10px; }
+.settingsCategory.settingsDesign-split .row { min-height: 84px; padding: 12px 28px; border-radius: 20px; font-size: 22px; }
+.settingsCategory.settingsDesign-split .rValue, .settingsCategory.settingsDesign-sidebar .settingsSideMain .rValue { font-size: 19px; }
+/* Tiles: one tile per setting, four to a row. */
+.settingsCategory.settingsDesign-tiles .settingsCard { width: 1580px; padding: 44px 52px 50px; }
+.settingsCategory.settingsDesign-tiles .settingsCard .rows { grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 30px; }
+.settingsCategory.settingsDesign-tiles .row { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 10px;
+  min-height: 210px; padding: 24px 26px 22px; border-radius: 28px; box-sizing: border-box; }
+.settingsCategory.settingsDesign-tiles .row .settingsIcon { width: 42px; min-width: 42px; height: 42px; }
+.settingsCategory.settingsDesign-tiles .row .settingsIcon svg { width: 42px; height: 42px; }
+.settingsCategory.settingsDesign-tiles .row .rText { margin: 0; width: 100%; }
+.settingsCategory.settingsDesign-tiles .row .rLabel { font-size: 23px; font-weight: 600; white-space: normal; line-height: 1.2; }
+.settingsCategory.settingsDesign-tiles .row .rDesc { font-size: 15px; }
+.settingsCategory.settingsDesign-tiles .row .rValue { margin-top: auto; max-width: 100%; font-size: 19px; opacity: .8;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settingsCategory.settingsDesign-tiles .row.isLink .rValue { font-size: 28px; line-height: 1; }
+.settingsCategory.settingsDesign-tiles .row.isSwitch .rValue { overflow: visible; }
+.settingsCategory.settingsDesign-tiles .row.focus { transform: scale(1.03); }
+/* Sidebar: every category down the left, the chosen one's settings on the right. */
+.settingsCategory.settingsDesign-sidebar .settingsSidebar { width: 420px; flex: none; padding: 24px 16px; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+.settings .settingsSidebar .row.settingsSideItem { flex: none; min-height: 58px; justify-content: flex-start; gap: 16px; padding: 0 18px;
+  border-radius: 16px; font-size: 21px; background: transparent; box-shadow: none; }
+.settings .settingsSidebar .row.settingsSideItem.on { background: rgba(255, 255, 255, .17); box-shadow: inset 0 1px rgba(255, 255, 255, .14); }
+.settings .settingsSidebar .row.settingsSideItem.focus { background: rgba(255, 255, 255, .94); color: #131313; box-shadow: 0 8px 22px rgba(0, 0, 0, .26); }
+.settings .settingsSidebar .row.settingsSideItem.focus .settingsIcon { color: #131313; }
+.settingsCategory.settingsDesign-sidebar .settingsSideMain { flex: 1; width: auto; min-width: 0; padding: 40px 46px 30px; display: flex; flex-direction: column; }
+.settings .settingsSideMain h2 { margin: 0; font-size: 46px; }
+.settingsSideMain .settingsScroll { flex: 1; margin-top: 26px; min-height: 0; }
+.settingsCategory.settingsDesign-sidebar .settingsCard .rows { margin: 0; grid-template-columns: 1fr; gap: 12px; }
+.settingsCategory.settingsDesign-sidebar .settingsSideMain .row { min-height: 80px; padding: 10px 26px; }
+.settingsSideMain .settingsCredits { margin-top: 14px; }
+/* Sidebar as the main settings menu (2.5.5): the screen's title above the categories, and a category picked up to move. */
+.settingsSideTitle { margin: 4px 18px 10px; font-size: 22px; font-weight: 600; letter-spacing: .02em; opacity: .7; }
+.settings .settingsSidebar .row.settingsSideItem { min-height: 54px; }
+.settings .settingsSidebar .row.settingsSideItem.moving { box-shadow: 0 0 0 4px #7fb3ff, 0 10px 24px rgba(0, 0, 0, .45); transform: scale(1.02); }
+.settings .row.isSwitch .rValue, .settingsCategory .row.isSwitch .rValue { overflow: hidden; padding: 0; }
+
+/* ============================================================ 2.6.5 review (Layoutc): one type scale, one switch, room for
+   the focus shadow, smooth scrolling, and the Sidebar pane's fade. Title 44 > setting 24 > category 22 > value 20 >
+   description 18. */
+.rText { gap: 4px; }
+.rDesc { font-size: 18px; font-weight: 400; line-height: 1.3; opacity: .72; }
+.row.focus .rDesc { opacity: .74; }
+.settingsCategory.settingsDesign-split .row,
+.settingsCategory.settingsDesign-sidebar .settingsSideMain .row { min-height: 86px; padding: 12px 28px; border-radius: 20px; font-size: 24px; font-weight: 500; }
+.settingsCategory.settingsDesign-split .rValue,
+.settingsCategory.settingsDesign-sidebar .settingsSideMain .rValue { font-size: 20px; font-weight: 400; }
+.settingsCategory .row.isLink .rValue { font-size: 32px; line-height: 1; font-weight: 300; opacity: .55; }
+.groupRows, .settingsCategory.settingsDesign-sidebar .settingsCard .rows { gap: 10px; }
+.settingsCategory.settingsDesign-tiles .row .rLabel { font-size: 24px; }
+.settingsCategory.settingsDesign-tiles .row .rDesc { font-size: 17px; }
+.settingsCategory.settingsDesign-tiles .row { transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+.settingsCategory.settingsDesign-sidebar.full { padding: 54px 96px; gap: 32px; }
+.settingsCategory.settingsDesign-sidebar .settingsSidebar { padding: 30px 16px 24px; gap: 4px; }
+.settings .settingsSidebar .row.settingsSideItem { min-height: 58px; font-size: 22px; font-weight: 500; }
+.settingsSideTitle { margin: 6px 18px 14px; font-size: 17px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; opacity: .58; }
+.settingsCategory.settingsDesign-sidebar .settingsSideMain { padding: 36px 46px 24px; }
+.settings .settingsSideMain h2 { font-size: 44px; font-weight: 500; line-height: 1.15; letter-spacing: -.01em; }
+.settingsSideMain .settingsSummary { font-size: 21px; margin-top: 6px; }
+.settingsSideBody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The switch: the same size and motion as Quick Settings' Wi-Fi switch; Off stays visible on a focused (white) row. */
+.row.isSwitch .rValue { width: 68px; height: 40px; border-radius: 20px; transition: background-color .18s linear; }
+.row.isSwitch .rValue::after { top: 4px; left: 4px; width: 32px; height: 32px; transition: transform .2s cubic-bezier(.2,.8,.25,1); }
+.row.isSwitch.switchOn .rValue::after { transform: translateX(28px); }
+.row.isSwitch.focus .rValue { background: rgba(0, 0, 0, .40); }
+.row.isSwitch.focus.switchOn .rValue { background: #2fb14f; }
+/* Scrolling: the focused row's shadow is no longer cut at the edges, and the list glides on a ready layer. */
+.settingsSideMain .settingsScroll { margin: 10px -24px -24px; padding: 14px 24px 30px; scroll-behavior: smooth; }
+.settingsSplitMain .settingsScroll { inset: 20px 16px 4px; padding: 14px 24px 30px; scroll-behavior: smooth; }
+.settingsScroll > .rows { will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .settingsScroll { scroll-behavior: auto; } }
