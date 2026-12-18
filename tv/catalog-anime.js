@@ -46,9 +46,14 @@ function page(html){
   return literal(html,match.index+match[0].indexOf('[')).filter(Boolean).pop().data;
 }
 function schedule(html){
-  const rows=[];
+  const rows=[],seen=new Set();
   const re=/class="time-value [^"]*">([^<]+)<[\s\S]{0,500}?class="time-episode [^"]*">([^<]+)<[\s\S]{0,900}?href="\/anime\/([\w-]+)"[\s\S]{0,750}?<img src="(https:[^"]+)" alt="([^"]+)"/g;
-  for(const m of html.matchAll(re)) rows.push({anime_id:m[3],title:{english:m[5].replace(/&amp;/g,'&').replace(/&#39;/g,"'")},cover_image:{large:m[4]},slot:m[1]+' · '+m[2]});
+  for(const m of html.matchAll(re)){
+    const key=JSON.stringify([m[3],m[1].trim(),m[2].trim()]);
+    if(seen.has(key))continue;
+    seen.add(key);
+    rows.push({anime_id:m[3],title:{english:m[5].replace(/&amp;/g,'&').replace(/&#39;/g,"'")},cover_image:{large:m[4]},slot:m[1]+' · '+m[2]});
+  }
   if(!rows.length) throw Error('Schedule unavailable');
   return {items:rows,date:(html.match(/Releases on (?:<!--.*?-->)*([\d-]+)/)||[])[1]};
 }

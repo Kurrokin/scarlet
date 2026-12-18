@@ -35,10 +35,10 @@ impl Worker {
         }
         let mut head = [0; 4];
         p.read(&mut head).ok()?;
-        (head == *b"SCI1").then_some(p)
+        (head == *b"SCI2").then_some(p)
     }
     fn read(&mut self, mut dst: &mut [u8]) -> io::Result<()> {
-        let pipe = self.0.stdout.as_mut().unwrap();
+        let pipe = self.0.stdout.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
         while !dst.is_empty() {
             let mut fd = libc::pollfd {
                 fd: pipe.as_raw_fd(),
@@ -57,7 +57,7 @@ impl Worker {
         Ok(())
     }
     fn request(&mut self, data: &[u8], w: u32, h: u32) -> io::Result<Option<Pixels>> {
-        let pipe = self.0.stdin.as_mut().unwrap();
+        let pipe = self.0.stdin.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
         let mut hdr = [0; 12];
         decode::words(&mut hdr.as_mut_slice(), &[data.len() as u32, w, h])?;
         for mut bytes in [&hdr[..], data] {
@@ -86,6 +86,7 @@ impl Worker {
         if x == 0 && y == 0 {
             return Ok(None);
         }
+        let (w, h) = if data.is_empty() { (64, 64) } else { (w, h) };
         if !decode::valid(x, y) || x > w || y > h {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -94,17 +95,43 @@ impl Worker {
         Ok(Some(Pixels { w: x, h: y, rgba }))
     }
 }
-pub struct Pipeline(Option<Worker>);
+pub struct Pipeline(
+    Option<Worker>,
+    Option<std::collections::HashMap<char, Vec<u8>>>,
+);
 impl Pipeline {
     #[cfg(feature = "diagnostics")]
     pub fn wide(&self) -> bool {
         self.0.is_some()
     }
+    #[cfg(feature = "diagnostics")]
+    pub fn interrupt_worker(&mut self) {
+        if let Some(worker) = self.0.as_mut() {
+            worker.0.kill().unwrap();
+            worker.0.wait().unwrap();
+        }
+    }
     pub fn new() -> Self {
-        Self(Worker::start())
+        Self(Worker::start(), None)
+    }
+    pub fn avatar(&mut self, c: char) -> Option<Pixels> {
+        if !decode::FACES.contains(c) {
+            return None;
+        }
+        if let Some(worker) = self.0.as_mut() {
+            match worker.request(&[], c as u32, 0) {
+                Ok(Some(p)) => return Some(p),
+                Err(_) => {
+                    self.0.take();
+                }
+                Ok(None) => {}
+            }
+        }
+        let icons = self.1.get_or_insert_with(decode::avatar_images);
+        decode::decode(icons.get(&c)?, 64, 64)
     }
     pub fn load(&mut self, b: &[u8], w: u32, h: u32) -> Option<Pixels> {
-        if !decode::valid(w, h) || b.len() > decode::MAX_SOURCE {
+        if b.is_empty() || !decode::valid(w, h) || b.len() > decode::MAX_SOURCE {
             return None;
         }
         if let Some(ref mut worker) = self.0 {

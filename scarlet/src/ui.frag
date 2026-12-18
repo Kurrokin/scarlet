@@ -9,6 +9,11 @@ varying vec4 options;
 void main(){
  float r=options.x;
  float mode=options.y;
+ // Square fills, images and the full-screen scrim need no rounded edge.
+ if(r==0. && options.z==0.){
+  if(mode==0.0){gl_FragColor=color;return;}
+  if(mode==1.0){gl_FragColor=color*texture2D(picture,tex);return;}
+ }
  if(mode==9.0){gl_FragColor=vec4(color.rgb,max(.5*(1.-tex.x),smoothstep(.45,1.,tex.y)));return;}
  if(mode==8.0){
   float f=length(tex*2.-1.);

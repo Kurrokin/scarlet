@@ -85,7 +85,7 @@ pub fn check() {
     assert_eq!(hex_color("#ff000000").unwrap()[3], 0.);
     assert!(hex_color("#12").is_none());
     println!("{} original icons, Classic and Glass grids OK", names.len());
-    let faces = crate::service::avatar_images();
+    let faces = decode::avatar_images();
     for data in faces.values() {
         assert!(decode::decode(data, 64, 64).is_some())
     }
@@ -94,6 +94,14 @@ pub fn check() {
         faces.len()
     );
     let mut pipe = Pipeline::new();
+    let wide = pipe.wide();
+    for (&face, bytes) in &faces {
+        let expected = decode::decode(bytes, 64, 64).unwrap();
+        assert_eq!(pipe.avatar(face).unwrap().rgba, expected.rgba);
+    }
+    assert_eq!(pipe.wide(), wide);
+    assert!(pipe.avatar('x').is_none());
+    assert!(pipe.load(&[], 1, 1).is_none());
     let icon = include_bytes!("../../app/icon.png");
     let pic = pipe.load(icon, 40, 40).unwrap();
     let small = decode::decode(icon, 40, 40).unwrap();
@@ -104,6 +112,22 @@ pub fn check() {
         "Decoder and bundled font OK. AArch64 worker active = {}",
         pipe.wide()
     );
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode(&[100; 16 * 12 * 3], 16, 12, image::ColorType::Rgb8)
+        .unwrap();
+    for bytes in [
+        jpeg.as_slice(),
+        include_bytes!("../../app/youtube.webp").as_slice(),
+    ] {
+        let expected = decode::decode(bytes, 80, 64).unwrap();
+        assert_eq!(pipe.load(bytes, 80, 64).unwrap().rgba, expected.rgba);
+    }
+    assert_eq!(pipe.wide(), wide);
+    pipe.interrupt_worker();
+    assert_eq!(pipe.load(icon, 40, 40).unwrap().rgba, small.rgba);
+    assert!(!pipe.wide());
+    println!("JPEG, WebP, avatars and worker-loss fallback OK");
     Service::check_artwork();
     let svc = Service::start();
     assert!(svc.request("settings", "/settings", None));

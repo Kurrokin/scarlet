@@ -5,6 +5,29 @@ use image::{
 };
 use std::io::{self, Cursor, Read, Write};
 
+pub const FACES: &str = "🦊🐱🐼🦄🐻🐯🐶🐸";
+pub fn avatar_images() -> std::collections::HashMap<char, Vec<u8>> {
+    let mut images = std::collections::HashMap::new();
+    let Ok(data) = std::fs::read("/usr/share/fonts/NotoColorEmoji.ttf") else {
+        return images;
+    };
+    let Ok(font) = ttf_parser::Face::parse(&data, 0) else {
+        return images;
+    };
+    for c in FACES.chars() {
+        let Some(icon) = font
+            .glyph_index(c)
+            .and_then(|id| font.glyph_raster_image(id, 64))
+        else {
+            continue;
+        };
+        if icon.format == ttf_parser::RasterImageFormat::PNG {
+            images.insert(c, icon.data.to_vec());
+        }
+    }
+    images
+}
+
 pub const MAX_SOURCE: usize = 12 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -53,11 +76,32 @@ pub fn words(out: &mut impl Write, fields: &[u32]) -> io::Result<()> {
 #[cfg(target_arch = "aarch64")]
 #[allow(dead_code)]
 pub fn serve(mut r: impl Read, mut out: impl Write) -> io::Result<()> {
-    out.write_all(b"SCI1")?;
+    out.write_all(b"SCI2")?;
     out.flush()?;
+    // A zero-length request is a whitelisted emoji lookup. The worker owns
+    // the font and thumbnail cache. No file names cross the pipe.
+    let mut avatars = std::collections::HashMap::new();
     while let Ok(len) = read_word(&mut r) {
         let w = read_word(&mut r)?;
         let h = read_word(&mut r)?;
+        if len == 0 {
+            let Some(face) = char::from_u32(w).filter(|c| h == 0 && FACES.contains(*c)) else {
+                break;
+            };
+            if avatars.is_empty() {
+                for (c, png) in avatar_images() {
+                    avatars.insert(c, decode(&png, 64, 64));
+                }
+            }
+            if let Some(Some(p)) = avatars.get(&face) {
+                words(&mut out, &[p.w, p.h])?;
+                out.write_all(&p.rgba)?;
+            } else {
+                words(&mut out, &[0, 0])?;
+            }
+            out.flush()?;
+            continue;
+        }
         if len as usize > MAX_SOURCE || !valid(w, h) {
             break;
         }

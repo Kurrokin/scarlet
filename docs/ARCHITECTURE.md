@@ -8,9 +8,15 @@ The webOS SDL keyboard event includes inputSource in word three. State and repea
 
 TV and Anime launch the selected app or use the complete integrated catalog. A foreground catalog opened by Scarlet can return to it on explicit exit. Both Pixel Cleaning shortcuts use the authenticated launcher dialog. Cancel and Back return to the native drawer. Credentials stay in the launcher. The HDMI overlay keeps its own navigation.
 
+### GPU batching
+
+Each rectangle contributes four 64-byte vertices. A shared table of unsigned 16-bit indices describes both triangles. Batches flush on texture changes or at 512 rectangles. Vertex data per rectangle drops from 384 to 256 bytes before indices. This is a geometry count, not an FPS measurement. Square fills and unrounded pictures skip the rounded-edge shader calculation.
+
 ### Native catalog sections
 
 The native launcher consults the existing tab mode before checking scarletTvGrid or scarletAnimeGrid. Only integrated mode uses these flags. The runtime override SCARLET_EXPERIMENTAL_MENUS=1 enables both. The defaults use the complete webOS views.
+
+Native filters keep a separate draft until Show results. Applying a filter resets page history, paging carries the applied values and switching sections starts clean. The schedule parser removes repeated series ID, time and episode combinations. The final grid row uses the controls’ height when calculating scroll limits.
 
 The catalog worker serves Movies and Shows through the TV endpoint and search and schedule through the Anime endpoint. A dedicated grid worker keeps a slow section read out of the PC and episode queue. While it reads, each new tab selection replaces the pending one. Back clears that pending destination. Each section request carries a local sequence number. Only a reply matching the active request can replace the grid. Leaving the section drops its state. Discover records actual page offsets so Previous also handles partial batches.
 
@@ -22,7 +28,7 @@ Scarlet is a separately packaged Rust launcher. The main thread owns an SDL2 win
 
 The Rust service keeps blocking requests off the display thread. Bounded queues isolate catalogs, image requests, settings, quick controls, shortcuts and app launches. The texture cache evicts least recently used images above 20 MiB or 96 entries. The wallpaper, text atlas, framebuffer textures and CPU decode buffers are separate. The launcher requests vertical synchronization and sleeps between changes. Worker replies wake SDL.
 
-The ARMv7 process loads the C4 graphics stack. A static AArch64 image worker on private pipes emits SCI1, accepts three little-endian 32-bit words for source length, target width and target height followed by encoded bytes, then returns width, height and RGBA pixels. Zero dimensions mean an unsupported image. The shell bounds the source, validates dimensions and falls back to its own decoder if the worker fails. No 64-bit graphics driver is bundled.
+The ARMv7 process loads the C4 graphics stack. A static AArch64 image worker on private pipes emits SCI2, accepts three little-endian 32-bit words for source length, target width and target height followed by encoded bytes, then returns width, height and RGBA pixels. A zero source length selects a profile image from the eight allowed Unicode characters. The second word contains the code point and the third must be zero. The worker extracts PNGs from the system emoji font on first use and caches the small decoded images. The shell validates profile responses against a 64 × 64 limit. Zero response dimensions mean an unsupported image. The shell bounds the source, validates dimensions and falls back to its own decoder if the worker fails. No 64-bit graphics driver is bundled.
 
 The existing loopback service still owns webOS controls and app management. A pending GET /scarlet/keys?home=1 accepts only Home. The native preview polls GET /scarlet/keys?saver=ready for additional shortcuts only when Scarlet is foreground and the overlay is hidden. It expires after nine seconds. Without a listener, input and Quick Settings use Aurora's existing routes. The scarletHome preference selects Scarlet for the Home button, startup, wake and empty-screen recovery. A rejected launch falls back to the companion. If Scarlet exits to an empty screen, the companion opens to avoid a restart loop. The cold-start activity follows the selected Home app. Scarlet retries service reads when it starts before the daemon.
 

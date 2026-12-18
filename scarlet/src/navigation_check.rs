@@ -659,9 +659,28 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Right);
     s.press(Key::Down);
     assert_eq!(s.rows[2].at, 1);
+    s.show(Options(Section::Filters));
+    assert_eq!(s.menus.last().unwrap().current().items.len(), 8);
+    s.press(Key::Ok);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().current().items[0].note, "Action");
+    s.act(ApplyFilters(false));
+    let filtered = jobs.try_recv().unwrap();
+    let body = filtered.body.unwrap();
+    assert_eq!(body["genre"], "Action");
+    assert_eq!(body["offset"], 0);
+    reply(
+        &mut s,
+        g,
+        &filtered.key,
+        json!({"result":{"results":cards,"total":38}}),
+    );
     s.act(Browse("Next"));
     let next = jobs.try_recv().unwrap();
-    assert_eq!(next.body.unwrap()["offset"], 13);
+    let next_query = next.body.unwrap();
+    assert_eq!(next_query["genre"], "Action");
+    assert_eq!(next_query["offset"], 13);
     reply(
         &mut s,
         g,
@@ -680,7 +699,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     for name in ["Movies", "Shows"] {
         s.act(Browse(name));
         let query = jobs.try_recv().unwrap();
-        assert_eq!(query.body.unwrap()["kind"], name.to_lowercase());
+        let body = query.body.unwrap();
+        assert!(body.get("genre").is_none());
+        assert_eq!(body["kind"], name.to_lowercase());
         reply(&mut s, g, &query.key, json!({"result":{"results":cards}}));
         frame(&mut s, g);
         assert_eq!(s.rows[2].items.len(), 6);

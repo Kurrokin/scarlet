@@ -1,14 +1,21 @@
 # Scarlet 0.1 · C4 checks · 2026-12-18
 
-## Follow-up device attempt
+## Latest C4 session
 
-The C4 did not answer SSH after the configured wake packets and a second directed wake attempt. No installation or settings changes took place. The updated diagnostic build adds a burst of twelve section changes and two queued image responses. Device execution and performance measurement remain pending.
+SSH recovered after the earlier outage. The physical C4 ran the following checks.
 
-## Latest offline build
+| Area | Result |
+| --- | --- |
+| GPU | GLES2 linked both shaders, rendered 513 square fills across the indexed batch limit and returned the expected center pixel. The drawer cache comparison and offscreen navigation checks passed. No frame-rate improvement is inferred from the reduced vertex count. |
+| Worker | All eight profile images, PNG, WebP and JPEG matched the local decoder. The initial forced worker-stop diagnostic uncovered an unwrap on a closed pipe. After handling missing handles as broken pipes, reruns passed with the AArch64 worker, after intentional worker exit and without the worker. This simulates loss between requests. A mid-transfer interruption remains untested. |
+| Catalog | Network remote keys opened Movies, Shows, Discover and Schedule. Shows displayed Action after applying the genre filter. Discover showed the compact footer below the short final row, moved forward and returned. The schedule displayed its date. Isolated checks exercised rapid tab changes, stale responses and filter persistence across paging. |
+| Schedule | The live feed returned 23 entries with 21 unique ID, time and episode combinations. The updated parser returned 21 unique releases in an isolated C4 run. The deployed Aurora parser was left unchanged. |
+| JavaScript | The C4 passed 182 of 182 tests. Syntax checks passed for the changed parser and test. |
+| Restoration | Removed the temporary Scarlet installation. Companion files, service and settings matched backups byte for byte. Eleven release hashes matched Aurora 2.6.8. The normal 60-second idle setting returned, and webOS reported HDMI 3. |
 
-The independent native catalog switches and four section grids were added after the C4 session below. Rust formatting, Clippy and cross-compilation check the production and diagnostic code. The added diagnostic cases have not run on a device. The previous counts and screenshots belong to the earlier build. No TV or emulator was used in the offline round.
+The last two fixes were verified in isolated C4 runs after the foreground preview. The [outstanding tests](../../TASKS.md) cover physical remote behavior, real playback, remaining controls, visual comparisons, frame times and endurance.
 
-## Current state
+## Earlier session
 
 Scarlet was removed. The C4 again has the original Aurora launcher, overlay and TV player at 2.6.8. The launcher service and startup activity target com.aurora.launcher. The restored settings file matched the pre-Scarlet backup byte for byte. The TV was returned to HDMI 3.
 

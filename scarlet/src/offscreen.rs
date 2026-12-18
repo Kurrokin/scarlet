@@ -46,6 +46,10 @@ pub unsafe fn check(data: crate::model::Data) {
             crate::gl::WHITE,
             true,
         );
+        // Cross a batch boundary with square fills before the rounded test.
+        for _ in 0..513 {
+            g.rect([10., 10., 30., 30.], 0., crate::gl::WHITE);
+        }
         g.rect([900., 450., 120., 180.], 8., [1., 0., 0., 1.]);
         g.flush();
         let mut pixel = [0u8; 4];

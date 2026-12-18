@@ -5,6 +5,7 @@ mod auxv;
 mod check;
 mod customize;
 mod decode;
+mod filters;
 mod gl;
 mod icons;
 mod model;

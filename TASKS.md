@@ -4,16 +4,44 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
-### Scarlet 0.1 · catalog performance
+## Scarlet 0.1 · Tests to complete
 
-- 🟡 Dedicated grid reads, replacement of queued tab selections and event-driven waiting for worker replies. Diagnostic cases cover twelve fast section changes and two consecutive image replies.
-- ⬜ Repeat the device checks when SSH responds. The wake attempt timed out. Measure frame timing and confirm that returning Home discards pending sections.
+Use the physical C4 for runtime checks. No emulator. Check each item only after recording the build and actual result in [verification](docs/verification/scarlet-0.1.md).
 
-### Scarlet 0.1 · offline catalog work
+### 1. Native GPU
 
-- 🟡 Added independent native TV and Anime preview switches, seven-column Movies, Shows, Discover and Schedule grids, animated focus, Discover pagination and a route to the full catalog.
-- 🟡 Added diagnostic cases for preference routing, late replies, paging, section navigation and Back. Compiled for ARM. No new TV tests or deployment.
-- ⬜ When permitted, run the expanded diagnostics on the C4 and compare navigation, poster loading and frame timing with the shared menus. Keep the shared route as the default until the remaining features below are covered.
+- [x] Run the private EGL diagnostic. Verify both shaders link, 513 square fills cross the indexed batch boundary, the center pixel is red, the cached drawer matches the original and GLES reports no errors.
+- [ ] Compare identical Home, Quick Settings and catalog input sequences before and after. Record cold-open latency, average FPS, slowest 1% of frames and dropped frames. Repeat on HDMI 3 with the same source and glass strength.
+- [ ] Check rapid repeated arrows, direction reversals, twelve fast section changes, returning Home mid-load and two queued texture replies. Check memory over a long scroll and app switching session.
+
+### 2. 64-bit worker
+
+- [x] Compare all eight profile avatars and PNG, WebP and JPEG output with ARMv7. Verify corrupt input rejection and recovery from worker exit between requests.
+- [ ] Check alpha edges on the physical panel with light and dark backgrounds.
+- [x] Repeat decoder checks without the worker.
+- [ ] Interrupt the worker during a large image and verify fallback, cancellation and memory recovery. Confirm the 32-bit webOS shell stays responsive.
+
+### 3. Features
+
+- [ ] Test native TV and Anime independently and together. Verify app mode and the shared catalog remain available. Check Movies, Shows, Discover and Schedule with real results, empty replies and offline errors.
+- [ ] Check every filter, Any, Reset, Show results, Back without applying, Next and Previous on partial pages. Confirm filters persist across paging and clear between sections.
+- [ ] Verify live playback and login persistence in both catalogs. Check the settings wheel, Done, Back, short and long Green, timeline hover and pointer sleep with the physical remote.
+- [ ] Verify all six PC layouts, selection restoration after actual playback, cancellation, episode queues, library names and pagination. Test Pixel Cleaning Cancel and Back on both shortcuts. Keep Now and Later on mock services.
+- [x] Run the full JavaScript suite and syntax checks on the C4.
+- [ ] Confirm no unexpected launches, new crash reports or stalled return paths.
+
+### 4. Layout and restoration
+
+- [ ] Compare the same catalog titles, seven-column grid, dates, applied filter summaries, final row, footer, long titles and pointer targets with Aurora. Cover both base themes, Default, glass strengths, both clocks, weather and avatar.
+- [ ] Compare settings designs, dock artwork, HDMI inputs and playback overlays. Record any differences and capture timings without storing private content in Git.
+- [x] After a temporary preview, remove it, restore the original settings and Aurora packages, check the Home target and leave HDMI 3 selected.
+
+## Scarlet 0.1 · Implementation status
+
+- ✅ The C4 ran the indexed GPU renderer, the 64-bit worker, the four native sections, a TV genre filter and Discover pagination. The two-second testing mode was removed and the original settings restored.
+- ✅ Dedicated grid reads, replacement of queued tab selections and event-driven worker replies passed isolated checks including twelve fast section changes and two queued images.
+- ✅ The full JavaScript suite passed 182 checks. The updated Schedule parser returned 21 unique releases from a feed that had repeated two entries.
+- 🟡 Keep the native TV and Anime switches off by default until the outstanding tests above are complete.
 
 ### December 18 · Scarlet 0.1 preview
 

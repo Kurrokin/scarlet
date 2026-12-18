@@ -13,6 +13,19 @@ pub const WHITE: Color = [1., 1., 1., 1.];
 pub const INK: Color = [0.07, 0.07, 0.08, 1.];
 pub const SUB: Color = [0.95, 0.965, 1., 0.72];
 pub const SOFT: Color = [1., 1., 1., 0.12];
+// GLES2 accepts unsigned-short indices on every target. Share both corners
+// on the diagonal and retain the original triangle order for alpha blending.
+const BATCH: usize = 512;
+const QUAD_FLOATS: usize = 4 * 16;
+static INDICES: [u16; BATCH * 6] = {
+    let mut indices = [0; BATCH * 6];
+    let mut i = 0;
+    while i < BATCH * 6 {
+        indices[i] = (i / 6 * 4) as u16 + [0, 1, 2, 2, 1, 3][i % 6];
+        i += 1;
+    }
+    indices
+};
 const TEX: u32 = 0x0de1;
 const RGBA: u32 = 0x1908;
 const ALPHA: u32 = 0x1906;
@@ -54,7 +67,7 @@ extern "C" {
     );
     fn glEnableVertexAttribArray(i: Id);
     fn glVertexAttribPointer(i: Id, n: i32, f: Id, norm: u8, stride: i32, p: *const c_void);
-    fn glDrawArrays(t: Id, first: i32, n: i32);
+    fn glDrawElements(t: Id, n: i32, kind: Id, indices: *const c_void);
     fn glViewport(x: i32, y: i32, w: i32, h: i32);
     fn glEnable(t: Id);
     fn glDisable(t: Id);
@@ -230,7 +243,7 @@ impl Gpu {
                 atlas,
                 icons: texture(glyphs.w, glyphs.h, ALPHA, Some(&alpha)),
                 selected: atlas,
-                vertices: Vec::with_capacity(96 * 512),
+                vertices: Vec::with_capacity(QUAD_FLOATS * BATCH),
                 fonts,
                 glyphs: HashMap::new(),
                 pen: [1, 1, 0],
@@ -267,18 +280,22 @@ impl Gpu {
                     self.vertices.as_ptr().add(start).cast(),
                 )
             }
-            glDrawArrays(4, 0, (self.vertices.len() / 16) as i32);
+            let count = self.vertices.len() / QUAD_FLOATS * 6;
+            glDrawElements(4, count as i32, 0x1403, INDICES.as_ptr().cast());
         }
         self.vertices.clear()
     }
     fn quad(&mut self, rect: Rect, uv: Rect, mut color: Color, params: Rect, tex: Id) {
+        if self.vertices.len() == BATCH * QUAD_FLOATS {
+            self.flush();
+        }
         if tex != 0 && self.selected != tex {
             self.flush();
             self.selected = tex
         }
         let [x, y, w, h] = rect;
         color[3] *= self.alpha;
-        for (a, b) in [(0., 0.), (1., 0.), (0., 1.), (0., 1.), (1., 0.), (1., 1.)] {
+        for (a, b) in [(0., 0.), (1., 0.), (0., 1.), (1., 1.)] {
             self.vertices.extend_from_slice(&[
                 x + a * w,
                 y + b * h,

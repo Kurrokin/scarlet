@@ -31,6 +31,8 @@ Both builds check the 2.6.8 reference in aurora-ui.json. Run node scarlet/verify
 
 In **Launcher settings → TV & streaming**, choose **Integrated** for the tab you want to preview. Then enable **Native TV preview** or **Native Anime preview**. Both switches default to off. The app, browser and Live TV choices keep their existing routes.
 
+**Native catalog filters.** In the native preview, choose Filters on Movies, Shows or Discover. TV supports genre, year and sort order. Anime supports genre, format, season, year, audio and status. Select Show results to apply changes or Reset to clear them. Back leaves changes unapplied. Discover keeps the selection across pages. Schedule groups duplicate listings by title ID, release time and episode.
+
 TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Search, Library, Settings and playback continue to use the shared interface.
 
 ## Hardware diagnostics

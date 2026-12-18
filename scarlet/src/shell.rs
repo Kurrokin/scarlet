@@ -336,6 +336,7 @@ impl Shell {
                 pages.pop().and_then(|p| p.as_u64()).unwrap_or(0),
             ),
             "Refresh" => (strv(&old["section"]), offset),
+            "Apply" => (strv(&old["section"]), 0),
             _ => (requested, 0),
         };
         let kind = match (self.page, section) {
@@ -355,11 +356,27 @@ impl Shell {
         if requested == section && old["section"] == section && !old["result"].is_null() {
             return self.aurora(json!({"catalog":self.page.kind(),"section":section}));
         }
-        let state = json!({"section":section,"offset":offset,"pages":pages});
+        let filters = match requested {
+            "Apply" => get(&self.data, "filter-draft").clone(),
+            "Next" | "Previous" | "Refresh" => old["filters"].clone(),
+            _ => json!({}),
+        };
+        let summary = filters
+            .as_object()
+            .into_iter()
+            .flat_map(|obj| obj.values())
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+        let state = json!({"section":section,"offset":offset,"pages":pages,"filters":filters,"summary":summary});
+        let mut query = filters;
+        query["kind"] = json!(kind);
+        query["offset"] = json!(offset);
+        query["api"] = json!(true);
         self.browse_id += 1;
         // Keep only the latest destination behind the active read. A long provider
         // timeout must not fill the service queue with abandoned sections.
-        self.next_grid = Some(json!({"kind":kind,"api":true,"offset":offset}));
+        self.next_grid = Some(query);
         self.data.insert("browse".into(), state);
         self.request_grid();
         self.rows = rows(&self.data, self.page);
@@ -457,6 +474,7 @@ impl Shell {
         }
         self.next_grid = None;
         self.data.remove("browse");
+        self.data.remove("filter-draft");
         self.page = p;
         self.wall_control = (p == Walls).then(|| {
             FILTERS
@@ -604,6 +622,10 @@ impl Shell {
         if let Some(i) = self.menus.iter().position(|m| m.kind == p) {
             self.menus.truncate(i + 1);
             return;
+        }
+        if p == Options(Section::Filters) {
+            let filters = get(&self.data, "browse")["filters"].clone();
+            self.data.insert("filter-draft".into(), filters);
         }
         self.menus.push(Menu::new(&self.data, p));
         if p == Options(Section::Remote) {
@@ -819,6 +841,30 @@ impl Shell {
         match a {
             Library(_) | MorePc | PcSettings | PcTitle(..) | PcSeries(..) => self.pc_action(a),
             Remap(body) => self.remap(body),
+            SetFilter(k, v) => {
+                if let Some(draft) = self
+                    .data
+                    .get_mut("filter-draft")
+                    .and_then(Value::as_object_mut)
+                {
+                    if v.is_empty() {
+                        draft.remove(k);
+                    } else {
+                        draft.insert(k.into(), json!(v));
+                    }
+                }
+                self.back();
+                if let Some(m) = self.menus.last_mut() {
+                    m.refresh(&self.data);
+                }
+            }
+            ApplyFilters(reset) => {
+                if reset {
+                    self.data.insert("filter-draft".into(), json!({}));
+                }
+                self.back();
+                self.browse("Apply");
+            }
             Browse(section) => self.browse(section),
             Detail(item) => {
                 self.data.insert("selection".into(), item);

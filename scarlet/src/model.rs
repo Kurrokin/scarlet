@@ -59,6 +59,8 @@ pub enum Action {
     PcSeries(String, String),
     Detail(Value),
     Browse(&'static str),
+    SetFilter(&'static str, String),
+    ApplyFilters(bool),
     Remap(Value),
     Go(Page),
     Show(Panel),
@@ -349,6 +351,12 @@ fn catalog_header(page: Page, section: &str) -> Row {
             } else {
                 Browse(name)
             },
+        ));
+    }
+    if matches!(section, "Discover" | "Movies" | "Shows") {
+        items.push(Tile::new(
+            "Filters",
+            Show(Options(crate::customize::Section::Filters)),
         ));
     }
     items.extend([

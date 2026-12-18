@@ -114,28 +114,7 @@ pub enum Reply {
 }
 // Extract only Aurora's profile pictures from the installed TV font. The large
 // system font is released before the first PNG is handed to the image worker.
-pub const FACES: &str = "🦊🐱🐼🦄🐻🐯🐶🐸";
-pub fn avatar_images() -> std::collections::HashMap<char, Vec<u8>> {
-    let mut images = std::collections::HashMap::new();
-    let Ok(data) = std::fs::read("/usr/share/fonts/NotoColorEmoji.ttf") else {
-        return images;
-    };
-    let Ok(font) = ttf_parser::Face::parse(&data, 0) else {
-        return images;
-    };
-    for c in FACES.chars() {
-        let Some(icon) = font
-            .glyph_index(c)
-            .and_then(|id| font.glyph_raster_image(id, 64))
-        else {
-            continue;
-        };
-        if icon.format == ttf_parser::RasterImageFormat::PNG {
-            images.insert(c, icon.data.to_vec());
-        }
-    }
-    images
-}
+pub use crate::decode::FACES;
 struct Artwork {
     path: String,
     w: u32,
@@ -266,7 +245,7 @@ impl Service {
         });
         thread::spawn(move || {
             let mut pipe = Pipeline::new();
-            let mut faces = None;
+
             let mut c = Client::new();
             while let Ok(Artwork {
                 path,
@@ -275,18 +254,15 @@ impl Service {
                 downloaded,
             }) = queue.recv()
             {
-                let data = if downloaded.is_some() {
-                    downloaded
-                } else if let Some(face) = path.strip_prefix("@face:") {
-                    face.chars()
-                        .next()
-                        .and_then(|c| faces.get_or_insert_with(avatar_images).get(&c).cloned())
+                let pic = if let Some(face) = path.strip_prefix("@face:") {
+                    face.chars().next().and_then(|c| pipe.avatar(c))
                 } else if path == "@youtube" {
-                    Some(include_bytes!("../../app/youtube.webp").to_vec())
+                    pipe.load(include_bytes!("../../app/youtube.webp"), w, h)
                 } else {
-                    c.fetch(&path, None).ok()
+                    downloaded
+                        .or_else(|| c.fetch(&path, None).ok())
+                        .and_then(|b| pipe.load(&b, w, h))
                 };
-                let pic = data.and_then(|b| pipe.load(&b, w, h));
                 if tx.send(Reply::Image(path, pic)).is_err() {
                     break;
                 }

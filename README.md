@@ -8,7 +8,9 @@ The [build guide](scarlet/README.md) covers the shared build and optional native
 
 In **Launcher settings → TV & streaming**, choose **Integrated** for the tab you want to preview. Then enable **Native TV preview** or **Native Anime preview**. Both switches default to off. The app, browser and Live TV choices keep their existing routes.
 
-Rapid tab changes keep only the last waiting selection. TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Search, Library, Settings and playback continue to use the shared interface.
+**Native catalog filters.** In the native preview, choose Filters on Movies, Shows or Discover. TV supports genre, year and sort order. Anime supports genre, format, season, year, audio and status. Select Show results to apply changes or Reset to clear them. Back leaves changes unapplied. Discover keeps the selection across pages. Schedule groups duplicate listings by title ID, release time and episode.
+
+TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Search, Library, Settings and playback continue to use the shared interface.
 
 On the local Scarlet builds, **green** puts the Magic Remote pointer to sleep in TV and Anime. During playback, tap green to hide or show the controls. When hidden with green, the bar stays down through pointer drift and timeline hover. Use green, a navigation key or a click to interact again. Hold green for the player settings. Home and Quick Settings show a weather symbol beside a known temperature when that display is enabled.
 

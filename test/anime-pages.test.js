@@ -51,3 +51,12 @@ test('no submissions, telemetry or third-party backend are required to browse',a
     return {host:domains[0],text:html('{initial:{results:[],total:0}}')};
   });
 });
+
+test('Schedule merges repeated entries while retaining other episodes, times and series',()=>{
+  const row=(id,time,ep)=>'<span class="time-value x">'+time+'</span><span class="time-episode x">Episode '+ep+'</span><a href="/anime/'+id+'"><img src="https://example.invalid/cover" alt="Title"></a>';
+  const a=row('one','12 PM',4), b=row('one','12 PM',5), c=row('one','2 PM',4), d=row('two','12 PM',4);
+  const {items}=parse('schedule',a+b+a+c+d+b);
+  assert.deepEqual(items.map(x=>[x.anime_id,x.slot]),[
+    ['one','12 PM · Episode 4'],['one','12 PM · Episode 5'],['one','2 PM · Episode 4'],['two','12 PM · Episode 4']
+  ]);
+});

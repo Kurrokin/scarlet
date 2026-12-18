@@ -209,7 +209,14 @@ impl Shell {
         if catalog {
             if grid {
                 let title = strv(&get(&self.data, "browse")["section"]);
-                g.text(title, [88.32, 115., 1500., 60.], 42, WHITE, false);
+                g.text(title, [88.32, 115., 340., 60.], 42, WHITE, false);
+                let view = get(&self.data, "browse");
+                let text = if title == "Schedule" {
+                    strv(&view["result"]["date"])
+                } else {
+                    strv(&view["summary"])
+                };
+                g.text(text, [425., 118., 1400., 55.], 23, SUB, false);
             } else if let Some(row) = self.rows.get(self.at.max(1)) {
                 catalog::featured(g, &mut images, row);
             }
@@ -302,13 +309,25 @@ impl Shell {
             }
             // Keep the grid still until focus reaches the edge. Continue from the current
             // frame when a held arrow changes direction, even on a short final row.
-            let max =
-                (self.rows.len().saturating_sub(1) as f32 * stride + padding + 4. - clip_h).max(0.);
+            // The final grid row is a compact toolbar, not a poster shelf.
+            let footer = grid && self.rows.len() > 1;
+            let content = self.rows.len().saturating_sub(1) as f32 * stride
+                + padding
+                + if footer { 90. - stride } else { 4. };
+            let max = (content - clip_h).max(0.);
             let top = self.at.saturating_sub(1) as f32 * stride;
             if catalog && !grid {
                 self.scroll_goal = top;
             } else if self.at > 0 {
-                let bottom = top + padding + h + if grid { 76. } else { 54. };
+                let bottom = top
+                    + padding
+                    + if footer && self.at + 1 == self.rows.len() {
+                        90.
+                    } else if grid {
+                        h + 76.
+                    } else {
+                        h + 54.
+                    };
                 if top + padding < self.scroll_goal + 24. {
                     self.scroll_goal = top + padding - 24.;
                 } else if bottom > self.scroll_goal + clip_h {
@@ -362,7 +381,7 @@ impl Shell {
                     break;
                 }
                 let mut top = y;
-                if grid && !matches!(r.items[0].action, Detail(_)) {
+                if grid && !matches!(r.items.first().map(|t| &t.action), Some(Detail(_))) {
                     if i == 1 {
                         g.text(&r.title, [left, y, 1500., 50.], 28, SUB, false);
                     }

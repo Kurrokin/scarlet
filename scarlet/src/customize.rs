@@ -9,6 +9,8 @@ pub fn spec() -> &'static Value {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     PcEpisodes,
+    Filters,
+    FilterValues(&'static str),
     Remote,
     Bind(usize),
     Tabs,
@@ -93,6 +95,8 @@ pub fn options(data: &Data, section: Section) -> Row {
     };
     let mut v = Vec::new();
     let heading = match section {
+        Filters => return crate::filters::panel(data, None),
+        FilterValues(k) => return crate::filters::panel(data, Some(k)),
         PcEpisodes => return crate::shell::pc::episodes(data),
         Remote => return crate::shell::remote::buttons(data),
         Bind(id) => return crate::shell::remote::choices(data, id),
