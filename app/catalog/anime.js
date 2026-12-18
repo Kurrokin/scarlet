@@ -163,13 +163,9 @@ document.addEventListener('mouseup',()=>{
   if(hold.opened)ignoreClickUntil=Date.now()+500;
   cancelHold();
 });
-// Where the Magic Remote's pointer last was, and a green press that hid the player's controls (2.6.5): pressing the
-// button makes the remote twitch, and the pointer that comes back with that twitch must not bring the controls straight
-// back. They return once the pointer really moves (60 px) or after 1.5 s.
-let pointerAt=null,quietPointer=null;
+const remotePointer=catalogPointer(document);
 document.addEventListener('mousemove',e=>{
   if(hold?.input==='pointer'&&!hold.opened&&!hold.button.contains(e.target))cancelHold();
-  pointerAt={x:e.clientX,y:e.clientY};
 });
 document.addEventListener('contextmenu',e=>{if(hold||heldTitle(e.target.closest('button')))e.preventDefault()});
 document.addEventListener('dragstart',e=>{if(hold)e.preventDefault()});
@@ -444,29 +440,6 @@ function content(){
   }
   return header()+'<main class="wrap">'+body+'</main>';
 }
-function focusScroll(el){
-  const r=el.getBoundingClientRect(),m=el.closest('main'),rail=el.closest('.rail');
-  if(rail){
-    const side=innerWidth*.046,left=rail.getBoundingClientRect().left+side,to=aim(rail,'x'),shift=to-rail.scrollLeft,l=r.left-shift,rr=r.right-shift;
-    if(l<left)glide(rail,'x',to+l-left);else if(rr>innerWidth-side)glide(rail,'x',to+rr-innerWidth+side);
-  }
-  if(m){
-    const to=aim(m,'y'),shift=to-m.scrollTop,top=r.top-shift,bottom=r.bottom-shift;
-    if(el.closest('.hero'))glide(m,'y',0);
-    else if(el.closest('.episodes .row'))glide(m,'y',Math.max(0,to+top-innerHeight*.22));
-    else if(el.closest('.episodes .list')){
-      const row=$('.episodes .row'),pinned=$('header').offsetHeight+row.offsetHeight+innerWidth*.006;
-      if(top<pinned||bottom>innerHeight*.96){
-        // Align the first visible row under the pinned range and audio controls.
-        let first=el;
-        while(first.previousElementSibling&&bottom-(first.previousElementSibling.getBoundingClientRect().top-shift)<innerHeight*.73-pinned)first=first.previousElementSibling;
-        glide(m,'y',to+first.getBoundingClientRect().top-shift-pinned);
-      }
-    }
-    else if(bottom>innerHeight*.95||top<innerHeight*.13)glide(m,'y',to+top+r.height/2-innerHeight*.54);
-  }else if(!el.closest('header'))el.scrollIntoView({block:'nearest',inline:'nearest'});
-  if(el.closest('header')&&$('main'))glide($('main'),'y',0);
-}
 function focus(el,scroll=true){
   if(!el)return;
   el.focus({preventScroll:true});
@@ -626,7 +599,10 @@ function sheet(name,html,focusAction){
 function closeSheet(){
   menuTitle=null;
   if(!overlay.innerHTML)return;
-  overlay.innerHTML='';if(sheetFocus?.isConnected)focus(sheetFocus);sheetFocus=null;
+  overlay.innerHTML='';
+  const prior=sheetFocus;sheetFocus=null;
+  if(watch){focusTimeline();showControls()}
+  else if(prior?.isConnected)focus(prior);
 }
 let expanded='';
 function settings(sel,open){
@@ -671,7 +647,9 @@ function storeProgress(){
   save('recent',historyList);
 }
 function disposePlayer(){
-  ++serial;storeProgress();clearTimeout(controlsTimer);clearInterval(ticker);watch=null;
+  cancelGreen();
+  if(watch&&overlay.innerHTML){overlay.innerHTML='';sheetFocus=null}
+  ++serial;storeProgress();clearTimeout(controlsTimer);clearInterval(ticker);remotePointer.wake();watch=null;
   player.className='';player.innerHTML='';
 }
 function endPlayer(){
@@ -712,8 +690,10 @@ function hideControls(){
   bar.classList.add('hide');player.classList.add('quiet');clearPreview();focusTimeline();
 }
 function togglePlayerMenu(){
-  if(watch.settings)return leaveSettings();
-  if(overlay.innerHTML){closeSheet();showControls();return}
+  if(!watch||watch.closing||watch.reloading)return;
+  if(overlay.innerHTML){closeSheet();return}
+  // The wheel belongs to the catalog. Never transfer focus or pointer input
+  // into the provider frame. Its menu cannot be closed from this document.
   clearTimeout(controlsTimer);
   sheet('Player settings',setting('wheel:audio','Soundtrack',watch.source?.lang||'')+
     setting('wheel:captions','Toggle subtitles')+setting('wheel:server','Change server',watch.source?serverName(watch.source):'')+
@@ -728,10 +708,10 @@ function releaseGreen(ev){
   if(!greenPress||(ev.keyCode!==404&&ev.key!=='ColorF1Green'))return;
   const press=greenPress;
   cancelGreen();
-  if(press.long||!watch||watch!==press.owner||watch.quality||watch.settings||watch.closing||overlay.innerHTML)return;
+  if(press.long||!watch||watch!==press.owner||watch.quality||watch.closing||overlay.innerHTML)return;
   const bar=player.querySelector('.controls');
-  if(bar?.classList.contains('hide')){quietPointer=null;showControls()}
-  else if(bar){hideControls();quietPointer={until:Date.now()+1500,x:pointerAt?.x,y:pointerAt?.y}}
+  if(bar?.classList.contains('hide')){remotePointer.resume();showControls()}
+  else if(bar){remotePointer.hide(watch);hideControls()}
 }
 document.addEventListener('keyup',releaseGreen);
 document.addEventListener('keyup',e=>{if(e.keyCode>=37&&e.keyCode<=40)wdTrack()?.classList.remove('held')});
@@ -740,6 +720,10 @@ window.addEventListener('blur',cancelGreen);
 document.addEventListener('visibilitychange',cancelGreen);
 function remoteColor(ev){
   const key=ev.keyCode||({ColorF1Green:404,ColorF2Yellow:405,ColorF3Blue:406})[ev.key];
+  if(key===404){
+    if(!ev.repeat)remotePointer.sleep();
+    if(!watch){ev.preventDefault();return true;}
+  }
   if(!watch||![404,405,406].includes(key))return false;
   ev.preventDefault();
   if(ev.repeat||watch.closing||watch.reloading)return true;
@@ -749,22 +733,23 @@ function remoteColor(ev){
     const press=greenPress={owner:watch,long:false};
     press.timer=setTimeout(()=>{
       if(press!==greenPress||watch!==press.owner||watch.closing||watch.reloading)return;
-      press.long=true;
+      press.long=true;remotePointer.resume();
       togglePlayerMenu();
     },650);
-  }else if(!watch.quality&&!watch.settings&&!overlay.innerHTML){
+  }else if(!watch.quality&&!overlay.innerHTML){
     if(key===405)swapSoundtrack();else toggleCaptions();
   }
   return true;
 }
 function showControls(){
+  if(remotePointer.hidden(watch))return;
   const c=player.querySelector('.controls');
-  if(!watch||!c||watch.settings||watch.closing)return;
+  if(!watch||!c||watch.closing||overlay.innerHTML)return;
   c.classList.remove('hide');player.classList.remove('quiet');
   if(!player.contains(document.activeElement)||document.activeElement.tagName==='IFRAME')focusTimeline();
   clearTimeout(controlsTimer);
   controlsTimer=setTimeout(()=>{
-    if(watch?.playing&&!watch.settings&&!watch.closing){
+    if(watch?.playing&&!watch.closing&&!overlay.innerHTML){
       hideControls();
     }
   },4700);
@@ -876,7 +861,7 @@ function timeUpNext(pane,left){
   bar.replaceWith(fresh);
 }
 function checkNext(){
-  if(!watch||watch.closing||watch.settings||watch.reloading||!watch.durationSec)return;
+  if(!watch||watch.closing||watch.reloading||overlay.innerHTML||!watch.durationSec)return;
   const pane=player.querySelector('.upNext'),left=watch.durationSec-watch.time;
   if(!pane)return;
   if(left>NEXT_AT){watch.nextCanceled=false;return hideUpNext()}
@@ -892,47 +877,13 @@ function checkNext(){
   // The end: moves on unless the viewer paused on purpose (the player can report Paused rather than Ended there).
   if(left<=.6&&!watch.userPaused)advance();
 }
-// The player owns the gear and its settings. The TV overlay passes pointer
-// input to that gear, then to the native menu and the video behind it.
-function enterSettings(){
-  if(!watch||watch.closing||watch.reloading||watch.settings)return;
-  clearPreview();clearTimeout(controlsTimer);
-  watch.settings=true;
-  player.classList.add('choosing');
-  // Both openings lead to one cross-origin frame. A pointer can jump
-  // directly between them without sending us another iframe mouseover.
-  player.insertAdjacentHTML('beforeend','<div class="menuBoundary" aria-hidden="true"></div>');
-}
-function leaveSettings(nativeClosed=false){
-  if(!watch?.settings)return;
-  watch.settings=false;watch.menuTap=null;player.classList.remove('choosing');
-  player.querySelector('.menuBoundary')?.remove();
-  focusTimeline();showControls();
-  // Back cannot directly dismiss a cross-origin menu. Reopen the saved
-  // rendition at the current position only on this alternate exit path.
-  if(!nativeClosed)loadRendition(watch.time,watch.playing,true);
-}
-// Clicking the video dismisses the provider menu AND toggles playback.
-// Undo just the toggle, using the same frame, buffer and playhead.
-function dismissVideoTap(status){
-  const tap=watch?.menuTap;
-  if(!watch?.settings||!tap||Date.now()>tap.until||document.hidden)return false;
-  if(status!==(tap.playing?'Paused':'Playing'))return false;
-  leaveSettings(true);
-  send(tap.playing?'play':'pause');
-  return true;
-}
-function gearHint(){
-  const hint=player.querySelector('.hint');
-  if(hint)hint.textContent='Select the gear with the Magic Remote pointer';
-}
 // The provider calls its servers HD-1, HD-2...; the player shows them as Server 1, Server 2... (2.6.4).
 const serverName=s=>{const m=/^HD[\s-]?(\d+)$/i.exec(s?.name||'');return m?'Server '+m[1]:(s?.name||'Server')};
 function streamURL(source,autoPlay){
   const version=source.name==='HD-1'?'1':'2';
   return source.url+'?v='+version+'&autoPlay='+autoPlay+'&skI='+cfg.skip+'&skO='+cfg.skip+'&a='+(source.lang==='dub'?1:0);
 }
-function loadRendition(time,play,retry){
+function loadRendition(time,play){
   const old=player.querySelector('iframe');
   if(!old)return;
   const fresh=old.cloneNode(false);
@@ -948,12 +899,8 @@ function loadRendition(time,play,retry){
   const active=watch;
   setTimeout(()=>{
     if(watch!==active||!watch.reloading||!fresh.isConnected)return;
-    if(retry&&watch.alternate){
-      switchServer(true);
-    }else{
-      watch.reloading=false;player.classList.remove('restoring');showControls();
-      notify('Unable to resume. Try Play or choose another episode.');
-    }
+    watch.reloading=false;player.classList.remove('restoring');showControls();
+    notify('Unable to resume. Try Play or choose another episode.');
   },13000);
 }
 function toggleCaptions(){send('shortcut','captions')}
@@ -969,7 +916,7 @@ function swapSoundtrack(){
     if(server)server.textContent=serverName(next);
     else player.querySelector('[data-action="playerSettings"]').insertAdjacentHTML('beforebegin',btn('server',esc(serverName(next)),'compact textControl','Switch video server'));
   }else server?.remove();
-  loadRendition(w.time||w.seek||0,w.playing,false);
+  loadRendition(w.time||w.seek||0,w.playing);
   notify(lang==='dub'?'English audio':'Original audio');
 }
 function switchServer(recover=false){
@@ -979,7 +926,7 @@ function switchServer(recover=false){
   const selector=player.querySelector('[data-action="server"]');
   if(selector)selector.textContent=serverName(alternate);
   const play=watch.reloading?!watch.pauseAfterSeek:watch.playing||(!watch.durationSec&&!watch.pausedStart);
-  loadRendition(watch.time||watch.seek||0,play,false);
+  loadRendition(watch.time||watch.seek||0,play);
   notify((recover?'Stream unavailable. Trying ':'Switching to ')+serverName(alternate));
 }
 
@@ -989,7 +936,7 @@ async function startEpisode(n,continuous=false){
   const a=current(),e=state.data.episodes.find(o=>o.n===n);
   if(!e||!e.play){notify('This episode is unavailable.');return}
   const id=++serial;
-  watch={a,n,time:0,durationSec:0,playing:false,muted,label:e.t||'',row:'timeline',pausedStart:!cfg.autoplay&&!continuous};
+  remotePointer.wake();watch={a,n,time:0,durationSec:0,playing:false,muted,label:e.t||'',row:'timeline',pausedStart:!cfg.autoplay&&!continuous};
   player.innerHTML=transitionView(a,e);focus(player.querySelector('button'));
   try{
     // One retry: a next episode that failed to open was most often a single slow or failed lookup (2.6.3).
@@ -1032,7 +979,6 @@ addEventListener('message',ev=>{
   if(!watch||ev.origin!=='https://flixcloud.cc'||ev.source!==player.querySelector('iframe')?.contentWindow)return;
   const d=ev.data;if(!d)return;
   if(d.playerStatus){
-    if(dismissVideoTap(d.playerStatus))return;
     if(d.playerStatus==='Playing')watch.userPaused=false;
     if(d.playerStatus==='Playing'&&!watch.playing){
       watch.playing=true;if(!watch.closing)revealEpisode();showControls();send(watch.muted?'mute':'unmute');
@@ -1051,7 +997,7 @@ addEventListener('message',ev=>{
     const t=player.querySelector('[data-action="toggle"]');if(t)t.innerHTML=icon(watch.playing?'pause':'play');
     // The provider's player can stop at the end with Paused instead of Ended: both move on (not a pause chosen by the viewer).
     const atEnd=d.playerStatus==='Ended'||(d.playerStatus==='Paused'&&watch.durationSec>0&&watch.durationSec-watch.time<=1.5&&!watch.userPaused);
-    if(atEnd&&cfg.auto&&!watch.nextCanceled&&watch.time>0&&!watch.closing&&!watch.settings&&!overlay.innerHTML)advance();
+    if(atEnd&&cfg.auto&&!watch.nextCanceled&&watch.time>0&&!watch.closing&&!overlay.innerHTML)advance();
   }
   if(!watch.reloading&&Number.isFinite(d.currentTime)&&Number.isFinite(d.duration)&&d.duration>0&&$('#clock')){
     watch.time=d.currentTime;watch.durationSec=d.duration;
@@ -1060,8 +1006,8 @@ addEventListener('message',ev=>{
   }
 });
 function back(){
+  remotePointer.resume();
   if(overlay.innerHTML)return closeSheet();
-  if(watch?.settings)return leaveSettings();
   if(watch?.closing)return stay();
   if(watch)return confirmStop();
   if(document.activeElement?.id==='query'){document.activeElement.blur();focus($('[data-action="submit"]'));return}
@@ -1075,7 +1021,7 @@ function action(key){
   const [a,v,w]=key.split(':');
   if(watch){
     if(overlay.innerHTML){
-      closeSheet();showControls();
+      closeSheet();
       if(a!=='wheel')return;
       if(v==='audio')return swapSoundtrack();
       if(v==='captions')return toggleCaptions();
@@ -1083,12 +1029,11 @@ function action(key){
       if(v==='auto'){cfg.auto=!cfg.auto;save('preferences',cfg);checkNext()}
       return;
     }
-    if(watch.settings)return;
     if(watch.closing){if(a==='stay')stay();if(a==='leave')endPlayer();return}
     showControls();
     switch(a){
       case 'server':return switchServer();
-      case 'playerSettings':return gearHint();
+      case 'playerSettings':return togglePlayerMenu();
       case 'quick':{
         cfg[v]=!cfg[v];save('preferences',cfg);
         player.querySelector('[data-action="quick:'+v+'"]').classList.toggle('enabled',cfg[v]);
@@ -1166,7 +1111,7 @@ function action(key){
   }
 }
 function move(code){
-  const root=overlay.innerHTML?overlay:watch?player:app;
+  const root=overlay.firstChild?overlay:watch?player:app;
   const el=document.activeElement;
   if(!root.contains(el))return focus(root.querySelector('button'));
   const horizontal=code===37||code===39,sign=code===37||code===38?-1:1;
@@ -1187,7 +1132,6 @@ function move(code){
       if(target)return focus(target);
     }else if(sign<0&&el.closest('.wdEpisodes .wdHead'))return focus($('.wdHero .wdWatched')||$('.wdHero .wdPlay')||$('.wdHero button'));
   }
-  const r=el.getBoundingClientRect();
   // A pinned range selector can overlap earlier rows. Traverse the actual grid.
   if(!horizontal&&el.closest('.episodes .list')){
     const next=gridStep(el,sign);
@@ -1200,23 +1144,7 @@ function move(code){
     if(sign<0)return focus($('.detail .hero button'));
     if($('.episodes .line'))return focus($('.episodes .line'));
   }
-  let best,score=Infinity;
-  for(const x of root.querySelectorAll('button,input')){
-    if(x===el)continue;
-    const b=x.getBoundingClientRect(),dx=b.left+b.width/2-r.left-r.width/2,dy=b.top+b.height/2-r.top-r.height/2;
-    const forward=sign*(horizontal?dx:dy),cross=Math.abs(horizontal?dy:dx);
-    if(forward<3)continue;
-    if(horizontal&&cross>(b.height+r.height)*.46)continue;
-    if(!horizontal&&Math.abs(dy)<(b.height+r.height)*.35)continue;
-    if(!horizontal&&el.closest('header')&&x.closest('header')&&!el.closest('.sideHome'))continue;
-    // The title page: only its hero reaches the header (the page below it is out of the header's way).
-    if(!horizontal&&wdPageOn&&x.closest('header')&&!el.closest('.wdHero'))continue;
-    if(el.closest('.sideHome header')&&horizontal&&sign===1&&el.closest('nav')&&x.closest('main')&&x.matches('.hero button.primary')){best=x;break}
-    if(!horizontal&&el.closest('.sideHome header')&&!x.closest('header'))continue;
-    if(!horizontal&&x.closest('.rail')&&(b.right<0||b.left>innerWidth))continue;
-    const dist=forward+cross*(horizontal?1.8:1.15);
-    if(dist<score){best=x;score=dist}
-  }
+  const best=spatialTarget(root,el,el.getBoundingClientRect(),horizontal,sign,wdPageOn);
   if(best)focus(best);
 }
 document.addEventListener('focusin',e=>{
@@ -1232,7 +1160,9 @@ document.addEventListener('focusin',e=>{
 });
 document.addEventListener('keydown',ev=>{
   const k=ev.keyCode;
-  if(remoteColor(ev))return;
+  // webOS announces cursor appearance and disappearance as synthetic key events.
+  if(k===1536||k===1537||remoteColor(ev))return;
+  if((k>=37&&k<=40)||[8,13,19,27,32,412,413,415,417,461,10252].includes(k))remotePointer.resume();
   if(k!==13&&hold)cancelHold();
   if(k===461||k===27||(k===8&&ev.target.tagName!=='INPUT')){ev.preventDefault();back();return}
   if(ev.target.id==='query'){
@@ -1246,7 +1176,6 @@ document.addEventListener('keydown',ev=>{
       if(k>=37&&k<=40)move(k);
       return;
     }
-    if(watch.settings){ev.preventDefault();if(k===13&&!ev.repeat)leaveSettings();return}
     if(watch.closing){
       ev.preventDefault();
       if(k===37||k===39)focus(player.querySelector(k===37?'[data-action="stay"]':'[data-action="leave"]'),false);
@@ -1299,47 +1228,16 @@ document.addEventListener('keydown',ev=>{
   }
 });
 document.addEventListener('mousemove',e=>{
-  if(!watch||watch.settings||watch.closing||!e.target.closest('.reveal,.controls,.topControls,.upNext'))return;
-  if(quietPointer){
-    const still=quietPointer.x==null||Math.hypot(e.clientX-quietPointer.x,e.clientY-quietPointer.y)<60;
-    if(Date.now()<quietPointer.until&&still)return;
-    quietPointer=null;
-  }
+  if(!watch||watch.closing||!e.target.closest('.reveal,.controls,.topControls,.upNext'))return;
   showControls();if(e.target.closest('.track'))pointerTime(e);else clearPreview();
 });
 player.addEventListener('click',e=>{
   if(!watch||watch.closing)return;
-  if(watch.settings){e.stopPropagation();return}
   if(e.target.closest('.track')&&(e.detail||e.clientX)){
     e.stopPropagation();jump(pointerTime(e));
   }else if(e.target.closest('.reveal')){
     if($('.controls').classList.contains('hide'))showControls();else action('toggle');
   }
-});
-player.addEventListener('mouseover',e=>{
-  if(!watch)return;
-  const boundary=e.target.classList.contains('menuBoundary');
-  if(boundary||e.target.tagName==='IFRAME'){
-    watch.gearHit=e.clientY>innerHeight-100;
-    // Move the boundary to the other opening before the click lands.
-    if(boundary)e.target.classList.toggle('overGear',!watch.gearHit);
-  }
-});
-window.addEventListener('blur',()=>{
-  const active=watch;
-  if(!active)return;
-  const gear=active.gearHit,wasOpen=active.settings;
-  if(wasOpen){
-    active.menuTap=gear?null:{playing:active.playing,until:Date.now()+1200};
-  }
-  setTimeout(()=>{
-    if(watch!==active||document.activeElement!==player.querySelector('iframe'))return;
-    if(!wasOpen&&!player.classList.contains('quiet'))enterSettings();
-    else if(wasOpen&&watch.settings&&gear)return leaveSettings(true);
-    else if(watch.settings)send('getStatus');
-    // Restore webOS key handling without interfering with the pointer click.
-    focus(player.querySelector(watch.settings?'[data-action="playerSettings"]':'.track'),false);
-  },120);
 });
 // A stationary pointer must not steal D-pad focus when a grid scrolls or redraws.
 document.addEventListener('mousemove',e=>{
@@ -1375,4 +1273,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){
 window.addEventListener('pagehide',storeProgress);
 frameElement.catalog.ready({back,playing:()=>!!watch?.playing});
 if(frameElement.catalog.initial)navigate('Detail',frameElement.catalog.initial,'root');
-else navigate('Home',{},'root');
+else if(frameElement.catalog.section==='Search')navigate('Discover',{search:true},'root');
+else if(frameElement.catalog.section==='Settings'){
+  navigate('Home',{},'root').then(()=>{if(state.page==='Home'&&!watch&&!overlay.innerHTML)settings()});
+}else navigate(frameElement.catalog.section||'Home',{},'root');

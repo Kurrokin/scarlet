@@ -9,17 +9,29 @@ varying vec4 options;
 void main(){
  float r=options.x;
  float mode=options.y;
+ if(mode==9.0){gl_FragColor=vec4(color.rgb,max(.5*(1.-tex.x),smoothstep(.45,1.,tex.y)));return;}
+ if(mode==8.0){
+  float f=length(tex*2.-1.);
+  float hot=1.-smoothstep(0.,.75,f);
+  float a=f<.3?1.-.5*f:.85*clamp((1.-f)/.7,0.,1.);
+  gl_FragColor=vec4(mix(color.rgb,vec3(1.),hot*.84),a*color.a);return;
+ }
+ if(mode==7.0){gl_FragColor=texture2D(picture,tex)*color.a;return;}
  if(mode==2.0){gl_FragColor=vec4(color.rgb,color.a*texture2D(picture,tex).a);return;}
  vec2 q=abs(shape.xy)-shape.zw+r;
  float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;
- float mask=1.-smoothstep(-1.,0.,d);
+ if(mode==10.0){
+  float falloff=1.-smoothstep(-options.z,options.z,d+options.z);
+  gl_FragColor=vec4(0.,0.,0.,color.a*falloff);return;
+ }
+ float mask=r==0.?1.:1.-smoothstep(-1.,0.,d);
  vec4 c=color;
  if(mode==1.0)c*=texture2D(picture,tex);
  if(mode==3.0){
   vec3 frosted=texture2D(glass,vec2(screen.x,1.-screen.y)).rgb;
   float l=dot(frosted,vec3(0.2126,0.7152,0.0722));
   vec3 boosted=mix(vec3(l),frosted,1.35);
-  c=vec4(mix(boosted,color.rgb,options.w)+0.065*(1.-tex.y),color.a);
+  c=vec4(clamp(boosted,0.,1.)*(1.-options.w)+color.rgb,color.a);
  }
  if(mode==4.0){
   float y=screen.y;
@@ -27,7 +39,10 @@ void main(){
   c.rgb=mix(c.rgb,vec3(.85,.51,.36),smoothstep(.44,.74,y));
   c.rgb=mix(c.rgb,vec3(.165,.14,.31),smoothstep(.72,1.,y));
  }
- if(mode==5.0)c.a*=.3*(1.-smoothstep(.0,.24,screen.y))+.45*smoothstep(.66,1.,screen.y);
- c.rgb=mix(c.rgb,vec3(1.),options.z*smoothstep(-2.,-.5,d));
+ if(mode==5.0)c.a*=.30*max(0.,1.-screen.y/.24)+.45*max(0.,(screen.y-.66)/.34);
+ if(mode==6.0)c.a*=.22*max(0.,1.-screen.y/.20)+.34*max(0.,(screen.y-.62)/.38);
+ float rim=options.z*smoothstep(-2.,-.5,d);
+ if(mode==3.0 && options.z>0.2)rim+=.22*(1.-smoothstep(1.,2.5,shape.y+shape.w));
+ c.rgb=mix(c.rgb,vec3(1.),rim);
  gl_FragColor=vec4(c.rgb,c.a*mask);
 }

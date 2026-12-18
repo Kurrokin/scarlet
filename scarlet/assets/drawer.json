@@ -1,0 +1,230 @@
+{
+  "buttons": [
+    [
+      "picture",
+      "picture"
+    ],
+    [
+      "volume",
+      "volume"
+    ],
+    [
+      "input",
+      "input"
+    ],
+    [
+      "settings",
+      "settings"
+    ],
+    [
+      "screensaver",
+      "spark"
+    ],
+    [
+      "wallpaper",
+      "image"
+    ],
+    [
+      "eco",
+      "leaf"
+    ],
+    [
+      "aurora",
+      "aurora"
+    ],
+    [
+      "game",
+      "game"
+    ],
+    [
+      "plexSync",
+      "sync"
+    ],
+    [
+      "soundbar",
+      "soundbar"
+    ],
+    [
+      "plex",
+      "plex"
+    ],
+    [
+      "walls",
+      "walls"
+    ],
+    [
+      "search",
+      "search"
+    ],
+    [
+      "apps",
+      "apps"
+    ],
+    [
+      "recent",
+      "recent"
+    ],
+    [
+      "cinema",
+      "cinema"
+    ],
+    [
+      "screenOff",
+      "screenOff"
+    ],
+    [
+      "dnd",
+      "moon"
+    ],
+    [
+      "pixelCleaning",
+      "spark"
+    ],
+    [
+      "glassSettings",
+      "glassSettings"
+    ],
+    [
+      "airplay",
+      "airplay"
+    ],
+    [
+      "chromecast",
+      "chromecast"
+    ],
+    [
+      "miracast",
+      "miracast"
+    ],
+    [
+      "discovery",
+      "discovery"
+    ],
+    [
+      "voice",
+      "voice"
+    ],
+    [
+      "webos",
+      "webos"
+    ]
+  ],
+  "defaults": [
+    "picture",
+    "volume",
+    "input",
+    "settings",
+    "screensaver",
+    "wallpaper",
+    "eco",
+    "aurora",
+    "game",
+    "plexSync",
+    "soundbar",
+    "pixelCleaning",
+    "glassSettings",
+    "airplay",
+    "chromecast",
+    "miracast",
+    "discovery",
+    "voice",
+    "webos"
+  ],
+  "grid": [
+    "pictureCycle",
+    "wifi",
+    "bluetooth",
+    "sleep",
+    "dashboard",
+    "wallpaperCycle",
+    "pixelCleaningBig"
+  ],
+  "names": {
+    "picture": "Picture mode",
+    "pictureCycle": "Picture mode",
+    "volume": "Sound",
+    "input": "Inputs",
+    "settings": "TV settings",
+    "screensaver": "Fireworks",
+    "wallpaper": "Wallpaper",
+    "eco": "Eco",
+    "aurora": "Launcher settings",
+    "wifi": "Wi-Fi",
+    "dnd": "Do Not Disturb",
+    "bluetooth": "Bluetooth",
+    "sleep": "Sleep",
+    "cinema": "Cinema",
+    "game": "Game Optimizer",
+    "dashboard": "Dashboard",
+    "plexSync": "Sync PC",
+    "soundbar": "Soundbar power",
+    "walls": "Wallpaper gallery",
+    "wallpaperCycle": "Wallpaper",
+    "screenOff": "Screen off",
+    "search": "Search",
+    "apps": "All apps",
+    "recent": "Recently opened",
+    "plex": "PC",
+    "pixelCleaning": "Pixel Cleaning",
+    "pixelCleaningBig": "Pixel Cleaning",
+    "glassSettings": "Glass TV settings",
+    "airplay": "AirPlay",
+    "chromecast": "Chromecast",
+    "miracast": "Miracast",
+    "discovery": "Device discovery",
+    "voice": "Voice listener",
+    "webos": "Optional webOS services"
+  },
+  "hints": {
+    "cinema": "Dim the TV and get help picking something",
+    "wifi": "Wi-Fi on and off, networks",
+    "dnd": "Silence notifications",
+    "bluetooth": "Open the TV settings",
+    "sleep": "Choose when the TV turns off",
+    "brightness": "◀ ▶ changes the brightness",
+    "wallpaper": "Random wallpaper · hold for the gallery or to move",
+    "screenOff": "Screen off",
+    "profile": "Profiles",
+    "wallpaperCycle": "OK to adjust the wallpaper",
+    "search": "Search movies and shows",
+    "input": "Inputs",
+    "picture": "Picture mode",
+    "apps": "All apps",
+    "volume": "Sound",
+    "screensaver": "Toggle fireworks · hold for speed settings",
+    "eco": "Eco, pressed again Cinema",
+    "recent": "Recently opened apps",
+    "settings": "TV settings",
+    "plex": "Your PC library",
+    "aurora": "Launcher settings: theme and features",
+    "game": "Game Optimizer on / off",
+    "dashboard": "Open Game Dashboard",
+    "soundbar": "Soundbar power",
+    "plexSync": "Sync PC: scan the libraries for new files",
+    "pictureCycle": "◀ ▶ changes picture mode · OK opens picture settings",
+    "pixelCleaning": "Pixel Cleaning",
+    "pixelCleaningBig": "Run Pixel Cleaning",
+    "glassSettings": "Liquid Glass for the TV settings screens: on / off"
+  },
+  "modes": {
+    "standard": "Standard",
+    "eco": "Eco",
+    "cinema": "Cinema",
+    "cinemaHome": "Cinema Home",
+    "cinemaBright": "Cinema Home",
+    "filmMaker": "Filmmaker",
+    "game": "Game Optimizer",
+    "sports": "Sports",
+    "vivid": "Vivid",
+    "expert1": "Expert (Bright space)",
+    "expert2": "Expert (Dark space)"
+  },
+  "features": [
+    "airplay",
+    "chromecast",
+    "miracast",
+    "discovery",
+    "voice",
+    "webos"
+  ]
+}

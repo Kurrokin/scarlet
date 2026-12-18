@@ -8,7 +8,7 @@ module.exports = function createPixelCleaning({ base, luna, log, now = Date.now,
   const fs = require('node:fs'), path = require('node:path');
   const file = path.join(base, 'pixel-cleaning.json');
   const completedCounters = ['completedOffRsCount', 'completedJbCount'];
-  let history = {}, inFlight = null, lastReason = '';
+  let history = {}, inFlight = null, pendingMode = null, lastReason = '';
   try {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (saved && typeof saved === 'object') history = saved;
@@ -44,13 +44,20 @@ module.exports = function createPixelCleaning({ base, luna, log, now = Date.now,
     else return;
     lastReason = reason;
   }
-  function start() {
-    if (inFlight) return inFlight;
-    inFlight = luna(REFRESHER + 'setPixelRefresherMode', { mode: 'start_now' }, 5000).then(reply => {
-      if (reply?.returnValue === true) record('requestedAt');
+  // Match the two separate actions in LG Settings. A one-time schedule is
+  // not a completed or started cleaning and must not alter either timestamp.
+  function request(mode) {
+    if (inFlight) return pendingMode === mode ? inFlight : Promise.resolve({ ok: false, ...status() });
+    pendingMode = mode;
+    const call = mode === 'later'
+      ? luna('luna://com.webos.settingsservice/setSystemSettings',
+        { category: 'picture', settings: { scheduledPixelCleaning: 'on' } }, 5000)
+      : luna(REFRESHER + 'setPixelRefresherMode', { mode: 'start_now' }, 5000);
+    inFlight = call.then(reply => {
+      if (reply?.returnValue === true && mode === 'now') record('requestedAt');
       return { ok: reply?.returnValue === true, ...status() };
-    }).finally(() => { inFlight = null; });
+    }).finally(() => { inFlight = pendingMode = null; });
     return inFlight;
   }
-  return { status, observe, start };
+  return { status, observe, start: () => request('now'), schedule: () => request('later') };
 };

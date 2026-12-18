@@ -1,4 +1,31 @@
-# Scarlet 0.1 · C4 checks · 2026-12-17
+# Scarlet 0.1 · C4 checks · 2026-12-18
+
+## Latest offline build
+
+The independent native catalog switches and four section grids were added after the C4 session below. Rust formatting, Clippy and cross-compilation check the production and diagnostic code. The added diagnostic cases have not run on a device. The previous counts and screenshots belong to the earlier build. No TV or emulator was used in the offline round.
+
+## Current state
+
+Scarlet was removed. The C4 again has the original Aurora launcher, overlay and TV player at 2.6.8. The launcher service and startup activity target com.aurora.launcher. The restored settings file matched the pre-Scarlet backup byte for byte. The TV was returned to HDMI 3.
+
+The development build passed 181 of 181 serial JavaScript checks on the C4. Both integrated players were exercised with synthetic green presses, cursor key codes, movement across the timeline, stale player notifications, deliberate clicks and long presses. Temperature checks covered cached observations, stale locations, day, night, rain, fog, cloud, snow and storms.
+
+The C4 drew into an invisible 192 × 108 EGL buffer. Checks covered the 80 original icon cells and eight profile pictures, both Home layouts, dock and app edits, gallery filters and rotation, HDMI availability, recent apps, the Quick Settings cache and reversal, preset cycling, both settings menus in all four designs, profiles, zones, weather, shortcuts, volume, sleep, canceled power confirmation, five screensaver modes and catalog navigation on both axes. The drawer pixels matched between a full open frame and a cached redraw. Changes were sent to an isolated command queue. Image tests passed both with and without the AArch64 worker. The isolated checks require no installed preview.
+
+The shared source check matched 23 complete files and 1,091 literal HTML tags against Aurora 2.6.8 after normalizing text line endings. It does not check dynamic text, screen pixels or interaction timing.
+
+## Foreground comparison
+
+Testing mode on the C4 temporarily set both idle timers to two seconds. The log confirmed screensaver activation for Aurora and Scarlet. A temporary preview used the existing Aurora launcher ID for compatibility. Home and startup stayed assigned to Aurora.
+
+- An initial Home comparison with Aurora 2.6.7 at 1280 × 720 measured mean absolute differences of 2.91 per channel in the header, 5.30 around the inputs and 6.43 in the dock, on a scale of 0 to 255. These JPEGs include clock and compression changes. The measurements preceded changes to native shadows and focus zoom.
+- The first network remote test revealed an SDL keyboard layout mismatch. The C4's webOS SDL library inserts inputSource before state and repeat. The diagnostic now checks an actual Right event and the webOS Back and Green scan codes.
+- The 2.6.8 comparison used five PC libraries and 22 cards in the first library. Home Theater displayed the same six columns and selected library. Directional keys moved through the grid. Episode selection now starts on the first row. Back restored a byte-identical JPEG of the focused PC poster. A second Back returned to Home. The five other layouts ran on the C4 GPU with fixtures.
+- Starting on native Home, network input opened TV and Anime in turn. Each shared catalog received Right, Down, Up, Left and Back. Both returned to Scarlet. The tests used no live episode, account changes or physical remote.
+- Aurora's two Pixel Cleaning shortcuts showed Now, Later and Cancel. Cancel left the schedule off. The Scarlet return to its drawer after cancellation or scheduling was added afterwards and checked using simulated actions. Neither test started or scheduled a real cleaning.
+- The preview was removed. The original settings, companion files and service matched the backups. Eleven release hashes matched Aurora 2.6.8, and webOS reported HDMI 3 in front.
+
+## Earlier preview
 
 The C4 initially ran Aurora 2.6.7. After the offscreen checks, Scarlet 0.1.0 and matching Aurora companion packages were installed over SSH. The native launcher did not open during the installation. HDMI 3 remained selected. No emulator or PC browser was used.
 
@@ -14,7 +41,7 @@ The C4 initially ran Aurora 2.6.7. After the offscreen checks, Scarlet 0.1.0 and
 | JavaScript | Syntax checks passed for all changed JavaScript files. The C4 ran 162 tests serially with 162 passes and no skips. New checks cover foreground shortcut delivery, listener cleanup, catalog routing and Home fallback. |
 | Packaging | Rust formatting and ARM compilation passed. The IPK includes executable ARMv7 and AArch64 files, the native manifest and license notices. The deployment archive contains the IPK, matching Aurora packages and local service. |
 
-## Deployment
+## Earlier deployment, since reversed
 
 webOS reported Scarlet 0.1 as a native app. Both installed binaries, the launcher entry script and the service matched the build by SHA-256. The saved settings enabled Scarlet for Home and enabled startup. The service reported com.aurora.scarlet as the primary Home target. The activity manager listed exactly one launcher boot activity, with com.aurora.scarlet as its target.
 
@@ -22,13 +49,13 @@ The earlier preferences and service files were backed up on the TV. Aurora remai
 
 ## Still open
 
-A small offscreen render cannot measure foreground FPS, visual parity, first-frame latency or long-term stability. App lifecycle, pointer alignment, HDMI overlay timing, actual remote navigation, in-menu settings changes, stream authentication and playback were left untouched. The callback into Aurora for selected playback and full catalogs needs foreground verification.
+The comparisons sampled Home and the PC library. They do not establish exact visual parity, end-to-end frame timing or long-term stability. Outstanding device checks include a physical Magic Remote, streaming authentication, real playback and the return from PC playback.
 
-Native coverage includes the launcher shell, dock, app grid, input picker, wallpaper selection, common Quick Settings actions, settings navigation, catalog rows, seasons and episodes. Advanced controls, full libraries, the themed PC view, playback, screensaver and overlays over HDMI still use existing components. The native drawer blurs the wallpaper. Protected video and other apps' pixels are never read by Scarlet.
+Native coverage includes the launcher shell, dock, app grid, input picker, wallpaper selection, common Quick Settings actions, settings navigation, catalog rows, seasons and episodes. Advanced controls, the full TV and Anime libraries, playback and overlays over HDMI still use existing components. The native screensaver only runs when Scarlet is in front. The compact GPU catalog is optional. The native drawer blurs the wallpaper. Protected video and other apps' pixels are never read by Scarlet.
 
-## Private release artifacts
+## Original 0.1.0 private release artifacts
 
 - `scarlet/dist/Scarlet-0.1-webOS.tar.gz` · SHA-256 `ae08da62501ea94bfc9140215e67d2aab870b0022e680a4bbcd372ffd482e3a3`
 - `scarlet/dist/com.aurora.scarlet_0.1.0_arm.ipk` · SHA-256 `b74813085ffec0c28d776fe7038d6a798d0524fb9e88c9d8ccb697fad8502cb1`
 
-These hashes identify this local build. The [build guide](../../scarlet/README.md) describes how to generate a new one.
+These hashes identify the earlier published preview. Current local packages have different contents. The [build guide](../../scarlet/README.md) describes how to generate a new one.

@@ -1,0 +1,931 @@
+//! Isolated interaction checks. Excluded from the packaged application.
+use super::*;
+pub fn check_frames(g: &mut Gpu, mut data: Data) {
+    let (svc, jobs, replies) = Service::isolated();
+    let cards: Vec<_> = (1..14)
+        .map(|id| json!({"key":format!("tv-{id}"),"title":{"english":"Card"}}))
+        .collect();
+    let lanes: Vec<_> = (1..5)
+        .map(|i| json!({"title":format!("Line {i}"),"items":cards}))
+        .collect();
+    data.insert(
+        "tv".into(),
+        json!({"result":{"trending":cards,"rows":lanes}}),
+    );
+    data.insert(
+        "anime".into(),
+        json!({"result":{"trending":[{"anime_id":"title-one","title":{"english":"Title"}}]}}),
+    );
+    data.insert("settings".into(), json!({}));
+    let apps: Vec<_> = (0..14)
+        .map(|i| json!({"id":format!("app-{i}"),"title":format!("Card {i}")}))
+        .collect();
+    let dock: Vec<_> = apps.iter().map(|a| a["id"].clone()).collect();
+    data.insert("apps".into(), json!({"apps":apps,"dock":dock}));
+    data.insert(
+        "inputs".into(),
+        json!({"inputs":[
+            {"id":"com.webos.app.hdmi1","port":1,"shown":"ps5","connected":true},
+            {"id":"com.webos.app.hdmi2","port":2,"shown":"pc","signalActive":false},
+            {"id":"com.webos.app.hdmi3","port":3,"shown":"streamer"},
+            {"id":"com.webos.app.hdmi4","port":4}
+        ]}),
+    );
+    for p in [Apps, Walls, Tv, Anime] {
+        assert_eq!(
+            page_params(p)[if p.catalog() { "catalog" } else { "view" }],
+            p.kind()
+        );
+    }
+    let mut s = Shell::with_data(svc, data);
+    intro::check(&mut s, g);
+    let frame = |s: &mut Shell, g: &mut Gpu| {
+        s.frame(g, 1. / 60.);
+        g.flush();
+    };
+    for (theme, tint) in [("classic", "none"), ("glass", "classic"), ("glass", "blue")] {
+        s.data.insert(
+            "settings".into(),
+            json!({"theme":theme,"glassTint":tint,"glassClear":"30","glassTintStrength":"strong"}),
+        );
+        s.go(Home);
+        assert_eq!(s.rows[1].items.len(), 3);
+        assert_eq!(s.rows[1].items[0].glyph, "ps5");
+        assert!(s.rows[1].items[1].dot.is_some());
+        s.begin_ok(false);
+        assert!(s.held.is_some());
+        assert!(!s.finish_ok(Some(true)));
+        assert!(!s.finish_ok(None));
+        s.press(Key::Right);
+        assert!(!s.finish_ok(Some(false)));
+        s.press(Key::Left);
+        frame(&mut s, g);
+        assert_eq!(g.liquid, theme == "glass");
+        let alpha = match tint {
+            "none" => 0.46 * 0.7,
+            "classic" => 0.34 * 0.7,
+            _ => 0.34 + 0.50 * 0.7 * 0.66,
+        };
+        assert!((g.shade - alpha).abs() < 1e-5);
+        s.press(Key::Up);
+        assert_eq!((s.at, s.rows[1].at), (1, 0));
+        s.press(Key::Down);
+        for _ in 0..13 {
+            s.press(Key::Right);
+        }
+        for _ in 0..20 {
+            frame(&mut s, g);
+        }
+        assert!(s.rows[2].scroll > 0.);
+        s.press(Key::Up);
+        assert_eq!((s.at, s.rows[1].at), (1, 2));
+    }
+    println!("Offscreen theme composition, HDMI alignment and dock navigation OK");
+    // Every interaction below runs against the isolated command queue, never the TV service.
+    s.go(Home);
+    let dock = s.rows.len() - 1;
+    s.rows[dock].at = 0;
+    frame(&mut s, g);
+    let hold = |s: &mut Shell| {
+        s.begin_ok(false);
+        s.held.as_mut().unwrap().start -= HOLD;
+        assert!(s.finish_ok(None));
+        assert!(s.context_menu.is_some());
+        assert!(!s.finish_ok(Some(false)));
+    };
+    let reply = |s: &mut Shell, g: &mut Gpu, key: &str, v: Value| {
+        replies.send(Reply::Data(key.into(), Ok(v))).unwrap();
+        s.update(g).unwrap();
+    };
+    hold(&mut s);
+    frame(&mut s, g);
+    assert_eq!(s.hits.len(), 4);
+    s.press(Key::Down);
+    let anchor = s.context_menu.as_ref().unwrap().anchor;
+    s.rebuild();
+    let menu = s.context_menu.as_ref().unwrap();
+    assert_eq!(menu.anchor, anchor);
+    assert_eq!(menu.items[menu.at].action, MoveDock);
+    s.press(Key::Ok);
+    assert!(s.moving_dock);
+    s.press(Key::Right);
+    s.press(Key::Ok);
+    let job = jobs.try_recv().unwrap();
+    assert_eq!(job.url, "/dock");
+    let body = job.body.unwrap();
+    assert_eq!(body["dock"][1], "app-0");
+    reply(&mut s, g, "dock", json!({"ok":true}));
+    frame(&mut s, g);
+    s.press(Key::Up);
+    hold(&mut s);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    let job = jobs.try_recv().unwrap();
+    assert_eq!(job.url, "/inputs");
+    assert_eq!(job.body.unwrap()["kind"], "ps5");
+    let inputs = get(&s.data, "inputs").clone();
+    reply(&mut s, g, "inputs", inputs);
+    s.act(PickApps);
+    frame(&mut s, g);
+    assert!(s.rows[1].items[0].checked);
+    s.press(Key::Ok);
+    s.press(Key::Right);
+    s.press(Key::Ok);
+    assert!(!s.rows[1].items[0].checked && !s.rows[1].items[1].checked);
+    assert_eq!(
+        jobs.try_recv().unwrap().body.unwrap()["dock"]
+            .as_array()
+            .unwrap()
+            .len(),
+        13
+    );
+    reply(&mut s, g, "dock", json!({"ok":true}));
+    assert_eq!(
+        jobs.try_recv().unwrap().body.unwrap()["dock"]
+            .as_array()
+            .unwrap()
+            .len(),
+        12
+    );
+    reply(&mut s, g, "dock", json!({"ok":true}));
+    s.press(Key::Back);
+    s.go(Apps);
+    hold(&mut s);
+    s.press(Key::Up);
+    s.press(Key::Ok);
+    let job = jobs.try_recv().unwrap();
+    assert_eq!(job.url, "/settings");
+    assert_eq!(job.body.unwrap()["hiddenLauncherApps"][0], "app-0");
+    reply(
+        &mut s,
+        g,
+        "settings",
+        json!({"hiddenLauncherApps":["app-0"]}),
+    );
+    assert!(matches!(
+        s.rows.last().unwrap().items.last().unwrap().action,
+        HiddenApps
+    ));
+    s.at = s.rows.len() - 1;
+    s.rows[s.at].at = s.rows[s.at].items.len() - 1;
+    s.press(Key::Ok);
+    s.press(Key::Ok);
+    assert_eq!(
+        jobs.try_recv().unwrap().body.unwrap()["hiddenLauncherApps"],
+        json!([])
+    );
+    reply(&mut s, g, "settings", json!({}));
+    s.data.insert("walls".into(),json!({"current":"a","list":[{"title":"A","category":"city","id":"a"},{"title":"B","category":"nature","id":"b","favorite":true}]}));
+    s.go(Walls);
+    frame(&mut s, g);
+    s.press(Key::Right);
+    s.press(Key::Ok);
+    s.press(Key::Down);
+    frame(&mut s, g);
+    assert_eq!(s.rows[1].items.len(), 1);
+    assert!(s.rows[1].items[0].favorite);
+    hold(&mut s);
+    frame(&mut s, g);
+    s.press(Key::Ok);
+    let job = jobs.try_recv().unwrap();
+    assert_eq!(job.url, "/wallpapers");
+    assert_eq!(
+        job.body.unwrap(),
+        json!({"action":"favorite","id":"b","favorite":false})
+    );
+    reply(
+        &mut s,
+        g,
+        "walls",
+        json!({"current":"a","list":[{"title":"A","id":"a"}]}),
+    );
+    frame(&mut s, g);
+    assert!(s.wall_control.is_some());
+    assert!(jobs.try_recv().is_err());
+    s.go(Home);
+    let walls = json!({"current":"a","list":[{"title":"A","id":"a"}],"rotation":{"enabled":false,"minutes":30,"category":"all","random":false}});
+    s.data.insert("walls".into(), walls.clone());
+    s.go(Walls);
+    s.wall_control = Some(7);
+    s.press(Key::Ok);
+    frame(&mut s, g);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Rotation));
+    s.press(Key::Ok);
+    assert_eq!(
+        jobs.try_recv().unwrap().body.unwrap()["rotation"]["enabled"],
+        true
+    );
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    reply(&mut s, g, "walls", walls.clone());
+    let edit = jobs.try_recv().unwrap().body.unwrap();
+    assert_eq!(edit["rotation"]["minutes"], 5);
+    assert_eq!(edit["rotation"]["enabled"], true);
+    let mut updated = walls;
+    updated["rotation"] = edit["rotation"].clone();
+    reply(&mut s, g, "walls", updated);
+    assert_eq!(s.menus.last().unwrap().current().items[1].note, "5 minutes");
+    s.go(Home);
+    println!("Isolated dock edits, HDMI choices, hidden apps, gallery filters, rotation and favorites OK");
+    s.experimental_menus = false;
+    s.show(Inputs);
+    assert_eq!(jobs.try_recv().unwrap().url, "/inputs");
+    let list = json!({"inputs":[
+        {"id":"com.webos.app.hdmi1","port":1,"connected":false},
+        {"id":"com.webos.app.hdmi2","port":2,"deviceState":"off"},
+        {"id":"com.webos.app.hdmi3","port":3,"shown":"pc","deviceState":"on"},
+        {"id":"com.webos.app.hdmi4","port":4,"hidden":true,"deviceState":"on"}
+    ]});
+    reply(&mut s, g, "inputs", list.clone());
+    for (theme, size, width) in [
+        ("regular", "medium", 465.),
+        ("glass", "small", 430.),
+        ("glass", "medium", 510.),
+        ("glass", "large", 650.),
+    ] {
+        s.data.insert(
+            "settings".into(),
+            json!({"inputPickerTheme":theme,"inputPickerSize":size}),
+        );
+        frame(&mut s, g);
+        assert_eq!(s.hits.len(), 2);
+        assert_eq!(s.hits[0].0[2], width - 50.);
+    }
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert_eq!(jobs.try_recv().unwrap().url, "/inputs");
+    reply(&mut s, g, "inputs", list.clone());
+    frame(&mut s, g);
+    assert_eq!(s.hits.len(), 4);
+    s.press(Key::Ok);
+    let change = jobs.try_recv().unwrap();
+    assert_eq!(
+        change.body.unwrap(),
+        json!({"id":"com.webos.app.hdmi1","hidden":true})
+    );
+    reply(&mut s, g, "inputs", list);
+    s.press(Key::Back);
+    s.press(Key::Inputs);
+    assert!(s.closing);
+    s.go(Home);
+    s.press(Key::Back);
+    assert_eq!(jobs.try_recv().unwrap().url, "/recent");
+    reply(
+        &mut s,
+        g,
+        "recent",
+        json!({"recent":["com.webos.app.hdmi3","app-1","app-2","app-3","app-4","app-5","app-6","app-7"]}),
+    );
+    frame(&mut s, g);
+    assert_eq!(s.menus.last().unwrap().current().items.len(), 7);
+    assert_eq!(s.menus.last().unwrap().current().items[0].glyph, "pc");
+    for _ in 0..6 {
+        s.press(Key::Right)
+    }
+    frame(&mut s, g);
+    assert!(s.menus.last().unwrap().scroll > 0.);
+    s.press(Key::Up);
+    s.press(Key::Ok);
+    let close = jobs.try_recv().unwrap();
+    assert_eq!(close.url, "/recent/close");
+    assert_eq!(close.body.unwrap()["id"], "app-6");
+    reply(&mut s, g, "recent", json!({"recent":["app-1"]}));
+    s.press(Key::Up);
+    s.press(Key::Ok);
+    assert_eq!(jobs.try_recv().unwrap().url, "/recent/close-all");
+    reply(&mut s, g, "recent", json!({"recent":[]}));
+    frame(&mut s, g);
+    s.press(Key::Ok);
+    assert!(s.closing);
+    s.go(Home);
+    println!("Isolated picker sizes, HDMI availability, management, recents and close actions OK");
+    s.data.insert("settings".into(),json!({"ccOrder":{"round":["input","picture"],"grid":["wifi","pictureCycle"]},"ccGridWidths":{"wifi":"full"},"ccApps":["app-3"],"picturePresets":[{"id":"night","name":"Night","mode":"cinema","backlight":35},{"id":"day","name":"Day","mode":"cinema","backlight":70}]}));
+    frame(&mut s, g);
+    let closed = crate::offscreen::drawer_pixels();
+    s.press(Key::Quick);
+    let pending = jobs.try_iter().collect::<Vec<_>>();
+    assert!(pending.iter().all(|j| j.body.is_none()));
+    for job in pending {
+        let value = match job.key.as_str() {
+            "picture" => {
+                json!({"modes":["cinema"],"pictureMode":"cinema","presetId":"night","backlight":35})
+            }
+            "status" => json!({"wifi":{"on":true,"ssid":"Test"}}),
+            _ => json!({}),
+        };
+        reply(&mut s, g, &job.key, value);
+    }
+    frame(&mut s, g);
+    assert!(g.drawer_valid && !s.drawer.dirty);
+    s.slide = 100.;
+    frame(&mut s, g);
+    let open = crate::offscreen::drawer_pixels();
+    assert!(
+        open.as_chunks::<4>()
+            .0
+            .iter()
+            .zip(closed.as_chunks::<4>().0.iter())
+            .filter(|(a, b)| a[..3] != b[..3])
+            .count()
+            > 300
+    );
+    frame(&mut s, g);
+    assert!(
+        open == crate::offscreen::drawer_pixels(),
+        "cached drawer pixels changed"
+    );
+
+    assert_eq!(s.drawer.buttons[s.drawer.at].id, "input");
+    assert_eq!(s.drawer.buttons[2].id, "wifi");
+    assert_eq!(s.drawer.buttons[2].q[2], 394.);
+    assert_eq!(s.drawer.buttons[2].note, "Test");
+    assert_eq!(s.drawer.buttons[3].note, "Night");
+    s.press(Key::Right);
+    assert_eq!(s.drawer.buttons[s.drawer.at].id, "picture");
+    hold(&mut s);
+    frame(&mut s, g);
+    s.press(Key::Ok);
+    assert!(s.drawer.moving);
+    s.press(Key::Left);
+    s.press(Key::Ok);
+    let save = jobs.try_recv().unwrap();
+    assert_eq!(save.url, "/settings");
+    assert_eq!(save.body.unwrap()["ccOrder"]["round"][0], "picture");
+    let settings = get(&s.data, "settings").clone();
+    reply(&mut s, g, "settings", settings);
+    s.drawer.at = 3;
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Picture));
+    assert_eq!(jobs.try_recv().unwrap().url, "/picture");
+    let picture = get(&s.data, "picture").clone();
+    reply(&mut s, g, "picture", picture);
+    frame(&mut s, g);
+    hold(&mut s);
+    frame(&mut s, g);
+    assert_eq!(s.context_menu.as_ref().unwrap().items[0].title, "Rename");
+    s.press(Key::Back);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().kind, Quick);
+    let mode = jobs.try_recv().unwrap();
+    assert_eq!(mode.url, "/picture");
+    assert_eq!(
+        mode.body.unwrap(),
+        json!({"pictureMode":"cinema","presetId":"day","backlight":70})
+    );
+    s.drawer.at = s
+        .drawer
+        .buttons
+        .iter()
+        .position(|b| b.id == "brightness")
+        .unwrap();
+    s.press(Key::Right);
+    s.press(Key::Right);
+    reply(&mut s, g, "picture", json!({"backlight":70}));
+    let latest = jobs.try_recv().unwrap();
+    assert_eq!(latest.body.unwrap()["backlight"], 80);
+    reply(&mut s, g, "picture", json!({"backlight":80}));
+    frame(&mut s, g);
+    s.press(Key::Quick);
+    assert!(s.closing);
+    frame(&mut s, g);
+    s.press(Key::Quick);
+    assert!(!s.closing);
+    for job in jobs.try_iter().collect::<Vec<_>>() {
+        reply(&mut s, g, &job.key, json!({}))
+    }
+    for _ in 0..8 {
+        frame(&mut s, g);
+    }
+    assert!(jobs.try_recv().is_err());
+    s.go(Home);
+    println!("Native drawer cache, custom buttons, layout editing, picture presets, rapid changes and reversal OK");
+    for design in ["classic", "tiles", "split", "sidebar"] {
+        s.data.insert("settings".into(),json!({"settingsDesign":design,"settingsOrder":["streaming","appearance"],"tvSettingsOrder":["network"],"animeTab":"app"}));
+        s.show(Launcher);
+        frame(&mut s, g);
+        let root = s.menus.last().unwrap();
+        assert_eq!(root.groups.len(), 13);
+        assert_eq!(root.current().key, "streaming");
+        assert_eq!(root.current().items[1].note, "ReAnime app");
+        s.begin_ok(false);
+        s.held.as_mut().unwrap().start -= HOLD;
+        s.finish_ok(None);
+        s.press(Key::Down);
+        frame(&mut s, g);
+        assert!(s.menus.last().unwrap().reordering);
+        s.press(Key::Back);
+        assert_eq!(s.menus.last().unwrap().group, 0);
+        s.press(Key::Ok);
+        frame(&mut s, g);
+        s.press(if design == "tiles" {
+            Key::Right
+        } else {
+            Key::Down
+        });
+        s.press(Key::Ok);
+        frame(&mut s, g);
+        assert_eq!(s.context_menu.as_ref().unwrap().at, 1);
+        s.press(Key::Up);
+        s.press(Key::Ok);
+        let save = jobs.try_recv().unwrap();
+        assert_eq!(save.url, "/settings");
+        assert_eq!(save.body.unwrap(), json!({"animeTab":"integrated"}));
+        let mut next = get(&s.data, "settings").clone();
+        next["animeTab"] = json!("integrated");
+        reply(&mut s, g, "settings", next);
+        assert_eq!(
+            s.menus.last().unwrap().current().items[1].note,
+            "Integrated · ReAnime"
+        );
+        s.show(Television);
+        frame(&mut s, g);
+        assert_eq!(s.menus.last().unwrap().groups.len(), 7);
+        assert_eq!(s.menus.last().unwrap().current().key, "network");
+        s.press(Key::Ok);
+        frame(&mut s, g);
+        s.press(Key::Back);
+        s.press(Key::Back);
+        assert_eq!(s.menus.last().unwrap().kind, Launcher);
+        s.go(Home);
+    }
+    println!("Both settings menus, four layouts, order cancellation and Anime choice OK");
+    for (p, app) in [
+        (Tv, "io.github.kurrokin.rewatched"),
+        (Anime, "io.github.kurrokin.reanime"),
+    ] {
+        let key = format!("{}Tab", p.kind());
+        s.data.get_mut("settings").unwrap()[&key] = json!("app");
+        s.go(p);
+        assert_eq!(jobs.try_recv().unwrap().body.unwrap()["id"], app);
+        reply(&mut s, g, "launch", json!({"returnValue":true}));
+        s.data.get_mut("settings").unwrap()[&key] = json!("integrated");
+        s.go(p);
+        assert_eq!(
+            jobs.try_recv().unwrap().body.unwrap()["params"]["catalog"],
+            p.kind()
+        );
+        reply(&mut s, g, "launch", json!({"returnValue":true}));
+    }
+    let saved_settings = get(&s.data, "settings").clone();
+    let pc_items:Vec<_>=(1..=36).map(|key|json!({"key":key,"type":"movie","title":format!("Movie {key}"),"offset":key,"duration":100})).collect();
+    for (theme, columns) in [
+        ("cinema", 6),
+        ("showcase", 7),
+        ("native", 10),
+        ("classic", 8),
+        ("aurora", 8),
+        ("fusion", 8),
+    ] {
+        s.data.insert("settings".into(),json!({"pcAppearance":"previous","pcTheme":theme,"plexLibs":{"order":["b"],"names":{"b":"Films"}}}));
+        s.go(Home);
+        let action = s.rows[0]
+            .items
+            .iter()
+            .find(|t| t.title == "PC")
+            .unwrap()
+            .action
+            .clone();
+        s.act(action);
+        let query = jobs.try_recv().unwrap();
+        assert_eq!(query.url, "/plex/sections");
+        reply(
+            &mut s,
+            g,
+            &query.key,
+            json!({"sections":[{"title":"TV","key":"a"},{"title":"Library","key":"b"}]}),
+        );
+        assert_eq!(s.rows[1].items[0].title, "Films");
+        let list = jobs.try_recv().unwrap();
+        assert!(list.url.contains("section=b&start=0&size=48"));
+        reply(&mut s, g, &list.key, json!({"items":pc_items,"total":39}));
+        assert_eq!(s.rows[2].items.len(), columns);
+        s.press(if theme == "cinema" {
+            Key::Right
+        } else {
+            Key::Down
+        });
+        assert_eq!(s.at, 2);
+        frame(&mut s, g);
+        s.press(Key::Ok);
+        let stale = jobs.try_recv().unwrap();
+        assert!(stale.url.starts_with("/plex/native?key=1"));
+        s.press(Key::Right);
+        s.press(Key::Left);
+        reply(&mut s, g, &stale.key, json!({"plex":{"ratingKey":"1"}}));
+        s.press(Key::Right);
+        assert!(jobs.try_recv().is_err());
+        s.press(Key::Ok);
+        let pc_link = jobs.try_recv().unwrap();
+        reply(
+            &mut s,
+            g,
+            &pc_link.key,
+            json!({"plex":{"ratingKey":"2"},"aurora":{"returnOnStop":true}}),
+        );
+        let launch = jobs.try_recv().unwrap().body.unwrap();
+        assert_eq!(launch["id"], "com.aurora.pcplayer");
+        assert_eq!(launch["returnToPc"], true);
+        reply(&mut s, g, "launch", json!({"returnValue":true}));
+        for _ in 0..10 {
+            s.press(Key::Down)
+        }
+        frame(&mut s, g);
+        assert!(s.pc.scroll > 0.);
+        s.act(MorePc);
+        let more = jobs.try_recv().unwrap();
+        assert!(more.url.contains("start=36"));
+        reply(
+            &mut s,
+            g,
+            &more.key,
+            json!({"items":[{"type":"torrentShow","key":"group/1","title":"Show"}],"total":37}),
+        );
+        s.act(PcSeries("group/1".into(), "Show".into()));
+        let canceled = jobs.try_recv().unwrap();
+        s.suspend();
+        reply(&mut s, g, &canceled.key, json!({"items":[]}));
+        assert!(s.menus.is_empty());
+        s.act(PcSeries("group/1".into(), "Show".into()));
+        let series = jobs.try_recv().unwrap();
+        assert!(series.url.ends_with("group=group%2F1"));
+        reply(
+            &mut s,
+            g,
+            &series.key,
+            json!({"next":1,"items":[{"key":"10","title":"One"},{"key":"11","title":"Two"}]}),
+        );
+        frame(&mut s, g);
+        s.press(Key::Ok);
+        let ep = jobs.try_recv().unwrap();
+        reply(
+            &mut s,
+            g,
+            &ep.key,
+            json!({"plex":{"ratingKey":"10"},"aurora":{"returnOnStop":true}}),
+        );
+        assert_eq!(
+            jobs.try_recv().unwrap().body.unwrap()["params"]["aurora"]["next"],
+            json!(["11"])
+        );
+        reply(&mut s, g, "launch", json!({"returnValue":true}));
+        s.press(Key::Back);
+        for _ in 0..30 {
+            if !s.closing {
+                break;
+            }
+            frame(&mut s, g);
+        }
+        assert!(s.menus.is_empty());
+        s.press(Key::Back);
+        assert_eq!(s.page, Home);
+    }
+    s.data.insert("settings".into(), saved_settings);
+    println!("All six PC layouts, saved ordering, scroll, playback cancellation, pagination and episode queue OK");
+    for (page, setting) in [(Tv, "scarletTvGrid"), (Anime, "scarletAnimeGrid")] {
+        s.data.get_mut("settings").unwrap()[setting] = json!(true);
+        s.go(page);
+        assert_eq!(s.page, page);
+        assert!(jobs.try_recv().is_err());
+        s.go(Home);
+        s.data.get_mut("settings").unwrap()[setting] = json!(false);
+    }
+    s.experimental_menus = true;
+    for panel in [Quick, Inputs, Launcher, Television, Recent, Episodes] {
+        s.menus = vec![Menu::new(&s.data, panel)];
+        s.refresh_drawer();
+        s.slide = 65.;
+        frame(&mut s, g);
+        s.press(Key::Down);
+        frame(&mut s, g);
+    }
+    s.go(Apps);
+    frame(&mut s, g);
+    s.go(Anime);
+    frame(&mut s, g);
+    assert_eq!(s.rows[0].items[2].title, "Discover");
+    s.press(Key::Green);
+    assert!(!s.pointer_awake(111., 55., false));
+    assert!(s.pointer_awake(111., 55., true));
+    s.press(Key::Up);
+    s.press(Key::Right);
+    s.press(Key::Ok);
+    let discovery = jobs.try_recv().unwrap();
+    assert_eq!(discovery.body.unwrap()["kind"], "search");
+    s.press(Key::Right);
+    s.press(Key::Ok);
+    let schedule = jobs.try_recv().unwrap();
+    assert_eq!(schedule.body.unwrap()["kind"], "schedule");
+    reply(
+        &mut s,
+        g,
+        &discovery.key,
+        json!({"result":{"results":cards}}),
+    );
+    assert_eq!(s.rows.len(), 1);
+    reply(
+        &mut s,
+        g,
+        &schedule.key,
+        json!({"result":{"items":[{"anime_id":"id-a","title":{"english":"A"},"slot":"Today"}]}}),
+    );
+    frame(&mut s, g);
+    assert_eq!(s.rows[1].items[0].note, "Today");
+    s.press(Key::Back);
+    s.act(Browse("Discover"));
+    let first = jobs.try_recv().unwrap();
+    reply(
+        &mut s,
+        g,
+        &first.key,
+        json!({"result":{"results":cards,"total":38}}),
+    );
+    assert_eq!(s.rows[1].items.len(), 7);
+    s.press(Key::Right);
+    s.press(Key::Down);
+    assert_eq!(s.rows[2].at, 1);
+    s.act(Browse("Next"));
+    let next = jobs.try_recv().unwrap();
+    assert_eq!(next.body.unwrap()["offset"], 13);
+    reply(
+        &mut s,
+        g,
+        &next.key,
+        json!({"result":{"results":cards,"total":38}}),
+    );
+    s.act(Browse("Discover"));
+    let route = jobs.try_recv().unwrap();
+    assert_eq!(
+        route.body.unwrap()["params"],
+        json!({"catalog":"anime","section":"Discover","returnToScarlet":true})
+    );
+    reply(&mut s, g, "launch", json!({"returnValue":true}));
+    s.go(Tv);
+    assert_eq!(s.rows[0].items[2].title, "Movies");
+    for name in ["Movies", "Shows"] {
+        s.act(Browse(name));
+        let query = jobs.try_recv().unwrap();
+        assert_eq!(query.body.unwrap()["kind"], name.to_lowercase());
+        reply(&mut s, g, &query.key, json!({"result":{"results":cards}}));
+        frame(&mut s, g);
+        assert_eq!(s.rows[2].items.len(), 6);
+        s.press(Key::Back);
+        assert_eq!(s.page, Tv);
+    }
+    for _ in 0..8 {
+        s.press(Key::Right)
+    }
+    frame(&mut s, g);
+    assert!(s.rows[1].scroll > 0.);
+    s.press(Key::Down);
+    s.press(Key::Down);
+    frame(&mut s, g);
+    assert!(s.vertical > 0.);
+    s.press(Key::Up);
+    s.press(Key::Up);
+    s.press(Key::Left);
+    assert_eq!(s.rows[1].at, 7);
+    s.press(Key::Back);
+    assert_eq!(s.page, Home);
+    frame(&mut s, g);
+    assert!(s.wait.is_empty());
+    println!("Offscreen Home, Apps, menus and two-axis scrolling OK");
+    s.data.insert("settings".into(),json!({"ccShown":["input"],"ccGridShown":["wifi"],"activeProfile":"a",
+        "profiles":{"list":[{"id":"a","name":"A"},{"id":"b","name":"B","theme":"classic","dock":["app-3","deleted"]}]}}));
+    let confirm = |s: &mut Shell, g: &mut Gpu| {
+        let save = jobs.try_recv().unwrap();
+        assert_eq!(save.url, "/settings");
+        let stored = get(&s.data, "settings").clone();
+        reply(s, g, "settings", stored);
+        save.body.unwrap()
+    };
+    s.show(Launcher);
+    for page in [
+        Section::Tabs,
+        Section::Grid,
+        Section::Buttons,
+        Section::Hidden,
+        Section::Zones("clockZone"),
+        Section::Zones("ccClockZone"),
+        Section::Profiles,
+    ] {
+        s.show(Options(page));
+        frame(&mut s, g);
+        assert!(!s.hits.is_empty());
+        s.press(Key::Back);
+    }
+    s.show(Options(Section::Tabs));
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert_eq!(confirm(&mut s, g)["headerHidden"], json!(["tv"]));
+    assert!(!s.rows[0].items.iter().any(|t| t.title == "TV"));
+    s.press(Key::Back);
+    s.show(Options(Section::Grid));
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    let patch = confirm(&mut s, g);
+    assert_eq!(patch["ccGridShown"], json!(["pixelCleaningBig"]));
+    for id in ["input", "glassSettings", "pixelCleaning", "miracast"] {
+        assert!(crate::model::list(&patch["ccShown"])
+            .iter()
+            .any(|v| v == id));
+    }
+    s.press(Key::Back);
+    s.show(Options(Section::Buttons));
+    let n = s.menus.last().unwrap().current().items.len();
+    for _ in 1..n {
+        s.press(Key::Down)
+    }
+    frame(&mut s, g);
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::AddApp));
+    s.press(Key::Ok);
+    assert_eq!(confirm(&mut s, g)["ccApps"], json!(["app-0"]));
+    s.press(Key::Up);
+    s.press(Key::Ok);
+    assert_eq!(confirm(&mut s, g)["ccApps"], json!([]));
+    s.press(Key::Back);
+    s.show(Options(Section::Profiles));
+    s.press(Key::Right);
+    s.begin_ok(false);
+    s.held.as_mut().unwrap().start -= HOLD;
+    assert!(s.finish_ok(None));
+    let editor = jobs.try_recv().unwrap();
+    assert_eq!(editor.url, "/launch");
+    assert_eq!(editor.body.unwrap()["params"]["person"], "b");
+    reply(&mut s, g, "launch", json!({"returnValue":true}));
+    let dock = get(&s.data, "apps")["dock"].clone();
+    s.press(Key::Ok);
+    let change = confirm(&mut s, g);
+    assert_eq!(change["theme"], "classic");
+    assert_eq!(change["profiles"]["list"][0]["dock"], dock);
+    assert_eq!(
+        jobs.try_recv().unwrap().body.unwrap()["dock"],
+        json!(["app-3"])
+    );
+    reply(&mut s, g, "dock", json!({"ok":true}));
+    s.go(Home);
+    println!(
+        "Header tabs, Quick Settings visibility, app shortcuts and per-profile dock and theme OK"
+    );
+    clock::check();
+    assert_eq!(
+        crate::settings::choices("ccClockZone", &Value::Null).len(),
+        22
+    );
+    s.act(Save("clockTemp", json!(true)));
+    s.act(Save("clockZone", json!("UTC")));
+    s.act(Save("ccClockZone", json!("Asia/Kolkata")));
+    s.act(Save("clockZone", json!("Europe/Berlin")));
+    assert_eq!(
+        jobs.try_recv().unwrap().body.unwrap(),
+        json!({"clockTemp":true})
+    );
+    assert!(jobs.try_recv().is_err());
+    reply(&mut s, g, "settings", json!({"clockTemp":true}));
+    assert_eq!(
+        jobs.try_recv().unwrap().body.unwrap(),
+        json!({"ccClockZone":"Asia/Kolkata","clockZone":"Europe/Berlin"})
+    );
+    let cfg = get(&s.data, "settings").clone();
+    reply(&mut s, g, "settings", cfg);
+    assert!(s.clock.home.starts_with("BER "));
+    assert!(s.clock.quick.starts_with("Delhi "));
+    reply(&mut s, g, "config", json!({"weather":{"lat":1,"lon":2}}));
+    assert_eq!(jobs.try_recv().unwrap().key, "weather");
+    reply(&mut s, g, "config", json!({"weather":{"lat":3,"lon":4}}));
+    reply(
+        &mut s,
+        g,
+        "weather",
+        json!({"current":{"temperature_2m":12.5}}),
+    );
+    assert!(s.clock.temp.is_empty());
+    assert!(jobs
+        .try_recv()
+        .unwrap()
+        .url
+        .contains("latitude=3&longitude=4"));
+    reply(
+        &mut s,
+        g,
+        "weather",
+        json!({"current":{"temperature_2m":-2.5,"weather_code":61,"is_day":0}}),
+    );
+    assert_eq!(s.clock.icon, "rain");
+    assert_eq!(s.clock.temp, "-2°");
+    assert_eq!(s.clock.quick_temp, "-2°C");
+    frame(&mut s, g);
+    assert!(jobs.try_recv().is_err() && s.wait.is_empty());
+    println!("Sequential settings, dual clocks, seasonal offsets and weather refresh OK");
+    s.show(Launcher);
+    s.show(Options(Section::Volume));
+    assert_eq!(jobs.try_recv().unwrap().url, "/volume");
+    reply(&mut s, g, "volume", json!({"volume":35}));
+    for key in [Key::Right, Key::Right, Key::Left] {
+        s.press(key)
+    }
+    frame(&mut s, g);
+    assert!(jobs.try_recv().is_err());
+    s.volume_due = Some(Instant::now());
+    s.update(g).unwrap();
+    assert_eq!(jobs.try_recv().unwrap().body.unwrap(), json!({"volume":37}));
+    reply(&mut s, g, "volume", json!({"volume":37}));
+    s.press(Key::Back);
+    s.show(Options(Section::Sleep));
+    assert_eq!(jobs.try_recv().unwrap().url, "/sleep");
+    s.wheel.hour = 0;
+    s.press(Key::Up);
+    assert_eq!(s.wheel.hour, 23);
+    reply(&mut s, g, "sleep", json!({"minutesLeft":10}));
+    assert_eq!(s.wheel.hour, 23);
+    s.press(Key::Right);
+    s.wheel.minute = 55;
+    s.press(Key::Down);
+    assert_eq!(s.wheel.minute, 0);
+    frame(&mut s, g);
+    s.press(Key::Right);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Power));
+    frame(&mut s, g);
+    s.press(Key::Ok);
+    assert!(jobs.try_recv().is_err());
+    s.press(Key::Left);
+    s.press(Key::Ok);
+    let sleep = jobs.try_recv().unwrap();
+    assert_eq!(sleep.url, "/sleep");
+    assert!((1..=1440).contains(&sleep.body.unwrap()["minutes"].as_i64().unwrap()));
+    reply(&mut s, g, "sleep-set", json!({"minutesLeft":5}));
+    s.show(Options(Section::Saver));
+    frame(&mut s, g);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    s.press(Key::Back);
+    assert_eq!(confirm(&mut s, g)["fwSpeed"], "calm");
+    assert!(jobs.try_recv().is_err());
+    s.go(Home);
+    println!(
+        "Coalesced volume, sleep wheel, power confirmation cancellation and speed selection OK"
+    );
+    for name in ["off", "calm", "slow", "normal", "lively"] {
+        let token = "1234567890abcdef";
+        s.start_saver(&json!({"token":token,"speed":name}));
+        let job = jobs.try_recv().unwrap();
+        assert_eq!(job.url, "/screensaver");
+        assert!(!s.sleeping());
+        reply(&mut s, g, &job.key, json!({"accepted":true}));
+        assert!(s.sleeping());
+        assert_eq!(s.frame(g, 1. / 60.), name != "off");
+        if name == "off" {
+            assert!(crate::offscreen::drawer_pixels()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| p[..3] == [0, 0, 0]))
+        }
+        if name == "normal" {
+            for _ in 0..24 {
+                s.frame(g, 0.034);
+            }
+        }
+        assert!(s.stop_saver());
+        assert!(!s.sleeping());
+        assert_eq!(jobs.try_recv().unwrap().body.unwrap()["showing"], false);
+        reply(&mut s, g, "saver-stop", json!({"ok":true}));
+    }
+    s.start_saver(&json!({"token":"1234567890abcdef"}));
+    let stale = jobs.try_recv().unwrap();
+    assert!(s.stop_saver());
+    jobs.try_recv().unwrap();
+    reply(&mut s, g, &stale.key, json!({"accepted":true}));
+    assert!(!s.sleeping());
+    s.go(Home);
+    s.show(Launcher);
+    s.show(Options(Section::Remote));
+    let read = jobs.try_recv().unwrap();
+    assert_eq!(read.url, "/remote");
+    assert!(read.body.is_none());
+    let state = json!({"available":true,"on":0,"total":1,"buttons":[{"code":"773","button":"Home","action":"tv","choices":["tv","home"],"presetAction":"home"}]});
+    reply(&mut s, g, "remote", state.clone());
+    frame(&mut s, g);
+    assert_eq!(
+        s.menus.last().unwrap().current().selected().unwrap().title,
+        "Home"
+    );
+    assert!(s.hits.len() > 30);
+    s.press(Key::Ok);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    let change = jobs.try_recv().unwrap();
+    assert_eq!(change.body.unwrap(), json!({"code":"773","action":"home"}));
+    reply(&mut s, g, "remote", state);
+    s.press(Key::Right);
+    s.press(Key::Back);
+    assert_eq!(s.menus.last().unwrap().kind, Launcher);
+    assert!(jobs.try_recv().is_err());
+    println!("Native greeting and isolated Magic Remote button mapping OK");
+    println!("Five private screensaver modes and delayed start cancellation OK");
+}

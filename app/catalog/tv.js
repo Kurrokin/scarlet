@@ -200,13 +200,9 @@ document.addEventListener('mouseup',()=>{
   if(hold.opened)ignoreClickUntil=Date.now()+500;
   cancelHold();
 });
-// Where the Magic Remote's pointer last was, and a green press that hid the player's controls (2.6.5): pressing the
-// button makes the remote twitch, and the pointer that comes back with that twitch must not bring the controls straight
-// back. They return once the pointer really moves (60 px) or after 1.5 s.
-let pointerAt=null,quietPointer=null;
+const remotePointer=catalogPointer(document);
 document.addEventListener('mousemove',e=>{
   if(hold?.input==='pointer'&&!hold.opened&&!hold.button.contains(e.target))cancelHold();
-  pointerAt={x:e.clientX,y:e.clientY};
 });
 document.addEventListener('contextmenu',e=>{if(hold||heldTitle(e.target.closest('button')))e.preventDefault()});
 document.addEventListener('dragstart',e=>{if(hold)e.preventDefault()});
@@ -458,29 +454,6 @@ function content(){
   }
 
   return header()+'<main class="wrap">'+body+'</main>';
-}
-function focusScroll(el){
-  const r=el.getBoundingClientRect(),m=el.closest('main'),rail=el.closest('.rail');
-  if(rail){
-    const side=innerWidth*.046,left=rail.getBoundingClientRect().left+side,to=aim(rail,'x'),shift=to-rail.scrollLeft,l=r.left-shift,rr=r.right-shift;
-    if(l<left)glide(rail,'x',to+l-left);else if(rr>innerWidth-side)glide(rail,'x',to+rr-innerWidth+side);
-  }
-  if(m){
-    const to=aim(m,'y'),shift=to-m.scrollTop,top=r.top-shift,bottom=r.bottom-shift;
-    if(el.closest('.hero'))glide(m,'y',0);
-    else if(el.closest('.episodes .row'))glide(m,'y',Math.max(0,to+top-innerHeight*.22));
-    else if(el.closest('.episodes .list')){
-      const row=$('.episodes .row'),pinned=$('header').offsetHeight+row.offsetHeight+innerWidth*.006;
-      if(top<pinned||bottom>innerHeight*.96){
-        // Align the first visible row under the pinned range and audio controls.
-        let first=el;
-        while(first.previousElementSibling&&bottom-(first.previousElementSibling.getBoundingClientRect().top-shift)<innerHeight*.73-pinned)first=first.previousElementSibling;
-        glide(m,'y',to+first.getBoundingClientRect().top-shift-pinned);
-      }
-    }
-    else if(bottom>innerHeight*.95||top<innerHeight*.13)glide(m,'y',to+top+r.height/2-innerHeight*.54);
-  }else if(!el.closest('header'))el.scrollIntoView({block:'nearest',inline:'nearest'});
-  if(el.closest('header')&&$('main'))glide($('main'),'y',0);
 }
 function focus(el,scroll=true){
   if(!el)return;
@@ -771,7 +744,7 @@ function storeProgress(){
   save('recent',historyList);
 }
 function disposePlayer(){
-  ++serial;storeProgress();clearTimeout(controlsTimer);clearInterval(ticker);watch=null;
+  ++serial;storeProgress();clearTimeout(controlsTimer);clearInterval(ticker);remotePointer.wake();watch=null;
   player.className='';player.innerHTML='';
 }
 function endPlayer(){
@@ -823,8 +796,8 @@ function releaseGreen(ev){
   cancelGreen();
   if(press.long||!watch||watch!==press.owner||watch.quality||watch.settings||watch.closing||overlay.innerHTML)return;
   const bar=player.querySelector('.controls');
-  if(bar?.classList.contains('hide')){quietPointer=null;showControls()}
-  else if(bar){hideControls();quietPointer={until:Date.now()+1500,x:pointerAt?.x,y:pointerAt?.y}}
+  if(bar?.classList.contains('hide')){remotePointer.resume();showControls()}
+  else if(bar){remotePointer.hide(watch);hideControls()}
 }
 document.addEventListener('keyup',releaseGreen);
 document.addEventListener('keyup',e=>{if(e.keyCode>=37&&e.keyCode<=40)wdTrack()?.classList.remove('held')});
@@ -833,6 +806,10 @@ window.addEventListener('blur',cancelGreen);
 document.addEventListener('visibilitychange',cancelGreen);
 function remoteColor(ev){
   const key=ev.keyCode||({ColorF1Green:404,ColorF2Yellow:405,ColorF3Blue:406})[ev.key];
+  if(key===404){
+    if(!ev.repeat)remotePointer.sleep();
+    if(!watch){ev.preventDefault();return true;}
+  }
   if(!watch||![404,405,406].includes(key))return false;
   ev.preventDefault();
   if(ev.repeat||watch.closing||watch.reloading)return true;
@@ -842,7 +819,7 @@ function remoteColor(ev){
     const press=greenPress={owner:watch,long:false};
     press.timer=setTimeout(()=>{
       if(press!==greenPress||watch!==press.owner||watch.closing||watch.reloading)return;
-      press.long=true;
+      press.long=true;remotePointer.resume();
       togglePlayerMenu();
     },650);
   }else if(!watch.quality&&!watch.settings&&!overlay.innerHTML){
@@ -851,6 +828,7 @@ function remoteColor(ev){
   return true;
 }
 function showControls(){
+  if(remotePointer.hidden(watch))return;
   const c=player.querySelector('.controls');
   if(!watch||!c||watch.quality||watch.closing)return;
   c.classList.remove('hide');player.classList.remove('quiet');
@@ -1190,7 +1168,7 @@ async function startEpisode(n,continuous=false){
   const a=current(),e=state.data.episodes.find(o=>o.n===n);
   if(!e?.play){notify('This episode is unavailable.');return}
   const id=++serial;
-  watch={a,n,time:0,durationSec:0,playing:false,muted,label:e.t||'',row:'timeline'};
+  remotePointer.wake();watch={a,n,time:0,durationSec:0,playing:false,muted,label:e.t||'',row:'timeline'};
   player.innerHTML=transitionView(a,e);focus(player.querySelector('button'));
   let data;
   try{data=await read({kind:'play',id:a.key,ep:n,season:a.season})}catch{}
@@ -1212,6 +1190,7 @@ function advance(){
   if(next){watch.advancing=true;startEpisode(next.n,true)}else notify('No later episode in this season');
 }
 function back(){
+  remotePointer.resume();
   if(overlay.innerHTML)return closeSheet();
   if(watch?.quality)return finishQuality();
   if(watch?.closing)return stay();
@@ -1337,7 +1316,7 @@ function action(key){
   }
 }
 function move(code){
-  const root=watch?player:overlay.innerHTML?overlay:app;
+  const root=watch?player:overlay.firstChild?overlay:app;
   const el=document.activeElement;
   if(!root.contains(el))return focus(root.querySelector('button'));
   const horizontal=code===37||code===39,sign=code===37||code===38?-1:1;
@@ -1358,7 +1337,6 @@ function move(code){
       if(target)return focus(target);
     }else if(sign<0&&el.closest('.wdEpisodes .wdHead'))return focus($('.wdHero .wdWatched')||$('.wdHero .wdPlay')||$('.wdHero button'));
   }
-  const r=el.getBoundingClientRect();
   // A pinned range selector can overlap earlier rows. Traverse the actual grid.
   if(!horizontal&&el.closest('.episodes .list')){
     const next=gridStep(el,sign);
@@ -1372,23 +1350,7 @@ function move(code){
     if(sign<0)return focus($('.detail .hero button'));
     if($('.episodes .line'))return focus($('.episodes .line'));
   }
-  let best,score=Infinity;
-  for(const x of root.querySelectorAll('button,input')){
-    if(x===el)continue;
-    const b=x.getBoundingClientRect(),dx=b.left+b.width/2-r.left-r.width/2,dy=b.top+b.height/2-r.top-r.height/2;
-    const forward=sign*(horizontal?dx:dy),cross=Math.abs(horizontal?dy:dx);
-    if(forward<3)continue;
-    if(horizontal&&cross>(b.height+r.height)*.46)continue;
-    if(!horizontal&&Math.abs(dy)<(b.height+r.height)*.35)continue;
-    if(!horizontal&&el.closest('header')&&x.closest('header')&&!el.closest('.sideHome'))continue;
-    // The title page: only its hero reaches the header (the page below it is out of the header's way).
-    if(!horizontal&&wdPageOn&&x.closest('header')&&!el.closest('.wdHero'))continue;
-    if(el.closest('.sideHome header')&&horizontal&&sign===1&&el.closest('nav')&&x.closest('main')&&x.matches('.hero button.primary')){best=x;break}
-    if(!horizontal&&el.closest('.sideHome header')&&!x.closest('header'))continue;
-    if(!horizontal&&x.closest('.rail')&&(b.right<0||b.left>innerWidth))continue;
-    const dist=forward+cross*(horizontal?1.8:1.15);
-    if(dist<score){best=x;score=dist}
-  }
+  const best=spatialTarget(root,el,el.getBoundingClientRect(),horizontal,sign,wdPageOn);
   if(best)focus(best);
 }
 document.addEventListener('error',e=>{
@@ -1407,7 +1369,9 @@ document.addEventListener('focusin',e=>{
 });
 document.addEventListener('keydown',ev=>{
   const k=ev.keyCode;
-  if(remoteColor(ev))return;
+  // webOS announces cursor appearance and disappearance as synthetic key events.
+  if(k===1536||k===1537||remoteColor(ev))return;
+  if((k>=37&&k<=40)||[8,13,19,27,32,412,413,415,417,461,10252].includes(k))remotePointer.resume();
   if(k!==13&&hold)cancelHold();
   if(k===461||k===27||(k===8&&ev.target.tagName!=='INPUT')){ev.preventDefault();back();return}
   if(ev.target.id==='query'){
@@ -1469,11 +1433,6 @@ document.addEventListener('keydown',ev=>{
 });
 document.addEventListener('mousemove',e=>{
   if(!watch||watch.quality||watch.closing||!e.target.closest('.reveal,.controls,.topControls,.upNext'))return;
-  if(quietPointer){
-    const still=quietPointer.x==null||Math.hypot(e.clientX-quietPointer.x,e.clientY-quietPointer.y)<60;
-    if(Date.now()<quietPointer.until&&still)return;
-    quietPointer=null;
-  }
   showControls();if(e.target.closest('.track'))pointerTime(e);else clearPreview();
 });
 player.addEventListener('click',e=>{
@@ -1517,4 +1476,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){
 window.addEventListener('pagehide',storeProgress);
 frameElement.catalog.ready({back,playing:()=>!!watch?.playing});
 if(frameElement.catalog.initial)navigate('Detail',frameElement.catalog.initial,'root');
-else navigate('Home',{},'root');
+else if(frameElement.catalog.section==='Search')navigate('Discover',{search:true},'root');
+else if(frameElement.catalog.section==='Settings'){
+  navigate('Home',{},'root').then(()=>{if(state.page==='Home'&&!watch&&!overlay.innerHTML)settings()});
+}else navigate(frameElement.catalog.section||'Home',{},'root');

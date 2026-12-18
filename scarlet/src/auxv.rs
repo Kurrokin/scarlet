@@ -4,7 +4,7 @@
 #[no_mangle]
 pub unsafe extern "C" fn getauxval(key: usize) -> usize {
     let fd = libc::open(
-        b"/proc/self/auxv\0".as_ptr().cast(),
+        c"/proc/self/auxv".as_ptr(),
         libc::O_RDONLY | libc::O_CLOEXEC,
     );
     if fd >= 0 {

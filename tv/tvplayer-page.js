@@ -245,6 +245,7 @@
     'button svg{width:20px;height:20px;fill:currentColor}' +
     '@media (prefers-reduced-motion:reduce){.scrim,.card,button{transition:none}}';
   function openDialog() {
+    wakePointer();
     var v = video();
     var host = document.createElement('div');
     var root = host.attachShadow({ mode: 'closed' });
@@ -310,6 +311,36 @@
     return 'dialog';
   };
   api.progress = progress;
+  // The hosted fallback owns its controls. Pass Green through unchanged,
+  // but keep incidental Magic Remote movement from revealing them again.
+  var pointerVideo, pointerPath, cursorStyle;
+  function wakePointer() {
+    if (!pointerVideo) return;
+    pointerVideo = null;
+    if (cursorStyle) { cursorStyle.remove(); cursorStyle = null; }
+  }
+  function sleepPointer() {
+    if (pointerVideo || !onPlayer()) return;
+    pointerVideo = video();
+    pointerPath = place();
+    if (!document.head) return;
+    cursorStyle = document.createElement('style');
+    cursorStyle.textContent = 'html,html *{cursor:none!important}';
+    document.head.appendChild(cursorStyle);
+  }
+  function pointerAsleep() {
+    if (!pointerVideo) return false;
+    if (!pointerVideo.isConnected || pointerPath !== place()) wakePointer();
+    return !!pointerVideo;
+  }
+  ['mousemove','mouseover','pointermove','pointerover'].forEach(function (name) {
+    window.addEventListener(name, function (e) {
+      if (pointerAsleep()) e.stopImmediatePropagation();
+    }, true);
+  });
+  ['pointerdown','mousedown','wheel','pagehide','popstate'].forEach(function (name) {
+    window.addEventListener(name, wakePointer, true);
+  });
   // Keys: while the question is up it takes every key; BACK on its own (when Aurora does not take BACK) opens it.
   window.addEventListener('keydown', function (e) {
     var k = e.keyCode;
@@ -320,6 +351,14 @@
       else if (k === 13) dialog.index ? leave() : stay();
       else if (k === 461 || k === 27 || k === 8) stay();
       return;
+    }
+    if (k === 404 || e.key === 'ColorF1Green') {
+      if (!e.repeat) sleepPointer();
+      return;
+    }
+    if (pointerAsleep()) {
+      if (k === 1536 || k === 1537) { e.stopImmediatePropagation(); return; }
+      if (k === 13 || (k >= 37 && k <= 40)) wakePointer();
     }
     if (k === 461 || k === 27) { e.preventDefault(); e.stopImmediatePropagation(); api.back(); }
   }, true);

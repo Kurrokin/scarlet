@@ -64,13 +64,13 @@ test('one TV toolbar has one timeline and one settings control',()=>{
   assert.doesNotMatch(toolbar,/data-action="(rewind|forward|skipAhead)"|−10s|\+10s|\+30s/);
   assert.doesNotMatch(toolbar,/quality|captions|\+85s|playerBrowser|provider|returnTV|screenshot|picture.in.picture|fullscreen/i);
 });
-test('provider settings open without a second dialog or browser control',()=>{
+test('the gear opens the catalog wheel without a browser control',()=>{
   const {run}=harness();
   run("watch.a={title:{english:'Test'}};cfg.showFallback=true");
   assert.match(run('controls()'),/data-action="playerSettings"/);
   assert.doesNotMatch(run('controls()'),/playerBrowser|playerLang|data-action="web"/);
   assert.equal(run('typeof playerSettingsContent'),'undefined');
-  assert.equal(run('typeof enterSettings'),'function');
+  assert.equal(run('typeof enterSettings'),'undefined');
 });
 
 test('the remote\'s forward key jumps 30 seconds and the timeline arrows 10',()=>{
@@ -150,27 +150,24 @@ test('yellow keeps the available server and position, blue uses the player capti
   assert.deepEqual(commands.at(-1),['shortcut','captions','https://flixcloud.cc']);
 });
 
-test('a tap outside native settings keeps the player and restores its prior play state',()=>{
-  for(const playing of [true,false]){
+test('gear, Done and Back use the same catalog wheel and never reload the stream',()=>{
+  for (const closing of ["back()", "action('wheel:close')", "togglePlayerMenu()", "action('close')"]) {
     const {run,commands}=harness();
-    run("player.classList={remove(){}};focusTimeline=()=>{};loadRendition=()=>{throw Error('Unexpected reload')}");
-    run("watch.settings=true;watch.playing="+playing+";watch.menuTap={playing:watch.playing,until:Date.now()+1200}");
-    assert.equal(run(playing?"dismissVideoTap('Paused')":"dismissVideoTap('Playing')"),true);
-    assert.equal(run('watch.settings'),false);
-    assert.equal(run('watch.playing'),playing);
-    assert.equal(run('watch.time'),50);
-    assert.deepEqual(commands.map(x=>x[0]),[playing?'play':'pause']);
+    run("let restored=0;focusTimeline=()=>restored++;overlay.innerHTML='';overlay.querySelectorAll=()=>[];watch.a={title:{english:'Demo'}};watch.playing=true;loadRendition=()=>{throw Error('Unexpected reload')}");
+    run("action('playerSettings')");
+    assert.match(run("overlay.innerHTML"),/wheel:captions.*wheel:server.*wheel:close/);
+    run(closing);
+    assert.equal(run("overlay.innerHTML"),'');
+    assert.equal(run("restored"),1);
+    assert.equal(run("watch.time"),50);
+    assert.equal(run("watch.playing"),true);
+    assert.deepEqual(commands,[]);
   }
 });
-test('settings changes and stale or background status events do not restart playback',()=>{
-  const {run,commands}=harness();
-  run("watch.settings=true;watch.menuTap={playing:true,until:Date.now()+1200}");
-  assert.equal(run("dismissVideoTap('Playing')"),false);
-  assert.equal(run("dismissVideoTap('Ended')"),false);
-  assert.equal(run("document.hidden=true;dismissVideoTap('Paused')"),false);
-  assert.equal(run("document.hidden=false;watch.menuTap.until=0;dismissVideoTap('Paused')"),false);
-  assert.equal(run('watch.settings'),true);
-  assert.deepEqual(commands,[]);
+test('pointer gear keeps focus outside the embedded video',()=>{
+  const css=readFileSync(join(__dirname,'../app/catalog/anime.css'),'utf8');
+  assert.match(css,/#player iframe\s*\{[^}]*pointer-events:none/);
+  assert.doesNotMatch(css,/menuBoundary|iframe:hover|iframe\s*\{[^}]*pointer-events:auto/);
 });
 
 test('held green toggles player settings exactly once per press',()=>{

@@ -138,15 +138,16 @@
     A.toast('Profile: ' + next.name);
   }
 
-  function profilePanel() {
+  function profilePanel(editor, person) {
     var box = el('div', 'panel');
-    var L;
+    var L, openEditor;
     function draw() {
       box.innerHTML = '';
       box.appendChild(el('h3', '', 'Switch profile'));
       var grid = el('div', 'avatars');
       profiles().list.forEach(function (p) {
         var item = button('person', undefined, function () { A.popLayer(L); switchProfile(p.id); }, function (node) { personMenu(node, p, draw); });
+        if (editor === 'edit' && p.id === person) openEditor = function () { A.setFocus(item); personMenu(item, p, draw); };
         var face = el('div', 'face'); paintAvatar(face, p);
         item.appendChild(face);
         item.appendChild(el('div', 'label', p.name + (p.id === activeProfile().id ? ' ✓' : '')));
@@ -160,6 +161,7 @@
             saveProfiles(all); draw(); A.setFocus(box.querySelector('.f'));
           });
         });
+        if (editor === 'add') openEditor = add.run;
         add.appendChild(el('div', 'face plus', '+'));
         add.appendChild(el('div', 'label', 'Add profile'));
         grid.appendChild(add);
@@ -169,6 +171,7 @@
     }
     draw();
     L = A.pushLayer({ el: box });
+    if (openEditor) openEditor();
   }
   function personMenu(node, p, redraw) {
     function change(fn) {
@@ -363,7 +366,7 @@
   /* Picture mode (2.5.4): your presets for the picture on screen; "Show all presets" lists every preset, also those for
      another kind of picture (in SDR the Dolby Vision and HDR ones; marked, chosen once such a picture is on screen) and
      the hidden ones. Hold OK on a preset to rename, hide or remove it. */
-  var picturePanel = function () {
+  var picturePanel = function (editor, presetId) {
     var p = scrollPanel('Picture mode'), L, last = '';
     // the presets to keep (your own list, or LG's modes of every kind of picture), without the launcher's notes
     function allPresets() {
@@ -386,12 +389,13 @@
     }
     function edit(preset) {
       var panel = listPanel(preset.name), layer;
-      panel.list.appendChild(row('Rename', '›', function () {
+      var rename = row('Rename', '›', function () {
         askText('Preset name', preset.name, function (name) {
           A.popLayer(layer);
           changePresets(allPresets().map(function (p) { return p.id === preset.id ? Object.assign({}, p, { name: name }) : p; }));
         }, 48);
-      }));
+      });
+      panel.list.appendChild(rename);
       panel.list.appendChild(row(preset.hidden ? 'Show in the list' : 'Hide from the list', '›', function () {
         A.popLayer(layer); setHidden(preset, !preset.hidden);
       }));
@@ -400,6 +404,7 @@
       }));
       panel.box.appendChild(el('p', 'help', 'For ' + rangesText(preset) + ' pictures. A hidden preset stays out of the list and of ◀ ▶ on the Picture mode tile.'));
       layer = A.pushLayer({ el: panel.box });
+      if (editor === 'rename') { editor = null; rename.run(); }
     }
     var add = row('Add current picture as preset', '+', function () {
       if (allPresets().length >= 40) return A.toast('Remove a preset before adding another.');
@@ -455,6 +460,11 @@
     p.box.appendChild(el('p', 'help', 'Hold OK on a preset to rename, hide or remove it.'));
     hooks.pictureUpdated = draw;
     L = A.pushLayer({ el: p.box, first: '.current', onClose: function () { hooks.pictureUpdated = null; } });
+    if (editor === 'add') add.run();
+    if (editor === 'rename') {
+      var preset = A.allPicturePresets().find(function (v) { return v.id === presetId; });
+      if (preset) edit(preset); else editor = null;
+    }
     A.refreshPicture();
   };
 
@@ -1027,13 +1037,39 @@
     },
     profile: profilePanel,
     sleep: sleepPicker,
-    pixelCleaning: function () {
-      confirmBox('Run Pixel Cleaning now?', 'Run Pixel Cleaning', function () {
-        A.api('/pixel-cleaning', { start: true, localKey: window.auroraLocalKey }, 10000).then(function (result) {
+    pixelCleaning: function (fromScarlet) {
+      function returnToDrawer() {
+        if (fromScarlet === true && !document.hidden && !A.topLayer()) A.tryLaunch('com.aurora.scarlet').catch(function () {});
+      }
+      var box = el('div', 'dialog small'), buttons = el('div', 'buttons'), L;
+      box.appendChild(el('h3', '', 'Pixel Cleaning'));
+      box.appendChild(el('p', 'help', 'Now turns the picture off. Later runs once when you turn the TV off.'));
+      var sending = false;
+      function choose(when) {
+        if (sending || A.topLayer() !== L) return;
+        var pending = fromScarlet === true && when === 'later';
+        if (pending) sending = true;
+        else A.popLayer(L);
+        if (!when) return returnToDrawer();
+        var body = when === 'later' ? { schedule: true } : { start: true };
+        body.localKey = window.auroraLocalKey;
+        A.api('/pixel-cleaning', body, 10000).then(function (result) {
           A.paintPixelCleaning(result);
-          A.closeCC();
-        }).catch(function () { A.toast('The TV did not confirm Pixel Cleaning'); });
-      }, 'The picture turns off while cleaning runs.');
+          if (when === 'later') {
+            A.toast('Pixel Cleaning scheduled for the next power-off');
+            if (pending && A.topLayer() === L) { A.popLayer(L); returnToDrawer(); }
+          }
+          else A.closeCC();
+        }).catch(function () {
+          sending = false;
+          A.toast('The TV did not confirm Pixel Cleaning');
+        });
+      }
+      buttons.appendChild(button('btn', 'Now', function () { choose('now'); }));
+      buttons.appendChild(button('btn', 'Later', function () { choose('later'); }));
+      buttons.appendChild(button('btn cancel', 'Cancel', function () { choose(); }));
+      box.appendChild(buttons);
+      L = A.pushLayer({ el: wrapDialog(box), first: '.cancel', onBack: function () { if (sending) return false; choose(); return true; } });
     },
     volume: volumePanel,
     recent: recents,

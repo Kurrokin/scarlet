@@ -2,15 +2,33 @@
 
 ## Scarlet 0.1 preview
 
+The shared build uses the full Aurora interface. The optional native preview draws Home, Apps, the themed PC library, Wallpapers, the input picker, recent apps and both settings menus. Native Quick Settings caches the foreground drawer in a 440 × 1024 RGBA texture. Sliding and fading reuse those pixels until a selection, clock, artwork or data change requires a redraw. It draws directly if the framebuffer is unavailable. The C4 installation remains separate from these builds.
+
+The webOS SDL keyboard event includes inputSource in word three. State and repeat follow in word four, then scan code and symbol. The PC browser uses the same section, page, episode and playback endpoints as Aurora. Its requests carry a generation so delayed replies cannot start playback after navigation or suspension. Directional focus changes update scroll targets while rendering clips the visible rows.
+
+TV and Anime launch the selected app or use the complete integrated catalog. A foreground catalog opened by Scarlet can return to it on explicit exit. Both Pixel Cleaning shortcuts use the authenticated launcher dialog. Cancel and Back return to the native drawer. Credentials stay in the launcher. The HDMI overlay keeps its own navigation.
+
+### Native catalog sections
+
+The native launcher consults the existing tab mode before checking scarletTvGrid or scarletAnimeGrid. Only integrated mode uses these flags. The runtime override SCARLET_EXPERIMENTAL_MENUS=1 enables both. The defaults use the complete webOS views.
+
+The catalog worker serves Movies and Shows through the TV endpoint and search and schedule through the Anime endpoint. Each section request carries a local sequence number. Only a reply matching the active request can replace the grid. Leaving the section drops its state. Discover records actual page offsets so Previous also handles partial batches.
+
+The renderer clips cards and pointer targets to the visible area, animates focus to 104% and draws the footer as buttons. Poster downloads share the bounded artwork queue. The previous and next controls use the catalog response count. A second press on the current section opens the shared view for full filters, library actions and playback.
+
 Scarlet is a separately packaged Rust launcher. The main thread owns an SDL2 window and OpenGL ES 2 context. It submits textured quads and text from a glyph atlas, clips rows to the viewport and animates toward scroll targets using elapsed time. Two small framebuffer textures hold the separated horizontal and vertical blur passes. Wallpaper changes refresh the blur. Screen glass on the native drawer samples that wallpaper. The HDMI overlay still uses Aurora's capture path.
 
 The Rust service keeps blocking requests off the display thread. Bounded queues isolate catalogs, image requests, settings, quick controls, shortcuts and app launches. The texture cache evicts least recently used images above 20 MiB or 96 entries. The wallpaper, text atlas, framebuffer textures and CPU decode buffers are separate. The launcher requests vertical synchronization and sleeps between changes. Worker replies wake SDL.
 
 The ARMv7 process loads the C4 graphics stack. A static AArch64 image worker on private pipes emits SCI1, accepts three little-endian 32-bit words for source length, target width and target height followed by encoded bytes, then returns width, height and RGBA pixels. Zero dimensions mean an unsupported image. The shell bounds the source, validates dimensions and falls back to its own decoder if the worker fails. No 64-bit graphics driver is bundled.
 
-The existing loopback service still owns webOS controls and app management. A pending GET /scarlet/keys takes a shortcut only when Scarlet is foreground and the overlay is hidden. It expires after nine seconds. Without a listener, input and Quick Settings use Aurora's existing routes. The scarletHome preference selects Scarlet for the Home button, startup, wake and empty-screen recovery. A rejected launch falls back to the companion. If Scarlet exits to an empty screen, the companion opens to avoid a restart loop. The cold-start activity follows the selected Home app. Scarlet retries service reads when it starts before the daemon.
+The existing loopback service still owns webOS controls and app management. A pending GET /scarlet/keys?home=1 accepts only Home. The native preview polls GET /scarlet/keys?saver=ready for additional shortcuts only when Scarlet is foreground and the overlay is hidden. It expires after nine seconds. Without a listener, input and Quick Settings use Aurora's existing routes. The scarletHome preference selects Scarlet for the Home button, startup, wake and empty-screen recovery. A rejected launch falls back to the companion. If Scarlet exits to an empty screen, the companion opens to avoid a restart loop. The cold-start activity follows the selected Home app. Scarlet retries service reads when it starts before the daemon.
 
-Launcher settings and TV settings use a shared category renderer in each shell. The web companion supports all four settings designs and independent category orders. The native preview implements a shared sidebar. The tvSettingsLayout switch routes directly to LG when disabled. Native catalogs forward a title ID and optional season and episode through the existing launcher. Catalog code validates those fields before opening the integrated UI. Advanced web views remain available. See [coverage and checks](verification/scarlet-0.1.md).
+In foreground Scarlet, the service offers the screensaver to a capable listener and issues a launch token. The native process acknowledges it before drawing a private black background with additive sparks. Idle periods sleep between bursts. Lost stop events are detected when the next poll presents its token. Older builds, HDMI and other applications keep the overlay path.
+
+In TV and Anime, the shared pointer handler runs before timeline and focus listeners. A manual hide belongs to a single playback session. Hover and cursor notification events cannot reopen the controls. A click releases the pointer, and navigation keys resume the controls. Player settings still open on a held green key.
+
+Launcher settings and TV settings use a shared category renderer in each shell. The web companion supports all four settings designs and independent category orders. The native preview implements split view, tiles, sidebar and classic navigation. The build extracts labels, help, clock zones, control names and glyphs from the companion scripts. Rapid edits coalesce by setting name while a write is pending. The tvSettingsLayout switch routes directly to LG when disabled. Native catalogs forward a title ID and optional season and episode through the existing launcher. Catalog code validates those fields before opening the integrated UI. Advanced web views remain available. See [coverage and checks](verification/scarlet-0.1.md).
 
 ## 2.6.7
 

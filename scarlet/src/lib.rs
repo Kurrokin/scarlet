@@ -3,13 +3,17 @@
 mod auxv;
 #[cfg(feature = "diagnostics")]
 mod check;
+mod customize;
 mod decode;
 mod gl;
+mod icons;
 mod model;
 #[cfg(feature = "diagnostics")]
 mod offscreen;
+mod picture;
 mod pipeline;
 mod service;
+mod settings;
 mod shell;
 use shell::{Key, Shell};
 use std::{
@@ -51,7 +55,10 @@ fn wake() {
         }
     }
 }
-fn key(sc: i32, sym: i32) -> Option<Key> {
+// webOS SDL_KeyboardEvent adds inputSource after windowID. Word 4 holds
+// state, repeat and two padding bytes. Mouse and window events are unchanged.
+fn key(v: &[i32; 16]) -> Option<Key> {
+    let (sc, sym) = (v[5], v[6]);
     use Key::*;
     Some(match sc {
         80 => Left,
@@ -59,7 +66,7 @@ fn key(sc: i32, sym: i32) -> Option<Key> {
         82 => Up,
         81 => Down,
         40 | 88 | 44 => Ok,
-        41 | 42 | 270 => Back,
+        41 | 42 | 270 | 482 => Back,
         101 | 118 | 62 => Quick,
         487 => Green,
         486 => Inputs,
@@ -96,7 +103,7 @@ unsafe fn run(window: Handle) -> Result<(), String> {
     let mut motion = false;
     let mut last = Instant::now();
     let mut ev = Event::default();
-    while !app.quit {
+    loop {
         let wait = if visible && (draw || motion) {
             0
         } else if !visible {
@@ -106,19 +113,38 @@ unsafe fn run(window: Handle) -> Result<(), String> {
         } else {
             250
         };
-        let mut ready = SDL_WaitEventTimeout(&mut ev, wait) > 0;
+        let mut ready = SDL_WaitEventTimeout(&mut ev, app.wait_ms(wait)) > 0;
         while ready {
             let v = &ev.0;
+            if visible
+                && (matches!(v[0], 0x401 | 0x403) || (v[0] == 0x300 && !matches!(v[5], 484 | 485)))
+                && (app.stop_saver() || app.dismiss_intro())
+            {
+                draw = true;
+                ready = SDL_PollEvent(&mut ev) > 0;
+                continue;
+            }
             match v[0] {
                 0x100 | 0x101 => return Ok(()),
-                0x103 | 0x104 => visible = false,
+                0x103 | 0x104 => {
+                    app.suspend();
+                    app.dismiss_intro();
+                    app.stop_saver();
+                    visible = false
+                }
                 0x106 => {
                     visible = true;
                     draw = true;
                     app.resume()
                 }
                 0x200 => match v[3] & 255 {
-                    2 | 7 => visible = false,
+                    2 | 7 => {
+                        app.suspend();
+                        app.dismiss_intro();
+                        app.stop_saver();
+                        visible = false
+                    }
+                    13 => app.suspend(),
                     1 | 3 | 9 | 12 => {
                         if !visible {
                             app.resume()
@@ -130,23 +156,32 @@ unsafe fn run(window: Handle) -> Result<(), String> {
                     _ => {}
                 },
                 0x300 if visible => {
-                    if let Some(k) = key(v[4], v[5]) {
-                        if v[3] & 0xff00 == 0
+                    if let Some(k) = key(v) {
+                        if v[4] & 0xff00 == 0
                             || matches!(k, Key::Up | Key::Down | Key::Left | Key::Right)
                         {
                             SDL_ShowCursor(0);
-                            app.press(k);
+                            if matches!(k, Key::Ok) {
+                                app.begin_ok(false)
+                            } else {
+                                app.press(k)
+                            }
                             draw = true
                         }
                     }
                 }
-                0x400 | 0x401 if visible => {
-                    SDL_ShowCursor(1);
-                    draw |= app.pointer(
-                        v[5] as f32 * 1920. / ww as f32,
-                        v[6] as f32 * 1080. / wh as f32,
-                        v[0] == 0x401,
-                    );
+                0x301 if visible && matches!(key(v), Some(Key::Ok)) => {
+                    draw |= app.finish_ok(Some(false))
+                }
+                0x402 if visible => draw |= app.finish_ok(Some(true)),
+                0x400 | 0x401 if visible && !app.sleeping() => {
+                    let x = v[5] as f32 * 1920. / ww as f32;
+                    let y = v[6] as f32 * 1080. / wh as f32;
+                    let click = v[0] == 0x401;
+                    if app.pointer_awake(x, y, click) {
+                        SDL_ShowCursor(1);
+                        draw |= app.pointer(x, y, click);
+                    }
                 }
                 0x403 if visible && v[5] != 0 => {
                     app.press(if v[5] > 0 { Key::Up } else { Key::Down });
@@ -160,7 +195,12 @@ unsafe fn run(window: Handle) -> Result<(), String> {
         if !visible {
             continue;
         }
+        let sleeping = app.sleeping();
         draw |= app.update(&mut gpu)?;
+        if !sleeping && app.sleeping() {
+            SDL_ShowCursor(0);
+        }
+        draw |= app.finish_ok(None);
         if draw || motion {
             let now = Instant::now();
             let dt = (now - last).as_secs_f32().min(0.034);
@@ -175,7 +215,6 @@ unsafe fn run(window: Handle) -> Result<(), String> {
             }
         }
     }
-    Ok(())
 }
 unsafe fn startup() -> Result<(), String> {
     libc::signal(libc::SIGPIPE, libc::SIG_IGN);
@@ -195,7 +234,7 @@ unsafe fn startup() -> Result<(), String> {
     ] {
         SDL_GL_SetAttribute(attr, v);
     }
-    let w = SDL_CreateWindow(b"Scarlet\0".as_ptr(), 0, 0, 1920, 1080, 7);
+    let w = SDL_CreateWindow(c"Scarlet".as_ptr().cast(), 0, 0, 1920, 1080, 7);
     if w.is_null() {
         return Err(error());
     }

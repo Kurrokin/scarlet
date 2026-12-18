@@ -255,7 +255,7 @@
     }).catch(function () { p.list.textContent = 'Could not load wallpaper rotation.'; });
   }
 
-  var settingsScreen = function (television) {
+  var settingsScreen = function (television, route) {
     television = television === true;
     var heading = television ? 'TV settings' : 'Aurora settings';
     var orderKey = television ? 'tvSettingsOrder' : 'settingsOrder';
@@ -382,6 +382,12 @@
         return [
         catalogChoice(draw, 'tvTab', 'TV tab', 'ReWatched'),
         catalogChoice(draw, 'animeTab', 'Anime tab', 'ReAnime'),
+        (cfg.scarletHome || (A.S.apps && A.S.apps['com.aurora.scarlet'])) && ['Native TV preview', onOff(cfg.scarletTvGrid), function () {
+          save({ scarletTvGrid: !cfg.scarletTvGrid }); draw('Native TV preview');
+        }],
+        (cfg.scarletHome || (A.S.apps && A.S.apps['com.aurora.scarlet'])) && ['Native Anime preview', onOff(cfg.scarletAnimeGrid), function () {
+          save({ scarletAnimeGrid: !cfg.scarletAnimeGrid }); draw('Native Anime preview');
+        }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }]
       ]; },
       pc: function (draw) {
@@ -439,7 +445,7 @@
           if (cfg.tvSettingsLayout === false) return A.launchFirst(['com.palm.app.settings'], 'Settings');
           settingsScreen(true);
         }],
-        ['Use Scarlet for Home', onOff(cfg.scarletHome), function () {
+        (cfg.scarletHome || (A.S.apps && A.S.apps['com.aurora.scarlet'])) && ['Use Scarlet for Home', onOff(cfg.scarletHome), function () {
           if (cfg.scarletHome) return save({ scarletHome: false });
           A.api('/apps').then(function (r) {
             if (!(r.apps || []).some(function (a) { return a.id === 'com.aurora.scarlet'; })) return A.toast('Install Scarlet first');
@@ -1016,7 +1022,22 @@
         category(focusId, focusLabel);
       }
     }
-    openRoot();
+    // Only navigate to a known category and allowlisted subpanels. Launch parameters
+    // must never implicitly confirm power, reporting, app removal or an update.
+    var target = route && route.settingsCategory;
+    var valid = typeof target === 'string' && Object.prototype.hasOwnProperty.call(labels, target);
+    var label = route && typeof route.settingLabel === 'string' ? route.settingLabel : '';
+    openRoot(valid && target !== 'remote' ? target : undefined, label);
+    if (target === 'power') powerPanel();
+    else if (valid && target === 'remote') remotePage();
+    else if (valid && !television && ['Header tabs', 'Second clock', 'Second clock in Quick Settings',
+        'Quick settings buttons', 'Large quick settings shortcuts', 'Weather location', 'Restore default appearance',
+        'Search & Cinema Mode', 'PC player settings', 'Open PC player', 'Aurora version'].includes(label)) {
+      var active = A.topLayer();
+      var option = pages[target](function () { if (active === A.topLayer()) reopenCategory(target, label); })
+        .filter(Boolean).find(function (item) { return item[0] === label; });
+      if (option) option[2]();
+    }
     if (television) return;
     A.api('/media/status').then(function (s) {
       tmdb = s.configured ? 'TMDB key found · ' + s.region : 'TMDB key not set';
@@ -1025,5 +1046,5 @@
   };
 
 
-  A.settingsScreens = { aurora: settingsScreen, tvSettings: function () { settingsScreen(true); }, wallRotation: wallpaperRotation };
+  A.settingsScreens = { aurora: settingsScreen, tvSettings: function (_, route) { settingsScreen(true, route); }, wallRotation: wallpaperRotation };
 })(window.Aurora);

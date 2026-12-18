@@ -19,6 +19,7 @@ fn first<'a>(values: &[&'a Value]) -> &'a str {
 pub enum Page {
     Home,
     Apps,
+    Pc,
     Walls,
     Tv,
     Anime,
@@ -28,6 +29,7 @@ impl Page {
         match self {
             Self::Home => "home",
             Self::Apps => "apps",
+            Self::Pc => "plex",
             Self::Walls => "walls",
             Self::Tv => "tv",
             Self::Anime => "anime",
@@ -39,24 +41,54 @@ impl Page {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Panel {
+    Options(crate::customize::Section),
     Recent,
     Episodes,
     Quick,
     Inputs,
+    ManageInputs,
     Launcher,
     Television,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    Library(String),
+    MorePc,
+    PcSettings,
+    PcTitle(String, bool),
+    PcSeries(String, String),
     Detail(Value),
+    Browse(&'static str),
+    Remap(Value),
     Go(Page),
     Show(Panel),
     Open(Value),
     Launch(String),
     Pin(String),
+    PickApps,
+    MoveDock,
+    MoveControl,
+    CancelSleep,
+    StartSaver(Option<&'static str>),
+    ConfirmPower,
+    SetInput(String, &'static str),
+    Visibility(String, bool),
+    EditWall(Value),
+    Rotate(&'static str, Value),
+    Preset(String),
+    AdvancedPicture,
+    Hide(String),
+    HiddenApps,
+    Restore(String),
     Wall(String),
     Adjust(&'static str),
     Save(&'static str, Value),
+    Choice(&'static str),
+    ToggleShortcut(bool, String),
+    AddShortcut(String),
+    SetZone(&'static str, &'static str),
+    SwitchProfile(String),
+    ClosePanel,
     Command(&'static str),
     Retry,
 }
@@ -69,43 +101,68 @@ pub struct Tile {
     pub note: String,
     pub icon: String,
     pub action: Action,
+    pub background: [f32; 4],
+    pub glyph: &'static str,
+    pub dot: Option<[f32; 4]>,
+    pub checked: bool,
+    pub progress: f32,
+    pub favorite: bool,
 }
 impl Tile {
     pub fn new(title: &str, action: Action) -> Self {
         Self {
             title: title.into(),
             action,
+            background: [0.094, 0.094, 0.094, 1.],
+            glyph: "",
+            dot: None,
+            checked: false,
+            progress: 0.,
+            favorite: false,
             note: String::new(),
             icon: String::new(),
         }
     }
-    fn note(mut self, s: &str) -> Self {
+    pub fn note(mut self, s: &str) -> Self {
         self.note = s.into();
         self
     }
-    fn art(mut self, s: &str) -> Self {
+    pub(crate) fn art(mut self, s: &str) -> Self {
         self.icon = s.into();
         self
     }
 }
 #[derive(Debug)]
 pub struct Row {
+    pub key: &'static str,
     pub title: String,
     pub items: Vec<Tile>,
     pub at: usize,
     pub scroll: f32,
+    pub target: f32,
+    pub zoom: Vec<f32>,
 }
 impl Row {
     pub fn new(title: &str, items: Vec<Tile>) -> Self {
         Self {
             title: title.into(),
+            key: "",
+            zoom: Vec::new(),
+            target: 0.,
             items,
             at: 0,
             scroll: 0.,
         }
     }
+    pub fn prepare_zoom(&mut self) {
+        self.zoom.resize(self.items.len(), 0.);
+    }
     pub fn restore(&mut self, old: &Self) {
         self.at = old.at.min(self.items.len().saturating_sub(1));
+        self.target = old.target;
+        if self.items.len() == old.zoom.len() {
+            self.zoom.clone_from(&old.zoom)
+        }
         self.scroll = old.scroll
     }
     pub fn selected(&self) -> Option<&Tile> {
@@ -116,23 +173,25 @@ pub type Data = std::collections::HashMap<String, Value>;
 pub fn get<'a>(data: &'a Data, key: &str) -> &'a Value {
     data.get(key).unwrap_or(&Value::Null)
 }
+pub const TABS: [(&str, &str); 5] = [
+    ("plex", "PC"),
+    ("tv", "TV"),
+    ("anime", "Anime"),
+    ("apps", "Apps"),
+    ("walls", "Wallpapers"),
+];
 pub fn header(cfg: &Value) -> Row {
     let mut tabs = vec![Tile::new("Home", Go(Home))];
-    for (id, title, action) in [
-        (
-            "plex",
-            "PC",
-            if cfg["pcAppearance"] == "previous" || cfg.is_null() {
-                Open(json!({"view":"plex"}))
-            } else {
-                Launch("com.aurora.pcplayer".into())
-            },
-        ),
-        ("tv", "TV", Go(Tv)),
-        ("anime", "Anime", Go(Anime)),
-        ("apps", "Apps", Go(Apps)),
-        ("walls", "Wallpapers", Go(Walls)),
-    ] {
+    for (id, title) in TABS {
+        let action = match id {
+            "plex" if cfg["pcAppearance"] == "previous" => Go(Pc),
+            "plex" if cfg.is_null() => Open(json!({"view":"plex"})),
+            "plex" => Launch("com.aurora.pcplayer".into()),
+            "tv" => Go(Tv),
+            "anime" => Go(Anime),
+            "apps" => Go(Apps),
+            _ => Go(Walls),
+        };
         if !has(&cfg["headerHidden"], id) {
             tabs.push(Tile::new(title, action))
         }
@@ -140,55 +199,205 @@ pub fn header(cfg: &Value) -> Row {
     tabs.push(Tile::new("Quick Settings", Show(Quick)));
     Row::new("Header", tabs)
 }
-fn app(a: &Value) -> Tile {
+pub fn glass_layout(cfg: &Value) -> bool {
+    let overall = if cfg["overallTheme"] == "mylook" {
+        &cfg["mylookBase"]
+    } else {
+        &cfg["overallTheme"]
+    };
+    overall == "glass" || cfg["theme"] != "classic"
+}
+pub fn hex_color(s: &str) -> Option<[f32; 4]> {
+    let h = s.strip_prefix("#")?;
+    if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(h, 16).ok()?;
+    let rgb = match h.len() {
+        3 => ((n & 0xf00) << 8 | (n & 0xf0) << 4 | (n & 0xf)) * 17,
+        6 => n,
+        8 => n >> 8,
+        _ => return None,
+    };
+    Some([
+        (rgb >> 16) as f32 / 255.,
+        ((rgb >> 8) & 255) as f32 / 255.,
+        (rgb & 255) as f32 / 255.,
+        if h.len() == 8 {
+            (n & 255) as f32 / 255.
+        } else {
+            1.
+        },
+    ])
+}
+fn youtube(id: &str, title: &str) -> bool {
+    fn word(s: &str, prefix: &str) -> bool {
+        s.strip_prefix(prefix)
+            .is_some_and(|tail| !tail.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+    }
+    if id == "youtube.leanback.v4" || word(&id.to_ascii_lowercase(), "com.liskovsoft.smarttubetv") {
+        return true;
+    }
+    let lower = title.to_ascii_lowercase();
+    word(&lower, "smarttube")
+        || lower == "youtube"
+        || lower
+            .strip_prefix("youtube")
+            .filter(|v| v.starts_with(char::is_whitespace))
+            .map(str::trim_start)
+            .and_then(|v| v.strip_prefix("add").or_else(|| v.strip_prefix("ad")))
+            .is_some_and(|v| {
+                v.trim_start_matches(|c: char| c == '-' || c.is_whitespace()) == "free"
+            })
+}
+pub fn app(a: &Value) -> Tile {
     let id = strv(&a["id"]);
     let name = first(&[&a["title"], &a["id"]]);
-    let yt = id == "youtube.leanback.v4"
-        || id.starts_with("com.liskovsoft.smarttubetv")
-        || name.to_ascii_lowercase().starts_with("smarttube");
-    Tile::new(if yt { "YouTube" } else { name }, Launch(id.into())).art(if yt {
-        "@youtube"
-    } else {
-        strv(&a["icon"])
-    })
+    let yt = youtube(id, name);
+    let mut app =
+        Tile::new(name, Launch(id.into())).art(if yt { "@youtube" } else { strv(&a["icon"]) });
+    if let Some(c) = hex_color(strv(&a["color"])) {
+        app.background = c
+    }
+    app
+}
+fn input_state(v: &Value) -> &str {
+    match strv(&v["deviceState"]) {
+        "" if v["connected"] == false => "unplugged",
+        "" if v["signalActive"] == false => "no-signal",
+        "" if v["connected"] == true => "on",
+        other => other,
+    }
 }
 fn inputs(data: &Data, home: bool) -> Vec<Tile> {
-    list(&get(data, "inputs")["inputs"])
+    let state = get(data, "inputs");
+    list(&state["inputs"])
         .iter()
-        .filter(|v| v["hidden"] != true && (!home || v["port"].as_u64().unwrap_or(0) <= 3))
-        .map(|v| {
-            let port = format!("HDMI {}", v["port"]);
-            let name = strv(&v["label"]);
-            Tile::new(&port, Launch(strv(&v["id"]).into())).note(if name.is_empty() {
-                strv(&v["deviceState"])
+        .filter(|v| {
+            if home {
+                matches!(
+                    strv(&v["id"]),
+                    "com.webos.app.hdmi1" | "com.webos.app.hdmi2" | "com.webos.app.hdmi3"
+                )
             } else {
-                name
-            })
+                matches!(
+                    strv(&v["id"]),
+                    "com.webos.app.hdmi1"
+                        | "com.webos.app.hdmi2"
+                        | "com.webos.app.hdmi3"
+                        | "com.webos.app.hdmi4"
+                )
+            }
+        })
+        .map(|v| {
+            let port = format!(
+                "HDMI {}",
+                v["port"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| v["port"].to_string())
+            );
+            let kind = strv(&v["shown"]);
+            let (glyph, name) = match kind {
+                "ps5" => ("ps5", "PS5"),
+                "pc" => ("pc", "PC"),
+                "streamer" => ("streamer", "Streamer"),
+                _ => ("hdmi", strv(&v["label"])),
+            };
+            let src = if kind == "tv" && strv(&state["logos"][kind]).is_empty() {
+                strv(&v["tvIcon"])
+            } else {
+                strv(&state["logos"][kind])
+            };
+            let mut t = Tile::new(
+                if name.is_empty() { &port } else { name },
+                Launch(strv(&v["id"]).into()),
+            )
+            .note(&port)
+            .art(src);
+            t.glyph = glyph;
+            let state = input_state(v);
+            t.dot = match state {
+                "off" | "no-signal" => Some([0.953, 0.42, 0.455, 1.]),
+                "on" | "idle" => Some([0.333, 0.839, 0.541, 1.]),
+                _ => None,
+            };
+            t
         })
         .collect()
 }
-fn catalog(rows: &mut Vec<Row>, page: Page, title: &str, values: &Value) {
-    let items: Vec<_> = list(values)
+fn catalog_header(page: Page, section: &str) -> Row {
+    let route = |section: &str| Open(json!({"catalog":page.kind(),"section":section}));
+    let icon = |name: &str, glyph: &'static str, a| {
+        let mut t = Tile::new(name, a);
+        t.glyph = glyph;
+        t
+    };
+    let mut items = vec![
+        icon("Back to Aurora", "media-back", Go(Home)),
+        Tile::new("Home", Go(page)),
+    ];
+    for name in if page == Tv {
+        ["Movies", "Shows", "Library"]
+    } else {
+        ["Discover", "Schedule", "Library"]
+    } {
+        items.push(Tile::new(
+            name,
+            if name == "Library" {
+                route(name)
+            } else {
+                Browse(name)
+            },
+        ));
+    }
+    items.extend([
+        icon("Search", "media-search", route("Search")),
+        icon("Refresh catalog and episodes", "media-refresh", Retry),
+        icon("Settings", "media-settings", route("Settings")),
+    ]);
+    let mut header = Row::new("Catalog", items);
+    header.at = header
+        .items
         .iter()
+        .position(|t| t.title == section)
+        .unwrap_or(1);
+    header.items[header.at].checked = true;
+    header
+}
+fn catalog(rows: &mut Vec<Row>, page: Page, title: &str, values: &Value) {
+    catalog_slice(rows, page, title, list(values))
+}
+fn catalog_slice(rows: &mut Vec<Row>, page: Page, title: &str, values: &[Value]) {
+    let items: Vec<_> = values.iter()
         .take(80)
         .filter_map(|v| {
             let id = first(&[&v["key"], &v["anime_id"]]);
             let t = &v["title"];
-            let name = first(&[&t["english"], &t["romaji"], &t["original"], t]);
+            let name = first(&[&t["english"], &t["romaji"], &t["original"], &t["native"], &v["english"],t]);
             if id.is_empty() || name.is_empty() {
                 return None;
             }
-            let art = first(&[
-                &v["cover"],
-                &v["cover_image"]["large"],
-                &v["cover_image"]["extra_large"],
-            ]);
+            let art=first(&[&v["cover_image"]["extra_large"],&v["cover_image"]["large"],&v["cover"]]);
+            let banner=first(&[&v["banner_image"],&v["banner"],&v["episode"]["thumbnail"]]);
+            let mut meta=vec![];
+            if let Some(slot)=v["slot"].as_str(){meta.push(slot.to_owned())}
+            let format=strv(&v["format"]);
+            if !format.is_empty(){meta.push(format.to_owned())}
+            if let Some(year)=v["season_year"].as_i64(){meta.push(year.to_string())}
+            if let Some(score)=v["average_score"].as_f64().filter(|s|*s>0.){meta.push(format!("★ {:.1}",score/10.))}
+            let description=strv(&v["description"]).chars().take(500).scan(false,|tag,c|{
+                if c=='<'{*tag=true}
+                let out=if *tag{' '}else{c};
+                if c=='>'{*tag=false}
+                Some(out)
+            }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
             Some(
                 Tile::new(
                     name,
-                    Detail(json!({"catalog":page.kind(),"initialId":id,"title":name,"cover":art})),
+                    Detail(json!({"catalog":page.kind(),"initialId":id,"title":name,"cover":art,"banner":banner.replace("/t/p/original/","/t/p/w1280/"),"description":description})),
                 )
-                .art(&art.replace("/t/p/original/", "/t/p/w342/")),
+                .note(&meta.join("  ·  ")).art(&art.replace("/t/p/original/", "/t/p/w342/")),
             )
         })
         .collect();
@@ -196,16 +405,31 @@ fn catalog(rows: &mut Vec<Row>, page: Page, title: &str, values: &Value) {
         rows.push(Row::new(title, items))
     }
 }
+pub const FILTERS: [(&str, &str); 6] = [
+    ("all", "All"),
+    ("nature", "Nature"),
+    ("animals", "Animals"),
+    ("city", "City"),
+    ("others", "Others"),
+    ("favorites", "★"),
+];
 pub fn rows(data: &Data, page: Page) -> Vec<Row> {
     let cfg = get(data, "settings");
     let apps = get(data, "apps");
     let available = || {
         list(&apps["apps"]).iter().filter(|a| {
             let id = strv(&a["id"]);
-            !id.is_empty() && id != "com.aurora.scarlet" && !has(&cfg["hiddenLauncherApps"], id)
+            !matches!(
+                id,
+                "" | "com.aurora.scarlet" | "com.aurora.pcplayer" | "org.webosbrew.inputhook"
+            ) && (id != "com.webos.app.livetv" || cfg["blockLiveTv"] == false)
         })
     };
-    let mut out = vec![header(cfg)];
+    let mut out = vec![if page.catalog() {
+        catalog_header(page, strv(&get(data, "browse")["section"]))
+    } else {
+        header(cfg)
+    }];
     match page {
         Home => {
             let ports = inputs(data, true);
@@ -217,29 +441,114 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                 .filter_map(|id| available().find(|a| &a["id"] == id).map(app))
                 .collect();
             if tiles.is_empty() {
-                tiles.push(Tile::new("Apps", Go(Apps)))
+                tiles.push(Tile::new("+ Add apps", PickApps))
             }
             out.push(Row::new("Dock", tiles))
         }
         Apps | Walls => {
-            let mut tiles: Vec<_> = if page == Apps {
-                available().map(app).collect()
+            let tiles: Vec<_> = if page == Apps {
+                let mut hidden = false;
+                let mut tiles: Vec<_> = available()
+                    .filter(|a| {
+                        let hide = has(&cfg["hiddenLauncherApps"], strv(&a["id"]));
+                        hidden |= hide;
+                        !hide
+                    })
+                    .collect();
+                tiles
+                    .sort_by_key(|a| !(a["store"] == true || a["id"] == "com.webos.app.discovery"));
+                let mut grid: Vec<_> = tiles
+                    .into_iter()
+                    .map(|a| {
+                        let mut tile = app(a);
+                        tile.checked = has(&apps["dock"], strv(&a["id"]));
+                        tile
+                    })
+                    .collect();
+                if hidden && get(data, "picking") != true {
+                    grid.push(Tile::new("Hidden apps", HiddenApps));
+                }
+                grid
             } else {
-                list(&get(data, "walls")["list"])
+                let filter = strv(get(data, "filter"));
+                let walls = get(data, "walls");
+                list(&walls["list"])
                     .iter()
+                    .filter(|w| match filter {
+                        "" | "all" => true,
+                        "favorites" => w["favorite"] == true,
+                        "others" => matches!(strv(&w["category"]), "" | "others"),
+                        _ => w["category"] == filter,
+                    })
                     .map(|w| {
-                        Tile::new(first(&[&w["title"], &w["id"]]), Wall(strv(&w["id"]).into()))
-                            .art(strv(&w["thumb"]))
+                        let mut tile = Tile::new(
+                            first(&[&w["title"], &w["copyright"], &w["id"]]),
+                            Wall(strv(&w["id"]).into()),
+                        )
+                        .art(strv(&w["thumb"]));
+                        tile.checked = w["id"] == walls["current"];
+                        tile.favorite = w["favorite"] == true;
+                        tile
                     })
                     .collect()
             };
-            let n = if page == Apps { 7 } else { 5 };
-            while !tiles.is_empty() {
-                let items = tiles.drain(..n.min(tiles.len())).collect();
-                out.push(Row::new("", items))
+            let n = if page == Walls {
+                4
+            } else if glass_layout(cfg) {
+                6
+            } else {
+                8
+            };
+            let mut iter = tiles.into_iter();
+            while iter.len() > 0 {
+                out.push(Row::new("", iter.by_ref().take(n).collect()))
             }
         }
+        Pc => crate::shell::pc::rows(data, &mut out),
         Tv | Anime => {
+            let browse = get(data, "browse");
+            if let Some(section) = browse["section"].as_str() {
+                let key = if section == "Schedule" {
+                    "items"
+                } else {
+                    "results"
+                };
+                let cards = list(&browse["result"][key]);
+                for group in cards.chunks(7) {
+                    catalog_slice(&mut out, page, section, group);
+                }
+                let mut actions = Vec::new();
+                let offset = browse["offset"].as_u64().unwrap_or(0);
+                if section == "Discover" && offset > 0 {
+                    actions.push(Tile::new("Previous", Browse("Previous")))
+                }
+                if section == "Discover"
+                    && !cards.is_empty()
+                    && offset + (cards.len() as u64)
+                        < browse["result"]["total"].as_u64().unwrap_or(0)
+                {
+                    actions.push(Tile::new("Next page", Browse("Next")))
+                }
+                actions.push(Tile::new(
+                    if section == "Schedule" {
+                        "Full schedule"
+                    } else {
+                        "Full catalog and filters"
+                    },
+                    Open(json!({"catalog":page.kind(),"section":section})),
+                ));
+                if !browse["result"].is_null() || browse["failed"] == true {
+                    out.push(Row::new(
+                        if cards.is_empty() {
+                            "No titles available"
+                        } else {
+                            "More"
+                        },
+                        actions,
+                    ));
+                }
+                return out;
+            }
             let d = &get(data, page.kind())["result"];
             catalog(&mut out, page, "Trending", &d["trending"]);
             for row in list(&d["rows"]).iter().take(32) {
@@ -247,7 +556,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
             }
             for (field, label) in [
                 ("latest_aired", "Latest episodes"),
-                ("new_on_site", "Recently added"),
+                ("new_on_site", "New arrivals"),
                 ("upcoming", "Coming soon"),
             ] {
                 catalog(&mut out, page, label, &d[field])
@@ -256,204 +565,84 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
     }
     out
 }
-fn open(name: &str, key: &str) -> Tile {
-    Tile::new(name, Open(json!({"open":key})))
-}
-fn lg(name: &str, id: &str) -> Tile {
-    Tile::new(name, Launch(id.into()))
-}
-fn toggle(title: &str, id: &'static str, on: bool) -> Tile {
-    Tile::new(title, Save(id, json!(!on))).note(if on { "On" } else { "Off" })
-}
-fn adjust(d: &Data, name: &str, k: &'static str) -> Tile {
-    let value = match k {
-        "volume" => &get(d, "volume")[k],
-        "sleep" => &get(d, "sleep")["minutesLeft"],
-        _ => &get(d, "picture")[k],
-    };
-    let note = match value {
-        Value::Number(n) if k == "sleep" => {
-            if n.as_i64() == Some(0) {
-                "Off".into()
-            } else {
-                format!("{n} min")
-            }
-        }
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => s.clone(),
-        _ => "…".into(),
-    };
-    Tile::new(name, Adjust(k)).note(&note)
-}
-fn tab(cfg: &Value, name: &str, id: &'static str) -> Tile {
-    let current = strv(&cfg[id]);
-    let external = current == "app";
-    Tile::new(
-        name,
-        Save(id, json!(if external { "integrated" } else { "app" })),
-    )
-    .note(match current {
-        "app" => "App",
-        "livetv" => "Live TV",
-        "browser" => "Browser",
-        _ => "Integrated",
-    })
-}
 pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
-    let cfg = get(data, "settings");
-    let picture = adjust(data, "Picture mode", "pictureMode");
-    let light = adjust(data, "Brightness", "backlight");
-    let volume = adjust(data, "Volume", "volume");
-    let sleep = adjust(data, "Sleep timer", "sleep");
-    let tv = Tile::new("TV settings", Show(Television));
-    let launcher = Tile::new("Launcher settings", Show(Launcher));
-    let ports = Tile::new("Inputs", Show(Inputs));
-    let stock = lg("All LG settings", "com.palm.app.settings");
     match p {
+        Options(section) => vec![crate::customize::options(data, section)],
         Episodes => episode_menu(data),
         Recent => {
             let apps = list(&get(data, "apps")["apps"]);
-            let mut items: Vec<_> = list(&get(data, "recent")["recent"])
+            let ports = inputs(data, false);
+            let items = list(&get(data, "recent")["recent"])
                 .iter()
+                .filter_map(Value::as_str)
                 .filter(|id| {
-                    !has(&cfg["hiddenLauncherApps"], strv(id)) && strv(id) != "com.aurora.scarlet"
+                    !matches!(
+                        *id,
+                        "" | "com.aurora.scarlet" | "com.aurora.launcher" | "com.aurora.cc"
+                    )
                 })
-                .filter_map(|id| apps.iter().find(|a| a["id"] == *id).map(app))
-                .take(8)
+                .take(7)
+                .map(|id| {
+                    ports
+                        .iter()
+                        .find(|p| matches!(&p.action,Launch(k) if k==id))
+                        .cloned()
+                        .or_else(|| apps.iter().find(|a| a["id"] == id).map(app))
+                        .unwrap_or_else(|| Tile::new(id, Launch(id.into())))
+                })
                 .collect();
-            items.push(Tile::new(
-                "Manage recent apps",
-                Open(json!({"recents":true})),
-            ));
             vec![Row::new("Recently opened", items)]
         }
-        Quick => vec![Row::new(
-            "Quick Settings",
-            vec![
-                picture,
-                light,
-                volume,
-                sleep,
-                ports,
-                Tile::new("Recently opened", Show(Recent)),
-                tv,
-                launcher,
-                Tile::new("All quick controls", Open(json!({"controlCenter":true}))),
-            ],
-        )],
-        Inputs => {
-            let mut v = inputs(data, false);
-            v.push(Tile::new("All input options", Open(json!({"inputs":true}))));
-            vec![Row::new("Inputs", v)]
-        }
-        Television => vec![
-            Row::new(
-                "Picture",
-                vec![
-                    picture,
-                    light,
-                    open("Picture presets", "picturePanel"),
-                    lg("Picture settings", "com.webos.app.picturesettings"),
-                ],
-            ),
-            Row::new(
-                "Sound",
-                vec![
-                    volume,
-                    lg("Sound settings", "com.webos.app.soundsettings"),
-                    Tile::new("Soundbar power", Command("soundbar")),
-                ],
-            ),
-            Row::new("Network", vec![open("Wi-Fi", "wifi"), stock.clone()]),
-            Row::new(
-                "Inputs",
-                vec![ports, Tile::new("Home Dashboard", Command("dashboard"))],
-            ),
-            Row::new(
-                "General",
-                vec![
-                    stock,
-                    sleep,
-                    open("Screensaver", "screensaverPanel"),
-                    launcher,
-                ],
-            ),
-            Row::new("Privacy", vec![open("Privacy controls", "privacy")]),
-        ],
-        Launcher => vec![
-            Row::new(
-                "Appearance",
-                vec![
-                    toggle(
-                        "Use Launcher navigation in TV settings",
-                        "tvSettingsLayout",
-                        cfg["tvSettingsLayout"] != false,
-                    ),
-                    Tile::new(
-                        "Overall theme",
-                        Save(
-                            "overallTheme",
-                            json!(if cfg["overallTheme"] == "glass" {
-                                "aurora"
-                            } else {
-                                "glass"
-                            }),
-                        ),
-                    )
-                    .note(if cfg["overallTheme"] == "glass" {
-                        "Liquid Glass"
+        Quick => vec![Row::new("Quick Settings", vec![])],
+        Inputs | ManageInputs => {
+            let manage = p == ManageInputs;
+            let mut entries = vec![];
+            for mut tile in inputs(data, false) {
+                let Launch(id) = &tile.action else {
+                    continue;
+                };
+                let Some(v) = list(&get(data, "inputs")["inputs"])
+                    .iter()
+                    .find(|v| v["id"] == *id)
+                else {
+                    continue;
+                };
+                let state = input_state(v);
+                if !manage
+                    && (v["hidden"] == true || matches!(state, "off" | "unplugged" | "no-signal"))
+                {
+                    continue;
+                }
+                if tile.title != tile.note {
+                    tile.title = format!("{} · {}", tile.note, tile.title);
+                }
+                tile.note = if manage {
+                    let hidden = v["hidden"] == true;
+                    tile.action = Visibility(id.clone(), !hidden);
+                    if hidden {
+                        "Hidden in picker"
                     } else {
-                        "Aurora"
-                    }),
-                    Tile::new("Screen glass", Adjust("screenGlass")).note(
-                        match strv(&cfg["screenGlass"]) {
-                            "0" => "Off",
-                            "10" => "10%",
-                            "50" => "50%",
-                            "100" => "100%",
-                            _ => "30%",
-                        },
-                    ),
-                    open("All appearance options", "aurora"),
-                ],
-            ),
-            Row::new(
-                "Home",
-                vec![
-                    toggle(
-                        "Use Scarlet for Home",
-                        "scarletHome",
-                        cfg["scarletHome"] == true,
-                    ),
-                    Tile::new("Apps", Go(Apps)),
-                    Tile::new("Wallpapers", Go(Walls)),
-                    ports,
-                ],
-            ),
-            Row::new(
-                "TV & streaming",
-                vec![
-                    tab(cfg, "TV tab", "tvTab"),
-                    tab(cfg, "Anime tab", "animeTab"),
-                    tv,
-                ],
-            ),
-            Row::new(
-                "Privacy",
-                vec![
-                    toggle("Do not disturb", "dnd", cfg["dnd"] == true),
-                    open("Privacy controls", "privacy"),
-                ],
-            ),
-            Row::new(
-                "System",
-                vec![
-                    open("All Launcher settings", "aurora"),
-                    Tile::new("Open Aurora", Open(json!({"home":true}))),
-                    stock,
-                ],
-            ),
-        ],
+                        "Show when available"
+                    }
+                } else {
+                    match state {
+                        "on" => "On",
+                        "idle" => "Connected · display idle",
+                        _ => "Status unavailable",
+                    }
+                }
+                .into();
+                entries.push(tile);
+            }
+            if !manage {
+                entries.push(Tile::new("Manage inputs", Show(ManageInputs)).note("›"));
+            }
+            vec![Row::new(
+                if manage { "Manage inputs" } else { "Inputs" },
+                entries,
+            )]
+        }
+        Television | Launcher => crate::settings::pages(data, p),
     }
 }
 

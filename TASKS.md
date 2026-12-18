@@ -4,12 +4,24 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
-### December 17 · Scarlet 0.1 preview
+### Scarlet 0.1 · offline catalog work
 
-- ✅ Installed Scarlet 0.1.0 with the 2.6.7 compatibility components. Confirmed native app registration, installed hashes, saved Home and startup choices and a single cold-start activity targeting Scarlet. HDMI 3 stayed in front.
-- ✅ The C4 passed the [offscreen checks](docs/verification/scarlet-0.1.md) for GLES2, Rust navigation, image processing with the AArch64 worker and with ARMv7 fallback, plus 162 automated checks.
-- 🟡 Both settings menus share navigation. The new Appearance switch restores LG settings. Foreground and remote behaviour remain unverified.
-- 🔨 Finish the native migration of advanced controls, HDMI overlays, screensaver, catalog library and playback flows. Preserve profiles, preferences, authentication and feature access. Compare the actual look and frame timing on the C4 when the owner permits screen changes.
+- 🟡 Added independent native TV and Anime preview switches, seven-column Movies, Shows, Discover and Schedule grids, animated focus, Discover pagination and a route to the full catalog.
+- 🟡 Added diagnostic cases for preference routing, late replies, paging, section navigation and Back. Compiled for ARM. No new TV tests or deployment.
+- ⬜ When permitted, run the expanded diagnostics on the C4 and compare navigation, poster loading and frame timing with the shared menus. Keep the shared route as the default until the remaining features below are covered.
+
+### December 18 · Scarlet 0.1 preview
+
+- ✅ Checked the C4 with the native preview in front. Native keyboard events honor webOS inputSource. Network remote keys navigated PC and both streaming menus. Back restored the selected PC poster and returned from each streaming menu to Scarlet.
+- ✅ Aurora 2.6.8 includes the Anime settings and pointer fixes, both hidden HUD guards and the Pixel Cleaning choice. Cancel was the only option exercised against LG on the C4.
+- 🟡 The PC library supports six layouts. The Home Theater layout used the real C4 library. The other five used diagnostic fixtures on the C4 GPU.
+
+- ✅ Removed Scarlet and restored Aurora 2.6.8 for Home and startup. Confirmed the original settings byte for byte, a single Aurora boot activity and the return to HDMI 3.
+- ✅ The C4 passed [GPU and foreground checks](docs/verification/scarlet-0.1.md) with the AArch64 worker and ARMv7 fallback, plus 181 automated checks.
+- 🟡 Local native preview covers Home, Apps, the themed PC library, Wallpapers, recent apps, Inputs, Quick Settings, four Launcher and TV settings layouts, profile switching, shortcut customization, wallpaper rotation, picture presets, volume, sleep and foreground fireworks. The TV settings layout switch restores the LG interface.
+- 🟡 Green puts the pointer to sleep in both integrated catalogs. A manual hide blocks pointer movement, timeline hover, player updates and webOS cursor notices. The long press keeps its settings action. Check with a physical Magic Remote when permitted.
+- 🟡 Home and Quick Settings use weather symbols beside enabled temperature labels. Check actual spacing on the C4 with the second clock and avatar visible.
+- 🔨 Complete the remaining native catalog layouts, search, library, playback, advanced settings and HDMI overlay work. Compare the remaining layouts and verify playback returns, authentication, frame timing and endurance before replacing Aurora.
 
 ### December 17 (2.6.7)
 

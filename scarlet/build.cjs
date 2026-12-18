@@ -6,6 +6,8 @@ function run(exe,args,options={}) {
   if(r.error)throw r.error;
   if(r.status!==0)process.exit(r.status||1);
 }
+run(process.execPath,['verify-ui.cjs']);
+run(process.execPath,['icons.cjs','--check']);
 const target='armv7-unknown-linux-gnueabi',sdk=process.env.WEBOS_SDK;
 if(!sdk)throw Error('Set WEBOS_SDK to the extracted arm-webos-linux-gnueabi_sdk-buildroot directory');
 const root=path.resolve(sdk,'arm-webos-linux-gnueabi/sysroot'), lib=root+'/lib/',usr=root+'/usr/lib/';

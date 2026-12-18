@@ -2,7 +2,7 @@
 // Only the selected catalog is loaded. Removing the layer releases the entire document.
 (function (A) {
   'use strict';
-  A.openCatalog = function (kind, initialId, episode, season) {
+  A.openCatalog = function (kind, initialId, episode, season, section, returnToScarlet) {
     if (kind !== 'tv' && kind !== 'anime') return;
     const box = document.createElement('div'), frame = document.createElement('iframe');
     box.className = 'catalogLayer';
@@ -13,7 +13,12 @@
     let controller, timer, lastFocus, closed = false;
     const layer = {
       el: box, instant: true, catalog: true, kind,
-      onBack() { if (!controller) return false; controller.back(); return true; },
+      onBack() {
+        if (controller) controller.back();
+        else if (returnToScarlet === true) closeCatalog();
+        else return false;
+        return true;
+      },
       onFocus() { layer.syncFocus(true); },
       syncFocus(active) {
         if (!frame.isConnected) return;
@@ -33,6 +38,13 @@
         frame.catalog = null;
       }
     };
+    // Only an explicit catalog exit should return focus. Home, relaunch and
+    // replacing this layer must never bring a background app to the front.
+    function closeCatalog() {
+      if (closed || A.topLayer() !== layer || document.hidden) return;
+      A.popLayer(layer);
+      if (returnToScarlet === true) A.tryLaunch('com.aurora.scarlet').catch(() => {});
+    }
     function theme() {
       const root = frame.contentDocument?.documentElement;
       if (!root) return;
@@ -55,6 +67,7 @@
     }
     frame.catalog = {
       initial,
+      section: ['Library','Search','Settings',...(kind === 'tv' ? ['Movies','Shows'] : ['Discover','Schedule'])].includes(section) ? section : '',
       async read(query) {
         if (closed) throw Error('Catalog closed');
         const reply = await A.api('/catalog/' + kind, query, 64000);
@@ -72,7 +85,7 @@
         if (kind !== 'tv' || closed) return Promise.resolve(null);
         return A.api('/tvplayer/last', null, 3000).then(reply => reply && reply.last || null, () => null);
       },
-      close() { if (!closed) A.popLayer(layer); },
+      close: closeCatalog,
       ready(api) {
         controller = api;
         for (const event of ['keydown','pointerdown','wheel']) {

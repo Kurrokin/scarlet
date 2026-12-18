@@ -1,0 +1,847 @@
+{
+  "launcher": {
+    "labels": {
+      "appearance": "Appearance",
+      "home": "Home & header",
+      "quick": "Quick Settings",
+      "inputs": "Inputs",
+      "remote": "Remote buttons",
+      "streaming": "TV & streaming",
+      "pc": "PC",
+      "apps": "Apps",
+      "screensaver": "Screensaver",
+      "profiles": "Profiles",
+      "privacy": "Privacy",
+      "system": "System"
+    },
+    "ico": {
+      "appearance": "image",
+      "home": "home",
+      "quick": "sliders",
+      "inputs": "input",
+      "remote": "remote",
+      "streaming": "play",
+      "pc": "plex",
+      "apps": "apps",
+      "screensaver": "spark",
+      "profiles": "user",
+      "privacy": "dnd",
+      "system": "settings"
+    }
+  },
+  "tv": {
+    "labels": {
+      "picture": "Picture",
+      "sound": "Sound",
+      "network": "Network",
+      "sources": "Inputs",
+      "general": "General",
+      "privacy": "Privacy"
+    },
+    "ico": {
+      "picture": "image",
+      "sound": "volume",
+      "network": "wifi",
+      "sources": "input",
+      "general": "settings",
+      "privacy": "dnd"
+    }
+  },
+  "summary": {
+    "picture": "Picture modes and brightness",
+    "sound": "Audio output and sound modes",
+    "network": "Wi-Fi and connections",
+    "sources": "Choose an input or change the list",
+    "general": "All LG settings and screensaver",
+    "appearance": "Theme, Liquid Glass, tint and the look of these pages",
+    "home": "Header tabs, clocks and the HDMI shortcuts",
+    "quick": "What Quick Settings shows",
+    "inputs": "The HDMI picker the Input button opens",
+    "remote": "What each button of the remote does",
+    "streaming": "TV and Anime tabs, search and Cinema Mode",
+    "pc": "The PC tab and the PC player",
+    "apps": "Apps hidden from the launcher",
+    "screensaver": "When the screensaver starts, and its fireworks",
+    "profiles": "Profiles and who is watching",
+    "privacy": "Ads, tracking and LG's own services",
+    "system": "Start-up, updates, reports and the version"
+  },
+  "meta": {
+    "Overall theme": [
+      "Look",
+      "The colours and layout of the whole launcher.",
+      "image"
+    ],
+    "Home layout": [
+      "Look",
+      "How Home is laid out.",
+      "home"
+    ],
+    "Settings pages": [
+      "Look",
+      "How these settings pages look.",
+      "sliders"
+    ],
+    "Restore default appearance": [
+      "Look",
+      "Puts the theme's own look back.",
+      "sync"
+    ],
+    "Liquid Glass tint": [
+      "Liquid Glass",
+      "A colour over every glass surface.",
+      "leaf"
+    ],
+    "Glass transparency": [
+      "Liquid Glass",
+      "How much the glass surfaces let through.",
+      "leaf"
+    ],
+    "Screen glass": [
+      "Liquid Glass",
+      "Over HDMI: a blurred picture of the screen behind Quick Settings and the picker.",
+      "picture"
+    ],
+    "Tint strength": [
+      "Liquid Glass",
+      "How strong the tint is.",
+      "sun"
+    ],
+    "Liquid Glass TV settings": [
+      "Liquid Glass",
+      "LG's own settings app drawn as glass.",
+      "glassSettings"
+    ],
+    "Weather location": [
+      "Weather",
+      "The place the weather and temperature are for.",
+      "sun"
+    ],
+    "Header tabs": [
+      "Header",
+      "Which tabs the header shows.",
+      "apps"
+    ],
+    "Second clock": [
+      "Clock",
+      "A second time zone beside the clock.",
+      "recent"
+    ],
+    "Temperature beside the clock": [
+      "Clock",
+      "The outside temperature next to the time.",
+      "sun"
+    ],
+    "HDMI shortcuts": [
+      "Home",
+      "The look of the HDMI shortcuts above the dock.",
+      "input"
+    ],
+    "“hello” greeting at start": [
+      "Home",
+      "A greeting when the launcher starts.",
+      "user"
+    ],
+    "Second clock in Quick Settings": [
+      "Clock",
+      "A second time zone in Quick Settings.",
+      "recent"
+    ],
+    "Temperature in Quick Settings": [
+      "Clock",
+      "The temperature beside the Quick Settings clock.",
+      "sun"
+    ],
+    "Quick settings buttons": [
+      "Buttons",
+      "Which round buttons and app shortcuts show.",
+      "sliders"
+    ],
+    "Large quick settings shortcuts": [
+      "Buttons",
+      "Which large tiles show.",
+      "apps"
+    ],
+    "Notification banners": [
+      "Notices",
+      "Short banners, for example for a new wallpaper.",
+      "spark"
+    ],
+    "Do Not Disturb": [
+      "Notices",
+      "Holds every banner back.",
+      "moon"
+    ],
+    "Input picker theme": [
+      "Look",
+      "The look of the HDMI picker.",
+      "input"
+    ],
+    "Liquid Glass picker size": [
+      "Look",
+      "How large the Liquid Glass picker is.",
+      "picture"
+    ],
+    "Preview input picker": [
+      "Inputs",
+      "Opens the picker as the Input button would.",
+      "play"
+    ],
+    "Manage picker inputs": [
+      "Inputs",
+      "Show, hide or rename each input.",
+      "sliders"
+    ],
+    "TV tab": [
+      "TV",
+      "Choose integrated ReWatched, its app or another TV source.",
+      "play"
+    ],
+    "Anime tab": [
+      "Anime",
+      "Choose integrated ReAnime or the installed app.",
+      "spark"
+    ],
+    "Search & Cinema Mode": [
+      "Search",
+      "Needs a TMDB key on the TV.",
+      "search"
+    ],
+    "PC appearance": [
+      "PC",
+      "The PC tab: the PC player itself, or Aurora's catalog.",
+      "plex"
+    ],
+    "PC player settings": [
+      "PC player",
+      "Quality, subtitles and languages of the PC player.",
+      "settings"
+    ],
+    "Open PC player": [
+      "PC player",
+      "Opens the PC player app.",
+      "play"
+    ],
+    "Hidden apps": [
+      "Apps",
+      "Apps hidden from the launcher; bring them back here.",
+      "apps"
+    ],
+    "Screensaver starts after": [
+      "Timing",
+      "Idle time before the screensaver starts.",
+      "recent"
+    ],
+    "After a title is paused": [
+      "Timing",
+      "How soon a paused film or show gets the screensaver.",
+      "recent"
+    ],
+    "Fireworks": [
+      "Look",
+      "Speed and number of the fireworks.",
+      "spark"
+    ],
+    "Profiles": [
+      "Profiles",
+      "A profile circle beside the clock.",
+      "user"
+    ],
+    "Profile": [
+      "Profiles",
+      "Who is watching now.",
+      "user"
+    ],
+    "Privacy & ads": [
+      "Privacy",
+      "Blocklists, and LG's ad and tracking settings.",
+      "dnd"
+    ],
+    "Start on Aurora at power-on": [
+      "Start-up",
+      "Aurora comes up when the TV turns on.",
+      "home"
+    ],
+    "TV settings": [
+      "TV",
+      "LG's own settings app.",
+      "settings"
+    ],
+    "Update launcher": [
+      "Updates",
+      "Looks for a newer Aurora on GitHub.",
+      "sync"
+    ],
+    "Send a report to GitHub": [
+      "Updates",
+      "Files a bug report with the logs.",
+      "spark"
+    ],
+    "Aurora version": [
+      "Updates",
+      "The version that runs now.",
+      "aurora"
+    ],
+    "Open the picture of the remote": [
+      "Remote",
+      "Point at a button to see and change what it does.",
+      "remote"
+    ],
+    "Restart the TV": [
+      "Power",
+      "Starts the TV again.",
+      "sync"
+    ],
+    "Turn off the TV": [
+      "Power",
+      "Closes the open apps, then turns the TV off.",
+      "screenOff"
+    ]
+  },
+  "designs": {
+    "split": "Split view",
+    "tiles": "Tiles",
+    "sidebar": "Sidebar",
+    "classic": "Classic"
+  },
+  "zones": [
+    [
+      "UTC",
+      "UTC",
+      "UTC",
+      0,
+      ""
+    ],
+    [
+      "Europe/London",
+      "London",
+      "LON",
+      0,
+      "eu"
+    ],
+    [
+      "Europe/Paris",
+      "Paris",
+      "PAR",
+      60,
+      "eu"
+    ],
+    [
+      "Europe/Berlin",
+      "Berlin",
+      "BER",
+      60,
+      "eu"
+    ],
+    [
+      "Europe/Athens",
+      "Athens",
+      "ATH",
+      120,
+      "eu"
+    ],
+    [
+      "Asia/Jerusalem",
+      "Tel Aviv",
+      "TLV",
+      120,
+      "il"
+    ],
+    [
+      "Europe/Moscow",
+      "Moscow",
+      "MOW",
+      180,
+      ""
+    ],
+    [
+      "Asia/Dubai",
+      "Dubai",
+      "DXB",
+      240,
+      ""
+    ],
+    [
+      "Asia/Kolkata",
+      "Delhi",
+      "DEL",
+      330,
+      ""
+    ],
+    [
+      "Asia/Bangkok",
+      "Bangkok",
+      "BKK",
+      420,
+      ""
+    ],
+    [
+      "Asia/Singapore",
+      "Singapore",
+      "SIN",
+      480,
+      ""
+    ],
+    [
+      "Asia/Hong_Kong",
+      "Hong Kong",
+      "HKG",
+      480,
+      ""
+    ],
+    [
+      "Asia/Tokyo",
+      "Tokyo",
+      "TYO",
+      540,
+      ""
+    ],
+    [
+      "Australia/Sydney",
+      "Sydney",
+      "SYD",
+      600,
+      "au"
+    ],
+    [
+      "Pacific/Auckland",
+      "Auckland",
+      "AKL",
+      720,
+      "nz"
+    ],
+    [
+      "Pacific/Honolulu",
+      "Honolulu",
+      "HNL",
+      -600,
+      ""
+    ],
+    [
+      "America/Los_Angeles",
+      "Los Angeles",
+      "LA",
+      -480,
+      "us"
+    ],
+    [
+      "America/Denver",
+      "Denver",
+      "DEN",
+      -420,
+      "us"
+    ],
+    [
+      "America/Chicago",
+      "Chicago",
+      "CHI",
+      -360,
+      "us"
+    ],
+    [
+      "America/New_York",
+      "New York",
+      "NYC",
+      -300,
+      "us"
+    ],
+    [
+      "America/Sao_Paulo",
+      "São Paulo",
+      "SAO",
+      -180,
+      ""
+    ]
+  ],
+  "remote": [
+    {
+      "code": "power",
+      "text": "",
+      "x": 94,
+      "y": 54,
+      "w": 44,
+      "h": 44,
+      "style": "round fixedKey powerKey",
+      "title": "Power",
+      "icon": "remote-power"
+    },
+    {
+      "code": "num1",
+      "text": "1",
+      "x": 54,
+      "y": 105,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 1",
+      "icon": ""
+    },
+    {
+      "code": "num2",
+      "text": "2",
+      "x": 130,
+      "y": 105,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 2",
+      "icon": ""
+    },
+    {
+      "code": "num3",
+      "text": "3",
+      "x": 206,
+      "y": 105,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 3",
+      "icon": ""
+    },
+    {
+      "code": "num4",
+      "text": "4",
+      "x": 54,
+      "y": 155,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 4",
+      "icon": ""
+    },
+    {
+      "code": "num5",
+      "text": "5",
+      "x": 130,
+      "y": 155,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 5",
+      "icon": ""
+    },
+    {
+      "code": "num6",
+      "text": "6",
+      "x": 206,
+      "y": 155,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 6",
+      "icon": ""
+    },
+    {
+      "code": "num7",
+      "text": "7",
+      "x": 54,
+      "y": 205,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 7",
+      "icon": ""
+    },
+    {
+      "code": "num8",
+      "text": "8",
+      "x": 130,
+      "y": 205,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 8",
+      "icon": ""
+    },
+    {
+      "code": "num9",
+      "text": "9",
+      "x": 206,
+      "y": 205,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 9",
+      "icon": ""
+    },
+    {
+      "code": "362",
+      "text": "",
+      "x": 54,
+      "y": 255,
+      "w": 42,
+      "h": 42,
+      "style": "round",
+      "title": "362",
+      "icon": "remote-list"
+    },
+    {
+      "code": "num0",
+      "text": "0",
+      "x": 130,
+      "y": 255,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey digitKey",
+      "title": "Number 0 (held: Quick Access)",
+      "icon": ""
+    },
+    {
+      "code": "994",
+      "text": "•••",
+      "x": 206,
+      "y": 255,
+      "w": 42,
+      "h": 42,
+      "style": "round",
+      "title": "994",
+      "icon": ""
+    },
+    {
+      "code": "volume",
+      "text": "+\n\n\n−",
+      "x": 54,
+      "y": 352,
+      "w": 46,
+      "h": 116,
+      "style": "rocker fixedKey",
+      "title": "Volume",
+      "icon": ""
+    },
+    {
+      "code": "mute",
+      "text": "",
+      "x": 130,
+      "y": 336,
+      "w": 42,
+      "h": 42,
+      "style": "round fixedKey",
+      "title": "Mute",
+      "icon": "remote-mute"
+    },
+    {
+      "code": "402",
+      "text": "",
+      "x": 206,
+      "y": 324,
+      "w": 46,
+      "h": 58,
+      "style": "rockerTop",
+      "title": "Channel ▲",
+      "icon": "remote-chUp"
+    },
+    {
+      "code": "403",
+      "text": "",
+      "x": 206,
+      "y": 381,
+      "w": 46,
+      "h": 58,
+      "style": "rockerBottom",
+      "title": "Channel ▼",
+      "icon": "remote-chDown"
+    },
+    {
+      "code": "428",
+      "text": "",
+      "x": 130,
+      "y": 404,
+      "w": 42,
+      "h": 42,
+      "style": "round",
+      "title": "428",
+      "icon": "remote-mic"
+    },
+    {
+      "code": "773",
+      "text": "",
+      "x": 54,
+      "y": 440,
+      "w": 44,
+      "h": 44,
+      "style": "round homeKey",
+      "title": "773",
+      "icon": "home"
+    },
+    {
+      "code": "241",
+      "text": "",
+      "x": 206,
+      "y": 440,
+      "w": 44,
+      "h": 44,
+      "style": "round",
+      "title": "241",
+      "icon": "input"
+    },
+    {
+      "code": "ok",
+      "text": "",
+      "x": 130,
+      "y": 532,
+      "w": 64,
+      "h": 64,
+      "style": "round okKey fixedKey",
+      "title": "OK (press the wheel)",
+      "icon": ""
+    },
+    {
+      "code": "412",
+      "text": "",
+      "x": 54,
+      "y": 625,
+      "w": 44,
+      "h": 44,
+      "style": "round",
+      "title": "412",
+      "icon": "remote-back"
+    },
+    {
+      "code": "139",
+      "text": "",
+      "x": 206,
+      "y": 625,
+      "w": 44,
+      "h": 44,
+      "style": "round",
+      "title": "139",
+      "icon": "settings"
+    },
+    {
+      "code": "398",
+      "text": "•",
+      "x": 50,
+      "y": 668,
+      "w": 44,
+      "h": 18,
+      "style": "colour red",
+      "title": "398",
+      "icon": ""
+    },
+    {
+      "code": "399",
+      "text": "••",
+      "x": 104,
+      "y": 668,
+      "w": 44,
+      "h": 18,
+      "style": "colour green",
+      "title": "399",
+      "icon": ""
+    },
+    {
+      "code": "400",
+      "text": "•••",
+      "x": 158,
+      "y": 668,
+      "w": 44,
+      "h": 18,
+      "style": "colour yellow",
+      "title": "400",
+      "icon": ""
+    },
+    {
+      "code": "blue-hold",
+      "text": "••••",
+      "x": 212,
+      "y": 668,
+      "w": 44,
+      "h": 18,
+      "style": "colour blue",
+      "title": "blue-hold",
+      "icon": ""
+    },
+    {
+      "code": "netflix",
+      "text": "NETFLIX",
+      "x": 76,
+      "y": 708,
+      "w": 100,
+      "h": 32,
+      "style": "appKey fixedKey netflixKey",
+      "title": "NETFLIX",
+      "icon": ""
+    },
+    {
+      "code": "1038",
+      "text": "Apps",
+      "x": 184,
+      "y": 708,
+      "w": 100,
+      "h": 32,
+      "style": "appKey",
+      "title": "1038",
+      "icon": ""
+    },
+    {
+      "code": "1042",
+      "text": "Disney+",
+      "x": 76,
+      "y": 746,
+      "w": 100,
+      "h": 32,
+      "style": "appKey",
+      "title": "1042",
+      "icon": ""
+    },
+    {
+      "code": "1083",
+      "text": "VIVO go",
+      "x": 184,
+      "y": 746,
+      "w": 100,
+      "h": 32,
+      "style": "appKey",
+      "title": "1083",
+      "icon": ""
+    },
+    {
+      "code": "1043",
+      "text": "LG Channels",
+      "x": 76,
+      "y": 784,
+      "w": 100,
+      "h": 32,
+      "style": "appKey smallApp",
+      "title": "1043",
+      "icon": ""
+    },
+    {
+      "code": "1086",
+      "text": "alexa",
+      "x": 184,
+      "y": 784,
+      "w": 100,
+      "h": 32,
+      "style": "appKey",
+      "title": "1086",
+      "icon": ""
+    }
+  ],
+  "print": [
+    [
+      "LIST",
+      54,
+      282,
+      "remoteCaption"
+    ],
+    [
+      "QUICK\nACCESS",
+      130,
+      286,
+      "remoteCaption"
+    ],
+    [
+      "AD/SAP",
+      206,
+      282,
+      "remoteCaption"
+    ],
+    [
+      "N",
+      130,
+      838,
+      "remoteNfc"
+    ]
+  ]
+}

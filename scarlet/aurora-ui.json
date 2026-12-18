@@ -1,0 +1,54 @@
+{
+  "commit": "b06aef78fb02d32cefb5c9e44962bc21cb7faefa",
+  "assets": {
+    "app/appinfo.json": "5bbdda452607fe3a1d418179f3fc14a57666f04a6bfca88bed86093e3b4afe08",
+    "app/catalog/DMSans-LICENSE.txt": "2af94f4fb533be8fa23282eb33e08ca311ddf47c2f32777e2040b282deeec65c",
+    "app/catalog/Outfit-LICENSE.txt": "0e5fcef5d93bfcae273c11c00f0bb453d3b5491860e1ac8b658767b7577c938f",
+    "app/catalog/anime.css": "c93315e1a2c53991ff20250f905a02813321ef22246b44217a94f11dd0016c14",
+    "app/catalog/dmsans.woff2": "ca72d2bcea8f4daa783dbdfa2d9b46068c3ce38168e05918fb867aa453b4f890",
+    "app/catalog/glass.css": "8b9726e1a5207e9b1f6e98d7dcd51a127028d1221fdaa1607a61f8effc864bbb",
+    "app/catalog/outfit.woff2": "6c18d579fd87c3776be068b762cbc83fde3acb543d49eabd3ade842eb987e887",
+    "app/catalog/tv.css": "6c8707f41199c2f7c74ba651efc71ac79029a17ac636a9db850d3b1443ede72e",
+    "app/fireworks.js": "55925434b417f25e25f9ff5627d39544b9e2262365b71383096afd1b5677ecca",
+    "app/icon.png": "0025517086f1f0f11245aaa2a6736cd9afb9f07c2ac944b945cef7d7c1422235",
+    "app/index.html": "dcf4364c1f2a665d0603114957cd43d2aebf6f19503a848e329f2bc6bc992a13",
+    "app/largeIcon.png": "197313e6a73f7c8dcd405e18a7eb5a16a0be565ec0323dc122bf0a208403ee9f",
+    "app/media.js": "bb46f784f673bb0ff7d06bcde6a46c1fb095cff282a2bf46639eb9d1845e4653",
+    "app/pc-appearance.css": "2f66e1379b301ec93eb81e24d36d7fde880617306f4f63d90c298ade75de3c0b",
+    "app/pc-catalog.js": "9c9a78a2b1d6f27a48a40feeb625feecefe6f344ddc89ab67b4496b5abd5be10",
+    "app/privacy-ui.js": "aeb0f8a6db9c5aec8c8cfcdf73c23a43ffb5e1cbdc6859483a22d4466117c626",
+    "app/settings-ui.css": "2adc250e87f91a19e538ea52832ed4ac259f57ef35d10d904c257769bc95f47f",
+    "app/style.css": "bdb85b758ef9b2b0e22f19d951ee32812cd4fc3217f288e5265f2868abc5ef96",
+    "app/themes.css": "396c32490dae63bd22ad279a6ce3231a39adeea79e0f9de2201be851cc22cde4",
+    "app/youtube.webp": "0d17f8282b1fa5a94297721989b17144b7d23b9d269c6ca5bb8bb62ed5f97e22",
+    "tv/tv-settings-glass.css": "0db0cd400f35170de8caf45c1c0194a615a0cc7775ee742d6516877efeefb91e",
+    "tvplayer/index.html": "7fe97b4f06fae01c34fb7d4d91895ca2b5131ababdb14266b1316e0528ad5468",
+    "tvplayer/player.js": "4d19f0647d36250fd153992bade1ed27cd9c0f0be6fc2a8ca4f0b83d401962ab"
+  },
+  "markup": {
+    "app/catalog.js": {
+      "count": 26,
+      "hash": "cd44c244a18274fbe3f7244e5d88890b02c69c645f18e8491bb8d297aa252caf"
+    },
+    "app/catalog/anime.js": {
+      "count": 441,
+      "hash": "88ca2c2fd76e5d529b30fb4f66301c5a7d0ec82ecf8d73368ffe63562b58f3e5"
+    },
+    "app/catalog/tv.js": {
+      "count": 499,
+      "hash": "6126d3951003f2113829182cb4b3aa3809727a0e98841a433c0496aa079e1295"
+    },
+    "app/features.js": {
+      "count": 1,
+      "hash": "19595d7e86eb161fde83f534f7be5cdaa37c0a29efb161d8c53080f3f8c66edf"
+    },
+    "app/main.js": {
+      "count": 100,
+      "hash": "1f67d5602363e98e77687d16fba83e69222efdbb646c8bddbf5f12cbd16e105f"
+    },
+    "app/settings-ui.js": {
+      "count": 24,
+      "hash": "9f033332cc30aa5857718993261c0ead34e0269144444a453d440fb08fa942ab"
+    }
+  }
+}

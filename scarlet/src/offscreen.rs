@@ -15,7 +15,7 @@ extern "C" {
     fn glGetError() -> u32;
     fn glReadPixels(x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, p: *mut u8);
 }
-pub unsafe fn check(svc: crate::service::Service, data: crate::model::Data) {
+pub unsafe fn check(data: crate::model::Data) {
     let null = ptr::null_mut();
     let display = eglGetDisplay(null);
     if display.is_null() || eglInitialize(display, ptr::null_mut(), ptr::null_mut()) == 0 {
@@ -56,7 +56,7 @@ pub unsafe fn check(svc: crate::service::Service, data: crate::model::Data) {
             "unexpected colour {pixel:?}"
         );
         println!("GLES2 shaders, glass, atlas and offscreen draw OK");
-        crate::shell::check_frames(&mut g, svc, data);
+        crate::shell::check_frames(&mut g, data);
         assert_eq!(glGetError(), 0, "Rendering a view failed");
         eglMakeCurrent(display, null, null, null);
     } else {
@@ -69,4 +69,14 @@ pub unsafe fn check(svc: crate::service::Service, data: crate::model::Data) {
         eglDestroySurface(display, p);
     }
     eglTerminate(display);
+}
+
+// Only reads the diagnostic's private EGL buffer. Never reads the TV's screen.
+pub fn drawer_pixels() -> Vec<u8> {
+    let mut rgba = vec![0_u8; 44 * 102 * 4];
+    unsafe {
+        glReadPixels(145, 3, 44, 102, 0x1908, 0x1401, rgba.as_mut_ptr());
+        assert_eq!(glGetError(), 0)
+    }
+    rgba
 }

@@ -59,6 +59,9 @@ extern "C" {
     fn glEnable(t: Id);
     fn glDisable(t: Id);
     fn glBlendFunc(a: Id, b: Id);
+    fn glBlendFuncSeparate(src: Id, dst: Id, src_a: Id, dst_a: Id);
+    fn glClearColor(r: f32, g: f32, b: f32, a: f32);
+    fn glClear(mask: Id);
     fn glScissor(x: i32, y: i32, w: i32, h: i32);
     fn glGenFramebuffers(n: i32, i: *mut Id);
     fn glBindFramebuffer(t: Id, i: Id);
@@ -97,8 +100,8 @@ unsafe fn program(fragment: &str) -> Result<Id, String> {
         return Err(String::from_utf8_lossy(&log).trim_matches('\0').into());
     }
     glUseProgram(p);
-    glUniform1i(glGetUniformLocation(p, b"picture\0".as_ptr()), 0);
-    glUniform1i(glGetUniformLocation(p, b"glass\0".as_ptr()), 1);
+    glUniform1i(glGetUniformLocation(p, c"picture".as_ptr().cast()), 0);
+    glUniform1i(glGetUniformLocation(p, c"glass".as_ptr().cast()), 1);
     Ok(p)
 }
 fn texture(w: u32, h: u32, format: Id, pixels: Option<&[u8]>) -> Id {
@@ -145,7 +148,11 @@ pub struct Gpu {
     blur: Id,
     fbo: Id,
     blur_tex: [Id; 2],
+    drawer_tex: Id,
+    pub drawer_valid: bool,
+    drawer_pass: bool,
     atlas: Id,
+    icons: Id,
     selected: Id,
     vertices: Vec<f32>,
     fonts: Vec<Font>,
@@ -156,6 +163,7 @@ pub struct Gpu {
     serial: u64,
     wall: Option<Entry>,
     display: [i32; 2],
+    pub liquid: bool,
     pub shade: f32,
     pub tint: Color,
     pub alpha: f32,
@@ -167,6 +175,15 @@ impl Gpu {
             FontSettings::default(),
         )
         .map_err(|e| e.to_string())?;
+        let glyphs = crate::decode::decode(include_bytes!("../assets/icons.png"), 512, 1024)
+            .ok_or("Invalid Aurora icons")?;
+        let alpha: Vec<u8> = glyphs
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[3])
+            .collect();
         let mut fonts = vec![];
         for path in [
             "/usr/share/fonts/LG_Smart_UI-Regular.ttf",
@@ -181,6 +198,13 @@ impl Gpu {
             }
         }
         fonts.push(fallback);
+        for name in ["LG_Smart_UI_Dingbat", "LG_Smart_UI_AR_HE_TH-Regular"] {
+            if let Ok(data) = std::fs::read(format!("/usr/share/fonts/{name}.ttf")) {
+                if let Ok(font) = Font::from_bytes(data, FontSettings::default()) {
+                    fonts.push(font)
+                }
+            }
+        }
         unsafe {
             glPixelStorei(0xcf5, 1);
             glActiveTexture(0x84c0);
@@ -200,7 +224,11 @@ impl Gpu {
                 blur,
                 fbo,
                 blur_tex,
+                drawer_tex: 0,
+                drawer_pass: false,
+                drawer_valid: false,
                 atlas,
+                icons: texture(glyphs.w, glyphs.h, ALPHA, Some(&alpha)),
                 selected: atlas,
                 vertices: Vec::with_capacity(96 * 512),
                 fonts,
@@ -211,6 +239,7 @@ impl Gpu {
                 serial: 0,
                 wall: None,
                 display,
+                liquid: true,
                 shade: 0.5,
                 tint: [0.19, 0.19, 0.2, 1.],
                 alpha: 1.,
@@ -267,13 +296,47 @@ impl Gpu {
     pub fn rect(&mut self, q: Rect, r: f32, c: Color) {
         self.quad(q, [0., 0., 1., 1.], c, [r, 0., 0., 0.], 0)
     }
+    // Draw the falloff from the same rounded rectangle as the surface. One
+    // batched quad, with no additional texture or full-screen blur pass.
+    pub fn shadow(
+        &mut self,
+        [x, y, w, h]: Rect,
+        radius: f32,
+        offset: f32,
+        blur: f32,
+        opacity: f32,
+    ) {
+        self.quad(
+            [x - blur, y + offset - blur, w + 2. * blur, h + 2. * blur],
+            [0.; 4],
+            [0., 0., 0., opacity],
+            [radius + blur, 10., blur, 0.],
+            0,
+        );
+    }
     pub fn glass(&mut self, q: Rect, r: f32) {
-        self.quad(q, [0., 0., 1., 1.], self.tint, [r, 3., 0.19, self.shade], 0)
+        self.quad(
+            q,
+            [0., 0., 1., 1.],
+            self.tint,
+            [r, 3., if self.liquid { 0.22 } else { 0.12 }, self.shade],
+            0,
+        )
     }
     pub fn clip(&mut self, area: Option<Rect>) {
         self.flush();
         unsafe {
             if let Some([x, y, w, h]) = area {
+                if self.drawer_pass {
+                    glEnable(0xc11);
+                    glScissor(
+                        (x - 1452.) as i32,
+                        (1052. - y - h) as i32,
+                        w as i32,
+                        h as i32,
+                    );
+                    return;
+                }
                 let a = self.display[0] as f32 / 1920.;
                 let b = self.display[1] as f32 / 1080.;
                 glEnable(0xc11);
@@ -296,6 +359,37 @@ impl Gpu {
             self.quad(full, [0., 0., 1., 1.], WHITE, [0., 4., 0., 0.], 0)
         }
     }
+    pub fn shade_banner(&mut self) {
+        self.quad(
+            [0., 0., 1920., 650.],
+            [0., 0., 1., 1.],
+            [0.045, 0.045, 0.045, 1.],
+            [0., 9., 0., 0.],
+            0,
+        )
+    }
+    pub fn night(&mut self) {
+        self.flush();
+        self.alpha = 1.;
+        unsafe {
+            glClearColor(0., 0., 0., 1.);
+            glClear(0x4000);
+            glBlendFunc(0x302, 1)
+        }
+    }
+    pub fn spark(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color) {
+        self.quad(
+            [x - w, y - h, 2. * w, 2. * h],
+            [0., 0., 1., 1.],
+            c,
+            [0., 8., 0., 0.],
+            0,
+        )
+    }
+    pub fn finish_night(&mut self) {
+        self.flush();
+        unsafe { glBlendFunc(0x302, 0x303) }
+    }
     pub fn begin(&mut self) {
         self.serial += 1;
         self.alpha = 1.;
@@ -304,11 +398,66 @@ impl Gpu {
             [0., 0., 1920., 1080.],
             [0., 0., 1., 1.],
             [0., 0., 0., 1.],
-            [0., 5., 0., 0.],
+            [0., if self.liquid { 6. } else { 5. }, 0., 0.],
             0,
         );
     }
+    // The layer is exactly the drawer's area, not a full 1080p framebuffer.
+    // Preserve absolute wallpaper UVs with a translated viewport.
+    pub fn start_drawer(&mut self) -> bool {
+        self.flush();
+        unsafe {
+            if self.drawer_tex == 0 {
+                self.drawer_tex = texture(440, 1024, RGBA, None);
+            }
+            glBindFramebuffer(FB, self.fbo);
+            glFramebufferTexture2D(FB, 0x8ce0, TEX, self.drawer_tex, 0);
+            if glCheckFramebufferStatus(FB) != 0x8cd5 {
+                glBindFramebuffer(FB, 0);
+                return false;
+            }
+            glViewport(-1452, -28, 1920, 1080);
+            glClearColor(0., 0., 0., 0.);
+            glClear(0x4000);
+            glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
+            self.selected = self.atlas;
+        }
+        self.drawer_pass = true;
+        self.alpha = 1.;
+        true
+    }
+    pub fn end_drawer(&mut self) {
+        self.flush();
+        unsafe {
+            glBindFramebuffer(FB, 0);
+            glViewport(0, 0, self.display[0], self.display[1]);
+            glBlendFunc(0x302, 0x303);
+        }
+        self.drawer_pass = false;
+        self.drawer_valid = true;
+    }
+    pub fn draw_drawer(&mut self, x: f32, alpha: f32) {
+        self.flush();
+        self.alpha = alpha;
+        unsafe {
+            glBlendFunc(1, 0x303);
+        }
+        self.quad(
+            [x, 28., 440., 1024.],
+            [0., 1., 1., -1.],
+            WHITE,
+            [0., 7., 0., 0.],
+            self.drawer_tex,
+        );
+        self.flush();
+        unsafe {
+            glBlendFunc(0x302, 0x303);
+        }
+        self.selected = self.atlas;
+        self.alpha = 1.;
+    }
     fn bake(&mut self) -> Result<(), String> {
+        self.drawer_valid = false;
         unsafe {
             self.flush();
             let saved = self.alpha;
@@ -330,7 +479,7 @@ impl Gpu {
                     self.base()
                 } else {
                     glUseProgram(self.blur);
-                    let loc = glGetUniformLocation(self.blur, b"stepSize\0".as_ptr());
+                    let loc = glGetUniformLocation(self.blur, c"stepSize".as_ptr().cast());
                     if pass == 1 {
                         glUniform2f(loc, 1.15 / 160., 0.)
                     } else {
@@ -367,6 +516,7 @@ impl Gpu {
     }
     pub fn upload(&mut self, key: String, p: Pixels, wall: bool) -> Result<(), String> {
         self.flush();
+        self.drawer_valid = false;
         let e = Entry {
             tex: texture(p.w, p.h, RGBA, Some(&p.rgba)),
             w: p.w,
@@ -417,6 +567,28 @@ impl Gpu {
             q[2] *= ratio
         }
         self.quad(q, uv, WHITE, [r, 1., 0., 0.], e.tex)
+    }
+    pub fn avatar(&mut self, face: &str, q: Rect, px: u16) {
+        if face.chars().count() == 1 && crate::service::FACES.contains(face) {
+            let size = px as f32 * 1.16;
+            if self.image(
+                &format!("@face:{face}"),
+                [
+                    q[0] + (q[2] - size) / 2.,
+                    q[1] + (q[3] - size) / 2.,
+                    size,
+                    size,
+                ],
+                0.,
+                false,
+            ) {
+                return;
+            }
+        }
+        self.text(face, q, px, WHITE, true);
+    }
+    pub fn cached(&self, k: &str) -> bool {
+        self.images.contains_key(k)
     }
     pub fn image(&mut self, key: &str, q: Rect, r: f32, cover: bool) -> bool {
         if let Some(e) = self.images.get_mut(key) {
@@ -474,13 +646,85 @@ impl Gpu {
         self.glyphs.insert((c, size), (m, uv));
         (m, uv)
     }
+    pub fn icon(&mut self, name: &str, q: Rect, color: Color) {
+        let Ok(i) = crate::icons::ICONS.binary_search(&name) else {
+            return;
+        };
+        let height = crate::icons::ICONS.len().div_ceil(8) as f32 * 64.;
+        self.quad(
+            q,
+            [
+                ((i % 8) * 64 + 2) as f32 / 512.,
+                ((i / 8) * 64 + 2) as f32 / height,
+                60. / 512.,
+                60. / height,
+            ],
+            color,
+            [0., 2., 0., 0.],
+            self.icons,
+        )
+    }
+    // Scale the five cached glyphs as a group. Re-rasterizing a font on
+    // every scale step would make the startup animation unnecessarily heavy.
+    pub fn greeting(&mut self, enter: f32, opacity: f32) {
+        let grey = 13. / 255. * 0.45;
+        self.quad(
+            [0., 0., 1920., 1080.],
+            [0., 0., 1., 1.],
+            [grey, grey, grey, opacity],
+            [0., 3., 0., 0.45],
+            0,
+        );
+        let scale = 0.96 + enter * 0.04;
+        let width = self.measure("hello", 170) + 16.;
+        let mut x = 960. - scale * width * 0.5;
+        let y = 540. + 24. * (1. - enter) + 170. * 0.34 * scale;
+        for c in "hello".chars() {
+            let (m, uv) = self.glyph(c, 170);
+            self.quad(
+                [
+                    x + m.xmin as f32 * scale,
+                    y - (m.ymin as f32 + m.height as f32) * scale,
+                    m.width as f32 * scale,
+                    m.height as f32 * scale,
+                ],
+                uv,
+                [1., 1., 1., opacity * enter],
+                [0., 2., 0., 0.],
+                self.atlas,
+            );
+            x += (m.advance_width + 4.) * scale;
+        }
+    }
+    pub fn measure(&mut self, text: &str, size: u16) -> f32 {
+        text.chars()
+            .take(256)
+            .map(|c| self.glyph(c, size).0.advance_width)
+            .sum::<f32>()
+            .ceil()
+    }
     pub fn text(&mut self, text: &str, q: Rect, size: u16, col: Color, center: bool) {
         let mut x = q[0];
         let mut len = 0.;
         let mut count = 0;
+        let mut truncated = false;
         for c in text.chars().take(256) {
             let m = self.glyph(c, size).0;
             if len + m.advance_width > q[2] {
+                let dots = self.glyph('…', size).0.advance_width;
+                if dots <= q[2] {
+                    truncated = true;
+                    len = dots;
+                    count = 0;
+                    for prev in text.chars().take(256) {
+                        let w = self.glyph(prev, size).0.advance_width;
+                        if len + w > q[2] {
+                            break;
+                        }
+                        len += w;
+                        count += 1;
+                    }
+                }
                 break;
             }
             len += m.advance_width;
@@ -490,7 +734,7 @@ impl Gpu {
             x += ((q[2] - len) * 0.5).round()
         }
         let y = (q[1] + q[3] * 0.5 + size as f32 * 0.34).round();
-        for c in text.chars().take(count) {
+        for c in text.chars().take(count).chain(truncated.then_some('…')) {
             let (m, uv) = self.glyph(c, size);
             if m.width > 0 {
                 self.quad(

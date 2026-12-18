@@ -5,7 +5,7 @@ use crate::{
 };
 use serde_json::Value;
 use std::{
-    ffi::{c_char, c_long, c_void, CString},
+    ffi::{c_long, c_void, CString},
     sync::mpsc::{self, Receiver, Sender, SyncSender},
     thread,
 };
@@ -68,8 +68,14 @@ impl Client {
             opt!(156, 3500 as c_long);
             opt!(
                 155,
-                if path.starts_with("/catalog/") {
+                if path.starts_with("/plex/") {
+                    25000 as c_long
+                } else if path.starts_with("/catalog/") {
                     65000 as c_long
+                } else if matches!(path, "/connection-features" | "/plex/refresh") {
+                    26000 as c_long
+                } else if path == "/recent/close-all" {
+                    17000 as c_long
                 } else {
                     12000 as c_long
                 }
@@ -78,7 +84,7 @@ impl Client {
             opt!(68, 3 as c_long);
             opt!(182, 2 as c_long);
             if local {
-                opt!(10004, b"\0".as_ptr() as *const c_char);
+                opt!(10004, c"".as_ptr());
             }
             if body.is_some() {
                 opt!(60, payload.len() as c_long);
@@ -106,13 +112,48 @@ pub enum Reply {
     Data(String, Result<Value, String>),
     Image(String, Option<Pixels>),
 }
+// Extract only Aurora's profile pictures from the installed TV font. The large
+// system font is released before the first PNG is handed to the image worker.
+pub const FACES: &str = "🦊🐱🐼🦄🐻🐯🐶🐸";
+pub fn avatar_images() -> std::collections::HashMap<char, Vec<u8>> {
+    let mut images = std::collections::HashMap::new();
+    let Ok(data) = std::fs::read("/usr/share/fonts/NotoColorEmoji.ttf") else {
+        return images;
+    };
+    let Ok(font) = ttf_parser::Face::parse(&data, 0) else {
+        return images;
+    };
+    for c in FACES.chars() {
+        let Some(icon) = font
+            .glyph_index(c)
+            .and_then(|id| font.glyph_raster_image(id, 64))
+        else {
+            continue;
+        };
+        if icon.format == ttf_parser::RasterImageFormat::PNG {
+            images.insert(c, icon.data.to_vec());
+        }
+    }
+    images
+}
+struct Artwork {
+    path: String,
+    w: u32,
+    h: u32,
+    // Only HTTPS downloads have a payload. Local assets are read on the
+    // decoder thread and never wait behind a slow poster host.
+    downloaded: Option<Vec<u8>>,
+}
+
 pub struct Service {
     cmd: SyncSender<Job>,
     catalog: SyncSender<Job>,
     events: SyncSender<Job>,
     controls: SyncSender<Job>,
+    background: SyncSender<Job>,
     launch: SyncSender<Job>,
-    images: SyncSender<(String, u32, u32)>,
+    images: SyncSender<Artwork>,
+    remote: SyncSender<Artwork>,
     pub rx: Receiver<Reply>,
 }
 fn requests(tx: Sender<Reply>, size: usize) -> SyncSender<Job> {
@@ -147,6 +188,45 @@ fn requests(tx: Sender<Reply>, size: usize) -> SyncSender<Job> {
     sender
 }
 impl Service {
+    // Offscreen navigation can exercise write paths without a live transport.
+    #[cfg(feature = "diagnostics")]
+    pub fn isolated() -> (Self, Receiver<Job>, Sender<Reply>) {
+        let (tx, jobs) = mpsc::sync_channel(128);
+        let (replies, rx) = mpsc::channel();
+        let (images, _) = mpsc::sync_channel(1);
+        (
+            Self {
+                cmd: tx.clone(),
+                catalog: tx.clone(),
+                events: tx.clone(),
+                controls: tx.clone(),
+                background: tx.clone(),
+                launch: tx,
+                remote: images.clone(),
+                images,
+                rx,
+            },
+            jobs,
+            replies,
+        )
+    }
+    #[cfg(feature = "diagnostics")]
+    pub fn check_artwork() {
+        let (mut svc, _, _) = Self::isolated();
+        let (remote, slow) = mpsc::sync_channel(1);
+        let (local, ready) = mpsc::sync_channel(1);
+        svc.remote = remote;
+        svc.images = local;
+        assert!(svc.image("https://example.invalid/first", 240, 360));
+        assert!(!svc.image("https://example.invalid/next", 240, 360));
+        assert!(!svc.image("/launch", 42, 42));
+        assert!(svc.image("@youtube", 180, 90));
+        assert_eq!(ready.try_recv().unwrap().path, "@youtube");
+        assert_eq!(
+            slow.try_recv().unwrap().path,
+            "https://example.invalid/first"
+        );
+    }
     pub fn start() -> Self {
         unsafe {
             curl_global_init(3);
@@ -156,13 +236,49 @@ impl Service {
         let catalog = requests(tx.clone(), 3);
         let events = requests(tx.clone(), 1);
         let controls = requests(tx.clone(), 8);
+        let background = requests(tx.clone(), 8);
         let launch = requests(tx.clone(), 2);
-        let (images, queue) = mpsc::sync_channel::<(String, u32, u32)>(10);
+        let (images, queue) = mpsc::sync_channel::<Artwork>(10);
+        let (remote, downloads) = mpsc::sync_channel::<Artwork>(1);
+        let decode = images.clone();
+        let errors = tx.clone();
+        thread::spawn(move || {
+            let mut c = Client::new();
+            while let Ok(mut art) = downloads.recv() {
+                match c.fetch(&art.path, None) {
+                    Ok(bytes) => {
+                        art.downloaded = Some(bytes);
+                        if decode.send(art).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        if errors.send(Reply::Image(art.path, None)).is_err() {
+                            break;
+                        }
+                        crate::wake();
+                    }
+                }
+            }
+        });
         thread::spawn(move || {
             let mut pipe = Pipeline::new();
+            let mut faces = None;
             let mut c = Client::new();
-            while let Ok((path, w, h)) = queue.recv() {
-                let data = if path == "@youtube" {
+            while let Ok(Artwork {
+                path,
+                w,
+                h,
+                downloaded,
+            }) = queue.recv()
+            {
+                let data = if downloaded.is_some() {
+                    downloaded
+                } else if let Some(face) = path.strip_prefix("@face:") {
+                    face.chars()
+                        .next()
+                        .and_then(|c| faces.get_or_insert_with(avatar_images).get(&c).cloned())
+                } else if path == "@youtube" {
                     Some(include_bytes!("../../app/youtube.webp").to_vec())
                 } else {
                     c.fetch(&path, None).ok()
@@ -178,20 +294,29 @@ impl Service {
             cmd,
             events,
             controls,
+            background,
             launch,
             catalog,
+            remote,
             images,
             rx,
         }
     }
     pub fn request(&self, key: &str, url: &str, body: Option<Value>) -> bool {
-        let tx = if url == "/scarlet/keys" {
+        let tx = if key == "keys" {
             &self.events
-        } else if url == "/launch" {
+        } else if matches!(url, "/launch" | "/screensaver") {
             &self.launch
         } else if matches!(url, "/picture" | "/sleep" | "/volume") {
             &self.controls
-        } else if url.starts_with("/catalog/") {
+        } else if key == "weather"
+            || matches!(
+                url,
+                "/connection-features" | "/pixel-cleaning" | "/status" | "/plex/refresh"
+            )
+        {
+            &self.background
+        } else if key.starts_with("pc-") || url.starts_with("/catalog/") {
             &self.catalog
         } else {
             &self.cmd
@@ -205,12 +330,26 @@ impl Service {
     }
     pub fn image(&self, url: &str, w: u32, h: u32) -> bool {
         if !(url == "@youtube"
+            || url.starts_with("@face:")
             || url.starts_with("https://")
+            || url.starts_with("/plex/img?src=")
             || url.starts_with("/icon?p=")
             || url.starts_with("/wallpaper.jpg?"))
         {
             return false;
         }
-        self.images.try_send((url.to_owned(), w, h)).is_ok()
+        let queue = if url.starts_with("https://") || url.starts_with("/plex/img?") {
+            &self.remote
+        } else {
+            &self.images
+        };
+        queue
+            .try_send(Artwork {
+                path: url.to_owned(),
+                w,
+                h,
+                downloaded: None,
+            })
+            .is_ok()
     }
 }

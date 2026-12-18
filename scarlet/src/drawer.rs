@@ -1,0 +1,638 @@
+//! Aurora's two-column controls and four-column launch buttons. Geometry is
+//! recomputed on settings or device changes, never during an animation.
+use super::*;
+use crate::customize::{shown, spec, Section};
+fn contains(v: &Value, k: &str) -> bool {
+    list(v).iter().any(|x| x == k)
+}
+pub(super) struct Button {
+    pub id: String,
+    pub icon: String,
+    pub title: String,
+    pub note: String,
+    pub hint: String,
+    pub art: String,
+    pub q: Rect,
+    pub on: bool,
+    pub group: &'static str,
+}
+#[derive(Default)]
+pub(super) struct Drawer {
+    pub dirty: bool,
+    pub buttons: Vec<Button>,
+    pub at: usize,
+    pub height: f32,
+    pub offset: f32,
+    pub goal: f32,
+    pub adjusting: bool,
+    pub moving: bool,
+    pub avatar: String,
+    pub avatar_color: [f32; 4],
+}
+pub(super) fn date(at: Option<i64>) -> String {
+    let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
+    let time = at
+        .map(|t| (t / 1000) as _)
+        .unwrap_or_else(|| unsafe { libc::time(std::ptr::null_mut()) });
+    if unsafe { libc::localtime_r(&time, &mut tm) }.is_null() {
+        return String::new();
+    }
+    let d = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][tm.tm_wday as usize];
+    let m = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ][tm.tm_mon as usize];
+    if at.is_some() {
+        format!("{} {m}, {:02}:{:02}", tm.tm_mday, tm.tm_hour, tm.tm_min)
+    } else {
+        format!("{d}, {} {m}", tm.tm_mday)
+    }
+}
+fn history(v: &Value) -> String {
+    v.as_i64()
+        .map(|ms| date(Some(ms)))
+        .unwrap_or_else(|| "Not recorded".into())
+}
+use crate::picture::presets;
+fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Button {
+    let spec = spec();
+    let cfg = get(data, "settings");
+    let pic = get(data, "picture");
+    let status = get(data, "status");
+    let feature = &get(data, "features")[id];
+    let mut title = strv(&spec["names"][id]).to_owned();
+    let mut hint = strv(&spec["hints"][id]).to_owned();
+    let mut art = String::new();
+    if let Some(app) = id.strip_prefix("app:") {
+        if let Some(v) = list(&get(data, "apps")["apps"])
+            .iter()
+            .find(|a| a["id"] == app)
+        {
+            let entry = crate::model::app(v);
+            title = entry.title;
+            art = entry.icon;
+        } else {
+            title = app.to_owned()
+        }
+        hint = title.clone()
+    }
+    let game = pic["gameOptimizerActive"] == true;
+    let on = match id {
+        "wifi" => status["wifi"]["on"] == true || status["wired"] == true,
+        "dnd" => cfg["dnd"] == true,
+        "glassSettings" => cfg["glassTvSettings"] == true,
+        "dashboard" | "game" => game,
+        "eco" => pic["pictureMode"] == "eco",
+        _ => feature["enabled"] == true,
+    };
+    let note = match id {
+        "pictureCycle" => {
+            let (opts, at) = presets(data);
+            let name = at.map(|i| strv(&opts[i]["name"])).unwrap_or("");
+            let mode = strv(&pic["pictureMode"]);
+            if !name.is_empty() {
+                name.into()
+            } else if mode.is_empty() {
+                "Loading…".into()
+            } else {
+                spec["modes"][mode].as_str().unwrap_or(mode).into()
+            }
+        }
+        "wifi" => if status["wired"] == true {
+            "Wired"
+        } else if status["wifi"]["on"] == true {
+            status["wifi"]["ssid"].as_str().unwrap_or("Wi-Fi")
+        } else if status["wifi"]["enabled"] == false {
+            "Wi-Fi off"
+        } else if status.is_null() {
+            "…"
+        } else {
+            "Offline"
+        }
+        .into(),
+        "bluetooth" => "TV settings".into(),
+        "dashboard" => format!("Game Optimizer {}", if game { "on" } else { "off" }),
+        "wallpaperCycle" => "OK to adjust".into(),
+        "sleep" => match get(data, "sleep")["minutesLeft"].as_u64().unwrap_or(0) {
+            0 => "Off".into(),
+            n => format!("{n} min"),
+        },
+        "pixelCleaningBig" => format!(
+            "Activated · {}\nFinished · {}",
+            history(&get(data, "pixel")["activatedAt"]),
+            history(&get(data, "pixel")["finishedAt"])
+        ),
+        "brightness" => pic["backlight"]
+            .as_u64()
+            .map(|b| b.to_string())
+            .unwrap_or_else(|| "--".into()),
+        _ => String::new(),
+    };
+    if contains(&spec["features"], id) {
+        hint = format!(
+            "{} · {}",
+            title,
+            if feature["available"] != true {
+                "Unavailable"
+            } else if on {
+                "On"
+            } else {
+                "Off"
+            }
+        )
+    }
+    if !group.is_empty() && !hint.contains("hold") {
+        hint.push_str(" · hold OK to move")
+    }
+    Button {
+        id: id.into(),
+        icon: icon.into(),
+        title,
+        note,
+        hint,
+        art,
+        q,
+        on,
+        group,
+    }
+}
+impl Drawer {
+    pub fn rebuild(&mut self, data: &Data) {
+        let prev = self.buttons.get(self.at).map(|b| b.id.clone());
+        let cfg = get(data, "settings");
+        let src = spec();
+        let mut v = Vec::new();
+        let profile = cfg["profilesOff"] != true;
+        v.push(button(
+            data,
+            "screenOff",
+            "screenOff",
+            "",
+            [if profile { 289. } else { 359. }, 23., 58., 58.],
+        ));
+        if profile {
+            v.push(button(data, "profile", "user", "", [359., 23., 58., 58.]));
+            let list = list(&cfg["profiles"]["list"]);
+            let p = list
+                .iter()
+                .find(|p| p["id"] == cfg["activeProfile"])
+                .or_else(|| list.first())
+                .unwrap_or(&Value::Null);
+            self.avatar_color =
+                hex_color(strv(&p["color"])).unwrap_or([74. / 255., 125. / 255., 1., 1.]);
+            self.avatar = if strv(&p["face"]).is_empty() {
+                strv(&p["name"])
+                    .chars()
+                    .next()
+                    .unwrap_or('M')
+                    .to_uppercase()
+                    .to_string()
+            } else {
+                strv(&p["face"]).into()
+            };
+        }
+        let grid_shown = shown(cfg, true);
+        let mut grid: Vec<&str> = [
+            "pictureCycle",
+            "wifi",
+            "bluetooth",
+            "sleep",
+            "dashboard",
+            "pixelCleaningBig",
+            "wallpaperCycle",
+        ]
+        .into_iter()
+        .filter(|id| grid_shown.iter().any(|v| v == *id))
+        .collect();
+        let order = |group: &str, id: &str| {
+            list(&cfg["ccOrder"][group])
+                .iter()
+                .position(|k| k == id)
+                .unwrap_or(usize::MAX)
+        };
+        grid.sort_by_key(|id| order("grid", id));
+        let mut y = 99.;
+        let mut half = false;
+        for id in grid {
+            let wide = match strv(&cfg["ccGridWidths"][id]) {
+                "full" => true,
+                "half" => false,
+                _ => matches!(id, "pictureCycle" | "pixelCleaningBig"),
+            };
+            if wide && half {
+                y += 98.;
+                half = false;
+            }
+            let icon = match id {
+                "pictureCycle" => "picture",
+                "sleep" => "recent",
+                "dashboard" => "game",
+                "pixelCleaningBig" => "spark",
+                "wallpaperCycle" => "image",
+                _ => id,
+            };
+            v.push(button(
+                data,
+                id,
+                icon,
+                "grid",
+                [
+                    if half { 226. } else { 23. },
+                    y,
+                    if wide { 394. } else { 191. },
+                    if wide { 96. } else { 86. },
+                ],
+            ));
+            if wide {
+                y += 108.;
+            } else {
+                if half {
+                    y += 98.;
+                }
+                half = !half;
+            }
+        }
+        if half {
+            y += 98.;
+        }
+        v.push(button(data, "brightness", "sun", "", [23., y, 394., 70.]));
+        y += 86.;
+        let mut round = vec![];
+        let shown = shown(cfg, false);
+        for pair in list(&src["buttons"]) {
+            let id = strv(&pair[0]);
+            if shown.iter().any(|v| v == id) {
+                round.push((id.to_string(), strv(&pair[1])));
+            }
+        }
+        for id in list(&cfg["ccApps"]).iter().filter_map(Value::as_str) {
+            round.push((format!("app:{id}"), ""));
+        }
+        round.sort_by_key(|(id, _)| order("round", id));
+        let start = v.len();
+        for (i, (id, icon)) in round.iter().enumerate() {
+            v.push(button(
+                data,
+                id,
+                icon,
+                "round",
+                [
+                    45. + (i % 4) as f32 * 292. / 3.,
+                    y + (i / 4) as f32 * 70.,
+                    58.,
+                    58.,
+                ],
+            ));
+        }
+        self.height = y + round.len().div_ceil(4) as f32 * 70. + 43.;
+        self.at = v
+            .iter()
+            .position(|b| Some(&b.id) == prev.as_ref())
+            .unwrap_or(if start < v.len() { start } else { 0 });
+        self.buttons = v;
+        self.reveal()
+    }
+    pub fn reveal(&mut self) {
+        self.dirty = true;
+        let [_, y, _, h] = self.buttons[self.at].q;
+        if y < self.goal + 12. {
+            self.goal = y - 12.
+        } else if y + h > self.goal + 1012. {
+            self.goal = y + h - 1012.
+        }
+        self.goal = self.goal.clamp(0., (self.height - 1024.).max(0.));
+    }
+    pub fn neighbor(&self, k: Key) -> usize {
+        let [x, y, w, h] = self.buttons[self.at].q;
+        let horizontal = matches!(k, Key::Left | Key::Right);
+        let mut best = self.at;
+        let mut cost = f32::INFINITY;
+        for (i, item) in self.buttons.iter().enumerate() {
+            let [l, t, a, b] = item.q;
+            if !match k {
+                Key::Left => l + a <= x + 4.,
+                Key::Right => l >= x + w - 4.,
+                Key::Up => t + b <= y + 4.,
+                Key::Down => t >= y + h - 4.,
+                _ => false,
+            } {
+                continue;
+            }
+            let dx = (l + a / 2. - x - w / 2.).abs();
+            let dy = (t + b / 2. - y - h / 2.).abs();
+            let score = if horizontal {
+                dx + 3. * (t - y - h).max(y - t - b).max(0.) + dy * 0.3 + t * 0.05
+            } else {
+                dy + 3. * (l - x - w).max(x - l - a).max(0.) + dx * 0.3 + l * 0.05
+            };
+            if score < cost {
+                cost = score;
+                best = i
+            }
+        }
+        best
+    }
+}
+
+impl Shell {
+    pub(super) fn refresh_drawer(&mut self) {
+        if self.menus.iter().any(|m| m.kind == Quick) {
+            self.drawer.rebuild(&self.data);
+        }
+    }
+    pub(super) fn drawer_hold(&mut self) {
+        use controls::choice;
+        let d = &self.drawer;
+        let b = &d.buttons[d.at];
+        let mut items = vec![];
+        match b.id.as_str() {
+            "wallpaper" => items.push(choice("Wallpaper gallery", "walls", Go(Walls))),
+            "sleep" => items.push(choice("Cancel sleep timer", "recent", CancelSleep)),
+            "screensaver" => items.push(choice(
+                "Fireworks speed",
+                "spark",
+                Show(Options(Section::Saver)),
+            )),
+            "screenOff" => return self.aurora(json!({"open":"restartTv"})),
+            _ => {}
+        }
+        if b.group == "grid" {
+            let width = if b.q[2] > 200. { "half" } else { "full" };
+            let mut widths = get(&self.data, "settings")["ccGridWidths"].clone();
+            if !widths.is_object() {
+                widths = json!({});
+            }
+            widths[&b.id] = json!(width);
+            items.push(choice(
+                &format!("Use {width} width"),
+                "width",
+                Save("ccGridWidths", widths),
+            ));
+        }
+        items.push(choice("Move", "move", MoveControl));
+        let remove = if let Some(id) = b.id.strip_prefix("app:") {
+            let mut apps = list(&get(&self.data, "settings")["ccApps"]).to_vec();
+            apps.retain(|v| v != id);
+            Save("ccApps", Value::Array(apps))
+        } else {
+            ToggleShortcut(b.group == "grid", b.id.clone())
+        };
+        items.push(choice("Remove from quick settings", "remove", remove));
+        let [x, y, w, h] = b.q;
+        self.context_menu = Some(controls::Context {
+            title: b.title.clone(),
+            anchor: [1452. + x, 28. + y - d.offset, w, h],
+            items,
+            at: 0,
+        });
+    }
+    fn drawer_move(&mut self, k: Key) {
+        let d = &mut self.drawer;
+        let group = d.buttons[d.at].group;
+        if matches!(k, Key::Back | Key::Ok) {
+            d.moving = false;
+            let mut order = get(&self.data, "settings")["ccOrder"].clone();
+            if !order.is_object() {
+                order = json!({})
+            }
+            order[group] = Value::Array(
+                d.buttons
+                    .iter()
+                    .filter(|b| b.group == group)
+                    .map(|b| json!(b.id))
+                    .collect(),
+            );
+            self.act(Save("ccOrder", order));
+            return;
+        }
+        let target = if matches!(k, Key::Left | Key::Right) {
+            step(
+                d.at,
+                if matches!(k, Key::Left) { -1 } else { 1 },
+                d.buttons.len(),
+            )
+        } else {
+            d.neighbor(k)
+        };
+        if target == d.at || d.buttons[target].group != group {
+            return;
+        }
+        let mut order = get(&self.data, "settings")["ccOrder"].clone();
+        if !order.is_object() {
+            order = json!({})
+        }
+        let mut ids: Vec<_> = d.buttons.iter().map(|b| (&b.id, b.group)).collect();
+        let entry = ids.remove(d.at);
+        ids.insert(target, entry);
+        order[group] = Value::Array(
+            ids.into_iter()
+                .filter(|(_, g)| *g == group)
+                .map(|(id, _)| json!(id))
+                .collect(),
+        );
+        self.data
+            .entry("settings".into())
+            .or_insert_with(|| json!({}))["ccOrder"] = order;
+        d.rebuild(&self.data)
+    }
+    fn drawer_picture(&mut self, id: &str, dir: i32) {
+        let change = if id == "brightness" {
+            let Some(light) = get(&self.data, "picture")["backlight"].as_i64() else {
+                return;
+            };
+            json!({"backlight":(light+dir as i64*5).clamp(0,100)})
+        } else {
+            let (options, at) = presets(&self.data);
+            if options.is_empty() {
+                return;
+            }
+            let next = at
+                .map(|i| (i as i32 + dir).rem_euclid(options.len() as i32) as usize)
+                .unwrap_or(0);
+            crate::picture::change(&options[next])
+        };
+        self.submit_picture(change)
+    }
+    pub(super) fn apply_preset(&mut self, id: &str) {
+        let Some(p) = crate::picture::all(&self.data)
+            .into_iter()
+            .find(|p| p["id"] == id)
+        else {
+            return;
+        };
+        if !contains(&get(&self.data, "picture")["modes"], strv(&p["mode"])) {
+            return self.say("This preset is unavailable for the current picture");
+        }
+        self.back();
+        self.submit_picture(crate::picture::change(&p))
+    }
+    pub(super) fn preset_menu(&mut self, id: &str) {
+        let all = crate::picture::all(&self.data);
+        let Some(p) = all.iter().find(|p| p["id"] == id) else {
+            return;
+        };
+        let hidden = list(&get(&self.data, "settings")["pictureHidden"]);
+        let hide = !hidden.iter().any(|v| v == id);
+        let mut next = hidden
+            .iter()
+            .filter(|v| **v != id)
+            .cloned()
+            .collect::<Vec<_>>();
+        if hide {
+            next.push(json!(id))
+        }
+        let title = strv(&p["name"]).to_owned();
+        let remaining = all
+            .into_iter()
+            .filter(|p| p["id"] != id)
+            .collect::<Vec<_>>();
+        let items = vec![
+            controls::choice(
+                "Rename",
+                "user",
+                Open(json!({"open":"picturePanel","presetEditor":"rename","presetId":id})),
+            ),
+            controls::choice(
+                if hide {
+                    "Hide from the list"
+                } else {
+                    "Show in the list"
+                },
+                "picture",
+                Save("pictureHidden", json!(next)),
+            ),
+            controls::choice(
+                "Remove preset",
+                "remove",
+                Save("picturePresets", json!(remaining)),
+            ),
+        ];
+        let anchor = self
+            .hits
+            .iter()
+            .find(|(_, f)| *f == Focus::Option(0, self.menus.last().unwrap().current().at))
+            .map(|(q, _)| *q)
+            .unwrap_or([1475., 125., 394., 60.]);
+        self.context_menu = Some(controls::Context {
+            title,
+            anchor,
+            items,
+            at: 0,
+        });
+    }
+    fn submit_picture(&mut self, change: Value) {
+        let Some(pic) = self.data.get_mut("picture").and_then(Value::as_object_mut) else {
+            return;
+        };
+        for (k, v) in change.as_object().unwrap() {
+            pic.insert(k.clone(), v.clone());
+        }
+        if self.wait.contains("picture") {
+            let queued = self.queued_picture.get_or_insert_with(|| json!({}));
+            if change["pictureMode"].is_string() {
+                *queued = change;
+            } else {
+                queued["backlight"] = change["backlight"].clone();
+            }
+        } else {
+            self.request("picture", "/picture", Some(change))
+        }
+        self.refresh_drawer()
+    }
+    pub(super) fn drawer_key(&mut self, k: Key) {
+        self.drawer.dirty = true;
+        if self.drawer.moving {
+            return self.drawer_move(k);
+        }
+        let d = &mut self.drawer;
+        if matches!(k, Key::Back) {
+            if d.adjusting {
+                d.adjusting = false;
+                return;
+            }
+            return self.back();
+        }
+        let id = d.buttons[d.at].id.clone();
+        if matches!(k, Key::Left | Key::Right) {
+            let dir = if matches!(k, Key::Left) { -1 } else { 1 };
+            if matches!(id.as_str(), "brightness" | "pictureCycle") {
+                return self.drawer_picture(&id, dir);
+            }
+            if d.adjusting && id == "wallpaperCycle" {
+                if !self.wait.contains("wallpaper") {
+                    self.request("wallpaper", "/wallpaper", Some(json!({"direction":dir})))
+                }
+                return;
+            }
+        }
+        if !matches!(k, Key::Ok) {
+            d.at = d.neighbor(k);
+            d.reveal();
+            if d.buttons[d.at].id != "wallpaperCycle" {
+                d.adjusting = false;
+            }
+            return;
+        }
+        match id.as_str() {
+            "inputs" | "input" => self.show(Inputs),
+            "recent" => self.show(Recent),
+            "apps" => self.go(Apps),
+            "walls" => self.go(Walls),
+            "wallpaperCycle" if !d.adjusting => d.adjusting = true,
+            "wallpaperCycle" => self.go(Walls),
+            "wallpaper" => {
+                if !self.wait.contains("wallpaper") {
+                    self.request("wallpaper", "/wallpaper", Some(json!({"random":true})))
+                }
+            }
+            "brightness" => {}
+            "pictureCycle" | "picture" => self.show(Options(Section::Picture)),
+            "volume" => self.show(Options(Section::Volume)),
+            "sleep" => self.show(Options(Section::Sleep)),
+            "settings" => self.show(Television),
+            "profile" => self.show(Options(Section::Profiles)),
+            "aurora" => self.show(Launcher),
+            "bluetooth" => self.send("com.palm.app.settings", json!({})),
+            "screenOff" => {
+                self.closing = true;
+                self.act(Command("screen-off"));
+            }
+            "dashboard" => self.act(Command("dashboard")),
+            "screensaver" => {
+                self.closing = true;
+                self.act(Command("screensaver-start"));
+            }
+            "eco" | "game" | "soundbar" => self.request("mode", &format!("/cmd/{id}"), None),
+            "plexSync" => self.request("sync", "/plex/refresh", Some(json!({}))),
+            "plex" => self.aurora(json!({"view":"plex"})),
+            "dnd" | "glassSettings" => {
+                let key = if id == "dnd" {
+                    "dnd"
+                } else {
+                    "glassTvSettings"
+                };
+                self.act(Save(key, json!(get(&self.data, "settings")[key] != true)));
+            }
+            _ if id.starts_with("app:") => {
+                self.closing = true;
+                self.send(&id[4..], json!({}));
+            }
+            _ if contains(&spec()["features"], &id) => {
+                let f = &get(&self.data, "features")[&id];
+                if f["available"] == true && !self.wait.contains("features") {
+                    self.request(
+                        "features",
+                        "/connection-features",
+                        Some(json!({"id":id,"enabled":f["enabled"]!=true})),
+                    )
+                }
+            }
+            _ => {
+                let hook = match id.as_str() {
+                    "pixelCleaningBig" => "pixelCleaning",
+                    _ => &id,
+                };
+                self.aurora(json!({"open":hook}));
+            }
+        }
+    }
+}

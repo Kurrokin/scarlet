@@ -245,35 +245,11 @@ header nav{margin-left:-1rem}
 /* webOS owns the screen. All playback UI is layered over the same viewport. */
 #player:not(:empty){position:fixed;inset:0;overflow:hidden}
 #player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-/* Retain the original 3.4rem row and 1.8rem bottom inset. The embedded
-   gear is 114px from the right and 30px above the edge at 1920 x 1080. */
-#player{--row-center:3.5rem;--hit-top:calc(100% - var(--row-center) - 19px);--hit-end:calc(100% - var(--row-center) + 19px)}
+/* Keep the wheel in this document so BACK always returns to the same video. */
 #player .controls{pointer-events:none}
-.controls .actions{padding-right:calc(114px - 3.4rem - 1.45rem)}
-.controls:not(.hide) .track,.controls:not(.hide) .compact:not([data-action=playerSettings]){pointer-events:auto}
-.controls [data-action=playerSettings]{width:2.9rem;pointer-events:none}
-#player:not(.quiet) iframe{pointer-events:auto}
-#player:not(.quiet) .reveal{border:0;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,
- calc(100% - 133px) var(--hit-top),calc(100% - 95px) var(--hit-top),
- calc(100% - 95px) var(--hit-end),calc(100% - 133px) var(--hit-end),calc(100% - 133px) var(--hit-top),0 0)}
-/* Align the real input target during gear interaction only. */
-#player:not(.quiet) iframe:hover,#player.choosing iframe{transform:translateY(calc(30px - var(--row-center)))}
-#player iframe:hover ~ .controls [data-action=playerSettings],.choosing [data-action=playerSettings]{color:var(--hot);background:#ffffff20}
-#player.choosing .topControls,#player.choosing .upNext,#player.choosing .controls .track,#player.choosing .hint,#player.choosing .actions>:not([data-action=playerSettings]):not(.gap){visibility:hidden}
-#player.choosing .controls{background:none}
-/* Pass the picture and settings through to the provider. Keep the hidden
-   native control strip covered except for the gear. */
-#player.choosing .reveal{pointer-events:none;background:linear-gradient(0deg,#090b12 115px,transparent 220px);clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,
- calc(100% - 300px) calc(100% - 115px),calc(100% - 300px) calc(100% - 570px),
- calc(100% - 6px) calc(100% - 570px),calc(100% - 6px) calc(100% - 115px),calc(100% - 300px) calc(100% - 115px),0 0,
- calc(100% - 133px) var(--hit-top),calc(100% - 95px) var(--hit-top),
- calc(100% - 95px) var(--hit-end),calc(100% - 133px) var(--hit-end),calc(100% - 133px) var(--hit-top),0 0)}
-#player.choosing:before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:115px;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,
- calc(100% - 133px) var(--hit-top),calc(100% - 95px) var(--hit-top),
- calc(100% - 95px) var(--hit-end),calc(100% - 133px) var(--hit-end),calc(100% - 133px) var(--hit-top),0 0)}
-#player.choosing .menuBoundary{position:absolute;z-index:4;bottom:115px;right:0;width:100%;height:calc(100% - 115px)}
-#player.choosing .menuBoundary.overGear{bottom:calc(var(--row-center) - 19px);right:95px;width:38px;height:38px}
-#player.choosing .controls [data-action=playerSettings]{background:#20232b;color:var(--hot);border-radius:50%}
+.controls:not(.hide) .track,.controls:not(.hide) .compact{pointer-events:auto}
+.controls [data-action=playerSettings]{width:2.9rem}
+
 
 /* Title actions share the app's sheet and focus styles. */
 .titleSummary{display:flex;align-items:center;gap:1.45rem;padding:1.2rem 0 1.8rem;margin-bottom:1.15rem;border-bottom:1px solid var(--line)}

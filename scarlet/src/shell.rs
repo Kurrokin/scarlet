@@ -1,3 +1,20 @@
+#[path = "fireworks.rs"]
+mod fireworks;
+#[path = "intro.rs"]
+mod intro;
+#[path = "pc.rs"]
+pub(crate) mod pc;
+#[path = "remote.rs"]
+pub(crate) mod remote;
+#[path = "timer.rs"]
+mod timer;
+use crate::customize::{self, Section};
+#[path = "clock.rs"]
+mod clock;
+#[path = "controls.rs"]
+mod controls;
+#[path = "drawer.rs"]
+mod drawer;
 #[path = "render.rs"]
 mod render;
 use crate::{
@@ -32,13 +49,18 @@ enum Focus {
     Body(usize, usize),
     Category(usize),
     Option(usize, usize),
-    Library,
+    Context(usize),
+    RecentTile(usize, u8),
+    Gallery(usize),
+    Control(usize),
 }
 struct Menu {
     kind: Panel,
     groups: Vec<Row>,
     group: usize,
     side: bool,
+    reordering: bool,
+    scroll: f32,
 }
 impl Menu {
     fn new(data: &Data, kind: Panel) -> Self {
@@ -47,18 +69,48 @@ impl Menu {
             groups: panels(data, kind),
             group: 0,
             side: matches!(kind, Launcher | Television),
+            reordering: false,
+            scroll: 0.,
         }
     }
     fn current(&self) -> &Row {
         &self.groups[self.group]
     }
     fn refresh(&mut self, d: &Data) {
+        if self.reordering {
+            return;
+        }
         let mut fresh = panels(d, self.kind);
+        if matches!(self.kind, Launcher | Television) {
+            self.group = fresh
+                .iter()
+                .position(|r| r.key == self.current().key)
+                .unwrap_or(0);
+            for r in &mut fresh {
+                if let Some(old) = self.groups.iter().find(|o| o.key == r.key) {
+                    r.restore(old);
+                    if let Some(t) = old.selected() {
+                        if let Some(pos) = r.items.iter().position(|n| n.title == t.title) {
+                            r.at = pos;
+                        }
+                    }
+                }
+            }
+            self.groups = fresh;
+            return;
+        }
         for (n, old) in fresh.iter_mut().zip(&self.groups) {
             n.restore(old)
         }
         self.groups = fresh;
         self.group = self.group.min(self.groups.len() - 1);
+    }
+}
+fn page_params(p: Page) -> Value {
+    if p.catalog() {
+        json!({"catalog":p.kind()})
+    } else {
+        json!({"view":p.kind()})
     }
 }
 fn step(i: usize, inc: i32, len: usize) -> usize {
@@ -82,8 +134,33 @@ fn ease(pos: &mut f32, target: f32, dt: f32) -> bool {
     *pos += delta * (1. - (-dt * 22.).exp());
     true
 }
+const HOLD: Duration = Duration::from_millis(550);
+struct HomePress {
+    start: Instant,
+    pointer: bool,
+    id: String,
+    input: bool,
+}
 pub struct Shell {
+    pc: pc::State,
+    intro: intro::Intro,
+    held: Option<HomePress>,
+    context_menu: Option<controls::Context>,
+    moving_dock: bool,
+    drawer: drawer::Drawer,
+    queued_picture: Option<Value>,
+    queued_rotation: Option<Value>,
+    rotation_before: Option<Value>,
+    queued_dock: Option<Value>,
+    wall_control: Option<usize>,
+    wall_poll: Option<Instant>,
+    recent_lane: u8,
+    inputs_poll: Option<Instant>,
+    scroll_goal: f32,
+    last_dock: Option<String>,
     serial: u64,
+    browse_id: u64,
+    experimental_menus: bool,
     svc: Service,
     data: Data,
     wait: HashSet<String>,
@@ -99,14 +176,20 @@ pub struct Shell {
     menus: Vec<Menu>,
     slide: f32,
     closing: bool,
-    library: bool,
+    pointer_rest: Option<(Instant, Option<(f32, f32)>)>,
     hits: Vec<(Rect, Focus)>,
     notice: Option<(String, Instant)>,
-    clock: String,
-    last_clock: Instant,
+    clock: clock::Clock,
+    last_minute: Option<i64>,
+    weather: clock::Weather,
+    sky: Option<fireworks::Sky>,
+    wheel: timer::Wheel,
+    volume_due: Option<Instant>,
+    preview_speed: Option<&'static str>,
+    queued_settings: Option<Value>,
+    saving_settings: bool,
     reconnect: Option<Instant>,
     start: Instant,
-    pub quit: bool,
 }
 impl Shell {
     pub fn new() -> Self {
@@ -117,7 +200,12 @@ impl Shell {
     fn with_data(svc: Service, data: Data) -> Self {
         let now = Instant::now();
         Self {
+            pc: pc::State::default(),
+            intro: intro::Intro::Waiting,
             serial: 0,
+            browse_id: 0,
+            experimental_menus: cfg!(feature = "diagnostics")
+                || std::env::var("SCARLET_EXPERIMENTAL_MENUS").as_deref() == Ok("1"),
             svc,
             rows: rows(&data, Home),
             data,
@@ -133,25 +221,49 @@ impl Shell {
             menus: vec![],
             slide: 0.,
             closing: false,
-            library: false,
+            pointer_rest: None,
             hits: Vec::with_capacity(60),
             notice: None,
-            clock: String::new(),
-            last_clock: now,
+            clock: clock::Clock::default(),
+            last_minute: None,
+            weather: clock::Weather::default(),
+            sky: None,
+            wheel: timer::Wheel::default(),
+            volume_due: None,
+            preview_speed: None,
+            queued_settings: None,
+            saving_settings: false,
             reconnect: None,
             start: now,
-            quit: false,
+            held: None,
+            context_menu: None,
+            moving_dock: false,
+            drawer: drawer::Drawer::default(),
+            queued_picture: None,
+            queued_rotation: None,
+            rotation_before: None,
+            queued_dock: None,
+            wall_control: None,
+            wall_poll: None,
+            recent_lane: 0,
+            inputs_poll: None,
+            scroll_goal: 0.,
+            last_dock: None,
         }
     }
     pub fn resume(&mut self) {
         for (k, u) in [
             ("settings", "/settings"),
             ("home", "/home"),
+            ("config", "/config"),
             ("wallpaper", "/wallpaper"),
             ("apps", "/apps?home=1"),
             ("inputs", "/inputs"),
         ] {
             self.request(k, u, None)
+        }
+        if self.menus.first().is_some_and(|m| m.kind == Quick) {
+            self.request("pixel", "/pixel-cleaning", None);
         }
         if !self.menus.is_empty() {
             self.controls()
@@ -181,7 +293,13 @@ impl Shell {
     fn send(&mut self, id: &str, v: Value) {
         self.request("launch", "/launch", Some(json!({"id":id,"params":v})))
     }
-    fn aurora(&mut self, params: Value) {
+    fn aurora(&mut self, mut params: Value) {
+        if params.get("catalog").is_some()
+            || params["view"] == "plex"
+            || params["open"] == "pixelCleaning"
+        {
+            params["returnToScarlet"] = Value::Bool(true);
+        }
         let launcher = strv(&get(&self.data, "home")["launcherId"]);
         let id = if launcher.is_empty() {
             "com.aurora.launcher".into()
@@ -190,7 +308,71 @@ impl Shell {
         };
         self.send(&id, params)
     }
+    fn browse(&mut self, requested: &str) {
+        if !self.page.catalog() {
+            return;
+        }
+        let old = get(&self.data, "browse");
+        let offset = old["offset"].as_u64().unwrap_or(0);
+        let mut pages = if matches!(requested, "Next" | "Previous" | "Refresh") {
+            list(&old["pages"]).to_vec()
+        } else {
+            Vec::new()
+        };
+        if requested == "Next" {
+            pages.push(json!(offset));
+        }
+        let (section, offset) = match requested {
+            "Next" => (
+                "Discover",
+                offset + list(&old["result"]["results"]).len() as u64,
+            ),
+            "Previous" => (
+                "Discover",
+                pages.pop().and_then(|p| p.as_u64()).unwrap_or(0),
+            ),
+            "Refresh" => (strv(&old["section"]), offset),
+            _ => (requested, 0),
+        };
+        let kind = match (self.page, section) {
+            (Tv, "Movies") => "movies",
+            (Tv, "Shows") => "shows",
+            (Anime, "Discover") => "search",
+            (Anime, "Schedule") => "schedule",
+            _ => return,
+        };
+        if requested == section
+            && old["section"] == section
+            && old["failed"] != true
+            && old["result"].is_null()
+        {
+            return;
+        }
+        if requested == section && old["section"] == section && !old["result"].is_null() {
+            return self.aurora(json!({"catalog":self.page.kind(),"section":section}));
+        }
+        let state = json!({"section":section,"offset":offset,"pages":pages});
+        self.browse_id += 1;
+        let key = format!("browse-{}", self.browse_id);
+        self.request(
+            &key,
+            &format!("/catalog/{}", self.page.kind()),
+            Some(json!({"kind":kind,"api":true,"offset":offset})),
+        );
+        if !self.wait.contains(&key) {
+            self.browse_id -= 1;
+            return;
+        }
+        self.data.insert("browse".into(), state);
+        self.rows = rows(&self.data, self.page);
+        self.at = 0;
+        self.vertical = 0.;
+        self.scroll_goal = 0.;
+    }
     fn load(&mut self) {
+        if self.data.contains_key("browse") {
+            return self.browse("Refresh");
+        }
         let k = self.page.kind();
         if self.page.catalog() {
             if !self.wait.contains(k) {
@@ -206,7 +388,21 @@ impl Shell {
             self.resume()
         }
     }
+    fn listen(&mut self) {
+        let saver = self
+            .sky
+            .as_ref()
+            .map(|s| s.token.as_str())
+            .unwrap_or("ready");
+        self.request("keys", &format!("/scarlet/keys?saver={saver}"), None)
+    }
     fn go(&mut self, p: Page) {
+        self.cancel_press();
+        if self.moving_dock {
+            self.move_dock(Key::Ok);
+        }
+        self.context_menu = None;
+        self.preview_speed = None;
         if p.catalog() {
             let mode = strv(&get(&self.data, "settings")[format!("{}Tab", p.kind())]);
             match mode {
@@ -220,15 +416,44 @@ impl Shell {
                         json!({}),
                     )
                 }
-                "browser" | "livetv" => return self.aurora(json!({"catalog":p.kind()})),
+                "browser" | "livetv" => return self.aurora(page_params(p)),
+                _ if !self.experimental_menus
+                    && get(&self.data, "settings")[if p == Tv {
+                        "scarletTvGrid"
+                    } else {
+                        "scarletAnimeGrid"
+                    }] != true =>
+                {
+                    return self.aurora(page_params(p))
+                }
                 _ => {}
             }
         }
         self.menus.clear();
         self.slide = 0.;
         self.closing = false;
+        if self.page == Home && self.at == self.rows.len() - 1 {
+            if let Some(Launch(id)) = self.rows[self.at].selected().map(|t| &t.action) {
+                self.last_dock = Some(id.clone())
+            }
+        }
+        if p != Apps {
+            self.data.remove("picking");
+        }
+        if self.page == Pc {
+            self.pc.cancel();
+        }
+        self.data.remove("browse");
         self.page = p;
-        self.library = false;
+        self.wall_control = (p == Walls).then(|| {
+            FILTERS
+                .iter()
+                .position(|(id, _)| get(&self.data, "filter") == id)
+                .unwrap_or(0)
+        });
+        self.wall_poll = None;
+        self.scroll_goal = 0.;
+        self.pointer_rest = None;
         self.vertical = 0.;
         let tab = self.rows[0].at;
         self.rows = rows(&self.data, p);
@@ -242,21 +467,54 @@ impl Shell {
         } else {
             1.min(self.rows.len() - 1)
         };
-        if (p.catalog() || p == Walls) && !self.data.contains_key(p.kind()) {
+        if p == Home {
+            if let Some(id) = &self.last_dock {
+                let r = &mut self.rows[self.at];
+                r.at = r
+                    .items
+                    .iter()
+                    .position(|t| matches!(&t.action,Launch(k) if k==id))
+                    .unwrap_or(0);
+            }
+        }
+        if p == Walls {
+            self.at = 0;
+        }
+        if p == Pc {
+            self.open_pc();
+        }
+        if (p.catalog() && !self.data.contains_key(p.kind()))
+            || (p == Walls && !cfg!(feature = "diagnostics"))
+        {
             self.load()
         }
     }
     fn rebuild(&mut self) {
+        if self.moving_dock {
+            return;
+        }
         let mut fresh = rows(&self.data, self.page);
+        let old_row = self.at;
+        let focus = self.rows[self.at].selected().map(|t| &t.action);
+        let old_index = self.rows[self.at].at;
         let dock = self.page == Home && self.at == self.rows.len() - 1;
         for r in &mut fresh {
+            if (self.page == Pc && r.title.is_empty())
+                || (self.data.contains_key("browse") && r.title != "Catalog")
+            {
+                continue;
+            }
             if !r.title.is_empty() {
                 if let Some(old) = self.rows.iter().find(|v| v.title == r.title) {
                     r.restore(old)
                 }
             }
         }
-        if self.page != Home && self.rows.len() == 1 && fresh.len() > 1 {
+        if self.page != Home
+            && self.wall_control.is_none()
+            && self.rows.len() == 1
+            && fresh.len() > 1
+        {
             self.at = 1
         }
         self.at = if dock {
@@ -264,7 +522,59 @@ impl Shell {
         } else {
             self.at.min(fresh.len() - 1)
         };
+        if self.at > 0 && matches!(self.page, Apps | Walls | Home) {
+            let mut found = None;
+            for (i, row) in fresh.iter().enumerate().skip(1) {
+                let j = row.items.iter().position(|t| match (focus, &t.action) {
+                    (Some(Launch(a)), Launch(b)) | (Some(Wall(a)), Wall(b)) => a == b,
+                    (Some(HiddenApps), HiddenApps) => true,
+                    _ => false,
+                });
+                if let Some(j) = j {
+                    found = Some((i, j));
+                    break;
+                }
+            }
+            if let Some((i, j)) = found {
+                self.at = i;
+                fresh[i].at = j
+            } else {
+                fresh[self.at].at = old_index.min(fresh[self.at].items.len().saturating_sub(1));
+            }
+        }
+        if self.page == Pc || self.data.contains_key("browse") {
+            for (new, old) in fresh.iter_mut().zip(&self.rows).skip(2) {
+                new.restore(old)
+            }
+        }
+        if self.page == Walls && fresh.len() == 1 && self.wall_control.is_none() {
+            self.wall_control = Some(0);
+        }
+        // A late app/input reply should not dismiss a held-OK menu or
+        // silently move its selection to a different destructive command.
+        let restore = self.menus.is_empty()
+            && self.context_menu.is_some()
+            && self.at == old_row
+            && fresh[self.at].at == old_index
+            && fresh[self.at].selected().map(|tile| &tile.action) == focus;
         self.rows = fresh;
+        if self.menus.is_empty() {
+            if let Some(old) = self.context_menu.take().filter(|_| restore) {
+                self.context();
+                if let Some(menu) = &mut self.context_menu {
+                    if let Some(at) = menu
+                        .items
+                        .iter()
+                        .position(|i| i.action == old.items[old.at].action)
+                    {
+                        menu.at = at;
+                        menu.anchor = old.anchor;
+                    } else {
+                        self.context_menu = None;
+                    }
+                }
+            }
+        }
     }
     fn show(&mut self, p: Panel) {
         if p == Television && get(&self.data, "settings")["tvSettingsLayout"] == false {
@@ -283,27 +593,79 @@ impl Shell {
             return;
         }
         self.menus.push(Menu::new(&self.data, p));
+        if p == Options(Section::Remote) {
+            self.request("remote", "/remote", None)
+        }
+        if p == Options(Section::Picture) {
+            self.request("picture", "/picture", None)
+        }
+        if p == Options(Section::Sleep) {
+            self.wheel = timer::Wheel::new(&self.data);
+            self.request("sleep", "/sleep", None)
+        }
+        if p == Options(Section::Volume) && self.volume_due.is_none() {
+            self.request("volume", "/volume", None)
+        }
         if p == Recent {
+            self.recent_lane = 0;
             self.request("recent", "/recent", None)
         }
-        if p == Inputs {
+        if matches!(p, Inputs | ManageInputs) {
+            self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
             self.request("inputs", "/inputs", None)
         }
-        if matches!(p, Quick | Television) {
+        if p == Quick {
+            self.drawer = drawer::Drawer::default();
+            self.refresh_drawer();
+            self.drawer.offset = self.drawer.goal;
+            for (key, url) in [
+                ("status", "/status"),
+                ("pixel", "/pixel-cleaning"),
+                ("features", "/connection-features"),
+            ] {
+                self.request(key, url, None)
+            }
+        }
+        if p == Quick {
             self.controls()
         }
     }
+    fn focus_port_above_dock(&mut self) {
+        // The dock can scroll, so compare the presented rectangles, not the indices.
+        let dock = self.rows.len() - 1;
+        let mut target = 0;
+        if let Some(([x, _, w, _], _)) = self
+            .hits
+            .iter()
+            .find(|(_, f)| matches!(f,Focus::Body(i,j) if *i==dock && *j==self.rows[dock].at))
+        {
+            let mut best = f32::INFINITY;
+            for &([l, _, width, _], f) in &self.hits {
+                if let Focus::Body(1, j) = f {
+                    let gap = 0f32.max(l - x - w).max(x - l - width);
+                    let score = gap * 3. + (x + w * 0.5 - l - width * 0.5).abs() * 0.3 + l * 0.05;
+                    if score < best {
+                        best = score;
+                        target = j;
+                    }
+                }
+            }
+        }
+        self.at = 1;
+        self.rows[1].at = target.min(self.rows[1].items.len() - 1);
+    }
     fn back(&mut self) {
+        self.preview_speed = None;
         if self.menus.len() > 1 {
             self.menus.pop();
         } else if !self.menus.is_empty() {
             self.closing = true
+        } else if self.data.contains_key("browse") {
+            self.go(self.page)
         } else if self.page != Home {
             self.go(Home)
-        } else if self.at != self.rows.len() - 1 {
-            self.at = self.rows.len() - 1
         } else {
-            self.quit = true
+            self.show(Recent)
         }
     }
     fn change(&mut self, k: &'static str, dir: i32) {
@@ -381,8 +743,70 @@ impl Shell {
             Some(q),
         )
     }
+    fn save_settings(&mut self, body: Value) {
+        let Some(changes) = body.as_object() else {
+            return;
+        };
+        if self.wait.contains("settings") {
+            let queued = self.queued_settings.get_or_insert_with(|| json!({}));
+            queued.as_object_mut().unwrap().extend(changes.clone());
+        } else {
+            self.request("settings", "/settings", Some(body.clone()));
+            if !self.wait.contains("settings") {
+                return;
+            }
+        }
+        self.saving_settings = true;
+        if let Some(cfg) = self.data.get_mut("settings").and_then(Value::as_object_mut) {
+            cfg.extend(changes.clone());
+            self.refresh_drawer();
+            for menu in &mut self.menus {
+                menu.refresh(&self.data)
+            }
+        }
+    }
+    fn switch_profile(&mut self, id: &str) {
+        let cfg = get(&self.data, "settings");
+        let mut p = customize::profiles(cfg);
+        let people = p["list"].as_array_mut().unwrap();
+        let Some(next) = people.iter().position(|x| x["id"] == id) else {
+            return;
+        };
+        let old = people
+            .iter()
+            .position(|x| x["id"] == cfg["activeProfile"])
+            .unwrap_or(0);
+        let apps = get(&self.data, "apps");
+        if !apps["apps"].is_array() || !apps["dock"].is_array() {
+            return self.say("Waiting for apps…");
+        }
+        people[old]["dock"] = apps["dock"].clone();
+        people[old]["theme"] = json!(cfg["theme"].as_str().unwrap_or("glass"));
+        let theme = people[next]["theme"]
+            .as_str()
+            .or(cfg["theme"].as_str())
+            .unwrap_or("glass")
+            .to_owned();
+        let dock = people[next]["dock"].as_array().map(|ids| {
+            ids.iter()
+                .filter(|id| list(&apps["apps"]).iter().any(|a| a["id"] == **id))
+                .cloned()
+                .collect()
+        });
+        let label = format!("Profile: {}", strv(&people[next]["name"]));
+        self.back();
+        self.save_settings(json!({"profiles":p,"activeProfile":id,"theme":theme}));
+        if let Some(ids) = dock {
+            self.last_dock = None;
+            self.save_dock(ids)
+        }
+        self.say(&label);
+    }
     fn act(&mut self, a: Action) {
         match a {
+            Library(_) | MorePc | PcSettings | PcTitle(..) | PcSeries(..) => self.pc_action(a),
+            Remap(body) => self.remap(body),
+            Browse(section) => self.browse(section),
             Detail(item) => {
                 self.data.insert("selection".into(), item);
                 self.episode_scroll = 0.;
@@ -390,34 +814,291 @@ impl Shell {
                 self.show(Episodes);
                 self.detail(None);
             }
+            Go(p)
+                if p.catalog()
+                    && self.page == p
+                    && !self.data.contains_key("browse")
+                    && self.rows.len() > 1 =>
+            {
+                self.aurora(page_params(p))
+            }
             Go(p) => self.go(p),
             Show(p) => self.show(p),
             Launch(id) => self.send(&id, json!({})),
             Open(params) => self.aurora(params),
             Command(n) => self.request("cmd", &format!("/cmd/{n}"), None),
             Adjust(k) => self.change(k, 1),
-            Save(k, v) => {
-                if !self.wait.contains("settings") {
-                    self.request("settings", "/settings", Some(json!({(k):v})))
+            Choice(k @ ("clockZone" | "ccClockZone")) => self.show(Options(Section::Zones(k))),
+            Choice(k) => self.setting_choices(k),
+            Save(k, v) => self.save_settings(json!({(k):v})),
+            SetZone(k, v) => {
+                self.back();
+                self.act(Save(k, json!(v)))
+            }
+            SwitchProfile(id) => self.switch_profile(&id),
+            ClosePanel => self.back(),
+            ConfirmPower => {
+                if self
+                    .menus
+                    .last()
+                    .is_some_and(|m| m.kind == Options(Section::Power) && m.current().at == 1)
+                    && !self.wait.contains("sleep-set")
+                {
+                    self.back();
+                    self.request("sleep-set", "/sleep", Some(json!({"powerOff":true})))
                 }
             }
-            Wall(id) => self.request("wallpaper", "/wallpaper", Some(json!({"id":id}))),
-            Pin(id) => {
-                if self.wait.contains("dock") {
+            StartSaver(Some(speed)) => {
+                self.preview_speed = Some(speed);
+                self.act(Save("fwSpeed", json!(speed)))
+            }
+            StartSaver(None) => {
+                self.back();
+                self.act(Command("screensaver-start"))
+            }
+            ToggleShortcut(grid, id) => self.save_settings(customize::visibility(
+                get(&self.data, "settings"),
+                grid,
+                &id,
+            )),
+            AddShortcut(id) => {
+                let mut apps = list(&get(&self.data, "settings")["ccApps"]).to_vec();
+                self.back();
+                if !apps.iter().any(|v| v == &id) {
+                    apps.push(json!(id));
+                    self.act(Save("ccApps", Value::Array(apps)))
+                }
+                if let Some(m) = self
+                    .menus
+                    .last_mut()
+                    .filter(|m| m.kind == Options(Section::Buttons))
+                {
+                    m.groups[0].at = m.groups[0].items.len() - 1;
+                }
+            }
+            Wall(id) => {
+                if !self.wait.contains("wallpaper") {
+                    self.request("wallpaper", "/wallpaper", Some(json!({"id":id})))
+                }
+            }
+            Preset(id) => self.apply_preset(&id),
+            AdvancedPicture => self.send("com.palm.app.settings", json!({"target":"AddOptions"})),
+            Rotate(k, v) => {
+                if matches!(k, "minutes" | "category") {
+                    self.back()
+                }
+                let Some(w) = self.data.get_mut("walls") else {
+                    return;
+                };
+                if !w["rotation"].is_object() {
                     return;
                 }
+                self.rotation_before
+                    .get_or_insert_with(|| w["rotation"].clone());
+                w["rotation"][k] = v;
+                let body = json!({"action":"rotation","rotation":w["rotation"]});
+                for m in &mut self.menus {
+                    m.refresh(&self.data)
+                }
+                if self.wait.contains("walls") {
+                    self.queued_rotation = Some(body);
+                } else {
+                    self.act(EditWall(body))
+                }
+            }
+            EditWall(body) => {
+                if !self.wait.contains("walls") {
+                    self.wall_poll = None;
+                    self.request("walls", "/wallpapers", Some(body))
+                } else {
+                    self.say("Updating wallpapers…")
+                }
+            }
+            Hide(id) => self.set_hidden(id, true),
+            Restore(id) => self.set_hidden(id, false),
+            HiddenApps => self.context(),
+            PickApps => {
+                self.data.insert("picking".into(), json!(true));
+                self.go(Apps);
+            }
+            MoveDock => self.moving_dock = true,
+            MoveControl => {
+                self.drawer.moving = true;
+                self.drawer.dirty = true;
+            }
+            CancelSleep => self.request("sleep", "/sleep", Some(json!({"minutes":0}))),
+            Visibility(id, hide) => {
+                if !self.wait.contains("inputs") {
+                    self.request("inputs", "/inputs", Some(json!({"id":id,"hidden":hide})))
+                }
+            }
+            SetInput(id, kind) => {
+                self.request("inputs", "/inputs", Some(json!({"id":id,"kind":kind})))
+            }
+            Pin(id) => {
                 let mut ids = list(&get(&self.data, "apps")["dock"]).to_vec();
                 if ids.iter().any(|a| a == &id) {
                     ids.retain(|a| a != &id)
                 } else {
                     ids.push(json!(id))
                 }
-                self.request("dock", "/dock", Some(json!({"dock":ids})))
+                self.save_dock(ids)
             }
             Retry => self.load(),
         }
     }
+    fn home_target(&self) -> Option<(&str, bool)> {
+        if !self.closing && self.context_menu.is_none() {
+            if let Some(m) = self
+                .menus
+                .last()
+                .filter(|m| m.kind == Options(Section::Picture))
+            {
+                if let Preset(id) = &m.current().selected()?.action {
+                    return Some((id, false));
+                }
+            }
+            if let Some(m) = self
+                .menus
+                .last()
+                .filter(|m| m.kind == Options(Section::Profiles))
+            {
+                if let SwitchProfile(id) = &m.current().selected()?.action {
+                    return Some((id, false));
+                }
+            }
+        }
+        if let Some(m) = self
+            .menus
+            .last()
+            .filter(|m| matches!(m.kind, Launcher | Television))
+        {
+            if self.context_menu.is_none()
+                && m.side
+                && !m.reordering
+                && m.current().key != "power"
+                && !self.closing
+            {
+                return Some((m.current().key, false));
+            }
+        }
+        if self.menus.last().is_some_and(|m| m.kind == Quick)
+            && self.context_menu.is_none()
+            && !self.drawer.moving
+            && !self.closing
+        {
+            let b = self.drawer.buttons.get(self.drawer.at)?;
+            if !b.group.is_empty() || b.id == "screenOff" {
+                return Some((&b.id, false));
+            }
+        }
+        if self.page.catalog()
+            || self.page == Pc
+            || !self.menus.is_empty()
+            || self.at == 0
+            || self.context_menu.is_some()
+            || self.moving_dock
+            || self.wall_control.is_some()
+            || get(&self.data, "picking") == true
+        {
+            return None;
+        }
+        let r = &self.rows[self.at];
+        match &r.selected()?.action {
+            Launch(id) | Wall(id) => Some((id.as_str(), r.title == "Inputs")),
+            _ => None,
+        }
+    }
+    pub fn suspend(&mut self) {
+        self.cancel_press();
+        self.pc.cancel_choice();
+    }
+    pub fn cancel_press(&mut self) {
+        self.held = None;
+    }
+    pub fn begin_ok(&mut self, pointer: bool) {
+        if self.held.is_some() {
+            return;
+        }
+        if let Some((id, input)) = self.home_target() {
+            self.held = Some(HomePress {
+                start: Instant::now(),
+                pointer,
+                id: id.to_owned(),
+                input,
+            });
+        } else {
+            self.press(Key::Ok)
+        }
+    }
+    pub fn wait_ms(&self, max: i32) -> i32 {
+        let max = if !self.wait.contains("volume") {
+            self.volume_due.map_or(max, |at| {
+                max.min(at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1)
+            })
+        } else {
+            max
+        };
+        self.held.as_ref().map_or(max, |h| {
+            max.min(HOLD.saturating_sub(h.start.elapsed()).as_millis() as i32 + 1)
+        })
+    }
+    pub fn finish_ok(&mut self, released: Option<bool>) -> bool {
+        let Some(h) = self.held.as_ref() else {
+            return false;
+        };
+        let held = h.start.elapsed() >= HOLD;
+        if released.map_or(!held, |pointer| pointer != h.pointer) {
+            return false;
+        }
+        let Some(h) = self.held.take() else {
+            return false;
+        };
+        if self.home_target() != Some((h.id.as_str(), h.input)) {
+            return false;
+        }
+        if held {
+            if self
+                .menus
+                .last()
+                .is_some_and(|m| m.kind == Options(Section::Picture))
+            {
+                self.preset_menu(&h.id)
+            } else if self
+                .menus
+                .last()
+                .is_some_and(|m| m.kind == Options(Section::Profiles))
+            {
+                if let Some((id, _)) = self.home_target() {
+                    self.aurora(json!({"open":"profile","profileEditor":"edit","person":id}));
+                }
+            } else if let Some(m) = self
+                .menus
+                .last_mut()
+                .filter(|m| matches!(m.kind, Launcher | Television))
+            {
+                m.reordering = true;
+            } else if self.menus.last().is_some_and(|m| m.kind == Quick) {
+                self.drawer_hold()
+            } else {
+                self.context();
+            }
+        } else {
+            self.press(Key::Ok);
+        }
+        true
+    }
     pub fn press(&mut self, k: Key) {
+        if self.page == Pc && !matches!(k, Key::Ok) {
+            self.pc.cancel_choice();
+        }
+        self.cancel_press();
+        if self.context_menu.is_some() {
+            return self.context_key(k);
+        }
+        if self.moving_dock {
+            return self.move_dock(k);
+        }
         if self.closing {
             if matches!(k, Key::Back) {
                 return;
@@ -432,6 +1113,10 @@ impl Shell {
             }
             Key::Quick => return self.show(Quick),
             Key::Full => return self.aurora(json!({"home":true})),
+            Key::Inputs if self.menus.iter().any(|m| m.kind == Inputs) => {
+                self.closing = true;
+                return;
+            }
             Key::Inputs => return self.show(Inputs),
             Key::Settings => return self.show(Launcher),
             _ => {}
@@ -442,12 +1127,43 @@ impl Shell {
             1
         };
         if let Some(m) = self.menus.last_mut() {
-            let split = matches!(m.kind, Launcher | Television);
-            if m.side {
+            if matches!(m.kind, Launcher | Television) {
+                return self.settings_key(k);
+            }
+            if m.kind == Quick {
+                return self.drawer_key(k);
+            }
+            if m.kind == Recent {
+                return self.recent_key(k);
+            }
+            if m.current().items.is_empty() {
+                if matches!(k, Key::Back) {
+                    self.back();
+                }
+                return;
+            }
+            if m.kind == Options(Section::Remote) {
+                return self.remote_key(k);
+            }
+            if m.kind == Options(Section::Sleep) {
+                return self.timer_key(k);
+            }
+            if m.kind == Options(Section::Volume) {
+                return self.volume_key(k);
+            }
+            if m.kind == Options(Section::Profiles) {
+                let r = &mut m.groups[0];
+                let n = r.items.len();
                 match k {
-                    Key::Up | Key::Down => m.group = step(m.group, dir, m.groups.len()),
-                    Key::Right | Key::Ok => m.side = false,
-                    Key::Back | Key::Left => self.back(),
+                    Key::Up if r.at >= 3 => r.at -= 3,
+                    Key::Down if r.at / 3 + 1 < n.div_ceil(3) => r.at = (r.at + 3).min(n - 1),
+                    Key::Left if r.at % 3 > 0 => r.at -= 1,
+                    Key::Right if r.at % 3 < 2 && r.at + 1 < n => r.at += 1,
+                    Key::Back => self.back(),
+                    Key::Ok => {
+                        let a = r.items[r.at].action.clone();
+                        self.act(a)
+                    }
                     _ => {}
                 }
                 return;
@@ -458,53 +1174,77 @@ impl Shell {
             };
             match k {
                 Key::Up | Key::Down => r.at = step(r.at, dir, r.items.len()),
-                Key::Back if split => m.side = true,
                 Key::Back => self.back(),
                 Key::Left | Key::Right if matches!(a, Adjust(_)) => {
                     if let Adjust(name) = a {
                         self.change(name, dir)
                     }
                 }
-                Key::Left if split => m.side = true,
+                Key::Ok if m.kind == Inputs && matches!(a, Launch(_)) => {
+                    self.menus.clear();
+                    self.slide = 0.;
+                    self.act(a);
+                }
                 Key::Ok => self.act(a),
                 _ => {}
             }
             return;
         }
+        if self.wall_control.is_some() {
+            return self.gallery_key(k);
+        }
         if matches!(k, Key::Back) {
             return self.back();
         }
-        if self.library {
-            match k {
-                Key::Right => self.library = false,
-                Key::Down if self.rows.len() > 1 => {
-                    self.at = 1;
-                    self.library = false
-                }
-                Key::Ok => self.full_page(),
-                _ => {}
+        if self.page == Pc && self.pc_move(k) {
+            return;
+        }
+        if self.page == Home && matches!(k, Key::Up) {
+            if self.at == 2 && self.rows.len() == 3 {
+                self.focus_port_above_dock();
+            } else {
+                self.at = 0;
+                self.rows[0].at = 0;
             }
             return;
+        }
+        if self.page == Home && matches!(k, Key::Down) {
+            if self.at + 1 < self.rows.len() {
+                self.at = self.rows.len() - 1;
+                return;
+            }
+            if glass_layout(get(&self.data, "settings")) {
+                return self.go(Apps);
+            }
+        }
+        if self.page == Walls
+            && ((self.at == 1 && matches!(k, Key::Up)) || (self.at == 0 && matches!(k, Key::Down)))
+        {
+            self.wall_control = Some(if self.at == 1 { self.rows[1].at } else { 0 });
+            self.at = 0;
+            return;
+        }
+        if self.page == Apps
+            && get(&self.data, "picking") != true
+            && matches!(k, Key::Up)
+            && self.at == 1
+            && glass_layout(get(&self.data, "settings"))
+        {
+            return self.go(Home);
         }
         let r = &mut self.rows[self.at];
         let Some(a) = r.selected().map(|v| v.action.clone()) else {
             return;
         };
         match k {
-            Key::Left | Key::Right => {
-                if self.page != Home && self.at == 0 && dir < 0 && r.at == 0 {
-                    self.library = true
-                } else {
-                    r.at = step(r.at, dir, r.items.len())
-                }
-            }
+            Key::Left | Key::Right => r.at = step(r.at, dir, r.items.len()),
             Key::Up | Key::Down => {
                 let at = r.at;
                 let next = step(self.at, dir, self.rows.len());
                 if next != self.at
                     && self.at != 0
                     && next != 0
-                    && !self.page.catalog()
+                    && (!self.page.catalog() || self.data.contains_key("browse"))
                     && self.page != Home
                 {
                     self.rows[next].at = at.min(self.rows[next].items.len() - 1)
@@ -512,7 +1252,15 @@ impl Shell {
                 self.at = next
             }
             Key::Ok => {
-                if self.rows.len() == 1 && matches!(a,Go(p) if p==self.page) {
+                if self.page == Apps && self.at > 0 && get(&self.data, "picking") == true {
+                    if let Launch(id) = a {
+                        return self.act(Pin(id));
+                    }
+                }
+                if !self.data.contains_key("browse")
+                    && self.rows.len() == 1
+                    && matches!(a,Go(p) if p==self.page)
+                {
                     self.act(Retry)
                 } else {
                     self.act(a)
@@ -520,7 +1268,7 @@ impl Shell {
             }
             Key::Green => {
                 if self.page.catalog() {
-                    self.full_page()
+                    self.pointer_rest = Some((Instant::now(), None))
                 } else if self.page == Apps || r.title == "Dock" {
                     if let Launch(id) = a {
                         self.act(Pin(id))
@@ -530,13 +1278,20 @@ impl Shell {
             _ => {}
         }
     }
-    fn full_page(&mut self) {
-        let k = self.page.kind();
-        self.aurora(if self.page.catalog() {
-            json!({"catalog":k})
-        } else {
-            json!({"view":k})
-        })
+    pub fn pointer_awake(&mut self, x: f32, y: f32, click: bool) -> bool {
+        if let Some((at, anchor)) = &mut self.pointer_rest {
+            if !click {
+                if at.elapsed() < HOLD {
+                    return false;
+                }
+                let (a, b) = *anchor.get_or_insert((x, y));
+                if (x - a).hypot(y - b) < 24. {
+                    return false;
+                }
+            }
+            self.pointer_rest = None;
+        }
+        true
     }
     pub fn pointer(&mut self, x: f32, y: f32, click: bool) -> bool {
         let Some(&(_, f)) = self
@@ -545,11 +1300,33 @@ impl Shell {
             .rev()
             .find(|([l, t, w, h], _)| x >= *l && x < l + w && y >= *t && y < t + h)
         else {
+            if self.held.as_ref().is_some_and(|h| h.pointer) {
+                self.cancel_press();
+            }
             return false;
         };
-        self.library = false;
+        if self.moving_dock {
+            if click {
+                self.move_dock(Key::Ok);
+            }
+            return click;
+        }
+        if self.context_menu.is_some() != matches!(f, Focus::Context(_)) {
+            return false;
+        }
+        self.pointer_rest = None;
+        if self.page == Pc && !self.pc.pending.is_empty() {
+            let focus = self.menus.last().map_or_else(
+                || Focus::Body(self.at, self.rows[self.at].at),
+                |m| Focus::Option(m.group, m.current().at),
+            );
+            if f != focus {
+                self.pc.cancel_choice();
+            }
+        }
         match f {
             Focus::Body(i, j) => {
+                self.wall_control = None;
                 if let Some(r) = self.rows.get_mut(i) {
                     if j >= r.items.len() {
                         return false;
@@ -565,23 +1342,79 @@ impl Shell {
                     if i >= m.groups.len() {
                         return false;
                     }
-                    m.group = i;
+                    if m.reordering {
+                        if i + 1 < m.groups.len() && i != m.group {
+                            let picked = m.groups.remove(m.group);
+                            m.groups.insert(i, picked);
+                            m.group = i;
+                        }
+                    } else {
+                        m.group = i;
+                    }
                     m.side = true
                 }
             }
             Focus::Option(i, j) => {
                 if let Some(m) = self.menus.last_mut() {
-                    if i != m.group || j >= m.current().items.len() {
+                    if m.reordering || i != m.group || j >= m.current().items.len() {
                         return false;
                     }
                     m.side = false;
+                    if m.kind == Options(Section::Sleep) && j == 0 {
+                        self.wheel.column = usize::from(x >= 1672.)
+                    }
                     m.groups[i].at = j
                 }
             }
-            Focus::Library => self.library = true,
+            Focus::Control(i) => {
+                if !self.menus.last().is_some_and(|m| m.kind == Quick)
+                    || i >= self.drawer.buttons.len()
+                {
+                    return false;
+                }
+                if !self.drawer.moving {
+                    if self.drawer.at != i {
+                        self.drawer.adjusting = false;
+                    }
+                    self.drawer.at = i;
+                    self.drawer.reveal();
+                }
+            }
+            Focus::RecentTile(i, lane) => {
+                let Some(m) = self.menus.last_mut().filter(|m| m.kind == Recent) else {
+                    return false;
+                };
+                if i >= m.current().items.len() && !m.current().items.is_empty() {
+                    return false;
+                }
+                m.groups[0].at = i;
+                self.recent_lane = lane;
+            }
+            Focus::Context(i) => {
+                if let Some(menu) = &mut self.context_menu {
+                    if i < menu.items.len() {
+                        menu.at = i
+                    } else {
+                        return false;
+                    }
+                } else {
+                    return false;
+                }
+            }
+            Focus::Gallery(i) => {
+                self.wall_control = Some(i);
+                self.at = 0;
+            }
+        }
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|h| self.home_target() != Some((h.id.as_str(), h.input)))
+        {
+            self.cancel_press()
         }
         if click {
-            self.press(Key::Ok)
+            self.begin_ok(true);
         }
         true
     }
@@ -595,23 +1428,61 @@ impl Shell {
             self.reconnect = None;
             self.resume();
         }
-        let mut dirty = false;
+        if self.volume_due.is_some_and(|t| Instant::now() >= t) && !self.wait.contains("volume") {
+            self.volume_due = None;
+            self.request("volume", "/volume", Some(get(&self.data, "volume").clone()));
+        }
+        let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due);
+        if self.inputs_poll.is_some_and(|when| Instant::now() >= when) {
+            self.inputs_poll = None;
+            if self
+                .menus
+                .last()
+                .is_some_and(|m| matches!(m.kind, Inputs | ManageInputs))
+                && !self.closing
+            {
+                self.request("inputs", "/inputs", None);
+                self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
+            }
+        }
+        if self.page == Walls && self.wall_poll.is_some_and(|t| Instant::now() >= t) {
+            self.wall_poll = None;
+            self.load();
+        }
         if self.notice.as_ref().is_some_and(|v| Instant::now() >= v.1) {
             self.notice = None;
             dirty = true
         }
-        if self.clock.is_empty() || self.last_clock.elapsed().as_secs() >= 1 {
-            self.last_clock = Instant::now();
-            let t = local_clock();
-            if self.clock != t {
-                self.clock = t;
-                dirty = true
-            }
-        }
+        dirty |= self.update_clock(false);
         while let Ok(reply) = self.svc.rx.try_recv() {
             match reply {
                 Reply::Data(k, result) => {
                     self.wait.remove(&k);
+                    if k.starts_with("browse-") {
+                        if k == format!("browse-{}", self.browse_id) {
+                            if let Some(view) = self.data.get_mut("browse") {
+                                match result {
+                                    Ok(mut response) if response["result"].is_object() => {
+                                        view["result"] = response["result"].take()
+                                    }
+                                    _ => view["failed"] = json!(true),
+                                }
+                                let at = self.rows[0].at;
+                                let follow = self.rows[0].selected().is_some_and(|v| v.checked);
+                                self.rows = rows(&self.data, self.page);
+                                self.rows[0].at = at;
+                                if follow && self.rows.len() > 1 {
+                                    self.at = 1;
+                                }
+                                dirty = true;
+                            }
+                        }
+                        continue;
+                    }
+                    if k.starts_with("pc-") {
+                        dirty |= self.pc_reply(&k, result);
+                        continue;
+                    }
                     let k = if k.starts_with("detail-") {
                         if k != format!("detail-{}", self.serial) {
                             continue;
@@ -620,10 +1491,127 @@ impl Shell {
                     } else {
                         k
                     };
+                    if let Some(token) = k.strip_prefix("saver-") {
+                        if self.sky.as_ref().is_some_and(|s| s.token == token) {
+                            if result.is_ok_and(|v| v["accepted"] == true) {
+                                self.sky.as_mut().unwrap().ready = true
+                            } else {
+                                self.sky = None
+                            }
+                            dirty = true;
+                        }
+                        continue;
+                    }
+                    if k == "volume" && self.volume_due.is_some() {
+                        continue;
+                    }
+                    if k == "sleep-set" {
+                        if let Ok(v) = result {
+                            self.data.insert("sleep".into(), v);
+                            self.refresh_drawer();
+                        } else {
+                            self.say("The TV did not confirm the change")
+                        }
+                        dirty = true;
+                        continue;
+                    }
+                    if k == "weather" {
+                        dirty |= self.temperature(result);
+                        continue;
+                    }
+                    if k == "config" {
+                        if let Ok(v) = result {
+                            self.data.insert(k, v);
+                            dirty |= self.update_clock(true);
+                        }
+                        continue;
+                    }
+                    if k == "settings" {
+                        if let Some(body) = self.queued_settings.take() {
+                            self.request("settings", "/settings", Some(body));
+                            if let Err(e) = result {
+                                self.say(&e)
+                            }
+                            continue;
+                        }
+                        if result.is_err() && self.saving_settings {
+                            self.request("settings", "/settings", None);
+                        }
+                        self.saving_settings = false;
+                        if let Some(speed) = self.preview_speed.take() {
+                            if !self.closing
+                                && self
+                                    .menus
+                                    .last()
+                                    .is_some_and(|m| m.kind == Options(Section::Saver))
+                                && result.as_ref().is_ok_and(|v| v["fwSpeed"] == speed)
+                            {
+                                self.act(StartSaver(None))
+                            }
+                        }
+                    }
+                    if k == "walls" {
+                        if let Some(body) = self.queued_rotation.take() {
+                            if let Ok(w) = result {
+                                self.rotation_before = Some(w["rotation"].clone())
+                            }
+                            self.act(EditWall(body));
+                            continue;
+                        }
+                        if let Some(old) = self.rotation_before.take() {
+                            if result.is_err() {
+                                if let Some(w) = self.data.get_mut("walls") {
+                                    w["rotation"] = old
+                                }
+                                for m in &mut self.menus {
+                                    m.refresh(&self.data)
+                                }
+                                self.request("walls", "/wallpapers", None);
+                                self.say("Could not save wallpaper rotation");
+                                dirty = true;
+                                continue;
+                            }
+                        }
+                    }
+                    if k == "picture" {
+                        if let Some(body) = self.queued_picture.take() {
+                            self.request("picture", "/picture", Some(body));
+                            continue;
+                        }
+                        if result.is_err() {
+                            self.data.remove("picture");
+                            self.refresh_drawer();
+                        }
+                    }
+                    if k == "dock" {
+                        if let Some(body) = self.queued_dock.take() {
+                            self.request("dock", "/dock", Some(body));
+                        } else if result.is_err() {
+                            self.say("Could not save dock");
+                            self.request("apps", "/apps?home=1", None);
+                        }
+                        dirty = true;
+                        continue;
+                    }
+                    if k == "apps" && self.wait.contains("dock") {
+                        continue;
+                    }
                     if k == "keys" {
                         if let Ok(event) = result {
-                            self.request("keys", "/scarlet/keys", None);
-                            match strv(&event["key"]) {
+                            let key = strv(&event["key"]);
+                            if !key.is_empty() {
+                                self.intro = intro::Intro::Done;
+                            }
+                            if key == "fireworks" {
+                                self.start_saver(&event)
+                            } else if key == "stopFireworks" {
+                                self.sky = None
+                            } else if !key.is_empty() {
+                                self.stop_saver();
+                            }
+                            self.listen();
+                            match key {
+                                "fireworks" | "stopFireworks" => {}
                                 "home" => self.go(Home),
                                 "quick" => self.press(Key::Quick),
                                 "inputs" => self.press(Key::Inputs),
@@ -631,6 +1619,7 @@ impl Shell {
                             }
                             dirty = true;
                         } else {
+                            dirty |= self.stop_saver();
                             self.reconnect = Some(Instant::now() + Duration::from_secs(2));
                         }
                         continue;
@@ -650,28 +1639,68 @@ impl Shell {
                         }
                     };
                     if k == "home" && v["scarlet"] == true {
-                        self.request("keys", "/scarlet/keys", None)
+                        self.listen()
                     }
                     match k.as_str() {
                         "wallpaper" => {
+                            if let Some(walls) = self.data.get_mut("walls") {
+                                walls["current"] = v["id"].clone();
+                                if self.page == Walls {
+                                    self.rebuild();
+                                }
+                            }
                             self.wall = strv(&v["url"]).to_owned();
                             if self.wall.is_empty() {
                                 self.loaded.clear();
                                 g.clear_wall()?
                             }
                         }
-                        "dock" => {
-                            self.say("Dock saved");
-                            self.request("apps", "/apps?home=1", None)
+                        "walls" => {
+                            self.wall_poll = (v["refreshing"] == true)
+                                .then(|| Instant::now() + Duration::from_millis(1800));
+                            if self
+                                .data
+                                .get("walls")
+                                .is_some_and(|old| old["current"] != v["current"])
+                            {
+                                self.request("wallpaper", "/wallpaper", None);
+                            }
+                            self.data.insert(k, v);
+                            for m in &mut self.menus {
+                                m.refresh(&self.data)
+                            }
+                            if self.page == Walls {
+                                self.rebuild();
+                            }
                         }
+                        "mode" => self.request("picture", "/picture", None),
+                        "sync" => self.say("The PC is scanning your libraries for new files"),
                         "cmd" | "launch" => {}
                         _ => {
-                            let rebuild = matches!(k.as_str(), "settings" | "inputs" | "apps")
-                                || k == self.page.kind();
+                            if k == "recent" && v["failed"].as_u64().unwrap_or(0) > 0 {
+                                self.say("Some apps could not close");
+                            }
+                            let rebuild = k == "settings"
+                                || self.page != Pc
+                                    && (matches!(k.as_str(), "inputs" | "apps")
+                                        || k == self.page.kind());
+                            let sleep = k == "sleep";
+                            let settings = k == "settings";
                             self.data.insert(k, v);
+                            if sleep && !self.wheel.touched {
+                                let column = self.wheel.column;
+                                self.wheel = timer::Wheel::new(&self.data);
+                                self.wheel.column = column;
+                            }
+                            if settings {
+                                self.intro
+                                    .configure(get(&self.data, "settings")["intro"] == true);
+                                self.update_clock(true);
+                            }
                             if rebuild {
                                 self.rebuild()
                             }
+                            self.refresh_drawer();
                             for menu in &mut self.menus {
                                 menu.refresh(&self.data)
                             }
@@ -699,66 +1728,8 @@ impl Shell {
         Ok(dirty)
     }
 }
-fn local_clock() -> String {
-    unsafe {
-        let t = libc::time(std::ptr::null_mut());
-        let mut tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
-    }
-}
-
 #[cfg(feature = "diagnostics")]
-pub fn check_frames(g: &mut Gpu, svc: Service, mut data: Data) {
-    let cards: Vec<_> = (1..14)
-        .map(|id| json!({"key":format!("tv-{id}"),"title":{"english":"Card"}}))
-        .collect();
-    let lanes: Vec<_> = (1..5)
-        .map(|i| json!({"title":format!("Line {i}"),"items":cards}))
-        .collect();
-    data.insert(
-        "tv".into(),
-        json!({"result":{"trending":cards,"rows":lanes}}),
-    );
-    data.insert(
-        "anime".into(),
-        json!({"result":{"trending":[{"anime_id":"title-one","title":{"english":"Title"}}]}}),
-    );
-    data.insert("settings".into(), json!({}));
-    let mut s = Shell::with_data(svc, data);
-    let frame = |s: &mut Shell, g: &mut Gpu| {
-        s.frame(g, 1. / 60.);
-        g.flush();
-    };
-    frame(&mut s, g);
-    for panel in [Quick, Inputs, Launcher, Television, Recent, Episodes] {
-        s.menus = vec![Menu::new(&s.data, panel)];
-        s.slide = 65.;
-        frame(&mut s, g);
-        s.press(Key::Down);
-        frame(&mut s, g);
-    }
-    s.go(Apps);
-    frame(&mut s, g);
-    s.go(Anime);
-    frame(&mut s, g);
-    s.go(Tv);
-    for _ in 0..8 {
-        s.press(Key::Right)
-    }
-    frame(&mut s, g);
-    assert!(s.rows[1].scroll > 0.);
-    s.press(Key::Down);
-    s.press(Key::Down);
-    frame(&mut s, g);
-    assert!(s.vertical > 0.);
-    s.press(Key::Up);
-    s.press(Key::Up);
-    s.press(Key::Left);
-    assert_eq!(s.rows[1].at, 7);
-    s.press(Key::Back);
-    assert_eq!(s.page, Home);
-    frame(&mut s, g);
-    assert!(s.wait.is_empty());
-    println!("Offscreen Home, Apps, menus and two-axis scrolling OK");
-}
+#[path = "navigation_check.rs"]
+mod navigation_check;
+#[cfg(feature = "diagnostics")]
+pub use navigation_check::check_frames;

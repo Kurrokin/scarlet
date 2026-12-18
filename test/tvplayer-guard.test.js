@@ -29,7 +29,7 @@ function page(path) {
   vm.runInContext(readFileSync(join(__dirname, '../tv/tvplayer-page.js'), 'utf8'), context);
   function fire(type, props) {
     Object.assign(video, props || {});
-    const event = { type, target: video, stopped: false, stopImmediatePropagation() { this.stopped = true; }, preventDefault() {} };
+    const event = { type, keyCode: props?.keyCode, target: video, stopped: false, stopImmediatePropagation() { this.stopped = true; }, preventDefault() {} };
     for (const l of listeners[type] || []) { l.fn(event); if (event.stopped) break; }
     return event;
   }
@@ -37,6 +37,21 @@ function page(path) {
   function flush() { timers.splice(0).forEach(fn => fn()); }
   return { video, sent, fire, flush, api: window.__auroraTv };
 }
+
+test('hosted Green passes through and only pointer drift is suppressed for the current video', () => {
+  const p = page('/tv/100001?s=6&e=4');
+  assert.equal(p.fire('keydown', { keyCode: 404 }).stopped, false);
+  for (const type of ['pointermove','mousemove','pointerover','mouseover']) assert.equal(p.fire(type).stopped, true);
+  assert.equal(p.fire('keydown', { keyCode: 1537 }).stopped, true);
+  p.fire('wheel');
+  assert.equal(p.fire('mousemove').stopped, false);
+  p.fire('keydown', { keyCode: 404 });
+  p.video.isConnected = false;
+  assert.equal(p.fire('mousemove').stopped, false);
+  const browse = page('/browse');
+  browse.fire('keydown', { keyCode: 404 });
+  assert.equal(browse.fire('mousemove').stopped, false);
+});
 
 test('the path parser accepts only the player routes Aurora opens', () => {
   assert.deepEqual(parsePath('/tv/100001?s=6&e=4'), { path: '/tv/100001?s=6&e=4', key: 'tv-100001', season: 6, n: 4 });

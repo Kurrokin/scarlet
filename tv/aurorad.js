@@ -299,7 +299,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string', tvTab: 'string', animeTab: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
-  tvSettingsOrder: 'object', tvSettingsLayout: 'boolean', settingsDesign: 'string', scarletHome: 'boolean',
+  tvSettingsOrder: 'object', tvSettingsLayout: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', scarletTvGrid: 'boolean', scarletAnimeGrid: 'boolean',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
@@ -719,10 +719,16 @@ function prepareOnInput() {
 }
 let pcReturn = null;
 
+function resumePcCatalog(origin) {
+  const resume = () => launch(launcherId(), { view: 'plex', resumePc: true });
+  if (origin !== SCARLET) return resume();
+  return launch(SCARLET, {}).then(r => r.returnValue ? r : resume());
+}
 async function launchPcTitle(params) {
-  if (!/^\d+$/.test(String(params?.plex?.ratingKey || '')) || !isLauncher(await readForeground()))
+  const origin = await readForeground();
+  if (!/^\d+$/.test(String(params?.plex?.ratingKey || '')) || (!isLauncher(origin) && origin !== SCARLET))
     return { returnValue: false, errorText: 'PC title launch is unavailable' };
-  const handoff = pcReturn = { expires: performance.now() + 15000, arrived: false };
+  const handoff = pcReturn = { origin, expires: performance.now() + 15000, arrived: false };
   const result = await launch(PC_PLAYER, params);
   if (!result.returnValue && pcReturn === handoff) pcReturn = null;
   return result;
@@ -756,9 +762,10 @@ async function returnFromPcTitle() {
     watchPcStop();
     return sent;
   }
+  const origin = pcReturn?.origin;
   pcReturn = null;
   if (await readForeground() !== PC_PLAYER) return;
-  const result = await launch(launcherId(), { view: 'plex', resumePc: true });
+  const result = await resumePcCatalog(origin);
   if (!result.returnValue && actualForeground === PC_PLAYER) await sendBack();
 }
 /* "Stop watching?" → Stop (or BACK on a paused film) ends the film in the PC player, which then showed its own Home.
@@ -791,10 +798,11 @@ function watchPcStop() {
   setTimeout(tick, 600);
 }
 async function leavePcPlayer(reason) {
+  const origin = pcReturn?.origin;
   pcReturn = null;
   if (await readForeground() !== PC_PLAYER) return;
   log('PC player:', reason, '-> Aurora\'s PC submenu');
-  const result = await launch(launcherId(), { view: 'plex', resumePc: true });
+  const result = await resumePcCatalog(origin);
   if (!result.returnValue) { log('PC player: Aurora did not open:', result.errorText); return; }
   setTimeout(async () => {
     if (actualForeground === PC_PLAYER || await pcFilmOpen().catch(() => null) === true) return;
@@ -813,25 +821,29 @@ let homeRequest = null, tvPower = '';
 // next shortcut. Otherwise the established overlay and BACK routes apply.
 const SCARLET = 'com.aurora.scarlet';
 let scarletWaiter;
-function scarletKey(key) {
+function scarletKey(key, payload) {
   if (actualForeground !== SCARLET || overlayVisible || !scarletWaiter) return false;
-  return scarletWaiter(key);
+  return scarletWaiter(key, payload);
 }
-function waitForScarlet(res) {
+function waitForScarlet(res, homeOnly, saver) {
   if (scarletWaiter) scarletWaiter('');
   const timer = setTimeout(() => finish(''), 9000);
   function clear() {
     clearTimeout(timer);
     if (scarletWaiter === finish) scarletWaiter = null;
   }
-  function finish(key) {
+  function finish(key, payload) {
+    if (!saver && (key === 'fireworks' || key === 'stopFireworks')) return false;
+    if (homeOnly && key && key !== 'home') return false;
     clear();
     if (res.destroyed || res.writableEnded) return false;
-    send(res, 200, { key });
+    send(res, 200, payload ? { key, ...payload } : { key });
     return true;
   }
   res.once('close', clear);
   scarletWaiter = finish;
+  // A stop can arrive between two polls. Never leave a black frame after a service restart.
+  if (saver && saver !== 'ready' && (fwApp !== SCARLET || fwToken !== saver)) finish('stopFireworks');
 }
 // Keep launcherId() as the compatibility target for media and web-only views.
 function primaryHomeId() { return settings.scarletHome === true ? SCARLET : launcherId(); }
@@ -887,6 +899,10 @@ async function startScreensaver(automatic = false) {
     const token = crypto.randomBytes(8).toString('hex');
     fwApp = app; fwToken = token; fwShownAt = performance.now();
     if (automatic) fwGuard = { previous, activity };
+    if (previous === SCARLET && scarletKey('fireworks', { token, speed: settings.fwSpeed || 'slow' })) {
+      fwApp = SCARLET;
+      return { returnValue: true };
+    }
     const r = await launch(app, { fireworks: true, fwToken: token, fwAuto: automatic, fwSpeed: settings.fwSpeed || 'slow' });
     if (fwToken === token) {
       if (!r.returnValue) clearFireworks();
@@ -908,6 +924,10 @@ async function stopScreensaver() {
      foreground app, so it is closed whatever is in front. Before, it was closed only when webOS named the overlay as
      the app in front, which it does not: BACK, Home or the Movies button left the black overlay on the screen while the
      app below went on (C4, 2026-12-11: a paused PC film, its screensaver, then Stop: the screen stayed black). */
+  if (app === SCARLET) {
+    scarletKey('stopFireworks');
+    return { ok: true };
+  }
   if (app === CC_APP) return luna('luna://com.webos.applicationManager/closeByAppId', { id: app });
   if (await readForeground() !== app || fwApp) return { ok: true, wasShowing: false };
   return launch(app, { stopFireworks: true });
@@ -1263,8 +1283,8 @@ function updateForeground(m) {
      every 0.5 s for 5 s; a key pressed meanwhile (the viewer chose what is on screen) or a player still running then
      (sent to the background) leaves the screen alone. */
   if (previousWindow === PC_PLAYER && pcReturn?.arrived && actualForeground && actualForeground !== CC_APP &&
-      !isLauncher(actualForeground)) {
-    const shown = actualForeground, activity = userActivity;
+      !isLauncher(actualForeground) && actualForeground !== SCARLET) {
+    const shown = actualForeground, activity = userActivity, origin = pcReturn.origin;
     let tries = 0;
     const check = async () => {
       if (actualForeground !== shown || userActivity !== activity) return;
@@ -1272,7 +1292,7 @@ function updateForeground(m) {
       if (actualForeground !== shown || userActivity !== activity) return;
       pcReturn = null;
       log('PC player quit after its film:', shown, 'in front -> Aurora\'s PC submenu');
-      launch(launcherId(), { view: 'plex', resumePc: true }).catch(err => log('PC return:', err.message));
+      resumePcCatalog(origin).catch(err => log('PC return:', err.message));
     };
     setTimeout(check, 700);
   }
@@ -1334,6 +1354,7 @@ let emptyFrontTimer = 0;
 function watchEmptyFront(previousWindow) {
   clearTimeout(emptyFrontTimer);
   if (actualForeground || !previousWindow || tvPower !== 'Active') return;
+  const pcOrigin = pcReturn?.origin;
   const fromPcFilm = previousWindow === PC_PLAYER && !!pcReturn?.arrived;
   const fromTvPlayer = previousWindow === TV_PLAYER;
   emptyFrontTimer = setTimeout(async () => {
@@ -1344,9 +1365,9 @@ function watchEmptyFront(previousWindow) {
     if (fromPcFilm) pcReturn = null;
     // The TV catalog stays open under the player: back to its episode list, not Home (2.6.3).
     // Never loop if the native window itself has just exited.
-    const result = !fromPcFilm && !fromTvPlayer && previousWindow !== SCARLET ? await launchHome() :
-      await launch(launcherId(), fromPcFilm ? { view: 'plex', resumePc: true } :
-      fromTvPlayer ? { returnToCatalog: true } : { home: true });
+    const result = fromPcFilm ? await resumePcCatalog(pcOrigin) :
+      !fromTvPlayer && previousWindow !== SCARLET ? await launchHome() :
+      await launch(launcherId(), fromTvPlayer ? { returnToCatalog: true } : { home: true });
     if (result.returnValue !== true) log('Aurora did not open over the empty screen:', result.errorText || '?');
   }, 1200);
 }
@@ -2221,9 +2242,10 @@ const server = http.createServer(async function (req, res) {
       if (req.method === 'POST') {
         const body = await readBody(req);
         if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
-        if (body.start !== true) return send(res, 400, { error: 'Expected an explicit start request' });
+        if ((body.start === true) === (body.schedule === true))
+          return send(res, 400, { error: 'Choose either now or later' });
         if (tvPower && tvPower !== 'Active') return send(res, 409, { error: 'The panel is not active' });
-        const result = await pixelCleaning.start();
+        const result = await (body.schedule === true ? pixelCleaning.schedule() : pixelCleaning.start());
         return send(res, result.ok ? 200 : 502, result);
       }
     }
@@ -2338,15 +2360,15 @@ const server = http.createServer(async function (req, res) {
     // The app window reports when its own fireworks open and close.
     if (u.pathname === '/screensaver' && req.method === 'POST') {
       const b = await readBody(req) || {};
-      const app = b.overlay ? CC_APP : (isLauncher(fgApp) ? fgApp : launcherId());
+      const app = b.native && fwApp === SCARLET ? SCARLET : b.overlay ? CC_APP : (isLauncher(fgApp) ? fgApp : launcherId());
       if (b.showing && !fwApp && !b.overlay && actualForeground === app && /^local-[\da-z-]+$/.test(b.token || '')) {
         fwApp = app; fwToken = b.token; fwShownAt = performance.now();
       }
       const matches = app === fwApp && fwToken && b.token === fwToken;
       let accepted = false;
       if (matches) {
-        const onOrigin = !fwGuard || (userActivity === fwGuard.activity && fgApp === fwGuard.previous &&
-          (actualForeground === fwGuard.previous || actualForeground === fwApp));
+        const onOrigin = (app !== SCARLET || (actualForeground === SCARLET && !overlayVisible)) && (!fwGuard || (userActivity === fwGuard.activity && fgApp === fwGuard.previous &&
+          (actualForeground === fwGuard.previous || actualForeground === fwApp)));
         accepted = !!b.showing && onOrigin;
         if (accepted) fwConfirmed = true;
         else { clearFireworks(); resetIdle(); }
@@ -2415,7 +2437,9 @@ const server = http.createServer(async function (req, res) {
       try { return send(res, 200, await reports.send({ note: typeof b.note === 'string' ? b.note : '', kind: b.kind })); }
       catch (e) { log('report:', e.message); return send(res, 502, { error: e.message }); }
     }
-    if (u.pathname === '/scarlet/keys' && req.method === 'GET' && !req.headers.origin) return waitForScarlet(res);
+    if (u.pathname === '/scarlet/keys' && req.method === 'GET' && !req.headers.origin) {
+      return waitForScarlet(res, u.searchParams.get('home') === '1', u.searchParams.get('saver'));
+    }
     if (u.pathname === '/home') return send(res, 200, {
       scarlet: true, primaryHomeId: primaryHomeId(),
       taken: homeTaken, enabled: independentHome || !!cfg.homeTakeover, launcherId: launcherId(),

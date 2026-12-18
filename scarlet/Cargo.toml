@@ -11,6 +11,7 @@ crate-type = ["staticlib", "rlib"]
 diagnostics = []
 
 [dependencies]
+ttf-parser = { version = "0.25", default-features = false }
 libc = "0.2"
 serde_json = "1"
 fontdue = {version="0.9", default-features=false, features=["std"]}

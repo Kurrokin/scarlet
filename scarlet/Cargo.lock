@@ -203,6 +203,7 @@ dependencies = [
  "image",
  "libc",
  "serde_json",
+ "ttf-parser",
 ]
 
 [[package]]

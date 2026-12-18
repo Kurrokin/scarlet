@@ -7,7 +7,7 @@ const source = require('node:fs').readFileSync(require.resolve('../app/catalog/m
 function harness(reduce = false) {
   const queue = new Set();
   let now = 0, styles = 0;
-  const scope = { performance: { now: () => now }, matchMedia: () => ({ matches: reduce }),
+  const scope = { innerWidth: 1920, performance: { now: () => now }, matchMedia: () => ({ matches: reduce }),
     getComputedStyle() { styles++; return { gridTemplateColumns: '10px 10px 10px' }; },
     requestAnimationFrame(fn) { queue.add(fn); return fn; }, cancelAnimationFrame(fn) { queue.delete(fn); } };
   vm.runInNewContext(source, scope);
@@ -50,4 +50,37 @@ test('vertical grid steps use one style read and handle a short final row', () =
   assert.equal(h.gridStep(cards[7], -1), cards[4]);
   assert.equal(h.gridStep(cards[7], 1), null);
   assert.equal(h.styles(), 1);
+});
+
+test('TV and Anime share one frame for both axes and cancel independently', () => {
+  const h = harness(), page = { isConnected: true, scrollTop: 0, scrollHeight: 1300, clientHeight: 480 },
+    rail = { isConnected: true, scrollLeft: 0, scrollWidth: 940, clientWidth: 320 };
+  h.glide(rail, 'x', 480);
+  h.glide(page, 'y', 900);
+  assert.equal(h.queue.size, 1);
+  h.tick();
+  const left = rail.scrollLeft;
+  assert.ok(left > 0 && page.scrollTop > 0);
+  h.glide(rail, 'x', left);
+  assert.equal(h.queue.size, 1);
+  for (let i = 0; i < 28; i++) h.tick();
+  assert.equal(rail.scrollLeft, left);
+  assert.equal(page.scrollTop, 820);
+  assert.equal(h.queue.size, 0);
+  h.glide(page, 'y', 40);
+  h.glide(page, 'y', page.scrollTop);
+  assert.equal(h.queue.size, 0);
+});
+
+test('irregular navigation keeps hero priority and skips offscreen rails', () => {
+  const h = harness();
+  const rect = (left, top) => ({ left, top, width: 36, height: 28, right: left + 36 });
+  const item = (x, y, parents, primary) => ({
+    closest: name => parents.includes(name), matches: () => primary, getBoundingClientRect: () => rect(x,y)
+  });
+  const first = item(8,10,['.sideHome header','nav']), near = item(110,10,['main']),
+    hero = item(190,10,['main'],true), hidden = item(-50,68,['.rail']), below = item(170,100,[]);
+  const root = { querySelectorAll: () => [near,hero,hidden,below] };
+  assert.equal(h.spatialTarget(root,first,rect(8,10),true,1,false),hero);
+  assert.equal(h.spatialTarget(root,near,rect(8,10),false,1,false),below);
 });

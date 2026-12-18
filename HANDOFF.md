@@ -1,6 +1,6 @@
 # Handoff for Scarlet
 
-_Updated 2026-12-17 · Scarlet 0.1 installed on the C4 · Aurora 2.6.7 compatibility components_
+_Updated 2026-12-18 · Aurora 2.6.8 restored on the C4 · Scarlet in local development_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,15 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Start here (next session)
 
-**State on 2026-12-17.** The C4 uses Scarlet for Home and startup. This is the private Kurrokin/scarlet repository. The upstream Aurora repository stays separate. The owner is watching a movie and requested uninterrupted playback. Do not open menus, switch inputs, relaunch apps, deploy or restart services during viewing. The Wi-Fi Direct guard is enabled locally with permission. Miracast is off. See [the crash investigation and measurements](docs/verification/2.6.7.md). Future on-screen testing needs separate permission.
+**State on 2026-12-18.** The C4 uses the original Aurora 2.6.8 for Home and startup. Scarlet was uninstalled, the saved preferences match the earlier backup and the TV was returned to HDMI 3. This is the private Kurrokin/scarlet repository. The upstream Aurora repository stays separate. The owner authorized the temporary testing session, which has ended. Do not open menus, switch inputs, relaunch apps, deploy or restart services during viewing. The Wi-Fi Direct guard is enabled locally with permission. Miracast is off. See [the crash investigation and measurements](docs/verification/2.6.7.md). Future on-screen testing needs separate permission.
+
+**Latest offline work.** The native TV and Anime previews have separate switches under TV & streaming. The persisted keys are scarletTvGrid and scarletAnimeGrid. Both default to false. Movies, Shows, Discover and Schedule use native grids. The active section opens its full Aurora counterpart on a second selection. The latest round had no TV access or deployment. The results below predate these grid changes.
+
+**Next device checks when authorized.** Verify each switch independently. Change tabs before results arrive. Try repeated arrows and reversal, short final rows and Discover pagination. Check Back after a detail view, then the full catalog, then the Home header. Compare with the shared route and check playback before considering any default change.
+
+**Current development.** See [the build guide](scarlet/README.md) and [C4 results](docs/verification/scarlet-0.1.md). The reference is Aurora 2.6.8 at b06aef7. The C4 passed 181 JavaScript checks and both decoder modes. The latest native catalog work has build checks only. The C4 runs the separate Aurora release. Testing mode used a two-second idle timeout. After the comparison the original settings were restored byte for byte. The saved normal timeout is 60 seconds.
+
+The native shell now draws the main launcher screens, six PC library layouts, foreground Quick Settings, both settings menus, profile switching, timer, volume and fireworks. The two integrated players share the green-button pointer guard in app/catalog/motion.js. The full catalog and playback routes still use the existing webOS components. Keep the GPU catalog preview opt-in until its layouts, library, player and user preferences match. Further work includes physical remote checks and measuring frame timing and application returns. Get permission before changing what is on screen.
 
 **2.6.5 · 2026-12-17.** Anime title page (default episode layout "Title page", stills from Kitsu / AniList through `tv/catalog-anime.js` kind `stills`) and "Thumbnails" layout; arrow moves glide in both catalogs (`glide()` / `focusScroll()` in `app/catalog/tv.js` and `anime.js`; new pages are drawn without a glide); wheel scrolls pages over shelves; player bar re-laid out (time left, transport centred); green on the timeline ignores a pointer twitch (`quietPointer`); Glass transparency (`glassClear`, `--glass-keep` in `app/themes.css`); Screen glass (`screenGlass`: Quick Settings and the picker over HDMI on a blurred screen picture, 30 % = the picker's old look; aurorad captures before opening, about 0.25 s); Codec and Layoutc reviews applied (instant picker over HDMI, Quick Settings first-frame values and slide-and-fade, `/status` from the subscription, deferred picker glass bake, `MALLOC_ARENA_MAX=2` in `tv/init.d/aurora`, batched catalog index saves, fireworks buffer release, catalog scrolling layers, settings Sidebar focus / Power pane / wheel / type / switch). Numbers in [docs/verification/2.6.5.md](docs/verification/2.6.5.md); open "measure first" items in TASKS.md (December 17, 2.6.5). 144 tests pass on the TV.
 
@@ -164,9 +172,9 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
 
 ## Where things stand (latest first)
 
-**2026-12-17 · Scarlet 0.1.** Installed com.aurora.scarlet 0.1.0 alongside matching 2.6.7 compatibility packages. Verified the webOS registry, native ARMv7 binary, static AArch64 worker, web companion and service against the build. The C4 stayed on HDMI 3 throughout deployment. See the [build guide](scarlet/README.md) and [C4 check record](docs/verification/scarlet-0.1.md).
+**Earlier deployment, since reversed.** Installed com.aurora.scarlet 0.1.0 alongside matching 2.6.7 compatibility packages. Verified the webOS registry, native ARMv7 binary, static AArch64 worker, web companion and service against the build. The C4 stayed on HDMI 3 throughout deployment. See the [build guide](scarlet/README.md) and [C4 check record](docs/verification/scarlet-0.1.md).
 
-Home and startup use Scarlet. The compatibility launcher remains necessary for playback, full catalogs, advanced controls and recovery. Turn off Use Scarlet for Home to switch back. A backup of earlier preferences and service files is on the C4 under the Aurora backups directory. Foreground launch, remote and pointer, Back, suspend and real frame timing still need an authorized screen session.
+The earlier deployment was reversed. The local shared build keeps the full Aurora screens. The optional preview uses native Home and delegates unfinished screens to Aurora. Read the check record before continuing. Visual comparison, foreground timings and actual remote behaviour still need an authorized screen session.
 
 * **2026-12-17 · 2.6.7 installed.** The repeated Wi-Fi Direct channel events stopped after a runtime pause. No newer fault archive surfaced over the next four hours. The memory guard and reporting were updated. All 158 tests passed. The last overlay timing change has no post-install FPS measurement. See [evidence](docs/verification/2.6.7.md).
 

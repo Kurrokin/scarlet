@@ -1,10 +1,20 @@
 # Scarlet 0.1 for webOS
 
-**[Scarlet 0.1](scarlet/README.md)** is the native preview of Aurora 3.0, installed as the C4's primary Home and startup launcher. The Aurora 2.6.7 companion handles advanced screens and fallback. Scarlet uses OpenGL ES for Home, apps, inputs, Quick Settings, settings pages, wallpaper selection and TV and Anime browsing. The preview kit also adds **Launcher settings → Appearance → Use Launcher navigation in TV settings** to Aurora. Switching it off restores LG's layout. See the [hardware checks and remaining work](docs/verification/scarlet-0.1.md).
+**Aurora 2.6.8 is restored on the C4.** Scarlet was removed from the TV. The private repository remains in development. The published 0.1.0 preview predates the restoration and these changes.
 
-[Download the complete installation kit](https://github.com/Kurrokin/scarlet/releases/tag/scarlet-0.1.0). The standalone IPK needs the matching companion service. See the [build instructions](scarlet/README.md) for both packages.
+The [build guide](scarlet/README.md) covers the shared build and optional native preview. The shared build uses Aurora's launcher, themes, overlay, player and full menus. The preview uses Rust and OpenGL ES for Home, Apps, the themed PC library, Wallpapers, Quick Settings, Inputs, recent apps, settings, profile switching and the foreground screensaver. Integrated TV and Anime keep Aurora’s full catalog and playback interfaces. See [C4 results and gaps](docs/verification/scarlet-0.1.md).
+
+**Native catalog preview**
+
+In **Launcher settings → TV & streaming**, choose **Integrated** for the tab you want to preview. Then enable **Native TV preview** or **Native Anime preview**. Both switches default to off. The app, browser and Live TV choices keep their existing routes.
+
+TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Search, Library, Settings and playback continue to use the shared interface.
+
+On the local Scarlet builds, **green** puts the Magic Remote pointer to sleep in TV and Anime. During playback, tap green to hide or show the controls. When hidden with green, the bar stays down through pointer drift and timeline hover. Use green, a navigation key or a click to interact again. Hold green for the player settings. Home and Quick Settings show a weather symbol beside a known temperature when that display is enabled.
 
 ## Aurora compatibility components
+
+**Aurora 2.6.8** fixes the Anime player settings panel and keeps hidden controls asleep during pointer movement in TV and Anime. Both Pixel Cleaning shortcuts offer Now, Later at the next power-off and Cancel. These changes are also in the local Scarlet packages.
 
 **Aurora 2.6.7** combines Quick Settings reads, reduces work for Screen glass and checks memory pressure more frequently. On the opted-in C4, turning off Miracast also pauses idle Wi-Fi Direct discovery. Ordinary Wi-Fi stays connected. Turning Miracast back on restores discovery. See the [release notes](docs/release-notes.md) and [C4 checks](docs/verification/2.6.7.md).
 
