@@ -4,6 +4,11 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
+### Scarlet 0.1 · catalog performance
+
+- 🟡 Dedicated grid reads, replacement of queued tab selections and event-driven waiting for worker replies. Diagnostic cases cover twelve fast section changes and two consecutive image replies.
+- ⬜ Repeat the device checks when SSH responds. The wake attempt timed out. Measure frame timing and confirm that returning Home discards pending sections.
+
 ### Scarlet 0.1 · offline catalog work
 
 - 🟡 Added independent native TV and Anime preview switches, seven-column Movies, Shows, Discover and Schedule grids, animated focus, Discover pagination and a route to the full catalog.

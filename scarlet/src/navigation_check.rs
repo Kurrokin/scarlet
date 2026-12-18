@@ -592,6 +592,13 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         s.go(Home);
         s.data.get_mut("settings").unwrap()[setting] = json!(false);
     }
+    for path in ["missing-a", "missing-b"] {
+        replies.send(Reply::Image(path.into(), None)).unwrap();
+    }
+    for expected in [true, true, false] {
+        s.update(g).unwrap();
+        assert_eq!(s.drain_replies, expected);
+    }
     s.experimental_menus = true;
     for panel in [Quick, Inputs, Launcher, Television, Recent, Episodes] {
         s.menus = vec![Menu::new(&s.data, panel)];
@@ -616,8 +623,11 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(discovery.body.unwrap()["kind"], "search");
     s.press(Key::Right);
     s.press(Key::Ok);
-    let schedule = jobs.try_recv().unwrap();
-    assert_eq!(schedule.body.unwrap()["kind"], "schedule");
+    for _ in 0..6 {
+        s.act(Browse("Discover"));
+        s.act(Browse("Schedule"));
+    }
+    assert!(jobs.try_recv().is_err());
     reply(
         &mut s,
         g,
@@ -625,6 +635,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         json!({"result":{"results":cards}}),
     );
     assert_eq!(s.rows.len(), 1);
+    let schedule = jobs.try_recv().unwrap();
+    assert_eq!(schedule.body.unwrap()["kind"], "schedule");
+    assert!(jobs.try_recv().is_err());
     reply(
         &mut s,
         g,

@@ -12,7 +12,9 @@ TV and Anime launch the selected app or use the complete integrated catalog. A f
 
 The native launcher consults the existing tab mode before checking scarletTvGrid or scarletAnimeGrid. Only integrated mode uses these flags. The runtime override SCARLET_EXPERIMENTAL_MENUS=1 enables both. The defaults use the complete webOS views.
 
-The catalog worker serves Movies and Shows through the TV endpoint and search and schedule through the Anime endpoint. Each section request carries a local sequence number. Only a reply matching the active request can replace the grid. Leaving the section drops its state. Discover records actual page offsets so Previous also handles partial batches.
+The catalog worker serves Movies and Shows through the TV endpoint and search and schedule through the Anime endpoint. A dedicated grid worker keeps a slow section read out of the PC and episode queue. While it reads, each new tab selection replaces the pending one. Back clears that pending destination. Each section request carries a local sequence number. Only a reply matching the active request can replace the grid. Leaving the section drops its state. Discover records actual page offsets so Previous also handles partial batches.
+
+Worker completion posts an SDL event. A quiet screen can wait up to 250 ms for the next housekeeping tick while network requests run. A texture upload yields to drawing, then the loop checks the reply queue again immediately in case it already consumed several SDL events together.
 
 The renderer clips cards and pointer targets to the visible area, animates focus to 104% and draws the footer as buttons. Poster downloads share the bounded artwork queue. The previous and next controls use the catalog response count. A second press on the current section opens the shared view for full filters, library actions and playback.
 

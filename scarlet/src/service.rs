@@ -148,6 +148,7 @@ struct Artwork {
 pub struct Service {
     cmd: SyncSender<Job>,
     catalog: SyncSender<Job>,
+    browse: SyncSender<Job>,
     events: SyncSender<Job>,
     controls: SyncSender<Job>,
     background: SyncSender<Job>,
@@ -198,6 +199,7 @@ impl Service {
             Self {
                 cmd: tx.clone(),
                 catalog: tx.clone(),
+                browse: tx.clone(),
                 events: tx.clone(),
                 controls: tx.clone(),
                 background: tx.clone(),
@@ -234,6 +236,7 @@ impl Service {
         let (tx, rx) = mpsc::channel();
         let cmd = requests(tx.clone(), 48);
         let catalog = requests(tx.clone(), 3);
+        let browse = requests(tx.clone(), 1);
         let events = requests(tx.clone(), 1);
         let controls = requests(tx.clone(), 8);
         let background = requests(tx.clone(), 8);
@@ -297,6 +300,7 @@ impl Service {
             background,
             launch,
             catalog,
+            browse,
             remote,
             images,
             rx,
@@ -316,6 +320,8 @@ impl Service {
             )
         {
             &self.background
+        } else if key.starts_with("browse-") {
+            &self.browse
         } else if key.starts_with("pc-") || url.starts_with("/catalog/") {
             &self.catalog
         } else {

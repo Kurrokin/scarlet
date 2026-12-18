@@ -1,5 +1,9 @@
 # Scarlet 0.1 · C4 checks · 2026-12-18
 
+## Follow-up device attempt
+
+The C4 did not answer SSH after the configured wake packets and a second directed wake attempt. No installation or settings changes took place. The updated diagnostic build adds a burst of twelve section changes and two queued image responses. Device execution and performance measurement remain pending.
+
 ## Latest offline build
 
 The independent native catalog switches and four section grids were added after the C4 session below. Rust formatting, Clippy and cross-compilation check the production and diagnostic code. The added diagnostic cases have not run on a device. The previous counts and screenshots belong to the earlier build. No TV or emulator was used in the offline round.

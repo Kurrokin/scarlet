@@ -108,8 +108,8 @@ unsafe fn run(window: Handle) -> Result<(), String> {
             0
         } else if !visible {
             500
-        } else if app.pending() {
-            12
+        } else if app.drain_replies {
+            0
         } else {
             250
         };

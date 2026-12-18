@@ -160,11 +160,13 @@ pub struct Shell {
     last_dock: Option<String>,
     serial: u64,
     browse_id: u64,
+    next_grid: Option<Value>,
     experimental_menus: bool,
     svc: Service,
     data: Data,
     wait: HashSet<String>,
     pictures: HashSet<String>,
+    pub drain_replies: bool,
     failed: HashMap<String, Instant>,
     wall: String,
     loaded: String,
@@ -204,6 +206,7 @@ impl Shell {
             intro: intro::Intro::Waiting,
             serial: 0,
             browse_id: 0,
+            next_grid: None,
             experimental_menus: cfg!(feature = "diagnostics")
                 || std::env::var("SCARLET_EXPERIMENTAL_MENUS").as_deref() == Ok("1"),
             svc,
@@ -211,6 +214,7 @@ impl Shell {
             data,
             wait: HashSet::new(),
             pictures: HashSet::new(),
+            drain_replies: false,
             failed: HashMap::new(),
             wall: String::new(),
             loaded: String::new(),
@@ -353,21 +357,29 @@ impl Shell {
         }
         let state = json!({"section":section,"offset":offset,"pages":pages});
         self.browse_id += 1;
-        let key = format!("browse-{}", self.browse_id);
-        self.request(
-            &key,
-            &format!("/catalog/{}", self.page.kind()),
-            Some(json!({"kind":kind,"api":true,"offset":offset})),
-        );
-        if !self.wait.contains(&key) {
-            self.browse_id -= 1;
-            return;
-        }
+        // Keep only the latest destination behind the active read. A long provider
+        // timeout must not fill the service queue with abandoned sections.
+        self.next_grid = Some(json!({"kind":kind,"api":true,"offset":offset}));
         self.data.insert("browse".into(), state);
+        self.request_grid();
         self.rows = rows(&self.data, self.page);
         self.at = 0;
         self.vertical = 0.;
         self.scroll_goal = 0.;
+    }
+    fn request_grid(&mut self) {
+        if self.wait.iter().any(|key| key.starts_with("browse-")) {
+            return;
+        }
+        if let Some(body) = self.next_grid.take() {
+            let key = format!("browse-{}", self.browse_id);
+            self.request(&key, &format!("/catalog/{}", self.page.kind()), Some(body));
+            if !self.wait.contains(&key) {
+                if let Some(v) = self.data.get_mut("browse") {
+                    v["failed"] = json!(true);
+                }
+            }
+        }
     }
     fn load(&mut self) {
         if self.data.contains_key("browse") {
@@ -443,6 +455,7 @@ impl Shell {
         if self.page == Pc {
             self.pc.cancel();
         }
+        self.next_grid = None;
         self.data.remove("browse");
         self.page = p;
         self.wall_control = (p == Walls).then(|| {
@@ -1418,9 +1431,6 @@ impl Shell {
         }
         true
     }
-    pub fn pending(&self) -> bool {
-        self.wait.len() > usize::from(self.wait.contains("keys")) || !self.pictures.is_empty()
-    }
     pub fn update(&mut self, g: &mut Gpu) -> Result<bool, String> {
         // At cold boot webOS can start the native app before the local daemon.
         // Retry reads only. Never replay a launch, setting change or other action.
@@ -1454,11 +1464,15 @@ impl Shell {
             dirty = true
         }
         dirty |= self.update_clock(false);
+        // Workers push an SDL wake when publishing a reply. Several wakes can
+        // coalesce before drawing, so recheck once after each texture upload.
+        self.drain_replies = false;
         while let Ok(reply) = self.svc.rx.try_recv() {
             match reply {
                 Reply::Data(k, result) => {
                     self.wait.remove(&k);
                     if k.starts_with("browse-") {
+                        self.request_grid();
                         if k == format!("browse-{}", self.browse_id) {
                             if let Some(view) = self.data.get_mut("browse") {
                                 match result {
@@ -1721,6 +1735,7 @@ impl Shell {
                     } else {
                         self.failed.insert(k, Instant::now());
                     }
+                    self.drain_replies = true;
                     break; // Never upload a burst of large textures in one frame.
                 }
             }
