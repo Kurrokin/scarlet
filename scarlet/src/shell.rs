@@ -372,7 +372,7 @@ impl Shell {
         let mut query = filters;
         query["kind"] = json!(kind);
         query["offset"] = json!(offset);
-        query["api"] = json!(true);
+        query["api"] = json!(catalog_prefs(&self.data, self.page)["api"] != false);
         self.browse_id += 1;
         // Keep only the latest destination behind the active read. A long provider
         // timeout must not fill the service queue with abandoned sections.
@@ -408,7 +408,7 @@ impl Shell {
                 self.request(
                     k,
                     &format!("/catalog/{k}"),
-                    Some(json!({"kind":"home","api":true})),
+                    Some(json!({"kind":"home","api":catalog_prefs(&self.data,self.page)["api"]!=false})),
                 )
             }
         } else if self.page == Walls {
@@ -529,7 +529,13 @@ impl Shell {
         let focus = self.rows[self.at].selected().map(|t| &t.action);
         let old_index = self.rows[self.at].at;
         let dock = self.page == Home && self.at == self.rows.len() - 1;
-        for r in &mut fresh {
+        for (index, r) in fresh.iter_mut().enumerate() {
+            if self.page.catalog() && index > 0 {
+                if let Some(old) = self.rows.get(index).filter(|old| old.title == r.title) {
+                    r.restore(old)
+                }
+                continue;
+            }
             if (self.page == Pc && r.title.is_empty())
                 || (self.data.contains_key("browse") && r.title != "Catalog")
             {
@@ -573,7 +579,31 @@ impl Shell {
                 fresh[self.at].at = old_index.min(fresh[self.at].items.len().saturating_sub(1));
             }
         }
-        if self.page == Pc || self.data.contains_key("browse") {
+        if self.page.catalog() {
+            if let Some(Detail(prev)) = focus {
+                let locate = |row: &Row| {
+                    row.items.iter().position(
+                        |t| matches!(&t.action,Detail(x) if x["initialId"]==prev["initialId"]),
+                    )
+                };
+                let dest = fresh
+                    .get(self.at)
+                    .and_then(locate)
+                    .map(|i| (self.at, i))
+                    .or_else(|| {
+                        fresh
+                            .iter()
+                            .enumerate()
+                            .skip(1)
+                            .find_map(|(i, r)| locate(r).map(|j| (i, j)))
+                    });
+                if let Some((i, j)) = dest {
+                    self.at = i;
+                    fresh[i].at = j
+                }
+            }
+        }
+        if self.page == Pc {
             for (new, old) in fresh.iter_mut().zip(&self.rows).skip(2) {
                 new.restore(old)
             }
@@ -715,6 +745,7 @@ impl Shell {
                     .collect();
                 let next = cycle(&options, &detail["title"]["season"], dir);
                 if next.is_some() {
+                    self.episode_scroll = 0.;
                     self.detail(next)
                 }
                 return;
@@ -767,7 +798,8 @@ impl Shell {
         let item = get(&self.data, "selection");
         let k = strv(&item["catalog"]);
         let id = strv(&item["initialId"]);
-        let mut q = json!({"kind":"detail","id":id,"lang":"sub","api":true});
+        let opts = catalog_prefs(&self.data, self.page);
+        let mut q = json!({"kind":"detail","id":id,"lang":if opts["lang"]=="sub"{"sub"}else{"dub"},"api":opts["api"]!=false});
         if let Some(season) = season {
             q["season"] = season
         }
@@ -870,6 +902,7 @@ impl Shell {
                 self.data.insert("selection".into(), item);
                 self.episode_scroll = 0.;
                 self.data.remove("detail");
+                self.data.remove("still-page");
                 self.show(Episodes);
                 self.detail(None);
             }
@@ -1228,6 +1261,46 @@ impl Shell {
                 return;
             }
             let r = &mut m.groups[m.group];
+            if m.kind == Episodes {
+                let start = episode_start(r);
+                let cols = episode_columns(episode_layout(&self.data, self.page));
+                let len = r.items.len();
+                if r.at >= start {
+                    let i = r.at - start;
+                    match k {
+                        Key::Up => {
+                            r.at = if i < cols { start - 1 } else { r.at - cols };
+                            return;
+                        }
+                        Key::Down => {
+                            if start + (i / cols + 1) * cols < len {
+                                r.at = (r.at + cols).min(len - 1)
+                            }
+                            return;
+                        }
+                        Key::Left => {
+                            if !i.is_multiple_of(cols) {
+                                r.at -= 1
+                            }
+                            return;
+                        }
+                        Key::Right => {
+                            if i % cols + 1 < cols && r.at + 1 < len {
+                                r.at += 1
+                            }
+                            return;
+                        }
+                        _ => {}
+                    }
+                } else if matches!(k, Key::Up | Key::Down) {
+                    r.at = if matches!(k, Key::Up) {
+                        r.at.saturating_sub(1)
+                    } else {
+                        (r.at + 1).min(len - 1)
+                    };
+                    return;
+                }
+            }
             let Some(a) = r.selected().map(|v| v.action.clone()) else {
                 return;
             };
@@ -1303,7 +1376,9 @@ impl Shell {
                 if next != self.at
                     && self.at != 0
                     && next != 0
-                    && (!self.page.catalog() || self.data.contains_key("browse"))
+                    && (!self.page.catalog()
+                        || self.data.contains_key("browse")
+                        || catalog_prefs(&self.data, self.page)["layout"] == "Gallery")
                     && self.page != Home
                 {
                     self.rows[next].at = at.min(self.rows[next].items.len() - 1)
@@ -1477,6 +1552,51 @@ impl Shell {
         }
         true
     }
+    fn episode_art(&mut self) {
+        if self.page != Anime
+            || self.closing
+            || !matches!(
+                episode_layout(&self.data, Anime),
+                "Title page" | "Thumbnails"
+            )
+        {
+            return;
+        }
+        let Some(menu) = self.menus.last().filter(|m| m.kind == Episodes) else {
+            return;
+        };
+        let r = menu.current();
+        let Some(Open(route)) = r.items.get(r.at.max(episode_start(r))).map(|t| &t.action) else {
+            return;
+        };
+        let Some(n) = route["episode"]
+            .as_u64()
+            .filter(|n| (1..=100000).contains(n))
+        else {
+            return;
+        };
+        let from = ((n - 1) / 48) * 48 + 1;
+        let key = format!("stills-{}-{from}", self.serial);
+        if self.wait.iter().any(|k| k.starts_with("stills-"))
+            || get(&self.data, "still-page")[&key] == true
+            || get(&self.data, "still-failed") == key.as_str()
+        {
+            return;
+        }
+        let a = &get(&self.data, "detail")["result"]["anime"];
+        let anilist = if a["anilist_id"].is_null() {
+            &a["anilist"]
+        } else {
+            &a["anilist_id"]
+        };
+        if anilist.is_null() && a["kitsu_id"].is_null() {
+            return;
+        }
+        let q = json!({"kind":"stills","kitsu":a["kitsu_id"],"anilist":anilist,"from":from,"to":from+47,"single":true});
+        if self.svc.request(&key, "/catalog/anime", Some(q)) {
+            self.wait.insert(key);
+        }
+    }
     pub fn update(&mut self, g: &mut Gpu) -> Result<bool, String> {
         // At cold boot webOS can start the native app before the local daemon.
         // Retry reads only. Never replay a launch, setting change or other action.
@@ -1517,6 +1637,44 @@ impl Shell {
             match reply {
                 Reply::Data(k, result) => {
                     self.wait.remove(&k);
+                    if k.starts_with("stills-") {
+                        if k.starts_with(&format!("stills-{}-", self.serial))
+                            && self.page == Anime
+                            && self.menus.last().is_some_and(|m| m.kind == Episodes)
+                        {
+                            if result
+                                .as_ref()
+                                .is_ok_and(|v| v["result"]["stills"].is_object())
+                            {
+                                self.data
+                                    .entry("still-page".to_string())
+                                    .or_insert_with(|| json!({}))[&k] = json!(true);
+                            } else {
+                                self.data.insert("still-failed".into(), json!(k));
+                                continue;
+                            }
+                            if let (Ok(v), Some(detail)) = (result, self.data.get_mut("detail")) {
+                                if let Some(episodes) = detail["result"]["episodes"].as_array_mut()
+                                {
+                                    for e in episodes {
+                                        if let Some(url) = v["result"]["stills"][e["n"].to_string()]
+                                            .as_str()
+                                            .filter(|url| url.starts_with("https://"))
+                                        {
+                                            e["still"] = json!(url)
+                                        }
+                                    }
+                                    if let Some(m) =
+                                        self.menus.last_mut().filter(|m| m.kind == Episodes)
+                                    {
+                                        m.refresh(&self.data);
+                                        dirty = true
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     if k.starts_with("browse-") {
                         self.request_grid();
                         if k == format!("browse-{}", self.browse_id) {
@@ -1786,6 +1944,7 @@ impl Shell {
                 }
             }
         }
+        self.episode_art();
         Ok(dirty)
     }
 }

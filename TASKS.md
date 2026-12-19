@@ -8,6 +8,16 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 Use the physical C4 for runtime checks. No emulator. Check each item only after recording the build and actual result in [verification](docs/verification/scarlet-0.1.md).
 
+### Midnight preview follow-up
+
+- [ ] After the movie, restore the temporary package, companion files and original settings as described in [handoff](HANDOFF.md). Confirm that two-second testing mode ended. Earlier restoration checks apply only to the previous session.
+- [x] Compare 30-second dock and Quick Settings runs with identical input timing. Both measured 49.92 FPS.
+- [x] Inspect Midnight Home in the shared and native builds and open TV Watched and Anime Cinema on the C4.
+- [ ] Rerun the C4 diagnostics after review changes, including four-row Gallery, retained focus and all six episode layouts. Repeat the JavaScript suite after the Live TV routing change.
+- [ ] Compare wide episode cards, Netflix ranks, Apple TV navigation, Prime Video channels, Gallery category selection, Spotlight and title panels. Check stills on page boundaries, long titles, empty filters and season changes.
+- [ ] Finish native search, library editing, player controls and advanced settings. Compare all shared playback routes before changing the default.
+- [ ] Time the final build over a longer session with catalog navigation, HDMI overlay and repeated drawer transitions. Measure memory and frame intervals separately.
+
 ### 1. Native GPU
 
 - [x] Run the private EGL diagnostic. Verify both shaders link, 513 square fills cross the indexed batch boundary, the center pixel is red, the cached drawer matches the original and GLES reports no errors.
@@ -34,11 +44,11 @@ Use the physical C4 for runtime checks. No emulator. Check each item only after 
 
 - [ ] Compare the same catalog titles, seven-column grid, dates, applied filter summaries, final row, footer, long titles and pointer targets with Aurora. Cover both base themes, Default, glass strengths, both clocks, weather and avatar.
 - [ ] Compare settings designs, dock artwork, HDMI inputs and playback overlays. Record any differences and capture timings without storing private content in Git.
-- [x] After a temporary preview, remove it, restore the original settings and Aurora packages, check the Home target and leave HDMI 3 selected.
+- [ ] After a temporary preview, remove it, restore the original settings and Aurora packages, check the Home target and leave HDMI 3 selected.
 
 ## Scarlet 0.1 · Implementation status
 
-- ✅ The C4 ran the indexed GPU renderer, the 64-bit worker, the four native sections, a TV genre filter and Discover pagination. The two-second testing mode was removed and the original settings restored.
+- ✅ The C4 ran the indexed GPU renderer, the 64-bit worker, the four native sections, a TV genre filter and Discover pagination. That earlier restoration preceded the Midnight preview.
 - ✅ Dedicated grid reads, replacement of queued tab selections and event-driven worker replies passed isolated checks including twelve fast section changes and two queued images.
 - ✅ The full JavaScript suite passed 182 checks. The updated Schedule parser returned 21 unique releases from a feed that had repeated two entries.
 - 🟡 Keep the native TV and Anime switches off by default until the outstanding tests above are complete.

@@ -16,11 +16,12 @@ const host=cp.execFileSync('rustc',['-vV'],{encoding:'utf8'}).match(/^host: (.+)
 const rust=cp.execFileSync('rustc',['--print','sysroot'],{encoding:'utf8'}).trim();
 const lld=path.join(rust,'lib/rustlib',host,'bin','rust-lld'+(process.platform==='win32'?'.exe':''));
 const diagnostics=process.argv.includes('--diagnostics');
+const meter=process.argv.includes('--frame-meter');
 const wide='aarch64-unknown-linux-musl';
 run('cargo',['build','--bin','scarlet-images','--release','--target',wide,'--locked'],{env:{...process.env,CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER:lld,CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS:'-C linker-flavor=ld.lld -C strip=symbols'}});
 const out=path.resolve('target',target,'release');
-const binary=out+(diagnostics?'/scarlet-check':'/scarlet');
-run('cargo',['build','--lib',...(diagnostics?['--features','diagnostics']:[]),'--release','--target',target,'--locked'],{env:{...process.env,CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_RUSTFLAGS:'-C target-cpu=cortex-a9 -C relocation-model=pic'}});
+const binary=out+(diagnostics?'/scarlet-check':meter?'/scarlet-meter':'/scarlet');
+run('cargo',['build','--lib',...(diagnostics?['--features','diagnostics']:meter?['--features','frame-meter']:[]),'--release','--target',target,'--locked'],{env:{...process.env,CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_RUSTFLAGS:'-C target-cpu=cortex-a9 -C relocation-model=pic'}});
 run(lld,['-flavor','gnu','-m','armelf_linux_eabi','-pie','--dynamic-linker=/lib/ld-linux.so.3','--gc-sections',
   '-z','noexecstack','-z','relro','-z','now','--as-needed','--strip-all','--build-id=sha1',
   '-o',binary,usr+'Scrt1.o',usr+'crti.o',gcc+'crtbeginS.o',out+'/libscarlet.a',
@@ -29,7 +30,7 @@ run(lld,['-flavor','gnu','-m','armelf_linux_eabi','-pie','--dynamic-linker=/lib/
   ...['pthread','rt','dl','m','util','resolv','c'].map(n=>lib+'lib'+n+'-2.12.2.so'),
   usr+'libc_nonshared.a',usr+'libpthread_nonshared.a',lib+'ld-2.12.2.so','--end-group',gcc+'crtendS.o',usr+'crtn.o']);
 console.log('Linked',binary);
-if(diagnostics)process.exit(0);
+if(diagnostics||meter)process.exit(0);
 
 // Carry dependency licenses into the package alongside the font notice.
 const notices=path.resolve('target/notices');

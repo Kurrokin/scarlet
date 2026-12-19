@@ -1,6 +1,10 @@
 # Scarlet 0.1 for the LG C4
 
-Aurora 2.6.8 is back on the C4. Scarlet was removed. The following changes are in development.
+This is a development preview. Keep Aurora as the Home target. See HANDOFF.md for the current C4 state.
+
+Choose **Launcher settings → Appearance → Overall theme → Midnight** for the dark background and opaque panels. The original TV and Anime palettes remain available independently. Open the matching shared launcher once so it can copy display and playback preferences into the native bridge. Per-catalog choices remain in local storage. Search, library management, playback and some settings still open the shared components.
+
+For timing builds only, run `node build.cjs --frame-meter`. The separate scarlet-meter executable drives the dock and Quick Settings after a five-second warmup. It measures 30 seconds of continuous SDL swaps. This executable is excluded from both kits. Use it only during an approved testing window.
 
 ## Choosing the interface
 

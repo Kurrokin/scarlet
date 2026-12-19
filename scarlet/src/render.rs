@@ -171,6 +171,13 @@ impl Shell {
         }
         let mut moving = false;
         paint_theme(g, get(&self.data, "settings"));
+        let prefs = catalog_prefs(&self.data, self.page);
+        let dark = midnight(get(&self.data, "settings"))
+            || (self.page.catalog() && prefs["theme"] == "Midnight");
+        if dark != g.midnight {
+            g.midnight = dark;
+            g.drawer_valid = false;
+        }
         g.begin();
         self.hits.clear();
         let mut images = Images {
@@ -178,12 +185,16 @@ impl Shell {
             waiting: &mut self.pictures,
             failed: &mut self.failed,
         };
-        if self.loaded != self.wall {
+        if !dark && self.loaded != self.wall {
             images.want(&self.wall, 1920, 1080)
         }
         let home = self.page == Home;
         let catalog = self.page.catalog();
-        let grid = catalog && self.data.contains_key("browse");
+        let layout = strv(&prefs["layout"]);
+        let browse = catalog && self.data.contains_key("browse");
+        let gallery = catalog && !browse && layout == "Gallery";
+        let spotlight = catalog && !browse && layout == "Spotlight";
+        let grid = browse || gallery;
 
         let cfg = get(&self.data, "settings");
         let glass = glass_layout(cfg);
@@ -198,7 +209,7 @@ impl Shell {
                 }
             }
         }
-        if !home {
+        if !home && !dark {
             let (v, a) = if glass {
                 (11. / 255., 0.74)
             } else {
@@ -208,7 +219,13 @@ impl Shell {
         }
         if catalog {
             if grid {
-                let title = strv(&get(&self.data, "browse")["section"]);
+                let title = if gallery {
+                    self.rows
+                        .get(self.at.max(1))
+                        .map_or("Gallery", |r| r.title.as_str())
+                } else {
+                    strv(&get(&self.data, "browse")["section"])
+                };
                 g.text(title, [88.32, 115., 340., 60.], 42, WHITE, false);
                 let view = get(&self.data, "browse");
                 let text = if title == "Schedule" {
@@ -218,7 +235,11 @@ impl Shell {
                 };
                 g.text(text, [425., 118., 1400., 55.], 23, SUB, false);
             } else if let Some(row) = self.rows.get(self.at.max(1)) {
-                catalog::featured(g, &mut images, row);
+                if spotlight {
+                    catalog::preview(g, &mut images, row)
+                } else {
+                    catalog::featured(g, &mut images, row);
+                }
             }
             catalog::header(g, &self.rows[0], self.at == 0, &mut self.hits);
         } else {
@@ -276,7 +297,9 @@ impl Shell {
                 }
             }
         } else {
-            let (w, h, pitch, stride) = if grid {
+            let (w, h, pitch, stride) = if spotlight {
+                (206., 116., 232., 142.)
+            } else if grid {
                 (230.13, 332.16, 252.21, 430.)
             } else if catalog {
                 (230.4, 337.92, 253.056, 503.)
@@ -293,7 +316,9 @@ impl Shell {
                     (183.75, 103.36, 213.75, 161.36)
                 }
             };
-            let (left, top_edge, clip_h, padding) = if grid {
+            let (left, top_edge, clip_h, padding) = if spotlight {
+                (820., 132., 925., 12.)
+            } else if grid {
                 (88.32, 180., 900., 18.)
             } else if catalog {
                 (88.32, 484., 596., 14.)
@@ -310,13 +335,15 @@ impl Shell {
             // Keep the grid still until focus reaches the edge. Continue from the current
             // frame when a held arrow changes direction, even on a short final row.
             // The final grid row is a compact toolbar, not a poster shelf.
-            let footer = grid && self.rows.len() > 1;
+            let footer = browse && self.rows.len() > 1;
             let content = self.rows.len().saturating_sub(1) as f32 * stride
                 + padding
                 + if footer { 90. - stride } else { 4. };
             let max = (content - clip_h).max(0.);
             let top = self.at.saturating_sub(1) as f32 * stride;
-            if catalog && !grid {
+            if spotlight {
+                self.scroll_goal = (top - 367.).max(0.);
+            } else if catalog && !grid {
                 self.scroll_goal = top;
             } else if self.at > 0 {
                 let bottom = top
@@ -339,7 +366,11 @@ impl Shell {
             self.scroll_goal = self.scroll_goal.clamp(0., max);
             moving |= ease(&mut self.vertical, self.scroll_goal, dt);
             if self.rows.len() == 1 {
-                let waiting = grid || self.wait.contains(self.page.kind());
+                let waiting = if browse {
+                    self.next_grid.is_some() || self.wait.iter().any(|k| k.starts_with("browse-"))
+                } else {
+                    self.wait.contains(self.page.kind())
+                };
                 g.text(
                     if self.page == Walls && !waiting {
                         if get(&self.data, "walls")["refreshing"] == true {
@@ -372,7 +403,12 @@ impl Shell {
                     moving = true
                 }
             }
-            g.clip(Some([left - 24., top_edge, 1968. - left * 2., clip_h]));
+            g.clip(Some([
+                left - 24.,
+                top_edge,
+                if spotlight { 1090. } else { 1968. - left * 2. },
+                clip_h,
+            ]));
             // Skip whole rows outside the scissor region on long lists.
             let first = ((self.vertical - padding) / stride).floor().max(0.) as usize;
             for (i, r) in self.rows.iter_mut().enumerate().skip(1 + first) {
@@ -400,6 +436,54 @@ impl Shell {
                     }
                     continue;
                 }
+                if spotlight {
+                    if let Some(t) = r.items.first() {
+                        let q = [left, y, 1000., 128.];
+                        let on = i == self.at;
+                        g.rect(q, 20., if on { WHITE } else { SOFT });
+                        let art = if let Detail(d) = &t.action {
+                            strv(&d["banner"])
+                        } else {
+                            ""
+                        };
+                        if !art.is_empty() && !g.image(art, [left + 6., y + 6., w, h], 15., true) {
+                            images.want(art, 400, 226)
+                        }
+                        let color = if on { INK } else { WHITE };
+                        g.text(
+                            &t.title,
+                            [left + pitch, y + 15., 738., 52.],
+                            28,
+                            color,
+                            false,
+                        );
+                        g.text(
+                            &t.note,
+                            [left + pitch, y + 70., 738., 37.],
+                            20,
+                            color,
+                            false,
+                        );
+                        let a = y.max(top_edge);
+                        let b = (y + 128.).min(top_edge + clip_h);
+                        if b > a {
+                            self.hits.push(([left, a, 1000., b - a], Focus::Body(i, 0)))
+                        }
+                    }
+                    continue;
+                }
+                let ranked = catalog && !grid && r.key == "ranked";
+                let (w, h, pitch, inset) = if ranked {
+                    (207.36, 289.92, 351., 120.)
+                } else if catalog && !grid && r.key == "wide" {
+                    if layout == "Prime Video" {
+                        (422.4, 238.08, 445.056, 0.)
+                    } else {
+                        (388.8, 218.496, 411.456, 0.)
+                    }
+                } else {
+                    (w, h, pitch, 0.)
+                };
                 if catalog && !grid {
                     g.text(&r.title, [88.32, y, 1560., 42.], 34, WHITE, false);
                     top += 55.;
@@ -410,7 +494,7 @@ impl Shell {
                 r.prepare_zoom();
                 let first_card = ((40. + r.scroll - left - w) / pitch).ceil().max(0.) as usize;
                 for (j, t) in r.items.iter().enumerate().skip(first_card) {
-                    let x = left + j as f32 * pitch - r.scroll;
+                    let x = left + inset + j as f32 * pitch - r.scroll;
                     if x > 1880. {
                         break;
                     }
@@ -446,6 +530,15 @@ impl Shell {
                             h * (1. + 2. * growth),
                         ]
                     };
+                    if ranked {
+                        g.text(
+                            &(j + 1).to_string(),
+                            [x - inset, top + 60., inset, 220.],
+                            if j == 9 { 99 } else { 176 },
+                            SUB,
+                            true,
+                        );
+                    }
                     images.card(
                         g,
                         q,
@@ -463,20 +556,29 @@ impl Shell {
                         },
                     );
                     if catalog {
-                        g.text(
-                            &t.title,
-                            [x + 2.5, top + h + 12.5, w - 5., 29.],
-                            23,
-                            WHITE,
-                            false,
-                        );
-                        g.text(
-                            &t.note,
-                            [x + 2.5, top + h + 45., w - 5., 25.],
-                            19,
-                            SUB,
-                            false,
-                        );
+                        if let Detail(d) = &t.action {
+                            if let Some(n) = d["number"].as_u64() {
+                                let badge = [x + 11., top + 10., 96., 34.];
+                                g.rect(badge, 12., [0., 0., 0., 0.78]);
+                                g.text(&format!("EP {n}"), badge, 18, WHITE, true)
+                            }
+                        }
+                        if !ranked {
+                            g.text(
+                                &t.title,
+                                [x + 2.5, top + h + 12.5, w - 5., 29.],
+                                23,
+                                WHITE,
+                                false,
+                            );
+                            g.text(
+                                &t.note,
+                                [x + 2.5, top + h + 45., w - 5., 25.],
+                                19,
+                                SUB,
+                                false,
+                            );
+                        }
                         let l = q[0].max(left - 24.);
                         let right = (q[0] + q[2]).min(1944. - left);
                         let y = q[1].max(top_edge);
@@ -562,25 +664,88 @@ impl Shell {
                         false,
                     )
                 }
-                let target =
-                    r.at.saturating_sub(4).min(r.items.len().saturating_sub(9)) as f32 * 78.;
+                let layout = episode_layout(&self.data, self.page);
+                let start = episode_start(r);
+                for (j, t) in r.items.iter().enumerate().take(start) {
+                    let q = [706., y + 148. + j as f32 * 78., 951., 68.];
+                    item(g, q, t, r.at == j);
+                    self.hits.push((q, Focus::Option(0, j)));
+                }
+                let cols = episode_columns(layout);
+                let thumbs = matches!(layout, "Title page" | "Watched" | "Thumbnails");
+                let pitch = if thumbs {
+                    if cols == 4 {
+                        204.
+                    } else {
+                        163.
+                    }
+                } else if cols == 6 {
+                    118.
+                } else {
+                    78.
+                };
+                let top = y + 148. + start as f32 * 78.;
+                let height = y + 850. - top;
+                let count = r.items.len().saturating_sub(start).div_ceil(cols);
+                let line = r.at.saturating_sub(start) / cols;
+                let target = ((line as f32 + 0.5) * pitch - height * 0.5)
+                    .clamp(0., (count as f32 * pitch - height).max(0.));
                 moving |= ease(&mut self.episode_scroll, target, dt);
-                g.clip(Some([700., y + 146., 972., 702.]));
+                let width = 964. / cols as f32;
+                let first = (self.episode_scroll / pitch) as usize;
+                g.clip(Some([700., top, 972., height]));
                 for (j, t) in r
                     .items
                     .iter()
                     .enumerate()
-                    .skip((self.episode_scroll / 78.) as usize)
-                    .take(10)
+                    .skip(start + first * cols)
+                    .take(((height / pitch).ceil() as usize + 1) * cols)
                 {
-                    let q = [
-                        706.,
-                        y + 148. + j as f32 * 78. - self.episode_scroll,
-                        951.,
-                        68.,
-                    ];
-                    item(g, q, t, r.at == j);
-                    self.hits.push((q, Focus::Option(0, j)));
+                    let i = j - start;
+                    let x = 706. + (i % cols) as f32 * width;
+                    let py = top + (i / cols) as f32 * pitch - self.episode_scroll;
+                    let w = width - 13.;
+                    let h = pitch - 10.;
+                    let q = [x, py, w, h];
+                    let on = j == r.at;
+                    if cols <= 2 {
+                        item(g, q, t, on)
+                    } else {
+                        let ink = if on { INK } else { WHITE };
+                        g.rect(q, 14., if on { WHITE } else { SOFT });
+                        if thumbs {
+                            let art = if t.icon.is_empty() {
+                                strv(&d["banner"])
+                            } else {
+                                &t.icon
+                            };
+                            if !art.is_empty()
+                                && !g.image(art, [x + 6., py + 6., w - 12., h - 72.], 9., true)
+                            {
+                                images.want(art, 340, 195)
+                            }
+                        } else if let Action::Open(route) = &t.action {
+                            g.text(
+                                &route["episode"].to_string(),
+                                [x, py + 3., w, 44.],
+                                31,
+                                ink,
+                                true,
+                            )
+                        }
+                        let label = t
+                            .title
+                            .split_once("    ")
+                            .filter(|_| !thumbs)
+                            .map_or(t.title.as_str(), |(_, v)| v);
+                        g.text(label, [x + 7., py + h - 63., w - 14., 32.], 18, ink, true);
+                        g.text(&t.note, [x + 7., py + h - 31., w - 14., 25.], 16, ink, true)
+                    }
+                    let a = py.max(top);
+                    let b = (py + h).min(top + height);
+                    if b > a {
+                        self.hits.push(([x, a, w, b - a], Focus::Option(0, j)))
+                    }
                 }
                 g.clip(None);
             } else if m.kind == Options(Section::Remote) {

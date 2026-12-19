@@ -39,6 +39,22 @@
     return settingWrites;
   }
   A.cfg = cfg;
+  // Only copy presentation and playback options into the native service.
+  // Catalog storage remains authoritative for account, library and player data.
+  A.syncCatalogOptions = function(kind, prefs) {
+    if (A.overlay || !A.cfgLoaded || !cfg.scarlet || !['tv','anime'].includes(kind)) return;
+    var key = kind === 'tv' ? 'scarletTvPrefs' : 'scarletAnimePrefs';
+    if (!prefs) {
+      try { prefs = JSON.parse(localStorage.getItem('aurora.' + kind + '.preferences')); } catch (_) { return; }
+    }
+    if (!prefs || typeof prefs !== 'object') return;
+    var out = {};
+    ['layout','episodeLayout','theme','font','bar','titles','lang','auto','autoplay','showLive','showAnime','showFallback','skip','api','size','player'].forEach(function (k) {
+      var v = prefs[k];
+      if (typeof v === 'boolean' || (typeof v === 'string' && v.length < 64) || (k === 'size' && Number.isFinite(v))) out[k] = v;
+    });
+    if (JSON.stringify(out) !== JSON.stringify(cfg[key])) save({[key]: out});
+  };
 
   /* ------------------------------------------------------------ themes */
   var THEMES = { classic: 'Classic', glass: 'Glass' };
@@ -61,12 +77,18 @@
     if (A.placeGlass) A.placeGlass();
   }
   function overallBase() {
-    return (cfg.overallTheme === 'mylook' ? cfg.mylookBase : cfg.overallTheme) === 'glass' ? 'glass' : 'aurora';
+    var base = cfg.overallTheme === 'mylook' ? cfg.mylookBase : cfg.overallTheme;
+    return base === 'glass' || base === 'midnight' ? base : 'aurora';
   }
   function applyTheme(name, initial) {
     if (!THEMES[name]) name = 'classic';
     var overall = overallBase();
+    var oldOverall = document.body.dataset.overallTheme;
     document.body.dataset.overallTheme = overall;
+    if (oldOverall !== overall) {
+      A.invalidateDrawer();
+      if (A.changeGlassBase) A.changeGlassBase(overall, oldOverall);
+    }
     // Glass TV settings: Aurora's settings screens take the Liquid Glass material in any theme (themes.css).
     document.body.dataset.settingsGlass = cfg.glassTvSettings ? 'on' : 'off';
     applyTint();
@@ -1146,6 +1168,10 @@
       if (startedAt === revision) applyRemoteSettings(data.settings || data);
       A.cfgLoaded = true;
       if (A.overlay) return;
+      if (data.settings && data.settings.scarlet) {
+        A.syncCatalogOptions('tv');
+        A.syncCatalogOptions('anime');
+      }
       if (data.settings) {
         if (recentIds === recent) rememberRecent(data.recent);
         A.homeInfo(data, wall);

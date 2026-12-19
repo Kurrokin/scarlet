@@ -97,3 +97,12 @@ pub(super) fn featured(g: &mut Gpu, images: &mut Images<'_>, row: &Row) {
         }
     }
 }
+
+pub(super) fn preview(g: &mut Gpu, images: &mut Images<'_>, row: &Row) {
+    let Some(t) = row.selected() else { return };
+    if !t.icon.is_empty() && !g.image(&t.icon, [182., 149., 454., 673.], 30., true) {
+        images.want(&t.icon, 460, 680)
+    }
+    g.text(&t.title, [64., 841., 690., 70.], 40, WHITE, true);
+    g.text(&t.note, [64., 916., 690., 44.], 22, SUB, true)
+}

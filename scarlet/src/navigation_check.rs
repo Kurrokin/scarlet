@@ -657,6 +657,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     );
     assert_eq!(s.rows[1].items.len(), 7);
     s.press(Key::Right);
+    s.rebuild();
+    assert_eq!(s.rows[1].at, 1);
     s.press(Key::Down);
     assert_eq!(s.rows[2].at, 1);
     s.show(Options(Section::Filters));
@@ -962,4 +964,53 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert!(jobs.try_recv().is_err());
     println!("Native greeting and isolated Magic Remote button mapping OK");
     println!("Five private screensaver modes and delayed start cancellation OK");
+    s.experimental_menus = true;
+    s.data.insert(
+        "settings".into(),
+        json!({"overallTheme":"midnight","scarletTvPrefs":{"layout":"Gallery","showLive":false}}),
+    );
+    let shows: Vec<_> = (1..=25)
+        .map(|i| json!({"key":format!("tv-{i}"),"title":{"english":"Show"}}))
+        .collect();
+    s.data
+        .insert("tv".into(), json!({"result":{"trending":shows}}));
+    s.go(Tv);
+    s.at = 4;
+    s.rows[4].at = 3;
+    s.rebuild();
+    assert_eq!((s.at, s.rows[4].at), (4, 3));
+    frame(&mut s, g);
+    assert!(g.midnight && s.scroll_goal > 700.);
+    assert!(!s.rows[0].items.iter().any(|t| t.title == "Live TV"));
+    let episodes: Vec<_> = (1..=23).map(|n| json!({"n":n,"t":"Episode"})).collect();
+    s.data.insert(
+        "selection".into(),
+        json!({"catalog":"tv","initialId":"tv-25","title":"Show"}),
+    );
+    s.data.insert(
+        "detail".into(),
+        json!({"result":{"episodes":episodes,"title":{"season":2},"seasons":[{"n":1},{"n":2}]}}),
+    );
+    for (layout, cols) in [
+        ("Classic", 2),
+        ("List", 1),
+        ("Grid", 6),
+        ("Thumbnails", 4),
+        ("Watched", 6),
+        ("Title page", 6),
+    ] {
+        s.data.get_mut("settings").unwrap()["scarletTvPrefs"]["episodeLayout"] = json!(layout);
+        s.menus = vec![Menu::new(&s.data, Episodes)];
+        s.slide = 100.;
+        s.closing = false;
+        for _ in 0..3 {
+            s.press(Key::Down)
+        }
+        assert_eq!(s.menus[0].current().at, 2 + cols);
+        s.press(Key::Up);
+        s.press(Key::Left);
+        assert_eq!(s.menus[0].current().at, 2);
+        frame(&mut s, g);
+    }
+    println!("Midnight, Gallery focus and six episode layouts OK");
 }

@@ -1,12 +1,22 @@
 # Handoff for Scarlet
 
-_Updated 2026-12-18 · Aurora 2.6.8 restored on the C4 · Scarlet in local development_
+_Scarlet 0.1 development · temporary preview restoration pending_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
-## Start here (next session)
+## Current C4 state
+
+The owner is watching a movie. Do not wake the C4, switch inputs, open apps, send keys, run a meter or restart services during viewing. The last two native catalog checks returned to HDMI 3 and closed the preview. Subsequent SSH connections timed out. The earlier restoration below predates the Midnight test.
+
+After viewing, recheck the foreground and the owner’s permission before any visible action. Aurora is the configured Home app. The temporary installation used /media/developer/aurora/.testing-268. Preserve its backups until verified. Compare settings.json with before.json. Revert only the test changes to idleSeconds, pausedIdleSeconds, scarletTvGrid, scarletAnimeGrid, overallTheme, scarletTvPrefs and scarletAnimePrefs. Preserve any subsequent user changes. The testing checksum predates the preference sync and Midnight. Never replace the entire settings file blindly.
+
+Restore the launcher files from before/ including index.html, main.js, features.js, settings-ui.js, catalog.js and catalog/{motion,anime,tv}.js. Remove only the test copy of midnight.css. Restore before/aurorad.js, remove the temporary com.aurora.scarlet preview, reload the supervised service and compare the files and live settings. Confirm the original Home target, saver delay and HDMI 3. No changes to the production Aurora repository are required.
+
+The [measurement record](docs/verification/scarlet-0.1.md) distinguishes the measured builds from the later fixes. Verify the final diagnostic and JavaScript suite on the TV before deployment.
+
+## Earlier session
 
 **State on 2026-12-18.** The C4 uses the original Aurora 2.6.8 for Home and startup. Scarlet was uninstalled, the saved preferences match the earlier backup and the TV was returned to HDMI 3. This is the private Kurrokin/scarlet repository. The upstream Aurora repository stays separate. The owner authorized the temporary testing session, which has ended. Do not open menus, switch inputs, relaunch apps, deploy or restart services during viewing. The Wi-Fi Direct guard is enabled locally with permission. Miracast is off. See [the crash investigation and measurements](docs/verification/2.6.7.md). Future on-screen testing needs separate permission.
 

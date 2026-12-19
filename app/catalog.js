@@ -66,8 +66,10 @@
       if (kind === 'tv' && Number.isSafeInteger(season) && season >= 0 && season < 10000) initial.season = season;
     }
     frame.catalog = {
+      midnight: document.body?.dataset?.overallTheme === 'midnight',
+      syncPreferences(prefs) { if (!closed && A.syncCatalogOptions) A.syncCatalogOptions(kind,prefs); },
       initial,
-      section: ['Library','Search','Settings',...(kind === 'tv' ? ['Movies','Shows'] : ['Discover','Schedule'])].includes(section) ? section : '',
+      section: ['Library','Search','Settings',...(kind === 'tv' ? ['Movies','Shows','Anime','Live TV'] : ['Discover','Schedule'])].includes(section) ? section : '',
       async read(query) {
         if (closed) throw Error('Catalog closed');
         const reply = await A.api('/catalog/' + kind, query, 64000);

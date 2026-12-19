@@ -410,7 +410,12 @@
     document.documentElement.style.removeProperty('--glass-img');
     document.body.classList.remove('bakedGlass');
   }
+  function changeGlassBase(base, previous) {
+    if (base === 'midnight') { discardScreenGlass(); clearGlass(); }
+    else if (previous === 'midnight' && !OVERLAY && wpShown && $(wpFront).naturalWidth) bakeGlass($(wpFront));
+  }
   function bakeGlass(img, soft) {
+    if (document.body.dataset.overallTheme === 'midnight') return;
     var request = ++glassBake;
     try {
       // The overlay only needs low frequencies. Half-size on each axis keeps the same
@@ -437,7 +442,7 @@
   }
   // Screen glass (2.6.5, Launcher settings → Appearance): over other apps and HDMI, Quick Settings and the input picker
   // show a blurred picture of the screen (aurorad captures it just before the overlay opens). Off: the plain glass.
-  function screenGlassOn() { var c = window.Aurora && window.Aurora.cfg; return String((c && c.screenGlass) || '30') !== '0'; }
+  function screenGlassOn() { if (document.body.dataset.overallTheme === 'midnight') return false; var c = window.Aurora && window.Aurora.cfg; return String((c && c.screenGlass) || '30') !== '0'; }
   var glassRequest = 0;
   function discardScreenGlass() {
     if (!OVERLAY) return;
@@ -2980,7 +2985,7 @@
     weatherPlace: function () { return weatherCfg; },
     CLOCK_ZONES: CLOCK_ZONES, paintClock: function () { paintClock(); paintTemperature(); },
     setWeatherPlace: function (w) { weatherCfg = w; store('weatherCfg', w); updateWeather(); },
-    placeGlass: placeGlass, discardScreenGlass: discardScreenGlass, dismissPicker: dismissPicker,
+    changeGlassBase: changeGlassBase, placeGlass: placeGlass, discardScreenGlass: discardScreenGlass, dismissPicker: dismissPicker,
     startFireworks: startFireworks, reportActivity: function () { reportedAt = 0; reportActivity(); }
   };
   if (OVERLAY) {

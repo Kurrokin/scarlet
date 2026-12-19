@@ -81,6 +81,9 @@ pub fn serve(mut r: impl Read, mut out: impl Write) -> io::Result<()> {
     // A zero-length request is a whitelisted emoji lookup. The worker owns
     // the font and thumbnail cache. No file names cross the pipe.
     let mut avatars = std::collections::HashMap::new();
+    // Reuse compressed poster storage while scrolling. A wallpaper or a large
+    // original must not pin a multi-megabyte allocation for the rest of Home.
+    let mut bytes = Vec::new();
     while let Ok(len) = read_word(&mut r) {
         let w = read_word(&mut r)?;
         let h = read_word(&mut r)?;
@@ -105,9 +108,13 @@ pub fn serve(mut r: impl Read, mut out: impl Write) -> io::Result<()> {
         if len as usize > MAX_SOURCE || !valid(w, h) {
             break;
         }
-        let mut bytes = vec![0; len as usize];
+        bytes.resize(len as usize, 0);
         r.read_exact(&mut bytes)?;
-        if let Some(p) = decode(&bytes, w, h) {
+        let pixels = decode(&bytes, w, h);
+        if bytes.capacity() > 512 * 1024 {
+            bytes = Vec::new()
+        }
+        if let Some(p) = pixels {
             words(&mut out, &[p.w, p.h])?;
             out.write_all(&p.rgba)?
         } else {

@@ -38,7 +38,11 @@ pub fn choices(key: &str, cfg: &Value) -> Vec<(&'static str, &'static str)> {
             )
             .collect(),
         "overallTheme" => {
-            let mut items = vec![("aurora", "Aurora"), ("glass", "Liquid Glass")];
+            let mut items = vec![
+                ("aurora", "Aurora"),
+                ("glass", "Liquid Glass"),
+                ("midnight", "Midnight"),
+            ];
             if cfg["mylookBase"].is_string() {
                 items.push(("mylook", "Default"))
             }

@@ -299,7 +299,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string', tvTab: 'string', animeTab: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
-  tvSettingsOrder: 'object', tvSettingsLayout: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', scarletTvGrid: 'boolean', scarletAnimeGrid: 'boolean',
+  tvSettingsOrder: 'object', tvSettingsLayout: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', scarletTvGrid: 'boolean', scarletAnimeGrid: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
@@ -323,10 +323,10 @@ if (settings.tvTab === 'watched') settings.tvTab = 'integrated';
 const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme'];
 RETIRED_SETTINGS.forEach(k => { delete settings[k]; });
 const savedMyLook = readJSON(MYLOOK_FILE, null);
-const mylookTheme = ['aurora', 'glass'].includes(savedMyLook?.appearance?.overallTheme) &&
+const mylookTheme = ['aurora', 'glass', 'midnight'].includes(savedMyLook?.appearance?.overallTheme) &&
   /^\d{8}-mylook$/.test(savedMyLook?.wallpaper?.id || '') ? savedMyLook : null;
 function settingsResponse() {
-  const result = { ...settings, tvTab: settings.tvTab || 'integrated', animeTab: settings.animeTab || 'integrated', blockLiveTv: liveTvDisabled };
+  const result = { ...settings, scarlet: true, tvTab: settings.tvTab || 'integrated', animeTab: settings.animeTab || 'integrated', blockLiveTv: liveTvDisabled };
   if (mylookTheme) result.mylookBase = mylookTheme.appearance.overallTheme;
   return result;
 }
@@ -340,7 +340,7 @@ function saveSettings(change) {
   if (!['native', 'previous'].includes(settings.pcAppearance)) delete settings.pcAppearance;
   if (!['integrated', 'app', 'browser', 'livetv'].includes(settings.tvTab)) delete settings.tvTab;
   if (!['integrated', 'app'].includes(settings.animeTab)) delete settings.animeTab;
-  if (!['aurora', 'glass'].includes(settings.overallTheme) && !(mylookTheme && settings.overallTheme === 'mylook'))
+  if (!['aurora', 'glass', 'midnight'].includes(settings.overallTheme) && !(mylookTheme && settings.overallTheme === 'mylook'))
     delete settings.overallTheme;
   if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
@@ -1989,7 +1989,7 @@ const COMMANDS = {
 const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
 // Screen glass (2.6.5, Launcher settings → Appearance): Off, or how much of the blurred screen shows through Quick Settings and
 // the input picker over other apps and HDMI (30 % is the picker's look before 2.6.5). Off: no capture at all.
-const screenGlassOn = () => (settings.screenGlass || '30') !== '0';
+const screenGlassOn = () => (settings.overallTheme === 'mylook' ? mylookTheme?.appearance?.overallTheme : settings.overallTheme) !== 'midnight' && (settings.screenGlass || '30') !== '0';
 let glassShotAt = 0, overlayStamp = 0, overlayVisible = false, openingPicture;
 async function drawerPicture(stamp) {
   const entry = openingPicture;
@@ -2281,7 +2281,7 @@ const server = http.createServer(async function (req, res) {
       if (!b || typeof b !== 'object') return send(res, 400, { error: 'expected an object' });
       if (b.overallTheme === 'mylook' || 'mylookSource' in b) {
         if (!mylookTheme) return send(res, 404, { error: 'The Default theme (Default) is not saved on this TV' });
-        if ('mylookSource' in b && !['aurora', 'glass'].includes(b.mylookSource))
+        if ('mylookSource' in b && !['aurora', 'glass', 'midnight'].includes(b.mylookSource))
           return send(res, 400, { error: 'Choose Aurora or Liquid Glass as the source' });
         const id = mylookTheme.wallpaper.id;
         if (wallpapers.current().id !== id && !(await wallpapers.pick({ id })).ok)

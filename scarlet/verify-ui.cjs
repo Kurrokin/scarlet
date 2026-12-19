@@ -20,7 +20,15 @@ function fingerprint(root) {
     }
   }
   for (const name of files.sort()) {
-    const data = fs.readFileSync(path.join(root,name));
+    // Midnight is additive. Compare the complete original page minus its single new link.
+    if (name === 'app/midnight.css') continue;
+    let data = fs.readFileSync(path.join(root,name));
+    if (name === 'app/index.html' && fs.existsSync(path.join(root,'app/midnight.css'))) {
+      const link='<link rel="stylesheet" href="midnight.css">\n';
+      const html=data.toString().replace(/\r/g,'');
+      if(!html.includes(link)) throw Error('Midnight stylesheet missing from page');
+      data=Buffer.from(html.replace(link,''));
+    }
     if (changes.has(name)) {
       const tags = data.toString().replace(/\r\n/g,'\n').match(/<\/?[a-zA-Z][\w:-]*(?:\s+[^<>\n]*)?\/?>/g) || [];
       if (tags.length) markup[name] = { count: tags.length, hash: digest(JSON.stringify(tags)) };
@@ -32,7 +40,10 @@ function fingerprint(root) {
 }
 if (require.main === module) {
   const expected = JSON.parse(fs.readFileSync(reference,'utf8'));
-  const actual = fingerprint(path.resolve(process.argv[2] || path.join(__dirname,'..')));
+  const root = path.resolve(process.argv[2] || path.join(__dirname,'..'));
+  const midnight = fs.readFileSync(path.join(root,'app/midnight.css'),'utf8');
+  if (!midnight.includes('body[data-overall-theme="midnight"]') || !midnight.includes('#0c0d13')) throw Error('Missing Midnight theme');
+  const actual = fingerprint(root);
   const errors = [];
   for (const group of ['assets','markup']) {
     for (const name of new Set([...Object.keys(actual[group]),...Object.keys(expected[group])])) {

@@ -8,6 +8,8 @@ mod decode;
 mod filters;
 mod gl;
 mod icons;
+#[cfg(feature = "frame-meter")]
+mod meter;
 mod model;
 #[cfg(feature = "diagnostics")]
 mod offscreen;
@@ -103,8 +105,14 @@ unsafe fn run(window: Handle) -> Result<(), String> {
     let mut draw = true;
     let mut motion = false;
     let mut last = Instant::now();
+    #[cfg(feature = "frame-meter")]
+    let mut meter = meter::Meter::new();
     let mut ev = Event::default();
     loop {
+        #[cfg(feature = "frame-meter")]
+        if visible && meter.report_pending() {
+            draw = true;
+        }
         let wait = if visible && (draw || motion) {
             0
         } else if !visible {
@@ -196,6 +204,10 @@ unsafe fn run(window: Handle) -> Result<(), String> {
         if !visible {
             continue;
         }
+        #[cfg(feature = "frame-meter")]
+        {
+            draw |= meter.drive(&mut app);
+        }
         let sleeping = app.sleeping();
         draw |= app.update(&mut gpu)?;
         if !sleeping && app.sleeping() {
@@ -207,8 +219,12 @@ unsafe fn run(window: Handle) -> Result<(), String> {
             let dt = (now - last).as_secs_f32().min(0.034);
             last = now;
             motion = app.frame(&mut gpu, dt);
+            #[cfg(feature = "frame-meter")]
+            meter.overlay(&mut gpu);
             gpu.flush();
             SDL_GL_SwapWindow(window);
+            #[cfg(feature = "frame-meter")]
+            meter.swapped();
             draw = false;
             if !sync {
                 let period = std::time::Duration::from_micros(16667);

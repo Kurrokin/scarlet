@@ -128,6 +128,7 @@ pub struct Service {
     cmd: SyncSender<Job>,
     catalog: SyncSender<Job>,
     browse: SyncSender<Job>,
+    stills: SyncSender<Job>,
     events: SyncSender<Job>,
     controls: SyncSender<Job>,
     background: SyncSender<Job>,
@@ -179,6 +180,7 @@ impl Service {
                 cmd: tx.clone(),
                 catalog: tx.clone(),
                 browse: tx.clone(),
+                stills: tx.clone(),
                 events: tx.clone(),
                 controls: tx.clone(),
                 background: tx.clone(),
@@ -216,6 +218,7 @@ impl Service {
         let cmd = requests(tx.clone(), 48);
         let catalog = requests(tx.clone(), 3);
         let browse = requests(tx.clone(), 1);
+        let stills = requests(tx.clone(), 1);
         let events = requests(tx.clone(), 1);
         let controls = requests(tx.clone(), 8);
         let background = requests(tx.clone(), 8);
@@ -277,6 +280,7 @@ impl Service {
             launch,
             catalog,
             browse,
+            stills,
             remote,
             images,
             rx,
@@ -296,6 +300,8 @@ impl Service {
             )
         {
             &self.background
+        } else if key.starts_with("stills-") {
+            &self.stills
         } else if key.starts_with("browse-") {
             &self.browse
         } else if key.starts_with("pc-") || url.starts_with("/catalog/") {

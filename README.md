@@ -1,6 +1,8 @@
 # Scarlet 0.1 for webOS
 
-**Aurora 2.6.8 is restored on the C4.** Scarlet was removed from the TV. The private repository remains in development. The published 0.1.0 preview predates the restoration and these changes.
+**Development preview.** Aurora remains the configured Home target. The latest temporary preview still needs a restoration check on the C4. See [handoff](HANDOFF.md) before using the TV.
+
+**Midnight** is available in Launcher settings under Appearance → Overall theme. Native catalog browsing now reads each submenu’s saved layout, episode view, title language and audio preference. The [test checklist](TASKS.md) tracks remaining native and visual differences.
 
 The [build guide](scarlet/README.md) covers the shared build and optional native preview. The shared build uses Aurora's launcher, themes, overlay, player and full menus. The preview uses Rust and OpenGL ES for Home, Apps, the themed PC library, Wallpapers, Quick Settings, Inputs, recent apps, settings, profile switching and the foreground screensaver. Integrated TV and Anime keep Aurora’s full catalog and playback interfaces. See [C4 results and gaps](docs/verification/scarlet-0.1.md).
 

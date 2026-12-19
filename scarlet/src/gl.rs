@@ -177,6 +177,7 @@ pub struct Gpu {
     wall: Option<Entry>,
     display: [i32; 2],
     pub liquid: bool,
+    pub midnight: bool,
     pub shade: f32,
     pub tint: Color,
     pub alpha: f32,
@@ -253,6 +254,7 @@ impl Gpu {
                 wall: None,
                 display,
                 liquid: true,
+                midnight: false,
                 shade: 0.5,
                 tint: [0.19, 0.19, 0.2, 1.],
                 alpha: 1.,
@@ -332,6 +334,17 @@ impl Gpu {
         );
     }
     pub fn glass(&mut self, q: Rect, r: f32) {
+        if self.midnight {
+            self.rect(q, r, [61. / 255., 62. / 255., 70. / 255., 1.]);
+            if q[2] > 2. && q[3] > 2. {
+                self.rect(
+                    [q[0] + 1., q[1] + 1., q[2] - 2., q[3] - 2.],
+                    (r - 1.).max(0.),
+                    [29. / 255., 30. / 255., 40. / 255., 1.],
+                );
+            }
+            return;
+        }
         self.quad(
             q,
             [0., 0., 1., 1.],
@@ -410,6 +423,23 @@ impl Gpu {
     pub fn begin(&mut self) {
         self.serial += 1;
         self.alpha = 1.;
+        if self.midnight {
+            self.rect(
+                [0., 0., 1920., 1080.],
+                0.,
+                [12. / 255., 13. / 255., 19. / 255., 1.],
+            );
+            return;
+        }
+        if let Some(wall) = self.wall {
+            self.image_mode(
+                wall,
+                [0., 0., 1920., 1080.],
+                true,
+                [0., 11., 0., if self.liquid { 1. } else { 0. }],
+            );
+            return;
+        }
         self.base();
         self.quad(
             [0., 0., 1920., 1080.],
@@ -565,7 +595,10 @@ impl Gpu {
         }
         Ok(())
     }
-    fn draw_image(&mut self, e: Entry, mut q: Rect, r: f32, cover: bool) {
+    fn draw_image(&mut self, e: Entry, q: Rect, r: f32, cover: bool) {
+        self.image_mode(e, q, cover, [r, 1., 0., 0.])
+    }
+    fn image_mode(&mut self, e: Entry, mut q: Rect, cover: bool, options: Rect) {
         let ratio = (e.w as f32 / e.h as f32) / (q[2] / q[3]);
         let mut uv = [0., 0., 1., 1.];
         if cover {
@@ -583,7 +616,7 @@ impl Gpu {
             q[0] += q[2] * (1. - ratio) / 2.;
             q[2] *= ratio
         }
-        self.quad(q, uv, WHITE, [r, 1., 0., 0.], e.tex)
+        self.quad(q, uv, WHITE, options, e.tex)
     }
     pub fn avatar(&mut self, face: &str, q: Rect, px: u16) {
         if face.chars().count() == 1 && crate::service::FACES.contains(face) {

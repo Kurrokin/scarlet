@@ -14,6 +14,12 @@ void main(){
   if(mode==0.0){gl_FragColor=color;return;}
   if(mode==1.0){gl_FragColor=color*texture2D(picture,tex);return;}
  }
+ if(mode==11.0){
+  float dim=options.w==1.0 ? .22*max(0.,1.-screen.y/.20)+.34*max(0.,(screen.y-.62)/.38)
+                            : .30*max(0.,1.-screen.y/.24)+.45*max(0.,(screen.y-.66)/.34);
+  gl_FragColor=vec4(texture2D(picture,tex).rgb*(1.-dim),1.);
+  return;
+ }
  if(mode==9.0){gl_FragColor=vec4(color.rgb,max(.5*(1.-tex.x),smoothstep(.45,1.,tex.y)));return;}
  if(mode==8.0){
   float f=length(tex*2.-1.);
@@ -34,9 +40,7 @@ void main(){
  if(mode==1.0)c*=texture2D(picture,tex);
  if(mode==3.0){
   vec3 frosted=texture2D(glass,vec2(screen.x,1.-screen.y)).rgb;
-  float l=dot(frosted,vec3(0.2126,0.7152,0.0722));
-  vec3 boosted=mix(vec3(l),frosted,1.35);
-  c=vec4(clamp(boosted,0.,1.)*(1.-options.w)+color.rgb,color.a);
+  c=vec4(frosted*(1.-options.w)+color.rgb,color.a);
  }
  if(mode==4.0){
   float y=screen.y;

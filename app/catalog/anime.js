@@ -23,7 +23,7 @@ const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="'+(k==='play'||
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean=x=>String(x||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 function load(k,d){try{const value=JSON.parse(localStorage.getItem('aurora.anime.'+k));return Array.isArray(d)?(Array.isArray(value)?value.filter(x=>x&&typeof x==='object'):d):value??d}catch{return d}}
-function save(k,v){try{localStorage.setItem('aurora.anime.'+k,JSON.stringify(v))}catch{notify('TV storage is full')}}
+function save(k,v){try{localStorage.setItem('aurora.anime.'+k,JSON.stringify(v));if(k==='preferences')window.frameElement?.catalog?.syncPreferences?.(v)}catch{notify('TV storage is full')}}
 const cfg=Object.assign({showFallback:false,theme:'Aurora Liquid Glass',layout:'Cinema',episodeLayout:'Title page',host:domains[0],lang:'dub',size:50,auto:true,autoplay:true,skip:false,titles:'English'},load('preferences',{}));
 let refreshTask,foregroundTimer,scanGeneration=0;
 let updatesList=load('newTitles',[]),lastSync=load('lastSync',0);
@@ -453,7 +453,7 @@ function focus(el,scroll=true){
 function render(target){
   stillObserver?.disconnect();
   titleItems.length=0;
-  document.body.className=(cfg.theme==='Aurora Liquid Glass'?'glass aurora':cfg.theme==='Liquid Glass'?'glass':'')+' '+({Netflix:'theater','Prime Video':'prime','Apple TV':'lounge'}[cfg.layout]||'');
+  document.body.className=(window.frameElement?.catalog?.midnight?'':cfg.theme==='Aurora Liquid Glass'?'glass aurora':cfg.theme==='Liquid Glass'?'glass':'')+' '+({Netflix:'theater','Prime Video':'prime','Apple TV':'lounge'}[cfg.layout]||'');
   app.innerHTML=content();
   const detail=$('main.detail:not(.wdPage)'),track=wdTrack();
   // The title page appears where its focus is, then later moves glide.

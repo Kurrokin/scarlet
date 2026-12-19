@@ -24,7 +24,7 @@ const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="'+(k==='play'||
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean=x=>String(x||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 function load(k,d){try{const value=JSON.parse(localStorage.getItem('aurora.tv.'+k));return Array.isArray(d)?(Array.isArray(value)?value.filter(x=>x&&typeof x==='object'):d):value??d}catch{return d}}
-function save(k,v){try{localStorage.setItem('aurora.tv.'+k,JSON.stringify(v))}catch{notify('TV storage is full')}}
+function save(k,v){try{localStorage.setItem('aurora.tv.'+k,JSON.stringify(v));if(k==='preferences')window.frameElement?.catalog?.syncPreferences?.(v)}catch{notify('TV storage is full')}}
 const cfg=Object.assign({showFallback:false,showLive:true,theme:'Aurora Liquid Glass',layout:'Watched',showAnime:false,episodeLayout:'Watched',bar:'Server & soundtrack',host:domains[0],lang:'dub',size:50,auto:true,autoplay:true,skip:false,titles:'English'},load('preferences',{}));
 // 2.6.3: the title page after watched.cx becomes the episode layout once; Classic, List and Grid stay in Settings.
 if(cfg.pageVersion!==2){cfg.pageVersion=2;cfg.episodeLayout='Watched';save('preferences',cfg)}
@@ -467,7 +467,7 @@ function focus(el,scroll=true){
 }
 function render(target){
   titleItems.length=0;
-  document.body.className=(cfg.theme==='Aurora Liquid Glass'?'glass aurora':cfg.theme==='Liquid Glass'?'glass':'')+' '+({Watched:'site',Netflix:'theater','Prime Video':'prime','Apple TV':'lounge'}[cfg.layout]||'');
+  document.body.className=(window.frameElement?.catalog?.midnight?'':cfg.theme==='Aurora Liquid Glass'?'glass aurora':cfg.theme==='Liquid Glass'?'glass':'')+' '+({Watched:'site',Netflix:'theater','Prime Video':'prime','Apple TV':'lounge'}[cfg.layout]||'');
   app.innerHTML=content();
   const detail=$('main.detail:not(.wdPage)');
   const track=wdTrack();
@@ -563,7 +563,7 @@ async function refreshCatalog(manual=false){
  * becomes the title's Continue watching entry, and the title page shows that episode (its season, focused). */
 let appliedPlayback=load('appliedPlayback',0);
 async function applyLastPlayback(){
-  const last=await frameElement?.catalog?.lastPlayback?.().catch(()=>null);
+  const last=await window.frameElement?.catalog?.lastPlayback?.().catch(()=>null);
   if(!last||!(last.at>appliedPlayback)||watch||typeof last.key!=='string'||!(last.n>0))return;
   appliedPlayback=last.at;save('appliedPlayback',appliedPlayback);
   const shown=state.page==='Detail'&&state.ready&&state.data?.title?.key===last.key?state.data.title:null;
@@ -1476,6 +1476,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){
 window.addEventListener('pagehide',storeProgress);
 frameElement.catalog.ready({back,playing:()=>!!watch?.playing});
 if(frameElement.catalog.initial)navigate('Detail',frameElement.catalog.initial,'root');
+else if(frameElement.catalog.section==='Live TV'){navigate('Home',{},'root');action('page:Live TV')}
 else if(frameElement.catalog.section==='Search')navigate('Discover',{search:true},'root');
 else if(frameElement.catalog.section==='Settings'){
   navigate('Home',{},'root').then(()=>{if(state.page==='Home'&&!watch&&!overlay.innerHTML)settings()});

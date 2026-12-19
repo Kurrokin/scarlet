@@ -1,0 +1,22 @@
+/* ReAnime and ReWatched's opaque palette. Keep the overlay window transparent. */
+body[data-overall-theme="midnight"] {
+  --ink:#f9f9fc; --soft:#ffffff16; --muted:#c5c6d2; --midnight-panel:#1d1e28;
+  --liquid-leaf:#ffffff16; --liquid-leaf-on:#ffffff32; --liquid-edge:#ffffff24;
+  --liquid-scrim:#0c0d13; --glass-color:#1d1e28; --glass-tint:#1d1e28;
+  color:var(--ink);
+}
+html:not(.overlay) body[data-overall-theme="midnight"]:not(.wallpaperPreview) #bg {background:#0c0d13!important}
+html:not(.overlay) body[data-overall-theme="midnight"]:not(.wallpaperPreview) :is(#bg .wp,#shade,#credit) {visibility:hidden}
+body[data-overall-theme="midnight"] :is(#tabs,#dockBar,#qsBtn,#timePill,#menu,#cc,.hdmi,.panel,.dialog,.settingsCard,.settingsSide,.settingsPane,.viewGlass,.inputPicker,.shelf) {
+  background:var(--midnight-panel)!important; border-color:#ffffff24!important;
+  backdrop-filter:none!important; -webkit-backdrop-filter:none!important;
+  box-shadow:inset 0 0 0 1px #ffffff24,0 10px 28px #0004!important;
+}
+body[data-overall-theme="midnight"] :is(.full.settings,.full.recent,.full.search) {background:#0c0d13!important}
+body[data-overall-theme="midnight"] #tabs .tab.active:not(.focus) {box-shadow:inset 0 -3px #95e7eb;background:#ffffff10}
+body[data-overall-theme="midnight"] :is(.row,.pillBtn,.btn,.tile,.cbtn,.choice):not(.focus):not(.on):not(.primary) {background-color:#ffffff12}
+body[data-overall-theme="midnight"] :is(#qsBtn,#timePill,.hdmi,.row,.pillBtn,.btn,.choice,.tile,.cbtn,.tab).focus {
+  background:#f9f9fc!important; color:#0c0d13!important; box-shadow:0 0 0 3px #0c0d13,0 0 0 6px #95e7eb!important;
+}
+body[data-overall-theme="midnight"] :is(.row,.choice,.btn) .rSub {color:inherit;opacity:.78}
+body[data-overall-theme="midnight"] :is(.row,.btn,.panel,.glass,.hdmi,.tab,.tile,.cbtn) {transition-property:transform,opacity,background-color,color}

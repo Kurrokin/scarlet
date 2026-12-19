@@ -9,6 +9,7 @@ crate-type = ["staticlib", "rlib"]
 
 [features]
 diagnostics = []
+frame-meter = []
 
 [dependencies]
 ttf-parser = { version = "0.25", default-features = false }

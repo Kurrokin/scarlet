@@ -8,7 +8,7 @@
     ssLabel, ssSeconds, ssTimePanel, pausedLabel, pausedSeconds, pausedTimePanel,
     row, listPanel, scrollPanel, confirmBox, askText } = A.settingsTools;
 
-  var OVERALL_THEMES = { aurora: 'Aurora', glass: 'Liquid Glass' };
+  var OVERALL_THEMES = { aurora: 'Aurora', glass: 'Liquid Glass', midnight: 'Midnight' };
   var PICKER_THEMES = { overall: 'Match overall theme', regular: 'Regular', aurora: 'Aurora', glass: 'Liquid Glass' };
   var PICKER_SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
   function catalogChoice(draw, key, label, name) {

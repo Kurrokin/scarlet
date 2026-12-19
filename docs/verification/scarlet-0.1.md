@@ -1,6 +1,21 @@
 # Scarlet 0.1 · C4 checks · 2026-12-18
 
-## Latest C4 session
+## Midnight development measurements
+
+The physical C4 ran a separate timing executable. Both builds used the same harness, source, wallpaper and glass settings. After five seconds of warmup it forced continuous rendering for 30 seconds, issuing directional input every 250 ms and toggling Quick Settings every 2.5 seconds. Times are intervals after SDL buffer swaps in the native foreground app. These measurements do not establish panel refresh, HDMI overlay performance, dropped display frames, video playback performance or 60 FPS.
+
+| Build | Intervals | Average FPS | Median | 99th percentile | Over 25 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| a709116 plus meter | 1498 | 49.92 | 20.0 ms | 21.7 ms | 4 |
+| Combined wallpaper pass and low-resolution saturation | 1498 | 49.92 | 20.0 ms | 21.9 ms | 6 |
+
+One run per build showed no average improvement. The second run had two more long intervals. The measured candidate predates the subsequent layout, outline, queue and buffer changes.
+
+The C4 displayed shared and native Midnight Home. Input placement and the dock matched closely. The native panel borders were missing, so a one-pixel edge was added afterward. TV used Watched and Anime used Cinema. Both loaded real artwork. The Cinema episode row still had portrait cards during the check. The subsequent wide-card change needs another visual comparison. No playback was started. The last check returned to HDMI 3. The restoration status is tracked in [handoff](../../HANDOFF.md).
+
+The JavaScript suite passed 182 tests before the final Live TV change. The native diagnostic passed with the AArch64 worker and with ARMv7 fallback before the review fixes. The review identified Gallery clipping, empty loading state, Live TV routing, focus restoration and delayed stills. Those issues were addressed in source. The reviewer stopped at its usage limit. The remaining layouts and final hardware checks are open.
+
+## Earlier C4 session
 
 SSH recovered after the earlier outage. The physical C4 ran the following checks.
 

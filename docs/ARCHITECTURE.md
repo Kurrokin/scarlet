@@ -1,5 +1,11 @@
 # Architecture
 
+## Native catalog and rendering updates
+
+The shared launcher mirrors a fixed set of presentation and playback options from each catalog to the settings bridge. It excludes account data, provider hosts, history and library contents. The grid uses stable title IDs to retain focus after asynchronous updates. Episode layouts share their column counts with directional navigation. The renderer limits work to visible rows and clips pointer regions. A separate request queue handles Anime stills in 48-episode batches. Each response carries the selection generation and page number.
+
+Midnight skips wallpaper rendering and uses opaque panels. Other themes apply wallpaper dimming in the wallpaper pass and saturation in the final 160 × 90 blur pass. The static AArch64 worker reuses compressed image storage up to 512 KiB. Larger allocations are released after each decode. The ARMv7 process retains the compatible SDL, GLES and webOS bindings and local image fallback.
+
 ## Scarlet 0.1 preview
 
 The shared build uses the full Aurora interface. The optional native preview draws Home, Apps, the themed PC library, Wallpapers, the input picker, recent apps and both settings menus. Native Quick Settings caches the foreground drawer in a 440 × 1024 RGBA texture. Sliding and fading reuse those pixels until a selection, clock, artwork or data change requires a redraw. It draws directly if the framebuffer is unavailable. The C4 installation remains separate from these builds.
