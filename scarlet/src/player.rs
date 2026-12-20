@@ -18,6 +18,12 @@ pub(super) struct Player {
     previous: Option<Value>,
     route: Value,
     session: Option<Session>,
+    sources: Vec<Value>,
+    selected: usize,
+    draft: usize,
+    switching: Option<Instant>,
+    start_paused: bool,
+    bar: String,
     title: String,
     clock: u64,
     duration: u64,
@@ -67,7 +73,7 @@ fn adjacent(detail: &Value, route: &Value) -> (Option<Value>, Option<Value>) {
         (None, None)
     }
 }
-fn stream(response: &Value, dub: bool) -> Option<String> {
+fn stream(response: &Value, dub: bool) -> Option<(Vec<Value>, usize)> {
     let plan = &response["result"];
     if !list(&plan["tracks"]).is_empty() {
         return None;
@@ -81,26 +87,35 @@ fn stream(response: &Value, dub: bool) -> Option<String> {
                 .any(|k| strv(&v["language"]).eq_ignore_ascii_case(k))
         })
         .or_else(|| sources.first())?;
-    {
-        let url = source["relay"].as_str()?;
-        let tail = url
-            .strip_prefix("http://127.0.0.1:7777/relay/")?
-            .strip_suffix("/video.mp4")?;
-        let (token, path) = tail.split_once('/')?;
-        let safe = |s: &str| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
-        };
-        (safe(token) && safe(path)).then(|| url.to_owned())
-    }
+    let selected = relay(source)?;
+    let options: Vec<Value> = sources.iter().filter_map(|v| {
+        Some(json!({"relay":relay(v)?, "quality":v["quality"], "name":v["name"], "language":v["language"]}))
+    }).collect();
+    let index = options.iter().position(|v| v["relay"] == selected)?;
+    Some((options, index))
+}
+fn relay(source: &Value) -> Option<&str> {
+    let url = source["relay"].as_str()?;
+    let tail = url
+        .strip_prefix("http://127.0.0.1:7777/relay/")?
+        .strip_suffix("/video.mp4")?;
+    let (token, path) = tail.split_once('/')?;
+    let safe = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    };
+    (safe(token) && safe(path)).then_some(url)
 }
 impl Player {
     pub(super) fn lock_pointer(&self) -> bool {
         self.active() && (self.green.is_some() || self.hidden)
     }
     pub(super) fn active(&self) -> bool {
-        self.transition.is_some() || self.pending.is_some() || self.session.is_some()
+        self.switching.is_some()
+            || self.transition.is_some()
+            || self.pending.is_some()
+            || self.session.is_some()
     }
     fn send(&self, c: Control) {
         if let Some(session) = &self.session {
@@ -169,7 +184,13 @@ impl Player {
         } else if t.abs_diff(self.last_real) < 4000 || (self.last_real == 0 && t < 30000) {
             self.last_real = t
         }
-        self.clock = t;
+        // Keep the requested position while the decoder still reports its old clock.
+        if self
+            .seek_to
+            .is_none_or(|(_, at)| at.elapsed() >= Duration::from_secs(2))
+        {
+            self.clock = t;
+        }
         true
     }
     fn seek_base(&self) -> u64 {
@@ -178,7 +199,43 @@ impl Player {
             .map(|(t, _)| t)
             .unwrap_or(self.clock)
     }
+    fn choose_source(&mut self, field: &str, reverse: bool) {
+        let Some(current) = self.sources.get(self.draft) else {
+            return;
+        };
+        let mut values = Vec::new();
+        for source in &self.sources {
+            let v = strv(&source[field]);
+            if !v.is_empty() && !values.contains(&v) {
+                values.push(v)
+            }
+        }
+        if values.len() < 2 {
+            return;
+        }
+        let at = values
+            .iter()
+            .position(|v| current[field] == *v)
+            .unwrap_or_default();
+        let next = values[(at + if reverse { values.len() - 1 } else { 1 }) % values.len()];
+        if let Some((index, _)) = self
+            .sources
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v[field] == next)
+            .min_by_key(|(_, v)| {
+                (
+                    v["language"] != current["language"],
+                    v["name"] != current["name"],
+                    v["quality"] != current["quality"],
+                )
+            })
+        {
+            self.draft = index
+        }
+    }
     fn toggle_wheel(&mut self) {
+        self.draft = self.selected;
         self.wheel = !self.wheel;
         self.option = 0;
         self.reveal()
@@ -333,11 +390,34 @@ impl Player {
                 },
             );
         }
+        if let Some(source) = self.sources.get(self.selected) {
+            let server = strv(&source["name"]);
+            let lang = strv(&source["language"]);
+            let summary = match self.bar.as_str() {
+                "Hide both" => String::new(),
+                "Server only" => server.into(),
+                "Soundtrack only" => lang.into(),
+                _ => [server, lang]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("   ·   "),
+            };
+            g.text(&summary, [1140., 923., 524., 58.], 24, SUB, true);
+        }
         if self.wheel {
-            g.rect([1140., 324., 672., 454.], 28., [0.04, 0.048, 0.07, 0.98]);
+            let source = self.sources.get(self.draft).unwrap_or(&Value::Null);
+            let label = |field: &str| {
+                if strv(&source[field]).is_empty() {
+                    "Default"
+                } else {
+                    strv(&source[field])
+                }
+            };
+            g.rect([1140., 181., 672., 614.], 28., [0.04, 0.048, 0.07, 0.98]);
             g.text(
                 "Player settings",
-                [1180., 339., 600., 58.],
+                [1180., 196., 600., 58.],
                 31,
                 WHITE,
                 false,
@@ -345,13 +425,16 @@ impl Player {
             for (i, title) in [
                 format!("Seek interval    {} s", self.seek_step / 1000),
                 auto.into(),
+                format!("Quality    {}", label("quality")),
+                format!("Soundtrack    {}", label("language")),
+                format!("Video server    {}", label("name")),
                 "Full player and subtitles".into(),
-                "Done".into(),
+                "Apply & return".into(),
             ]
             .iter()
             .enumerate()
             {
-                let q = [1166., 412. + i as f32 * 86., 620., 76.];
+                let q = [1166., 270. + i as f32 * 73., 620., 65.];
                 let on = i == self.option;
                 g.rect(q, 18., if on { WHITE } else { SOFT });
                 g.text(title, q, 28, if on { INK } else { WHITE }, true);
@@ -449,6 +532,7 @@ impl Shell {
             saved,
             clock,
             duration,
+            bar: strv(&catalog_prefs(&self.data, Tv)["bar"]).to_owned(),
             seek_step: 10000,
             checkpoint: clock,
             last_real: clock,
@@ -461,14 +545,24 @@ impl Shell {
             return;
         }
         self.player.pending = None;
-        let Some(url) = result
+        let Some((sources, selected)) = result
             .as_ref()
             .ok()
             .and_then(|v| stream(v, catalog_prefs(&self.data, Tv)["lang"] != "sub"))
         else {
             return self.full_player();
         };
-        self.player.session = Session::start(url, self.player.clock);
+        self.player.sources = sources;
+        self.player.selected = selected;
+        self.start_source();
+    }
+    fn start_source(&mut self) {
+        let p = &mut self.player;
+        let url = strv(&p.sources[p.selected]["relay"]).to_owned();
+        p.session = Session::start(url, p.clock, p.start_paused);
+        if p.clock > 0 {
+            p.seek_to = Some((p.clock, Instant::now()));
+        }
         if self.player.session.is_none() {
             self.full_player();
             return;
@@ -583,6 +677,18 @@ impl Shell {
         self.hits.clear()
     }
     pub(super) fn update_video(&mut self) -> bool {
+        if let Some(start) = self.player.switching {
+            if start.elapsed() > Duration::from_secs(6) {
+                self.full_player();
+                return true;
+            }
+            if crate::ums::busy() {
+                return false;
+            }
+            self.player.switching = None;
+            self.start_source();
+            return true;
+        }
         if let Some((start, _, _)) = &self.player.transition {
             if start.elapsed() > Duration::from_secs(6) {
                 self.stop_video();
@@ -616,7 +722,15 @@ impl Shell {
         while let Some(event) = self.player.session.as_ref().and_then(Session::poll) {
             let p = &mut self.player;
             match event {
-                Event::Ready => p.ready = true,
+                Event::Ready => {
+                    p.ready = true;
+                    if p.start_paused {
+                        p.started = true;
+                        p.start_paused = false;
+                        p.waiting = None;
+                        p.reveal();
+                    }
+                }
                 Event::Playing(on) => {
                     let was_playing = p.playing;
                     p.playing = on;
@@ -726,12 +840,32 @@ impl Shell {
         if p.wheel {
             match key {
                 Key::Up => p.option = p.option.saturating_sub(1),
-                Key::Down => p.option = (p.option + 1).min(3),
+                Key::Down => p.option = (p.option + 1).min(6),
                 Key::Ok if p.option == 1 => {
                     p.auto_next = !p.auto_next;
                     self.adjust_catalog("auto", 1)
                 }
-                Key::Ok if p.option == 2 => self.full_player(),
+                Key::Ok | Key::Left | Key::Right if (2..=4).contains(&p.option) => p.choose_source(
+                    ["quality", "language", "name"][p.option - 2],
+                    matches!(key, Key::Left),
+                ),
+                Key::Ok if p.option == 5 => self.full_player(),
+                Key::Ok if p.option == 6 && p.draft != p.selected => {
+                    self.record_video();
+                    let p = &mut self.player;
+                    p.start_paused = !p.playing;
+                    p.selected = p.draft;
+                    p.session = None;
+                    p.switching = Some(Instant::now());
+                    p.waiting = None;
+                    p.started = false;
+                    p.playing = false;
+                    p.ready = false;
+                    p.advancing = false;
+                    p.seek_to = None;
+                    p.last_real = p.clock;
+                    p.hide();
+                }
                 Key::Ok if p.option == 0 => {
                     p.seek_step = match p.seek_step {
                         10000 => 30000,
@@ -832,8 +966,8 @@ impl Shell {
             return click;
         }
         if p.wheel {
-            if (1166.0..1786.0).contains(&x) && (412.0..756.0).contains(&y) {
-                p.option = ((y - 412.) / 86.) as usize;
+            if (1166.0..1786.0).contains(&x) && (270.0..781.0).contains(&y) {
+                p.option = ((y - 270.) / 73.) as usize;
                 if click {
                     self.video_key(Key::Ok)
                 }
@@ -878,10 +1012,23 @@ impl Shell {
 #[cfg(feature = "diagnostics")]
 pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     let relay = "http://127.0.0.1:7777/relay/abc/test/video.mp4";
-    assert_eq!(
-        stream(&json!({"result":{"sources":[{"relay":relay}]}}), true).as_deref(),
-        Some(relay)
-    );
+    let (sources,selected) = stream(&json!({"result":{"sources":[
+        {"relay":"https://example.invalid/video.mp4","quality":"4K"},
+        {"relay":relay,"name":"A","quality":"720","language":"Original"},
+        {"relay":"http://127.0.0.1:7777/relay/abc/b/video.mp4","name":"A","quality":"720","language":"English"},
+        {"relay":"http://127.0.0.1:7777/relay/abc/c/video.mp4","name":"A","quality":"1080","language":"English"}
+    ]}}),true).unwrap();
+    assert_eq!(sources.len(), 3);
+    assert_eq!(selected, 1);
+    s.player.sources = sources;
+    s.player.selected = selected;
+    s.player.toggle_wheel();
+    s.player.choose_source("quality", false);
+    assert_eq!(s.player.draft, 2);
+    s.player.choose_source("language", true);
+    assert_eq!(s.player.draft, 0);
+    s.player.toggle_wheel();
+    assert_eq!(s.player.draft, selected);
     for bad in [
         "http://localhost:7777/relay/x/y/video.mp4",
         "https://example.invalid/video.mp4",
@@ -920,6 +1067,9 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     s.player.clock = 0;
     assert!(!s.player.accept_time(3600000));
     s.player.seek_to = Some((93000, Instant::now()));
+    s.player.clock = 93000;
+    assert!(s.player.accept_time(0));
+    assert_eq!(s.player.clock, 93000);
     assert!(s.player.accept_time(93000));
     assert_eq!(s.player.last_real, 93000);
     s.player.clock = 93000;
@@ -941,6 +1091,39 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
         assert_eq!(s.player.wheel, open);
         s.player.draw(g);
     }
+    s.press(Key::Settings);
+    s.press(Key::Down);
+    s.press(Key::Down);
+    s.press(Key::Right);
+    assert_eq!(s.player.draft, 2);
+    s.press(Key::Back);
+    assert_eq!(s.player.draft, s.player.selected);
+    assert!(s.player.switching.is_none());
+    let original = std::mem::take(&mut s.player);
+    s.player = Player {
+        pending: Some("diagnostic".into()),
+        started: true,
+        ready: true,
+        clock: 93000,
+        checkpoint: 93000,
+        sources: original.sources.clone(),
+        selected: 1,
+        ..Default::default()
+    };
+    s.press(Key::Settings);
+    s.press(Key::Down);
+    s.press(Key::Down);
+    s.press(Key::Right);
+    for _ in 0..4 {
+        s.press(Key::Down);
+    }
+    s.press(Key::Ok);
+    assert_eq!(s.player.selected, 2);
+    assert_eq!(s.player.clock, 93000);
+    assert!(s.player.switching.is_some() && s.player.start_paused && !s.player.started);
+    s.press(Key::Back);
+    assert!(!s.player.active());
+    s.player = original;
     s.press(Key::Quick);
     assert_eq!(s.menus.last().unwrap().kind, Quick);
     assert!(!s.video_front());

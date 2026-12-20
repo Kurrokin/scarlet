@@ -445,6 +445,40 @@ fn catalog_header(prefs: &Value, page: Page, section: &str, tab: usize, provider
     header.items[header.at].checked = true;
     header
 }
+pub fn synopsis(text: &str) -> String {
+    let mut tag = false;
+    let mut space = false;
+    let mut out = String::with_capacity(text.len().min(512));
+    for c in text.chars().take(500) {
+        if c == '<' {
+            tag = true;
+            space = true;
+        }
+        if tag {
+            if c == '>' {
+                tag = false;
+            }
+        } else if c.is_whitespace() {
+            space = true;
+        } else {
+            if space && !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+            out.push(c)
+        }
+    }
+    if !out.contains('&') {
+        return out;
+    }
+    out.replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
 fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, values: &[Value]) {
     let wide = matches!(
         title,
@@ -480,12 +514,7 @@ fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, va
             if !format.is_empty(){meta.push(format.to_owned())}
             if let Some(year)=year(&v["season_year"]){meta.push(year.to_string())}
             if let Some(score)=v["average_score"].as_f64().filter(|s|*s>0.){meta.push(format!("★ {:.1}",score/10.))}
-            let description=strv(&v["description"]).chars().take(500).scan(false,|tag,c|{
-                if c=='<'{*tag=true}
-                let out=if *tag{' '}else{c};
-                if c=='>'{*tag=false}
-                Some(out)
-            }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+            let description=synopsis(strv(&v["description"]));
             let mut tile=Tile::new(
                     name,
                     Detail(json!({"catalog":page.kind(),"initialId":id,"title":name,"cover":art,"number":episode,"targetEpisode":if page==Tv && title=="Schedule"{v["n"].clone()}else if page==Anime{v["episode"]["episode_number"].clone()}else{v["firstEp"].clone()},"season":v["season"],"format":format,"year":v["season_year"],"anime":v["anime"],"banner":banner.replace("/t/p/original/","/t/p/w1280/"),"description":description})),

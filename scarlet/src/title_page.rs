@@ -183,8 +183,9 @@ impl TitlePage<'_> {
             for (index, tile) in r.items.iter().take(start).enumerate() {
                 let (glyph, label) = match &tile.action {
                     PlayTitle(_) => ("media-play", tile.title.as_str()),
+                    ToggleList if tile.title.starts_with("Remove") => ("media-check", "My list"),
                     ToggleList => ("media-plus", "My list"),
-                    RemoveRecent => ("media-back", "Remove"),
+                    RemoveRecent => ("media-close", "Remove"),
                     Adjust("season") => ("media-layers", "Season"),
                     Show(_) => ("media-star", "Rate"),
                     _ => ("media-info", "Details"),
@@ -194,7 +195,9 @@ impl TitlePage<'_> {
                 } else {
                     label.to_owned()
                 };
-                let w = (g.measure(&note, 22) + 90.).min(265.);
+                let remaining = (start - index) as f32;
+                let limit = ((1290. - left) / remaining - 10.).clamp(90., 265.);
+                let w = (g.measure(&note, 22) + 90.).min(limit);
                 let q = [left, y + 589., w, 74.];
                 let on = current == 0 && index == r.at;
                 g.rect(q, 37., if on { WHITE } else { [0.08, 0.08, 0.11, 0.86] });

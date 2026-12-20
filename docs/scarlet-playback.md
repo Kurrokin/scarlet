@@ -12,6 +12,7 @@ The ARMv7 shell owns the SDL window and draws the controls with GLES. The media 
 
 - Press OK to pause or resume. Left and Right seek. Down moves focus to the transport buttons.
 - Press Green to hide the controls and suppress pointer motion. Hold Green for 650 ms to toggle the wheel. Use the wheel to change the seek interval, toggle automatic advance or switch to the full player.
+- In the wheel, use Left, Right or OK on Quality, Soundtrack and Video server. Options come from the local relay. Apply & return commits a source change. Back discards that selection. A source change requests the current timestamp and preserves a paused state. The Playback bar preference controls the server and soundtrack labels.
 - Back cancels opening, closes the wheel or cancels a visible countdown. During ordinary playback it offers Stay and Back to episodes. Stay preserves a user pause.
 - Quick Settings and Inputs open over the player. A second press closes the same drawer.
 

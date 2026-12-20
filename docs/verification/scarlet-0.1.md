@@ -22,6 +22,8 @@ The original service and every backed-up launcher file compared equal after rest
 
 The isolated C4 JavaScript run passed 188 tests including season zero, title cache recovery, rating edits and progress recovery after a failed acknowledgement. Native checks used a private EGL surface and isolated jobs. They exercised a forced worker exit during a 4 MiB transfer, fallback and a subsequent decode, saved search, delayed schedule loading, season changes, pointer suppression, related titles, stale responses and cancellation. The new alpha test confirms that a translucent fill leaves the launcher opaque and that the video clear produces transparent pixels. No diagnostic creates an exported media window or starts a real stream.
 
+The offscreen player fixtures also covered invalid relay exclusion, source selection by quality and language, cancelling a draft with Back, applying a new selection at 93 seconds while paused, ignoring initial zero timestamps, idle countdown display, Green suppression and the Quick Settings and Inputs shortcuts. No live server switch was attempted.
+
 The development package is not a verified Home replacement. Live video, physical remote handling and the overlay over other applications remain unverified. The records below describe earlier builds.
 
 

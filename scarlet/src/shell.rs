@@ -2456,7 +2456,17 @@ impl Shell {
                     }
                     dirty = true;
                     let v = match result {
-                        Ok(v) => v,
+                        Ok(mut v) => {
+                            if k == "detail" {
+                                for field in ["title", "anime"] {
+                                    if let Some(text) = v["result"][field]["description"].as_str() {
+                                        v["result"][field]["description"] =
+                                            Value::String(synopsis(text));
+                                    }
+                                }
+                            }
+                            v
+                        }
                         Err(e) => {
                             if k == "home"
                                 || ((k == "apps" || k == "settings") && !self.data.contains_key(&k))

@@ -1413,5 +1413,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         json!({"result":{"anime":{"anime_id":"next"}}}),
     );
     assert_eq!(get(&s.data, "selection")["initialId"], "show");
+    assert_eq!(
+        synopsis("  One<br>Two &amp; <i>three</i> "),
+        "One Two & three"
+    );
     println!("Native article, title page, cast and related title return OK");
 }

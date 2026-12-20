@@ -142,13 +142,18 @@ fn events(v: &Value, id: &str, mut emit: impl FnMut(Event)) {
         }
     }
     let source = &v["sourceInfo"];
-    if let Some(t) = millis(&source["duration"])
-        .or_else(|| millis(&source["programs"][0]["duration"]))
-        .filter(|t| *t > 0)
-    {
-        emit(Event::Length(t))
+    if source["mediaId"].as_str().is_none_or(|s| s == id) {
+        if let Some(t) = millis(&source["duration"])
+            .or_else(|| millis(&source["programs"][0]["duration"]))
+            .filter(|t| *t > 0)
+        {
+            emit(Event::Length(t))
+        }
     }
     let size = &v["videoInfo"];
+    if size["mediaId"].as_str().is_some_and(|s| s != id) {
+        return;
+    }
     if let (Some(w), Some(h)) = (size["width"].as_u64(), size["height"].as_u64()) {
         if (1..=8192).contains(&w) && (1..=8192).contains(&h) {
             emit(Event::Size(w as i32, h as i32))
@@ -248,6 +253,7 @@ fn run(
     url: String,
     window: String,
     from: u64,
+    paused: bool,
     rx: Receiver<Control>,
     tx: &SyncSender<Event>,
     cancel: &AtomicBool,
@@ -311,7 +317,9 @@ fn run(
                         stop = true;
                         return;
                     }
-                    if cancel.load(Ordering::Acquire) || !bus.call("play", json!({"mediaId":id})) {
+                    if cancel.load(Ordering::Acquire)
+                        || (!paused && !bus.call("play", json!({"mediaId":id})))
+                    {
                         stop = true;
                         return;
                     }
@@ -344,7 +352,7 @@ pub struct Session {
     rx: Receiver<Event>,
 }
 impl Session {
-    pub fn start(url: String, from: u64) -> Option<Self> {
+    pub fn start(url: String, from: u64, paused: bool) -> Option<Self> {
         if cfg!(feature = "diagnostics")
             || QUARANTINED.load(Ordering::Acquire)
             || IN_USE.swap(true, Ordering::AcqRel)
@@ -363,7 +371,7 @@ impl Session {
         if std::thread::Builder::new()
             .name("scarlet-media".into())
             .spawn(move || {
-                run(url, name, from, commands, &output, &cancelled);
+                run(url, name, from, paused, commands, &output, &cancelled);
                 let _ = output.try_send(Event::Error);
                 crate::wake()
             })
@@ -403,6 +411,7 @@ pub fn check() {
     for v in [
         json!({"mediaId":"other","endOfStream":true}),
         json!({"currentTime":{"currentTime":400,"mediaId":"other"}}),
+        json!({"sourceInfo":{"mediaId":"other","duration":54000},"videoInfo":{"mediaId":"other","width":1280,"height":720}}),
         json!({"loadCompleted":true,"currentTime":30}),
         json!({"currentTime":{"currentTime":4234}}),
         json!({"sourceInfo":{"duration":99500}}),

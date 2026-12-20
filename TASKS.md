@@ -15,6 +15,8 @@ Use the physical C4 for runtime checks. No emulator. Check each item only after 
 - [x] Add TV title cache, My schedule, ratings for both catalogs, season and episode targeting, and cancellation of stale player requests.
 - [x] Run 188 JavaScript checks in an isolated C4 directory. Include conflicting edits, failed acknowledgements and Specials.
 - [x] Exercise the native player controls offscreen with real playback disabled. Check GL alpha, seek protection, Green, cancellation and fallback separately.
+- [x] Exercise native source selection, draft cancellation, paused switching, stale clocks and countdown suppression with offscreen fixtures.
+- [ ] On a multi-source title, change quality, soundtrack and server while paused and playing. Check that the first decoded timestamp, actual soundtrack, pause state and labels agree.
 - [ ] Verify the native video plane with a permitted progressive test clip, including user pause before the first timestamp, seek, forced early end, loss of foreground, natural completion, queued progress and return. Check subtitle and hosted fallback separately.
 - [ ] Compare the corrected Outfit weight, cast, related titles, facts, logos and new controls on the panel.
 - [ ] Finish remaining native coverage for hosted playback, external tracks, advanced settings and cross-app overlays. Preserve authentication and the original controls until replacements are verified.
