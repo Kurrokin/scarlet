@@ -9,6 +9,8 @@ pub(crate) mod remote;
 #[path = "timer.rs"]
 mod timer;
 use crate::customize::{self, Section};
+#[path = "catalog_settings.rs"]
+pub(crate) mod catalog_settings;
 #[path = "clock.rs"]
 mod clock;
 #[path = "controls.rs"]
@@ -17,6 +19,8 @@ mod controls;
 mod drawer;
 #[path = "render.rs"]
 mod render;
+#[path = "search.rs"]
+pub(crate) mod search;
 use crate::{
     gl::{Gpu, Rect, INK, SOFT, SUB, WHITE},
     model::*,
@@ -255,7 +259,45 @@ impl Shell {
             last_dock: None,
         }
     }
+    fn sync_list(&mut self, edit: Option<Value>) {
+        if !self.page.catalog() {
+            return;
+        }
+        let kind = self.page.kind();
+        let key = format!("list-{kind}");
+        if self.wait.contains(&key) {
+            if edit.is_some() {
+                self.say("Updating My list…")
+            }
+            return;
+        }
+        self.request(&key, &format!("/catalog-list/{kind}"), edit)
+    }
+    fn toggle_list(&mut self) {
+        let saved = get(&self.data, &format!("list-{}", self.page.kind()));
+        let selected = get(&self.data, "selection");
+        if saved["ready"] != true || selected["catalog"] != self.page.kind() {
+            return;
+        }
+        let id = &selected["initialId"];
+        let field = if self.page == Tv { "key" } else { "anime_id" };
+        let add = !list(&saved["items"]).iter().any(|v| v[field] == *id);
+        let mut item = json!({(field):id,"title":{"english":selected["title"]},"format":selected["format"],"season_year":selected["year"],"anime":selected["anime"]});
+        if self.page == Tv {
+            item["cover"] = selected["cover"].clone();
+            item["banner"] = selected["banner"].clone()
+        } else {
+            item["cover_image"] = json!({"large":selected["cover"]});
+            item["banner_image"] = selected["banner"].clone()
+        }
+        self.sync_list(Some(
+            json!({"revision":saved["revision"],"add":add,"item":item}),
+        ))
+    }
     pub fn resume(&mut self) {
+        if get(&self.data, "settings")["scarlet"] == true {
+            self.sync_list(None)
+        }
         for (k, u) in [
             ("settings", "/settings"),
             ("home", "/home"),
@@ -317,6 +359,30 @@ impl Shell {
             return;
         }
         let old = get(&self.data, "browse");
+        if matches!(
+            requested,
+            "Library" | "My list" | "Recently watched" | "New releases"
+        ) || requested == "Refresh" && old["section"] == "Library"
+        {
+            let (shelf, label) = match requested {
+                "Recently watched" => ("recent", "Recently watched"),
+                "New releases" => ("releases", "New releases"),
+                "Refresh" => (strv(&old["shelf"]), strv(&old["summary"])),
+                _ => ("items", "My list"),
+            };
+            self.browse_id += 1;
+            self.next_grid = None;
+            self.data.insert(
+                "browse".into(),
+                json!({"section":"Library","summary":label,"shelf":shelf}),
+            );
+            self.rows = rows(&self.data, self.page);
+            self.at = usize::from(self.rows.len() > 2);
+            self.scroll_goal = 0.;
+            self.vertical = 0.;
+            self.sync_list(None);
+            return;
+        }
         let offset = old["offset"].as_u64().unwrap_or(0);
         let mut pages = if matches!(requested, "Next" | "Previous" | "Refresh") {
             list(&old["pages"]).to_vec()
@@ -328,11 +394,11 @@ impl Shell {
         }
         let (section, offset) = match requested {
             "Next" => (
-                "Discover",
+                strv(&old["section"]),
                 offset + list(&old["result"]["results"]).len() as u64,
             ),
             "Previous" => (
-                "Discover",
+                strv(&old["section"]),
                 pages.pop().and_then(|p| p.as_u64()).unwrap_or(0),
             ),
             "Refresh" => (strv(&old["section"]), offset),
@@ -342,22 +408,31 @@ impl Shell {
         let kind = match (self.page, section) {
             (Tv, "Movies") => "movies",
             (Tv, "Shows") => "shows",
-            (Anime, "Discover") => "search",
+            (Tv, "Provider") => "provider",
+            (Tv, "Anime") => "anime",
+            (Anime, "Discover") | (_, "Search") => "search",
             (Anime, "Schedule") => "schedule",
             _ => return,
         };
-        if requested == section
+        if requested != "Search"
+            && requested != "Provider"
+            && requested == section
             && old["section"] == section
             && old["failed"] != true
             && old["result"].is_null()
         {
             return;
         }
-        if requested == section && old["section"] == section && !old["result"].is_null() {
+        if requested != "Search"
+            && requested != "Provider"
+            && requested == section
+            && old["section"] == section
+            && !old["result"].is_null()
+        {
             return self.aurora(json!({"catalog":self.page.kind(),"section":section}));
         }
         let filters = match requested {
-            "Apply" => get(&self.data, "filter-draft").clone(),
+            "Apply" | "Search" => get(&self.data, "filter-draft").clone(),
             "Next" | "Previous" | "Refresh" => old["filters"].clone(),
             _ => json!({}),
         };
@@ -368,19 +443,30 @@ impl Shell {
             .filter_map(Value::as_str)
             .collect::<Vec<_>>()
             .join("  ·  ");
-        let state = json!({"section":section,"offset":offset,"pages":pages,"filters":filters,"summary":summary});
+        let mut state = json!({"catalog":self.page.kind(),"section":section,"offset":offset,"pages":pages,"filters":filters,"summary":summary});
         let mut query = filters;
+        if section == "Provider" {
+            let p = get(&self.data, "provider");
+            query["provider"] = p["key"].clone();
+            state["summary"] = json!(format!("{}   {}", strv(&p["name"]), summary));
+        }
         query["kind"] = json!(kind);
         query["offset"] = json!(offset);
+        query["host"] = catalog_prefs(&self.data, self.page)["host"].clone();
         query["api"] = json!(catalog_prefs(&self.data, self.page)["api"] != false);
         self.browse_id += 1;
         // Keep only the latest destination behind the active read. A long provider
         // timeout must not fill the service queue with abandoned sections.
-        self.next_grid = Some(query);
+        if self.page == Tv && section == "Search" {
+            state["result"] = search::local_results(&self.data, &state["filters"], offset);
+            self.next_grid = None;
+        } else {
+            self.next_grid = Some(query);
+        }
         self.data.insert("browse".into(), state);
         self.request_grid();
         self.rows = rows(&self.data, self.page);
-        self.at = 0;
+        self.at = usize::from(self.rows.len() > 1);
         self.vertical = 0.;
         self.scroll_goal = 0.;
     }
@@ -408,7 +494,7 @@ impl Shell {
                 self.request(
                     k,
                     &format!("/catalog/{k}"),
-                    Some(json!({"kind":"home","api":catalog_prefs(&self.data,self.page)["api"]!=false})),
+                    Some(json!({"kind":"home","host":catalog_prefs(&self.data,self.page)["host"],"api":catalog_prefs(&self.data,self.page)["api"]!=false})),
                 )
             }
         } else if self.page == Walls {
@@ -475,7 +561,12 @@ impl Shell {
         self.next_grid = None;
         self.data.remove("browse");
         self.data.remove("filter-draft");
+        self.data.remove("query");
+        self.data.remove("gallery-tab");
         self.page = p;
+        if p.catalog() && get(&self.data, "settings")["scarlet"] == true {
+            self.sync_list(None)
+        }
         self.wall_control = (p == Walls).then(|| {
             FILTERS
                 .iter()
@@ -530,6 +621,14 @@ impl Shell {
         let old_index = self.rows[self.at].at;
         let dock = self.page == Home && self.at == self.rows.len() - 1;
         for (index, r) in fresh.iter_mut().enumerate() {
+            if self.page.catalog() && index == 0 {
+                if let Some(old) = self.rows[0].selected() {
+                    if let Some(pos) = r.items.iter().position(|t| t.action == old.action) {
+                        r.at = pos
+                    }
+                }
+                continue;
+            }
             if self.page.catalog() && index > 0 {
                 if let Some(old) = self.rows.get(index).filter(|old| old.title == r.title) {
                     r.restore(old)
@@ -656,6 +755,20 @@ impl Shell {
         if p == Options(Section::Filters) {
             let filters = get(&self.data, "browse")["filters"].clone();
             self.data.insert("filter-draft".into(), filters);
+        }
+        if let Options(Section::Feed(kind)) = p {
+            if !self.wait.contains(kind) {
+                self.data.remove(kind);
+                let host = &catalog_prefs(&self.data, Anime)["host"];
+                self.request(
+                    kind,
+                    "/catalog/anime",
+                    Some(json!({"kind":kind,"host":host})),
+                );
+                if !self.wait.contains(kind) {
+                    self.data.insert(kind.into(), json!({"failed":true}));
+                }
+            }
         }
         self.menus.push(Menu::new(&self.data, p));
         if p == Options(Section::Remote) {
@@ -799,8 +912,20 @@ impl Shell {
         let k = strv(&item["catalog"]);
         let id = strv(&item["initialId"]);
         let opts = catalog_prefs(&self.data, self.page);
-        let mut q = json!({"kind":"detail","id":id,"lang":if opts["lang"]=="sub"{"sub"}else{"dub"},"api":opts["api"]!=false});
-        if let Some(season) = season {
+        let mut q = json!({"kind":"detail","host":opts["host"],"id":id,"lang":if opts["lang"]=="sub"{"sub"}else{"dub"},"api":opts["api"]!=false});
+        let resume = || {
+            list(&get(&self.data, "list-tv")["recent"])
+                .iter()
+                .find(|p| p["key"] == id)
+                .and_then(|p| p["season"].as_u64())
+        };
+        if let Some(season) = season.or_else(|| {
+            (k == "tv")
+                .then(resume)
+                .flatten()
+                .or_else(|| item["season"].as_u64())
+                .map(Value::from)
+        }) {
             q["season"] = season
         }
         self.serial += 1;
@@ -897,6 +1022,63 @@ impl Shell {
                 self.back();
                 self.browse("Apply");
             }
+            CatalogChange(k) => self.adjust_catalog(k, 1),
+            Channel(i) => {
+                if catalog_prefs(&self.data, self.page)["layout"] == "Gallery" {
+                    self.data.insert("gallery-tab".into(), json!(i));
+                    let old = self.rows[0].at;
+                    self.rows = rows(&self.data, self.page);
+                    self.rows[0].at = old.min(self.rows[0].items.len() - 1);
+                    self.at = 0;
+                    self.vertical = 0.;
+                    self.scroll_goal = 0.;
+                } else if i == 0 {
+                    self.at = usize::from(self.rows.len() > 1)
+                } else if self.page == Tv && i <= 2 {
+                    self.browse(if i == 1 { "Shows" } else { "Movies" })
+                } else {
+                    let filter = match (self.page, i) {
+                        (Tv, 3) => json!({"sort":"Top rated"}),
+                        (Tv, _) => json!({"sort":"Newest"}),
+                        (_, 1) => json!({"format":"TV"}),
+                        (_, 2) => json!({"format":"MOVIE"}),
+                        (_, 3) => json!({"audio":"dub"}),
+                        _ => json!({"sort":"latest"}),
+                    };
+                    self.data.insert("filter-draft".into(), filter);
+                    self.browse("Search")
+                }
+            }
+            Provider(key, name) => {
+                self.menus.clear();
+                self.slide = 0.;
+                self.data
+                    .insert("provider".into(), json!({"key":key,"name":name}));
+                self.browse("Provider");
+            }
+            RemoveRecent => {
+                let saved = get(&self.data, &format!("list-{}", self.page.kind()));
+                let id = &get(&self.data, "selection")["initialId"];
+                if let Some(entry) = list(&saved["recent"])
+                    .iter()
+                    .find(|v| v["key"] == *id || v["anime_id"] == *id)
+                {
+                    let mut body = json!({"revision":saved["revision"],"removeRecent":id});
+                    for k in ["n", "season", "time"] {
+                        if !entry[k].is_null() {
+                            body[k] = entry[k].clone()
+                        }
+                    }
+                    self.sync_list(Some(body))
+                }
+            }
+            ReadPost(title, text) => {
+                self.data
+                    .insert("article".into(), json!({"title":title,"text":text}));
+                self.show(Article)
+            }
+            ToggleList => self.toggle_list(),
+            TypeKey => self.search_key(Key::Ok),
             Browse(section) => self.browse(section),
             Detail(item) => {
                 self.data.insert("selection".into(), item);
@@ -917,7 +1099,7 @@ impl Shell {
             Go(p) => self.go(p),
             Show(p) => self.show(p),
             Launch(id) => self.send(&id, json!({})),
-            Open(params) => self.aurora(params),
+            Open(params) | PlayTitle(params) => self.aurora(params),
             Command(n) => self.request("cmd", &format!("/cmd/{n}"), None),
             Adjust(k) => self.change(k, 1),
             Choice(k @ ("clockZone" | "ccClockZone")) => self.show(Options(Section::Zones(k))),
@@ -1219,6 +1401,9 @@ impl Shell {
             1
         };
         if let Some(m) = self.menus.last_mut() {
+            if m.kind == Keyboard {
+                return self.search_key(k);
+            }
             if matches!(m.kind, Launcher | Television) {
                 return self.settings_key(k);
             }
@@ -1307,6 +1492,11 @@ impl Shell {
             match k {
                 Key::Up | Key::Down => r.at = step(r.at, dir, r.items.len()),
                 Key::Back => self.back(),
+                Key::Left | Key::Right if matches!(a, CatalogChange(_)) => {
+                    if let CatalogChange(name) = a {
+                        self.adjust_catalog(name, dir)
+                    }
+                }
                 Key::Left | Key::Right if matches!(a, Adjust(_)) => {
                     if let Adjust(name) = a {
                         self.change(name, dir)
@@ -1363,6 +1553,56 @@ impl Shell {
             && glass_layout(get(&self.data, "settings"))
         {
             return self.go(Home);
+        }
+        if self.page.catalog() && !self.data.contains_key("browse") {
+            let layout = strv(&catalog_prefs(&self.data, self.page)["layout"]);
+            if layout == "Apple TV" {
+                if self.at == 0 {
+                    let r = &mut self.rows[0];
+                    match k {
+                        Key::Up | Key::Down => {
+                            r.at = step(r.at, dir, r.items.len());
+                            return;
+                        }
+                        Key::Right => {
+                            self.at = usize::from(self.rows.len() > 1);
+                            return;
+                        }
+                        Key::Left => return,
+                        _ => {}
+                    }
+                } else if matches!(k, Key::Left) && self.rows[self.at].at == 0 {
+                    self.at = 0;
+                    return;
+                }
+            }
+            let h = &mut self.rows[0];
+            if let Some(start) = h.items.iter().position(|t| matches!(t.action, Channel(_))) {
+                let active = h
+                    .items
+                    .iter()
+                    .rposition(|t| t.checked)
+                    .unwrap_or(start)
+                    .max(start);
+                match (self.at, k) {
+                    (0, Key::Down) if h.at < start => {
+                        h.at = active;
+                        return;
+                    }
+                    (0, Key::Up) if h.at >= start => {
+                        h.at = 1;
+                        return;
+                    }
+                    (0, Key::Left) if h.at == start => return,
+                    (0, Key::Right) if h.at + 1 == start => return,
+                    (1, Key::Up) => {
+                        h.at = active;
+                        self.at = 0;
+                        return;
+                    }
+                    _ => {}
+                }
+            }
         }
         let r = &mut self.rows[self.at];
         let Some(a) = r.selected().map(|v| v.action.clone()) else {
@@ -1637,6 +1877,56 @@ impl Shell {
             match reply {
                 Reply::Data(k, result) => {
                     self.wait.remove(&k);
+                    if matches!(k.as_str(), "news" | "community") {
+                        self.data
+                            .insert(k.clone(), result.unwrap_or_else(|_| json!({"failed":true})));
+                        for menu in &mut self.menus {
+                            if matches!(menu.kind, Options(Section::Feed(kind)) if kind==k) {
+                                menu.refresh(&self.data);
+                                dirty = true
+                            }
+                        }
+                        continue;
+                    }
+                    if k.starts_with("list-") {
+                        let current = k == format!("list-{}", self.page.kind());
+                        match result {
+                            Ok(v) if v["items"].is_array() => {
+                                self.data.insert(k, v);
+                                if current {
+                                    if !self.data.contains_key("browse")
+                                        || get(&self.data, "browse")["section"] == "Library"
+                                    {
+                                        self.rebuild()
+                                    }
+                                    for m in &mut self.menus {
+                                        if m.kind != Episodes {
+                                            continue;
+                                        }
+                                        let old = m.current().selected().map(|t| t.action.clone());
+                                        m.refresh(&self.data);
+                                        if let Some(pos) = m
+                                            .current()
+                                            .items
+                                            .iter()
+                                            .position(|t| Some(&t.action) == old.as_ref())
+                                        {
+                                            m.groups[0].at = pos
+                                        } else {
+                                            m.groups[0].at = 0
+                                        }
+                                    }
+                                    dirty = true
+                                }
+                            }
+                            _ if current => {
+                                self.say("My list unavailable. Refresh or open the full library.");
+                                dirty = true
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
                     if k.starts_with("stills-") {
                         if k.starts_with(&format!("stills-{}-", self.serial))
                             && self.page == Anime
@@ -1681,14 +1971,39 @@ impl Shell {
                             if let Some(view) = self.data.get_mut("browse") {
                                 match result {
                                     Ok(mut response) if response["result"].is_object() => {
+                                        if view["section"] == "Anime" {
+                                            let rows = response["result"]["rows"].take();
+                                            let mut cards = Vec::new();
+                                            if let Value::Array(rows) = rows {
+                                                for mut row in rows {
+                                                    if let Value::Array(mut items) =
+                                                        row["items"].take()
+                                                    {
+                                                        cards.append(&mut items)
+                                                    }
+                                                }
+                                            }
+                                            response["result"]["results"] = Value::Array(cards)
+                                        }
                                         view["result"] = response["result"].take()
                                     }
                                     _ => view["failed"] = json!(true),
                                 }
+                                if self.page == Tv {
+                                    let mut index =
+                                        self.data.remove("tv-index").unwrap_or_else(|| json!([]));
+                                    if let Some(stored) = index.as_array_mut() {
+                                        search::remember(
+                                            stored,
+                                            list(&get(&self.data, "browse")["result"]["results"]),
+                                        );
+                                    }
+                                    self.data.insert("tv-index".into(), index);
+                                }
                                 let at = self.rows[0].at;
                                 let follow = self.rows[0].selected().is_some_and(|v| v.checked);
                                 self.rows = rows(&self.data, self.page);
-                                self.rows[0].at = at;
+                                self.rows[0].at = at.min(self.rows[0].items.len() - 1);
                                 if follow && self.rows.len() > 1 {
                                     self.at = 1;
                                 }
@@ -1899,9 +2214,10 @@ impl Shell {
                                 self.say("Some apps could not close");
                             }
                             let rebuild = k == "settings"
-                                || self.page != Pc
-                                    && (matches!(k.as_str(), "inputs" | "apps")
-                                        || k == self.page.kind());
+                                || self.page != Pc && k == self.page.kind()
+                                || (!self.page.catalog()
+                                    && self.page != Pc
+                                    && matches!(k.as_str(), "inputs" | "apps"));
                             let sleep = k == "sleep";
                             let settings = k == "settings";
                             self.data.insert(k, v);

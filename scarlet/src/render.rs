@@ -2,6 +2,8 @@
 mod catalog;
 #[path = "pc_grid.rs"]
 mod pc_grid;
+#[path = "title_page.rs"]
+mod title_page;
 use super::*;
 #[path = "gallery.rs"]
 mod gallery;
@@ -178,7 +180,6 @@ impl Shell {
             g.midnight = dark;
             g.drawer_valid = false;
         }
-        g.begin();
         self.hits.clear();
         let mut images = Images {
             svc: &self.svc,
@@ -193,436 +194,490 @@ impl Shell {
         let layout = strv(&prefs["layout"]);
         let browse = catalog && self.data.contains_key("browse");
         let gallery = catalog && !browse && layout == "Gallery";
+        let side = catalog && !browse && layout == "Apple TV";
+        let prime = catalog && !browse && layout == "Prime Video";
         let spotlight = catalog && !browse && layout == "Spotlight";
         let grid = browse || gallery;
 
         let cfg = get(&self.data, "settings");
         let glass = glass_layout(cfg);
-        if cfg["profilesOff"] != true {
-            for p in list(&cfg["profiles"]["list"]) {
-                let face = strv(&p["face"]);
-                if face.chars().count() == 1 && crate::service::FACES.contains(face) {
-                    let key = format!("@face:{face}");
-                    if !g.cached(&key) {
-                        images.want(&key, 64, 64)
+        let title_page = catalog
+            && matches!(
+                episode_layout(&self.data, self.page),
+                "Watched" | "Title page"
+            )
+            && self.menus.last().is_some_and(|m| m.kind == Episodes);
+        if title_page && self.slide >= 100. && !self.closing {
+            g.begin_opaque()
+        } else {
+            g.begin();
+            if cfg["profilesOff"] != true {
+                for p in list(&cfg["profiles"]["list"]) {
+                    let face = strv(&p["face"]);
+                    if face.chars().count() == 1 && crate::service::FACES.contains(face) {
+                        let key = format!("@face:{face}");
+                        if !g.cached(&key) {
+                            images.want(&key, 64, 64)
+                        }
                     }
                 }
             }
-        }
-        if !home && !dark {
-            let (v, a) = if glass {
-                (11. / 255., 0.74)
-            } else {
-                (9. / 255., 0.78)
-            };
-            g.rect([0., 0., 1920., 1080.], 0., [v, v, v, a]);
-        }
-        if catalog {
-            if grid {
-                let title = if gallery {
-                    self.rows
-                        .get(self.at.max(1))
-                        .map_or("Gallery", |r| r.title.as_str())
+            if !home && !dark {
+                let (v, a) = if glass {
+                    (11. / 255., 0.74)
                 } else {
-                    strv(&get(&self.data, "browse")["section"])
+                    (9. / 255., 0.78)
                 };
-                g.text(title, [88.32, 115., 340., 60.], 42, WHITE, false);
-                let view = get(&self.data, "browse");
-                let text = if title == "Schedule" {
-                    strv(&view["result"]["date"])
-                } else {
-                    strv(&view["summary"])
-                };
-                g.text(text, [425., 118., 1400., 55.], 23, SUB, false);
-            } else if let Some(row) = self.rows.get(self.at.max(1)) {
-                if spotlight {
-                    catalog::preview(g, &mut images, row)
-                } else {
-                    catalog::featured(g, &mut images, row);
-                }
+                g.rect([0., 0., 1920., 1080.], 0., [v, v, v, a]);
             }
-            catalog::header(g, &self.rows[0], self.at == 0, &mut self.hits);
-        } else {
-            home::header(
-                g,
-                &self.rows[0],
-                cfg,
-                &self.clock,
-                self.page,
-                self.at == 0 && self.wall_control.is_none(),
-                &mut self.hits,
-            );
-            if self.page == Walls {
-                gallery::header(g, &self.data, self.wall_control, &mut self.hits);
-            }
-        }
-        if self.page == Pc {
-            moving |= pc_grid::draw(
-                g,
-                &mut images,
-                &mut self.rows,
-                &mut self.hits,
-                &mut self.pc,
-                pc_grid::Layout {
-                    at: self.at,
-                    dt,
-                    theme: strv(&cfg["pcTheme"]),
-                },
-            );
-        } else if home {
-            for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
-                if r.title == "Inputs" {
-                    moving |= home::ports(
-                        g,
-                        &mut images,
-                        r,
-                        (i, i == self.at),
-                        cfg,
-                        &mut self.hits,
-                        dt,
-                    )
-                } else {
-                    moving |= home::dock(
-                        g,
-                        &mut images,
-                        r,
-                        i,
-                        home::DockFocus {
-                            focused: i == self.at,
-                            editing: self.moving_dock,
-                        },
-                        &mut self.hits,
-                        dt,
-                    )
-                }
-            }
-        } else {
-            let (w, h, pitch, stride) = if spotlight {
-                (206., 116., 232., 142.)
-            } else if grid {
-                (230.13, 332.16, 252.21, 430.)
-            } else if catalog {
-                (230.4, 337.92, 253.056, 503.)
-            } else if self.page == Walls {
-                if glass {
-                    (405.5, 243.3, 435.5, 301.3)
-                } else {
-                    (397.5, 238.5, 427.5, 296.5)
-                }
-            } else {
-                if glass {
-                    (258.6667, 145.5, 290.6667, 205.5)
-                } else {
-                    (183.75, 103.36, 213.75, 161.36)
-                }
-            };
-            let (left, top_edge, clip_h, padding) = if spotlight {
-                (820., 132., 925., 12.)
-            } else if grid {
-                (88.32, 180., 900., 18.)
-            } else if catalog {
-                (88.32, 484., 596., 14.)
-            } else if self.page == Walls {
-                (if glass { 104. } else { 120. }, 208., 824., 20.)
-            } else if glass {
-                (104., 118., 922., 24.)
-            } else {
-                (120., 184., 800., 20.)
-            };
-            if self.page == Apps && !glass {
-                g.text("All apps", [120., 114., 1420., 64.], 30, WHITE, false)
-            }
-            // Keep the grid still until focus reaches the edge. Continue from the current
-            // frame when a held arrow changes direction, even on a short final row.
-            // The final grid row is a compact toolbar, not a poster shelf.
-            let footer = browse && self.rows.len() > 1;
-            let content = self.rows.len().saturating_sub(1) as f32 * stride
-                + padding
-                + if footer { 90. - stride } else { 4. };
-            let max = (content - clip_h).max(0.);
-            let top = self.at.saturating_sub(1) as f32 * stride;
-            if spotlight {
-                self.scroll_goal = (top - 367.).max(0.);
-            } else if catalog && !grid {
-                self.scroll_goal = top;
-            } else if self.at > 0 {
-                let bottom = top
-                    + padding
-                    + if footer && self.at + 1 == self.rows.len() {
-                        90.
-                    } else if grid {
-                        h + 76.
-                    } else {
-                        h + 54.
-                    };
-                if top + padding < self.scroll_goal + 24. {
-                    self.scroll_goal = top + padding - 24.;
-                } else if bottom > self.scroll_goal + clip_h {
-                    self.scroll_goal = bottom - clip_h;
-                }
-            } else if self.wall_control.is_some() {
-                self.scroll_goal = 0.;
-            }
-            self.scroll_goal = self.scroll_goal.clamp(0., max);
-            moving |= ease(&mut self.vertical, self.scroll_goal, dt);
-            if self.rows.len() == 1 {
-                let waiting = if browse {
-                    self.next_grid.is_some() || self.wait.iter().any(|k| k.starts_with("browse-"))
-                } else {
-                    self.wait.contains(self.page.kind())
-                };
-                g.text(
-                    if self.page == Walls && !waiting {
-                        if get(&self.data, "walls")["refreshing"] == true {
-                            "Looking for wallpapers…"
-                        } else if get(&self.data, "filter") == "favorites" {
-                            "Hold OK on a wallpaper to mark it as a favorite."
+            if catalog {
+                if grid {
+                    let title = if gallery {
+                        if self.page == Tv {
+                            "Browse titles"
                         } else {
-                            "No wallpapers in this category."
+                            "Browse anime"
                         }
-                    } else if waiting {
-                        "Loading…"
                     } else {
-                        "No titles available. Select the tab to retry."
-                    },
-                    [200., 448., 1520., 80.],
-                    34,
-                    WHITE,
-                    true,
+                        strv(&get(&self.data, "browse")["section"])
+                    };
+                    g.text(title, [88.32, 115., 340., 60.], 42, WHITE, false);
+                    let view = get(&self.data, "browse");
+                    let text = if title == "Schedule" {
+                        strv(&view["result"]["date"])
+                    } else {
+                        strv(&view["summary"])
+                    };
+                    g.text(text, [425., 118., 1400., 55.], 23, SUB, false);
+                } else if let Some(row) = self.rows.get(self.at.max(1)) {
+                    if spotlight {
+                        catalog::preview(g, &mut images, row)
+                    } else {
+                        catalog::featured(
+                            g,
+                            &mut images,
+                            row,
+                            if side { 296. } else { 0. },
+                            if prime { 38. } else { 0. },
+                        );
+                    }
+                }
+                if side {
+                    catalog::side(g, &self.rows[0], self.at == 0, &mut self.hits)
+                } else {
+                    catalog::header(g, &self.rows[0], self.at == 0, &mut self.hits);
+                }
+            } else {
+                home::header(
+                    g,
+                    &self.rows[0],
+                    cfg,
+                    &self.clock,
+                    self.page,
+                    self.at == 0 && self.wall_control.is_none(),
+                    &mut self.hits,
                 );
-                if waiting {
-                    let angle = self.start.elapsed().as_secs_f32() * 5.;
-                    for i in 0..14 {
-                        let a = angle + i as f32 * 0.38;
-                        g.rect(
-                            [955. + 27. * a.cos(), 391. + 27. * a.sin(), 10., 10.],
-                            5.,
-                            [1., 0.12, 0.18, 0.1 + i as f32 / 16.],
+                if self.page == Walls {
+                    gallery::header(g, &self.data, self.wall_control, &mut self.hits);
+                }
+            }
+            if self.page == Pc {
+                moving |= pc_grid::draw(
+                    g,
+                    &mut images,
+                    &mut self.rows,
+                    &mut self.hits,
+                    &mut self.pc,
+                    pc_grid::Layout {
+                        at: self.at,
+                        dt,
+                        theme: strv(&cfg["pcTheme"]),
+                    },
+                );
+            } else if home {
+                for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
+                    if r.title == "Inputs" {
+                        moving |= home::ports(
+                            g,
+                            &mut images,
+                            r,
+                            (i, i == self.at),
+                            cfg,
+                            &mut self.hits,
+                            dt,
+                        )
+                    } else {
+                        moving |= home::dock(
+                            g,
+                            &mut images,
+                            r,
+                            i,
+                            home::DockFocus {
+                                focused: i == self.at,
+                                editing: self.moving_dock,
+                            },
+                            &mut self.hits,
+                            dt,
                         )
                     }
-                    moving = true
                 }
-            }
-            g.clip(Some([
-                left - 24.,
-                top_edge,
-                if spotlight { 1090. } else { 1968. - left * 2. },
-                clip_h,
-            ]));
-            // Skip whole rows outside the scissor region on long lists.
-            let first = ((self.vertical - padding) / stride).floor().max(0.) as usize;
-            for (i, r) in self.rows.iter_mut().enumerate().skip(1 + first) {
-                let y = top_edge + padding + (i - 1) as f32 * stride - self.vertical;
-                if y > top_edge + clip_h {
-                    break;
-                }
-                let mut top = y;
-                if grid && !matches!(r.items.first().map(|t| &t.action), Some(Detail(_))) {
-                    if i == 1 {
-                        g.text(&r.title, [left, y, 1500., 50.], 28, SUB, false);
-                    }
-                    let button_y = y + if i == 1 { 60. } else { 0. };
-                    let mut x = left;
-                    for (j, t) in r.items.iter().enumerate() {
-                        let width = g.measure(&t.title, 23) + 64.;
-                        let q = [x, button_y, width, 62.];
-                        let active = i == self.at && j == r.at;
-                        g.rect(q, 31., if active { WHITE } else { SOFT });
-                        g.text(&t.title, q, 23, if active { INK } else { WHITE }, true);
-                        if button_y >= top_edge && button_y + 62. <= 1080. {
-                            self.hits.push((q, Focus::Body(i, j)));
-                        }
-                        x += width + 16.;
-                    }
-                    continue;
-                }
-                if spotlight {
-                    if let Some(t) = r.items.first() {
-                        let q = [left, y, 1000., 128.];
-                        let on = i == self.at;
-                        g.rect(q, 20., if on { WHITE } else { SOFT });
-                        let art = if let Detail(d) = &t.action {
-                            strv(&d["banner"])
-                        } else {
-                            ""
-                        };
-                        if !art.is_empty() && !g.image(art, [left + 6., y + 6., w, h], 15., true) {
-                            images.want(art, 400, 226)
-                        }
-                        let color = if on { INK } else { WHITE };
-                        g.text(
-                            &t.title,
-                            [left + pitch, y + 15., 738., 52.],
-                            28,
-                            color,
-                            false,
-                        );
-                        g.text(
-                            &t.note,
-                            [left + pitch, y + 70., 738., 37.],
-                            20,
-                            color,
-                            false,
-                        );
-                        let a = y.max(top_edge);
-                        let b = (y + 128.).min(top_edge + clip_h);
-                        if b > a {
-                            self.hits.push(([left, a, 1000., b - a], Focus::Body(i, 0)))
-                        }
-                    }
-                    continue;
-                }
-                let ranked = catalog && !grid && r.key == "ranked";
-                let (w, h, pitch, inset) = if ranked {
-                    (207.36, 289.92, 351., 120.)
-                } else if catalog && !grid && r.key == "wide" {
-                    if layout == "Prime Video" {
-                        (422.4, 238.08, 445.056, 0.)
+            } else {
+                let (w, h, pitch, stride) = if spotlight {
+                    (206., 116., 232., 142.)
+                } else if grid {
+                    (230.13, 332.16, 252.21, 430.)
+                } else if catalog {
+                    (230.4, 337.92, 253.056, 503.)
+                } else if self.page == Walls {
+                    if glass {
+                        (405.5, 243.3, 435.5, 301.3)
                     } else {
-                        (388.8, 218.496, 411.456, 0.)
+                        (397.5, 238.5, 427.5, 296.5)
                     }
                 } else {
-                    (w, h, pitch, 0.)
+                    if glass {
+                        (258.6667, 145.5, 290.6667, 205.5)
+                    } else {
+                        (183.75, 103.36, 213.75, 161.36)
+                    }
                 };
-                if catalog && !grid {
-                    g.text(&r.title, [88.32, y, 1560., 42.], 34, WHITE, false);
-                    top += 55.;
-                    let target = (r.at as f32 * pitch - 710.)
-                        .clamp(0., (r.items.len() as f32 * pitch - 1778.).max(0.));
-                    moving |= ease(&mut r.scroll, target, dt);
+                let (left, top_edge, clip_h, padding) = if spotlight {
+                    (820., 132., 925., 12.)
+                } else if grid {
+                    (88.32, 180., 900., 18.)
+                } else if catalog {
+                    (
+                        if side { 384. } else { 88.32 },
+                        if prime { 521. } else { 484. },
+                        if prime { 559. } else { 596. },
+                        14.,
+                    )
+                } else if self.page == Walls {
+                    (if glass { 104. } else { 120. }, 208., 824., 20.)
+                } else if glass {
+                    (104., 118., 922., 24.)
+                } else {
+                    (120., 184., 800., 20.)
+                };
+                if self.page == Apps && !glass {
+                    g.text("All apps", [120., 114., 1420., 64.], 30, WHITE, false)
                 }
-                r.prepare_zoom();
-                let first_card = ((40. + r.scroll - left - w) / pitch).ceil().max(0.) as usize;
-                for (j, t) in r.items.iter().enumerate().skip(first_card) {
-                    let x = left + inset + j as f32 * pitch - r.scroll;
-                    if x > 1880. {
+                // Keep the grid still until focus reaches the edge. Continue from the current
+                // frame when a held arrow changes direction, even on a short final row.
+                // The final grid row is a compact toolbar, not a poster shelf.
+                let footer = browse && self.rows.len() > 1;
+                let content = self.rows.len().saturating_sub(1) as f32 * stride
+                    + padding
+                    + if footer { 90. - stride } else { 4. };
+                let max = (content - clip_h).max(0.);
+                let top = self.at.saturating_sub(1) as f32 * stride;
+                if spotlight {
+                    self.scroll_goal = (top - 367.).max(0.);
+                } else if catalog && !grid {
+                    self.scroll_goal = top;
+                } else if self.at > 0 {
+                    let bottom = top
+                        + padding
+                        + if footer && self.at + 1 == self.rows.len() {
+                            90.
+                        } else if grid {
+                            h + 76.
+                        } else {
+                            h + 54.
+                        };
+                    if top + padding < self.scroll_goal + 24. {
+                        self.scroll_goal = top + padding - 24.;
+                    } else if bottom > self.scroll_goal + clip_h {
+                        self.scroll_goal = bottom - clip_h;
+                    }
+                } else if self.wall_control.is_some() {
+                    self.scroll_goal = 0.;
+                }
+                self.scroll_goal = self.scroll_goal.clamp(0., max);
+                moving |= ease(&mut self.vertical, self.scroll_goal, dt);
+                if self.rows.len() == 1 {
+                    let waiting = if browse {
+                        self.next_grid.is_some()
+                            || self.wait.iter().any(|k| k.starts_with("browse-"))
+                    } else {
+                        self.wait.contains(self.page.kind())
+                    };
+                    g.text(
+                        if self.page == Walls && !waiting {
+                            if get(&self.data, "walls")["refreshing"] == true {
+                                "Looking for wallpapers…"
+                            } else if get(&self.data, "filter") == "favorites" {
+                                "Hold OK on a wallpaper to mark it as a favorite."
+                            } else {
+                                "No wallpapers in this category."
+                            }
+                        } else if waiting {
+                            "Loading…"
+                        } else {
+                            "No titles available. Select the tab to retry."
+                        },
+                        [200., 448., 1520., 80.],
+                        34,
+                        WHITE,
+                        true,
+                    );
+                    if waiting {
+                        let angle = self.start.elapsed().as_secs_f32() * 5.;
+                        for i in 0..14 {
+                            let a = angle + i as f32 * 0.38;
+                            g.rect(
+                                [955. + 27. * a.cos(), 391. + 27. * a.sin(), 10., 10.],
+                                5.,
+                                [1., 0.12, 0.18, 0.1 + i as f32 / 16.],
+                            )
+                        }
+                        moving = true
+                    }
+                }
+                g.clip(Some([
+                    left - 24.,
+                    top_edge,
+                    if spotlight {
+                        1090.
+                    } else if side {
+                        1496.
+                    } else {
+                        1968. - left * 2.
+                    },
+                    clip_h,
+                ]));
+                // Skip whole rows outside the scissor region on long lists.
+                let first = ((self.vertical - padding) / stride).floor().max(0.) as usize;
+                for (i, r) in self.rows.iter_mut().enumerate().skip(1 + first) {
+                    let y = top_edge + padding + (i - 1) as f32 * stride - self.vertical;
+                    if y > top_edge + clip_h {
                         break;
                     }
-                    let active = i == self.at && r.at == j;
-                    if matches!(t.action, HiddenApps) {
-                        let button = [x, top + h * 0.5 - 25., w, 50.];
-                        g.rect(button, 23., if active { WHITE } else { SOFT });
-                        g.text(
-                            "Hidden apps",
-                            button,
-                            19,
-                            if active { INK } else { WHITE },
-                            true,
-                        );
-                        self.hits.push((button, Focus::Body(i, j)));
+                    let mut top = y;
+                    if grid && !matches!(r.items.first().map(|t| &t.action), Some(Detail(_))) {
+                        if i == 1 {
+                            g.text(&r.title, [left, y, 1500., 50.], 28, SUB, false);
+                        }
+                        let button_y = y + if i == 1 { 60. } else { 0. };
+                        let mut x = left;
+                        for (j, t) in r.items.iter().enumerate() {
+                            let width = g.measure(&t.title, 23) + 64.;
+                            let q = [x, button_y, width, 62.];
+                            let active = i == self.at && j == r.at;
+                            g.rect(q, 31., if active { WHITE } else { SOFT });
+                            g.text(&t.title, q, 23, if active { INK } else { WHITE }, true);
+                            if button_y >= top_edge && button_y + 62. <= 1080. {
+                                self.hits.push((q, Focus::Body(i, j)));
+                            }
+                            x += width + 16.;
+                        }
                         continue;
                     }
-                    let q = {
-                        let zoom = &mut r.zoom[j];
-                        moving |= ease(zoom, if active { 100. } else { 0. }, dt);
-                        let growth = *zoom
-                            * if catalog {
-                                0.0002
-                            } else if self.page == Apps {
-                                0.00045
+                    if spotlight {
+                        if let Some(t) = r.items.first() {
+                            let q = [left, y, 1000., 128.];
+                            let on = i == self.at;
+                            g.rect(q, 20., if on { WHITE } else { SOFT });
+                            let art = if let Detail(d) = &t.action {
+                                strv(&d["banner"])
                             } else {
-                                0.0003
+                                ""
                             };
-                        [
-                            x - w * growth,
-                            top - h * growth,
-                            w * (1. + 2. * growth),
-                            h * (1. + 2. * growth),
-                        ]
-                    };
-                    if ranked {
-                        g.text(
-                            &(j + 1).to_string(),
-                            [x - inset, top + 60., inset, 220.],
-                            if j == 9 { 99 } else { 176 },
-                            SUB,
-                            true,
-                        );
-                    }
-                    images.card(
-                        g,
-                        q,
-                        t,
-                        active,
-                        self.page != Apps,
-                        if catalog {
-                            24.
-                        } else if self.page == Walls {
-                            18.
-                        } else if glass {
-                            24.
-                        } else {
-                            16.
-                        },
-                    );
-                    if catalog {
-                        if let Detail(d) = &t.action {
-                            if let Some(n) = d["number"].as_u64() {
-                                let badge = [x + 11., top + 10., 96., 34.];
-                                g.rect(badge, 12., [0., 0., 0., 0.78]);
-                                g.text(&format!("EP {n}"), badge, 18, WHITE, true)
+                            if !art.is_empty()
+                                && !g.image(art, [left + 6., y + 6., w, h], 15., true)
+                            {
+                                images.want(art, 400, 226)
                             }
-                        }
-                        if !ranked {
+                            let color = if on { INK } else { WHITE };
                             g.text(
                                 &t.title,
-                                [x + 2.5, top + h + 12.5, w - 5., 29.],
-                                23,
-                                WHITE,
+                                [left + pitch, y + 15., 738., 52.],
+                                28,
+                                color,
                                 false,
                             );
                             g.text(
                                 &t.note,
-                                [x + 2.5, top + h + 45., w - 5., 25.],
-                                19,
-                                SUB,
+                                [left + pitch, y + 70., 738., 37.],
+                                20,
+                                color,
                                 false,
                             );
-                        }
-                        let l = q[0].max(left - 24.);
-                        let right = (q[0] + q[2]).min(1944. - left);
-                        let y = q[1].max(top_edge);
-                        let bottom = (q[1] + q[3]).min(top_edge + clip_h);
-                        if right > l && bottom > y {
-                            self.hits
-                                .push(([l, y, right - l, bottom - y], Focus::Body(i, j)));
+                            let a = y.max(top_edge);
+                            let b = (y + 128.).min(top_edge + clip_h);
+                            if b > a {
+                                self.hits.push(([left, a, 1000., b - a], Focus::Body(i, 0)))
+                            }
                         }
                         continue;
                     }
-                    gallery::badges(g, t, [x, top, w, h]);
-                    if self.page == Apps && glass && !active {
-                        self.hits.push((q, Focus::Body(i, j)));
-                        continue;
+                    let ranked = catalog && !grid && r.key == "ranked";
+                    let (w, h, pitch, inset) = if ranked {
+                        (207.36, 289.92, 351., 120.)
+                    } else if catalog && !grid && r.key == "wide" {
+                        if layout == "Prime Video" {
+                            (422.4, 238.08, 445.056, 0.)
+                        } else {
+                            (388.8, 218.496, 411.456, 0.)
+                        }
+                    } else {
+                        (w, h, pitch, 0.)
+                    };
+                    if catalog && !grid {
+                        g.text(&r.title, [left, y, 1460., 42.], 34, WHITE, false);
+                        top += 55.;
+                        let target = (r.at as f32 * pitch - 710.).clamp(
+                            0.,
+                            (r.items.len() as f32 * pitch - if side { 1482. } else { 1778. })
+                                .max(0.),
+                        );
+                        moving |= ease(&mut r.scroll, target, dt);
                     }
-                    g.text(
-                        &t.title,
-                        [x, top + h + 10., w, 22.],
-                        16,
-                        if active { WHITE } else { SUB },
-                        true,
-                    );
-                    self.hits.push((q, Focus::Body(i, j)))
+                    r.prepare_zoom();
+                    let first_card = ((40. + r.scroll - left - w) / pitch).ceil().max(0.) as usize;
+                    for (j, t) in r.items.iter().enumerate().skip(first_card) {
+                        let x = left + inset + j as f32 * pitch - r.scroll;
+                        if x > 1880. {
+                            break;
+                        }
+                        let active = i == self.at && r.at == j;
+                        if matches!(t.action, HiddenApps) {
+                            let button = [x, top + h * 0.5 - 25., w, 50.];
+                            g.rect(button, 23., if active { WHITE } else { SOFT });
+                            g.text(
+                                "Hidden apps",
+                                button,
+                                19,
+                                if active { INK } else { WHITE },
+                                true,
+                            );
+                            self.hits.push((button, Focus::Body(i, j)));
+                            continue;
+                        }
+                        let q = {
+                            let zoom = &mut r.zoom[j];
+                            moving |= ease(zoom, if active { 100. } else { 0. }, dt);
+                            let growth = *zoom
+                                * if catalog {
+                                    0.0002
+                                } else if self.page == Apps {
+                                    0.00045
+                                } else {
+                                    0.0003
+                                };
+                            [
+                                x - w * growth,
+                                top - h * growth,
+                                w * (1. + 2. * growth),
+                                h * (1. + 2. * growth),
+                            ]
+                        };
+                        if ranked {
+                            g.text(
+                                &(j + 1).to_string(),
+                                [x - inset, top + 60., inset, 220.],
+                                if j == 9 { 99 } else { 176 },
+                                SUB,
+                                true,
+                            );
+                        }
+                        images.card(
+                            g,
+                            q,
+                            t,
+                            active,
+                            self.page != Apps,
+                            if catalog {
+                                24.
+                            } else if self.page == Walls {
+                                18.
+                            } else if glass {
+                                24.
+                            } else {
+                                16.
+                            },
+                        );
+                        if catalog {
+                            if t.progress > 0. {
+                                let [cx, cy, cw, ch] = q;
+                                g.rect(
+                                    [cx + 8., cy + ch - 14., cw - 16., 6.],
+                                    3.,
+                                    [0., 0., 0., 0.75],
+                                );
+                                g.rect(
+                                    [cx + 8., cy + ch - 14., (cw - 16.) * t.progress, 6.],
+                                    3.,
+                                    [1., 0.14, 0.2, 1.],
+                                )
+                            }
+                            if let Detail(d) = &t.action {
+                                if let Some(n) = d["number"].as_u64() {
+                                    let badge = [x + 11., top + 10., 96., 34.];
+                                    g.rect(badge, 12., [0., 0., 0., 0.78]);
+                                    g.text(&format!("EP {n}"), badge, 18, WHITE, true)
+                                }
+                            }
+                            if !ranked {
+                                g.text(
+                                    &t.title,
+                                    [x + 2.5, top + h + 12.5, w - 5., 29.],
+                                    23,
+                                    WHITE,
+                                    false,
+                                );
+                                g.text(
+                                    &t.note,
+                                    [x + 2.5, top + h + 45., w - 5., 25.],
+                                    19,
+                                    SUB,
+                                    false,
+                                );
+                            }
+                            let l = q[0].max(left - 24.);
+                            let right = (q[0] + q[2]).min(if side { 1856. } else { 1944. - left });
+                            let y = q[1].max(top_edge);
+                            let bottom = (q[1] + q[3]).min(top_edge + clip_h);
+                            if right > l && bottom > y {
+                                self.hits
+                                    .push(([l, y, right - l, bottom - y], Focus::Body(i, j)));
+                            }
+                            continue;
+                        }
+                        gallery::badges(g, t, [x, top, w, h]);
+                        if self.page == Apps && glass && !active {
+                            self.hits.push((q, Focus::Body(i, j)));
+                            continue;
+                        }
+                        g.text(
+                            &t.title,
+                            [x, top + h + 10., w, 22.],
+                            16,
+                            if active { WHITE } else { SUB },
+                            true,
+                        );
+                        self.hits.push((q, Focus::Body(i, j)))
+                    }
                 }
+                g.clip(None);
             }
-            g.clip(None);
+            if self.moving_dock || get(&self.data, "picking") == true {
+                let hint = if self.moving_dock {
+                    "◀ ▶  move   ·   OK  place"
+                } else {
+                    "OK adds or removes an app  ·  BACK when done"
+                };
+                let w = g.measure(hint, 18) + 40.;
+                let q = [
+                    960. - w / 2.,
+                    if self.moving_dock { 700. } else { 1000. },
+                    w,
+                    44.,
+                ];
+                g.rect(q, 22., [0., 0., 0., 0.8]);
+                g.text(hint, q, 18, WHITE, true);
+            }
         }
-        if self.moving_dock || get(&self.data, "picking") == true {
-            let hint = if self.moving_dock {
-                "◀ ▶  move   ·   OK  place"
-            } else {
-                "OK adds or removes an app  ·  BACK when done"
-            };
-            let w = g.measure(hint, 18) + 40.;
-            let q = [
-                960. - w / 2.,
-                if self.moving_dock { 700. } else { 1000. },
-                w,
-                44.,
-            ];
-            g.rect(q, 22., [0., 0., 0., 0.8]);
-            g.text(hint, q, 18, WHITE, true);
-        }
-
         let dest = if self.menus.is_empty() || self.closing {
             0.
         } else {
@@ -644,7 +699,53 @@ impl Shell {
                     [0.039, 0.039, 0.039, if glass { 0.53 } else { 0.965 }],
                 );
             }
-            if m.kind == Episodes {
+            if m.kind == Article {
+                let r = &m.groups[0];
+                let y = 97. + (1. - progress) * 38.;
+                g.glass([238., y, 1444., 890.], 36.);
+                g.text(&r.title, [294., y + 37., 1320., 74.], 39, WHITE, false);
+                let goal =
+                    (r.at.saturating_sub(7).min(r.items.len().saturating_sub(15)) * 46) as f32;
+                moving |= ease(&mut m.scroll, goal, dt);
+                let top = y + 138.;
+                g.clip(Some([290., top, 1340., 690.]));
+                for (i, line) in r
+                    .items
+                    .iter()
+                    .enumerate()
+                    .skip((m.scroll / 46.) as usize)
+                    .take(16)
+                {
+                    let py = top + i as f32 * 46. - m.scroll;
+                    let last = i + 1 == r.items.len();
+                    let q = [294., py, if last { 156. } else { 1320. }, 44.];
+                    if last {
+                        g.rect(q, 22., WHITE);
+                        if py >= top && py + 44. <= top + 690. {
+                            self.hits.push((q, Focus::Option(0, i)))
+                        }
+                    }
+                    g.text(&line.title, q, 26, if last { INK } else { WHITE }, last)
+                }
+                g.clip(None);
+            } else if m.kind == Keyboard {
+                search::draw(
+                    g,
+                    m.current(),
+                    strv(get(&self.data, "query")),
+                    &mut self.hits,
+                    progress,
+                )
+            } else if title_page {
+                moving |= title_page::TitlePage {
+                    row: m.current(),
+                    data: &self.data,
+                    loading: self.wait.contains(&format!("detail-{}", self.serial)),
+                    scroll: &mut self.episode_scroll,
+                    motion: Motion { progress, dt },
+                }
+                .draw(g, &mut images, &mut self.hits);
+            } else if m.kind == Episodes {
                 let r = m.current();
                 let y = 95. + 52. * (1. - progress);
                 g.glass([195., y, 1530., 890.], 40.);

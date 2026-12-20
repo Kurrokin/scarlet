@@ -9,6 +9,9 @@ pub fn spec() -> &'static Value {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     PcEpisodes,
+    Providers,
+    Feed(&'static str),
+    Catalog(crate::model::Page),
     Filters,
     FilterValues(&'static str),
     Remote,
@@ -95,6 +98,28 @@ pub fn options(data: &Data, section: Section) -> Row {
     };
     let mut v = Vec::new();
     let heading = match section {
+        Feed(kind) => return crate::shell::catalog_settings::feed(data, kind),
+        Providers => {
+            let prefs = crate::model::catalog_prefs(data, crate::model::Page::Tv);
+            let mut items: Vec<_> = list(&get(data, "tv")["result"]["providers"])
+                .iter()
+                .filter(|v| {
+                    !strv(&v["key"]).is_empty()
+                        && (v["key"] != "crunchyroll" || prefs["showAnime"] == true)
+                })
+                .map(|v| {
+                    Tile::new(
+                        strv(&v["name"]),
+                        Provider(strv(&v["key"]).into(), strv(&v["name"]).into()),
+                    )
+                })
+                .collect();
+            if items.is_empty() {
+                items.push(Tile::new("Back", ClosePanel))
+            }
+            return Row::new("Streaming services", items);
+        }
+        Catalog(page) => return crate::shell::catalog_settings::panel(data, page),
         Filters => return crate::filters::panel(data, None),
         FilterValues(k) => return crate::filters::panel(data, Some(k)),
         PcEpisodes => return crate::shell::pc::episodes(data),

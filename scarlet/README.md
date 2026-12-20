@@ -2,7 +2,7 @@
 
 This is a development preview. Keep Aurora as the Home target. See HANDOFF.md for the current C4 state.
 
-Choose **Launcher settings → Appearance → Overall theme → Midnight** for the dark background and opaque panels. The original TV and Anime palettes remain available independently. Open the matching shared launcher once so it can copy display and playback preferences into the native bridge. Per-catalog choices remain in local storage. Search, library management, playback and some settings still open the shared components.
+Choose **Launcher settings → Appearance → Overall theme → Midnight** for the dark background and opaque panels. The original TV and Anime palettes remain available independently. Open the matching shared launcher once so it can copy display and playback preferences into the native bridge. Per-catalog choices remain in local storage. The remote keyboard, My list, saved progress and most catalog preferences run in the native preview. Playback continues through the existing integrations.
 
 For timing builds only, run `node build.cjs --frame-meter`. The separate scarlet-meter executable drives the dock and Quick Settings after a five-second warmup. It measures 30 seconds of continuous SDL swaps. This executable is excluded from both kits. Use it only during an approved testing window.
 
@@ -13,7 +13,7 @@ For timing builds only, run `node build.cjs --frame-meter`. The separate scarlet
 - The PC tab honors the PC appearance switch. The native player opens directly in player mode. The previous layout uses the six themed grids, library ordering and names, paginated posters and episode queues. Moving away from a selection cancels its pending action.
 - The Anime settings wheel opens a launcher panel that handles Done, Back and another hold. Both Pixel Cleaning shortcuts offer Now, Later at power-off and Cancel with Cancel focused.
 - Home and the drawer use the same weather symbols as Aurora. TV and Anime use green to put the pointer to sleep. Tap during playback to toggle controls, or hold for 650 ms for the player settings. A hidden timeline cannot reopen on pointer movement alone.
-- The complete integrated TV and Anime catalogs, playback, text entry and some advanced settings still use Aurora components. External app mode opens the chosen app directly. Developers can force both preview switches with `SCARLET_EXPERIMENTAL_MENUS=1`.
+- The complete integrated catalogs remain accessible. Playback, advanced options and system text entry still use Aurora components. External app mode opens the chosen app directly. Developers can force both preview switches with `SCARLET_EXPERIMENTAL_MENUS=1`.
 - The graphics process draws fireworks when Scarlet is in front. Other apps and HDMI keep the existing webOS overlay for Quick Settings, Inputs and fireworks. Each screensaver launch requires confirmation from the active window. No screen image is captured by the native process.
 
 ## Build and packaging
@@ -37,7 +37,11 @@ In **Launcher settings → TV & streaming**, choose **Integrated** for the tab y
 
 **Native catalog filters.** In the native preview, choose Filters on Movies, Shows or Discover. TV supports genre, year and sort order. Anime supports genre, format, season, year, audio and status. Select Show results to apply changes or Reset to clear them. Back leaves changes unapplied. Discover keeps the selection across pages. Schedule groups duplicate listings by title ID, release time and episode.
 
-TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Search, Library, Settings and playback continue to use the shared interface.
+TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Select Search to type with the directional pad or pointer. TV searches titles loaded in the current session and mirrored local shelves. Anime uses provider search. The shared TV search also has a persistent browser index. Use Library for My list, Recently watched and New releases. Use Full library for the complete shared view.
+
+Gallery has category buttons above the grid. In Prime Video use the second row to switch channels. In Apple TV move left from the first card to navigate the sidebar. Watched and Title page place a six-column shelf under the title artwork. Choose Play or Resume for the first playable or saved episode. The episode route carries the selected title, season and episode to Aurora’s player.
+
+Settings offers layouts, theme, title language, audio, subtitles, automatic playback, skipping, supported provider domains and browser fallback. TV also includes font, bar visibility, Anime and Live TV toggles, streaming services and the Watched API. Anime includes News and Community previews. Use All catalog settings for remaining shared actions. Opening a shared catalog once initializes the bridge. Library synchronization needs the matching launcher and service from the same kit.
 
 ## Hardware diagnostics
 

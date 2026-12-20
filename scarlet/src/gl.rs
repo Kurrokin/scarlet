@@ -420,9 +420,12 @@ impl Gpu {
         self.flush();
         unsafe { glBlendFunc(0x302, 0x303) }
     }
-    pub fn begin(&mut self) {
+    pub fn begin_opaque(&mut self) {
         self.serial += 1;
         self.alpha = 1.;
+    }
+    pub fn begin(&mut self) {
+        self.begin_opaque();
         if self.midnight {
             self.rect(
                 [0., 0., 1920., 1080.],

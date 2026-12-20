@@ -10,12 +10,15 @@ Use the physical C4 for runtime checks. No emulator. Check each item only after 
 
 ### Midnight preview follow-up
 
-- [ ] After the movie, restore the temporary package, companion files and original settings as described in [handoff](HANDOFF.md). Confirm that two-second testing mode ended. Earlier restoration checks apply only to the previous session.
+- [x] Restore the original launcher and service, remove the preview and confirm the live idle delays. Preserve settings changed after testing began.
 - [x] Compare 30-second dock and Quick Settings runs with identical input timing. Both measured 49.92 FPS.
 - [x] Inspect Midnight Home in the shared and native builds and open TV Watched and Anime Cinema on the C4.
-- [ ] Rerun the C4 diagnostics after review changes, including four-row Gallery, retained focus and all six episode layouts. Repeat the JavaScript suite after the Live TV routing change.
+- [x] Run the C4 diagnostics for Gallery focus, all six episode layout choices, the catalog keyboard and provider navigation. Repeat the JavaScript suite after the Live TV routing change.
+- [ ] Rerun the final build on the C4 after the new full-screen title pages, resume button, News and Community, and synchronization safeguards.
 - [ ] Compare wide episode cards, Netflix ranks, Apple TV navigation, Prime Video channels, Gallery category selection, Spotlight and title panels. Check stills on page boundaries, long titles, empty filters and season changes.
-- [ ] Finish native search, library editing, player controls and advanced settings. Compare all shared playback routes before changing the default.
+- [x] Add native remote search, My list edits and catalog preferences.
+- [ ] Verify list changes across a real shared player round trip, test a conflicting edit, compare the saved TV index and check resumed playback after an episode ends.
+- [ ] Finish native player controls, advanced actions and the HDMI overlay.
 - [ ] Time the final build over a longer session with catalog navigation, HDMI overlay and repeated drawer transitions. Measure memory and frame intervals separately.
 
 ### 1. Native GPU
@@ -44,7 +47,7 @@ Use the physical C4 for runtime checks. No emulator. Check each item only after 
 
 - [ ] Compare the same catalog titles, seven-column grid, dates, applied filter summaries, final row, footer, long titles and pointer targets with Aurora. Cover both base themes, Default, glass strengths, both clocks, weather and avatar.
 - [ ] Compare settings designs, dock artwork, HDMI inputs and playback overlays. Record any differences and capture timings without storing private content in Git.
-- [ ] After a temporary preview, remove it, restore the original settings and Aurora packages, check the Home target and leave HDMI 3 selected.
+- [x] After a temporary preview, remove it, restore the original settings and Aurora packages, check the Home target and leave HDMI 3 selected.
 
 ## Scarlet 0.1 · Implementation status
 
@@ -64,7 +67,7 @@ Use the physical C4 for runtime checks. No emulator. Check each item only after 
 - 🟡 Local native preview covers Home, Apps, the themed PC library, Wallpapers, recent apps, Inputs, Quick Settings, four Launcher and TV settings layouts, profile switching, shortcut customization, wallpaper rotation, picture presets, volume, sleep and foreground fireworks. The TV settings layout switch restores the LG interface.
 - 🟡 Green puts the pointer to sleep in both integrated catalogs. A manual hide blocks pointer movement, timeline hover, player updates and webOS cursor notices. The long press keeps its settings action. Check with a physical Magic Remote when permitted.
 - 🟡 Home and Quick Settings use weather symbols beside enabled temperature labels. Check actual spacing on the C4 with the second clock and avatar visible.
-- 🔨 Complete the remaining native catalog layouts, search, library, playback, advanced settings and HDMI overlay work. Compare the remaining layouts and verify playback returns, authentication, frame timing and endurance before replacing Aurora.
+- 🔨 Complete remaining native title actions, persistent search indexing, playback, advanced settings and HDMI overlay work. Compare the remaining layouts and verify playback returns, authentication, frame timing and endurance before replacing Aurora.
 
 ### December 17 (2.6.7)
 

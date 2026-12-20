@@ -41,21 +41,77 @@
   A.cfg = cfg;
   // Only copy presentation and playback options into the native service.
   // Catalog storage remains authoritative for account, library and player data.
-  A.syncCatalogOptions = function(kind, prefs) {
-    if (A.overlay || !A.cfgLoaded || !cfg.scarlet || !['tv','anime'].includes(kind)) return;
-    var key = kind === 'tv' ? 'scarletTvPrefs' : 'scarletAnimePrefs';
-    if (!prefs) {
-      try { prefs = JSON.parse(localStorage.getItem('aurora.' + kind + '.preferences')); } catch (_) { return; }
-    }
-    if (!prefs || typeof prefs !== 'object') return;
+  function catalogOptions(prefs,kind) {
     var out = {};
     ['layout','episodeLayout','theme','font','bar','titles','lang','auto','autoplay','showLive','showAnime','showFallback','skip','api','size','player'].forEach(function (k) {
       var v = prefs[k];
       if (typeof v === 'boolean' || (typeof v === 'string' && v.length < 64) || (k === 'size' && Number.isFinite(v))) out[k] = v;
     });
+    const hosts=kind==='tv'?['watched.cx','www.watched.cx']:['reanime.cz','reanime.bz','reanime.wtf','reanime.to'];
+    if(hosts.includes(prefs.host))out.host=prefs.host;
+    return out;
+  }
+  function importOptions(kind, remote) {
+    if (!remote || !remote.native || typeof remote.native !== 'object') return;
+    var name='aurora.'+kind+'.preferences';
+    var local=JSON.parse(localStorage.getItem(name)||'{}');
+    const patch=catalogOptions(remote.native,kind);
+    if (patch.episodeLayout) patch.pageVersion=2;
+    localStorage.setItem(name,JSON.stringify(Object.assign({},local,patch)));
+  }
+  A.syncCatalogOptions = function(kind, prefs) {
+    if (A.overlay || !A.cfgLoaded || !cfg.scarlet || !['tv','anime'].includes(kind)) return;
+    var key = kind === 'tv' ? 'scarletTvPrefs' : 'scarletAnimePrefs';
+    if (!prefs) {
+      try { importOptions(kind,cfg[key]); prefs = JSON.parse(localStorage.getItem('aurora.' + kind + '.preferences')); } catch (_) { return; }
+    }
+    if (!prefs || typeof prefs !== 'object') return;
+    var out = catalogOptions(prefs,kind);
     if (JSON.stringify(out) !== JSON.stringify(cfg[key])) save({[key]: out});
   };
 
+  // A native edit is a per-title operation. Reapply it to the current local
+  // list, then acknowledge its revision only after localStorage succeeds.
+  const libraryWrites={tv:Promise.resolve(),anime:Promise.resolve()},listRevisions={};
+  A.syncList=function(kind,changed){
+    if (A.overlay || !cfg.scarlet || !['tv','anime'].includes(kind)) return Promise.resolve();
+    return libraryWrites[kind]=libraryWrites[kind].then(async function(){
+      const path='/catalog-list/'+kind,name='aurora.'+kind+'.saved',field=kind==='tv'?'key':'anime_id';
+      const remote=await A.api(path+"?changes=1",undefined,2500);
+      if(!changed&&remote.ready&&remote.shelvesReady&&!remote.edits?.length&&remote.revision===listRevisions[kind])return;
+      if(!Array.isArray(remote.edits))return;
+      const historyKey='aurora.'+kind+'.recent';
+      let recent=JSON.parse(localStorage.getItem(historyKey)||'[]');
+      const releases=JSON.parse(localStorage.getItem('aurora.'+kind+'.newTitles')||'[]');
+      if(!Array.isArray(recent)||!Array.isArray(releases))return;
+      let titles=JSON.parse(localStorage.getItem(name)||'[]');
+      if(!Array.isArray(titles))return;
+      for(const op of remote.edits){
+        if(op.removeRecent){
+          recent=recent.filter(x=>x?.[field]!==op.id||x.n!==op.n||x.season!==op.season||x.time!==op.time);
+          continue;
+        }
+        titles=titles.filter(x=>x?.[field]!==op.id);
+        if(op.add)titles.unshift(op.item);
+      }
+      if(remote.edits.some(op=>op.removeRecent))localStorage.setItem(historyKey,JSON.stringify(recent));
+      if(remote.edits.some(op=>!op.removeRecent))localStorage.setItem(name,JSON.stringify(titles));
+      const compact=x=>({[field]:x[field],title:x.title,cover:x.cover,cover_image:x.cover_image,banner_image:x.banner_image,banner:x.banner,format:x.format,season_year:x.season_year,anime:x.anime,average_score:x.average_score});
+      const items=titles.map(compact);
+      const progress=recent.slice(0,36).map(x=>({...compact(x),n:x.n,season:x.season,time:x.time,durationSec:x.durationSec,hideContinue:x.hideContinue}));
+      const committed=await A.api(path+"?changes=1",{revision:remote.revision,items,recent:progress,releases:releases.slice(0,80).map(compact)},2500);
+      listRevisions[kind]=committed.revision;
+    }).catch(function(){delete listRevisions[kind]; /* Retry unacknowledged edits on next entry. */ });
+  };
+  A.prepareCatalog=async function(kind){
+    if(A.overlay)return;
+    if(!A.cfgLoaded)await reloadSettings();
+    if(!cfg.scarlet)return;
+    await Promise.all([A.syncList(kind),settingWrites.then(()=>A.api('/settings',undefined,2500)).then(function(remote){
+      const key=kind==='tv'?'scarletTvPrefs':'scarletAnimePrefs';
+      if(remote[key]?.native){importOptions(kind,remote[key]);cfg[key]=remote[key];A.syncCatalogOptions(kind)}
+    }).catch(function(){})]);
+  };
   /* ------------------------------------------------------------ themes */
   var THEMES = { classic: 'Classic', glass: 'Glass' };
   // Liquid Glass tint (themes.css body[data-glass-tint], and Glass TV settings through aurorad).
@@ -1171,6 +1227,7 @@
       if (data.settings && data.settings.scarlet) {
         A.syncCatalogOptions('tv');
         A.syncCatalogOptions('anime');
+        A.syncList('tv'); A.syncList('anime');
       }
       if (data.settings) {
         if (recentIds === recent) rememberRecent(data.recent);

@@ -1,10 +1,10 @@
 # Scarlet 0.1 for webOS
 
-**Development preview.** Aurora remains the configured Home target. The latest temporary preview still needs a restoration check on the C4. See [handoff](HANDOFF.md) before using the TV.
+**Development preview.** Aurora remains the configured Home target. The temporary preview was removed and the original launcher and service were verified on the C4. See [handoff](HANDOFF.md) before using the TV.
 
 **Midnight** is available in Launcher settings under Appearance → Overall theme. Native catalog browsing now reads each submenu’s saved layout, episode view, title language and audio preference. The [test checklist](TASKS.md) tracks remaining native and visual differences.
 
-The [build guide](scarlet/README.md) covers the shared build and optional native preview. The shared build uses Aurora's launcher, themes, overlay, player and full menus. The preview uses Rust and OpenGL ES for Home, Apps, the themed PC library, Wallpapers, Quick Settings, Inputs, recent apps, settings, profile switching and the foreground screensaver. Integrated TV and Anime keep Aurora’s full catalog and playback interfaces. See [C4 results and gaps](docs/verification/scarlet-0.1.md).
+The [build guide](scarlet/README.md) covers the shared build and optional native preview. The shared build uses Aurora's launcher, themes, overlay, player and full menus. The preview uses Rust and OpenGL ES for Home, Apps, the themed PC library, Wallpapers, Quick Settings, Inputs, recent apps, settings, profile switching and the foreground screensaver. The optional TV and Anime previews add remote search, My list, streaming services, playback preferences and episode pages. Playback, some advanced actions and the HDMI overlay still use shared Aurora components. See [C4 results and gaps](docs/verification/scarlet-0.1.md).
 
 **Native catalog preview**
 

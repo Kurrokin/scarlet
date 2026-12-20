@@ -2108,6 +2108,19 @@ const server = http.createServer(async function (req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   try {
     const u = new URL(req.url, 'http://localhost');
+    if (u.pathname === '/catalog-list/tv' || u.pathname === '/catalog-list/anime') {
+      const kind=u.pathname.split('/').pop();
+      if(req.method!=='POST' && req.method!=='GET')return send(res,405,{error:'Unsupported method'});
+      try{
+        const body=req.method==='POST'?await readBody(req):undefined;
+        const state=require('./catalog-list').update(BASE,kind,body);
+        if(u.searchParams.get('changes')==='1'){
+          const {revision,ready,edits}=state;
+          return send(res,200,{revision,ready,edits,shelvesReady:Array.isArray(state.recent)});
+        }
+        return send(res,200,state);
+      }catch(err){return send(res,409,{error:err.message})}
+    }
     // Home gets one consistent app list and dock. The overlay only needs the apps.
     if (u.pathname === '/apps') {
       if (u.searchParams.get('home') === '1') {

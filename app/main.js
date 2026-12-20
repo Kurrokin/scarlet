@@ -1186,7 +1186,7 @@
     }
     if (!anime && ['browser', 'livetv'].includes(mode)) return openTv(mode);
     var id = ++actionId;
-    return loadAsset('catalog.js').then(function () {
+    return Promise.all([loadAsset('catalog.js'),window.Aurora.prepareCatalog?.(kind)]).then(function () {
       if (id === actionId && !S.cc && !topLayer()) window.Aurora.openCatalog(kind, initialId, episode, season, section, returnToScarlet);
     }).catch(function () { toast('Could not load ' + (anime ? 'Anime' : 'TV')); });
   }
@@ -2961,6 +2961,7 @@
     }, 2000);
   }
   window.Aurora = {
+    actionVersion: function () { return actionId; },
     catalogActivity: function () { poke(); reportActivity(); }, API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY, endOverlay: endOverlay,
     openPlex: openPlex, openNativePlex: openNativePlex,
     openPcSettings: function () { return openNativePlex({ aurora: { settings: true } }); },

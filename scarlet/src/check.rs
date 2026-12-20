@@ -171,7 +171,7 @@ pub fn check() {
         json!({"result":{"title":{"season":2},"episodes":[{"n":3,"t":"Title"}]}}),
     );
     let options = panels(&data, Panel::Episodes);
-    let Action::Open(route) = &options[0].items[1].action else {
+    let Action::Open(route) = &options[0].items[episode_start(&options[0])].action else {
         panic!("missing play link")
     };
     assert_eq!(

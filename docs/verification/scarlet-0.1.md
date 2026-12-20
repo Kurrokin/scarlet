@@ -1,5 +1,13 @@
 # Scarlet 0.1 · C4 checks · 2026-12-18
 
+## Catalog work after d658bfd
+
+The C4 ran isolated native checks on a private EGL surface, without launching a window or sending keys to the foreground. Gallery retained focus, all six episode column choices navigated, and the keyboard, TV title lookup, Anime query, preferences and My list changes passed with fixture data. A subsequent pass exercised seven TV layouts, Gallery category switching, a mock provider and mapped Anime results. Those checks establish behavior with fixtures. They do not establish visual equivalence or sustained frame rate.
+
+The JavaScript suite passed 184 checks on the C4 including revision conflicts, failed storage, newer playback protection and shared list acknowledgements. Changes since that run include the deferred return guard, cold-start settings import, migration tests, native article reader, progress checks, full-screen episode views and Resume. The C4 subsequently stopped answering SSH. Repeat the final suite and diagnostics when it is reachable. No new foreground or playback result is claimed.
+
+Restoration was verified separately. Original Aurora launcher files and aurorad.js matched backups. Only the two native grid flags, the two mirrored catalog preference objects and the Scarlet Home flag were removed. Both idle settings remained at the current 15 seconds. The test package was absent and HDMI 3 remained in front through removal.
+
 ## Midnight development measurements
 
 The physical C4 ran a separate timing executable. Both builds used the same harness, source, wallpaper and glass settings. After five seconds of warmup it forced continuous rendering for 30 seconds, issuing directional input every 250 ms and toggling Quick Settings every 2.5 seconds. Times are intervals after SDL buffer swaps in the native foreground app. These measurements do not establish panel refresh, HDMI overlay performance, dropped display frames, video playback performance or 60 FPS.

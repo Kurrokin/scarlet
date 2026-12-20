@@ -2,9 +2,13 @@
 
 ## Native catalog and rendering updates
 
-The shared launcher mirrors a fixed set of presentation and playback options from each catalog to the settings bridge. It excludes account data, provider hosts, history and library contents. The grid uses stable title IDs to retain focus after asynchronous updates. Episode layouts share their column counts with directional navigation. The renderer limits work to visible rows and clips pointer regions. A separate request queue handles Anime stills in 48-episode batches. Each response carries the selection generation and page number.
+The shared launcher mirrors a fixed set of presentation and playback options from each catalog to the settings bridge. Only the built-in service domains can be selected. Native preference edits are applied to local storage before opening the shared frame, preserving unrelated data and the episode layout migration flag. The settings response carries no catalog credentials or watch history. The grid uses stable title IDs to retain focus after asynchronous updates. Episode layouts share their column counts with directional navigation. The renderer limits work to visible rows and clips pointer regions. A separate request queue handles Anime stills in 48-episode batches. Each response carries the selection generation and page number.
 
 Midnight skips wallpaper rendering and uses opaque panels. Other themes apply wallpaper dimming in the wallpaper pass and saturation in the final 160 × 90 blur pass. The static AArch64 worker reuses compressed image storage up to 512 KiB. Larger allocations are released after each decode. The ARMv7 process retains the compatible SDL, GLES and webOS bindings and local image fallback.
+
+The loopback catalog-list endpoint stores a compact My list per catalog and an edit queue in scarlet-list-tv.json and scarlet-list-anime.json. The service rejects stale revisions. The launcher merges pending edits into the current local list and acknowledges them after storage succeeds. Recent progress and release shelves stay in memory. A pending history removal stores the title ID and position until acknowledged so it cannot erase a newer playback position. Stream URLs and account data are excluded. Explicit catalog exit waits up to 2.8 seconds for synchronization and checks visibility, navigation version and the foreground layer before returning to Scarlet.
+
+The native search keyboard accepts letters, digits and spaces. TV keeps up to 1,400 visited cards for the session. Anime sends queries through the existing provider reader. A fully open Watched or Title page skips drawing the wallpaper and underlying shelves. Only the visible portion of the episode grid requests images.
 
 ## Scarlet 0.1 preview
 

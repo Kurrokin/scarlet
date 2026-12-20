@@ -11,3 +11,8 @@ github-update-token
 update-state.json
 github-report-token
 tv/github-report-token
+
+# Local Scarlet catalog state
+scarlet-list-tv.json
+scarlet-list-anime.json
+scarlet-list-*.json.tmp

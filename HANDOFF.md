@@ -1,6 +1,6 @@
 # Handoff for Scarlet
 
-_Scarlet 0.1 development · temporary preview restoration pending_
+_Scarlet 0.1 development · Aurora restored · 2026-12-20_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,13 +8,9 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Current C4 state
 
-The owner is watching a movie. Do not wake the C4, switch inputs, open apps, send keys, run a meter or restart services during viewing. The last two native catalog checks returned to HDMI 3 and closed the preview. Subsequent SSH connections timed out. The earlier restoration below predates the Midnight test.
+The temporary Scarlet app was removed. The original launcher files and daemon matched their backups and the supervised service answered with Default, sidebar and a 15-second delay for both idle and paused video. The current settings differed from the pre-test backup, so only five preview-specific keys were removed. All other settings matched the post-viewing copy. HDMI 3 remained in front during restoration. A later read showed YouTube. The backup directory was removed after verification.
 
-After viewing, recheck the foreground and the owner’s permission before any visible action. Aurora is the configured Home app. The temporary installation used /media/developer/aurora/.testing-268. Preserve its backups until verified. Compare settings.json with before.json. Revert only the test changes to idleSeconds, pausedIdleSeconds, scarletTvGrid, scarletAnimeGrid, overallTheme, scarletTvPrefs and scarletAnimePrefs. Preserve any subsequent user changes. The testing checksum predates the preference sync and Midnight. Never replace the entire settings file blindly.
-
-Restore the launcher files from before/ including index.html, main.js, features.js, settings-ui.js, catalog.js and catalog/{motion,anime,tv}.js. Remove only the test copy of midnight.css. Restore before/aurorad.js, remove the temporary com.aurora.scarlet preview, reload the supervised service and compare the files and live settings. Confirm the original Home target, saver delay and HDMI 3. No changes to the production Aurora repository are required.
-
-The [measurement record](docs/verification/scarlet-0.1.md) distinguishes the measured builds from the later fixes. Verify the final diagnostic and JavaScript suite on the TV before deployment.
+The new native catalog code is in the private repository. It has not been installed as the TV’s Home app. Keep the selected input undisturbed. The [verification record](docs/verification/scarlet-0.1.md) separates the earlier foreground comparisons, the offscreen checks and the latest changes. Test the production and diagnostic binaries from the same build. The native list service must ship with the launcher, overlay and matching backend.
 
 ## Earlier session
 

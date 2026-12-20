@@ -1,7 +1,12 @@
 //! Catalog header, artwork and rails use Aurora's logical 1920 px canvas.
 use super::*;
 pub(super) fn header(g: &mut Gpu, row: &Row, focused: bool, hits: &mut Vec<(Rect, Focus)>) {
-    let split = row.items.len() - 3;
+    let end = row
+        .items
+        .iter()
+        .position(|t| matches!(t.action, Channel(_)))
+        .unwrap_or(row.items.len());
+    let split = end - 3;
     let width = |g: &mut Gpu, t: &Tile| {
         if t.glyph.is_empty() {
             52. + g.measure(&t.title, 20)
@@ -19,7 +24,7 @@ pub(super) fn header(g: &mut Gpu, row: &Row, focused: bool, hits: &mut Vec<(Rect
     g.glass([x, 34., nav, 60.], 30.);
     g.glass([x + nav + 14., 34., tools, 60.], 30.);
     let mut left = x + 7.;
-    for (j, t) in row.items.iter().enumerate() {
+    for (j, t) in row.items[..end].iter().enumerate() {
         if j == split {
             left = x + nav + 21.
         }
@@ -44,8 +49,62 @@ pub(super) fn header(g: &mut Gpu, row: &Row, focused: bool, hits: &mut Vec<(Rect
         hits.push((q, Focus::Body(0, j)));
         left += w + 4.;
     }
+    let mut x = 455.;
+    for (j, t) in row.items.iter().enumerate().skip(end) {
+        let w = g.measure(&t.title, 21) + 54.;
+        let q = [x, 108., w, 52.];
+        let on = focused && row.at == j;
+        g.rect(
+            q,
+            26.,
+            if on {
+                WHITE
+            } else if t.checked {
+                [0.19, 0.32, 0.39, 1.]
+            } else {
+                [0.10, 0.11, 0.14, 0.93]
+            },
+        );
+        g.text(&t.title, q, 21, if on { INK } else { WHITE }, true);
+        hits.push((q, Focus::Body(0, j)));
+        x += w + 14.
+    }
 }
-pub(super) fn featured(g: &mut Gpu, images: &mut Images<'_>, row: &Row) {
+pub(super) fn side(g: &mut Gpu, row: &Row, focused: bool, hits: &mut Vec<(Rect, Focus)>) {
+    g.glass([0., 0., 326., 1080.], 0.);
+    for (j, t) in row.items.iter().enumerate() {
+        let y = if j + 3 >= row.items.len() {
+            800. + (j + 3 - row.items.len()) as f32 * 76.
+        } else {
+            57. + j as f32 * 76.
+        };
+        let rect = [30., y, 266., 66.];
+        let on = focused && row.at == j;
+        if on || t.checked {
+            g.rect(rect, 16., if on { WHITE } else { SOFT })
+        }
+        let ink = if on { INK } else { WHITE };
+        let x = if t.glyph.is_empty() {
+            53.
+        } else {
+            g.icon(t.glyph, [48., y + 18., 30., 30.], ink);
+            90.
+        };
+        g.text(
+            if t.glyph == "media-refresh" {
+                "Refresh"
+            } else {
+                &t.title
+            },
+            [x, y, 285. - x, 66.],
+            23,
+            ink,
+            false,
+        );
+        hits.push((rect, Focus::Body(0, j)))
+    }
+}
+pub(super) fn featured(g: &mut Gpu, images: &mut Images<'_>, row: &Row, dx: f32, dy: f32) {
     let Some(t) = row.selected() else { return };
     let Detail(data) = &t.action else { return };
     let banner = strv(&data["banner"]);
@@ -55,17 +114,29 @@ pub(super) fn featured(g: &mut Gpu, images: &mut Images<'_>, row: &Row) {
         }
         g.shade_banner()
     }
-    let panel = [88., 140., 768., 327.];
+    let panel = [88. + dx, 140. + dy, 768., 327.];
     g.glass(panel, 34.);
-    g.icon("media-trend", [118., 171., 27., 27.], WHITE);
-    g.text(&row.title, [159., 167., 650., 33.], 22, SUB, false);
+    g.icon("media-trend", [118. + dx, 171. + dy, 27., 27.], WHITE);
+    g.text(
+        &row.title,
+        [159. + dx, 167. + dy, 650., 33.],
+        22,
+        SUB,
+        false,
+    );
     let size = if g.measure(&t.title, 56) > 700. {
         39
     } else {
         56
     };
-    g.text(&t.title, [117., 211., 708., 74.], size, WHITE, false);
-    g.text(&t.note, [118., 288., 708., 34.], 22, WHITE, false);
+    g.text(
+        &t.title,
+        [117. + dx, 211. + dy, 708., 74.],
+        size,
+        WHITE,
+        false,
+    );
+    g.text(&t.note, [118. + dx, 288. + dy, 708., 34.], 22, WHITE, false);
     let mut words = strv(&data["description"]).split_whitespace().peekable();
     for i in 0..3 {
         let mut line = String::new();
@@ -87,7 +158,7 @@ pub(super) fn featured(g: &mut Gpu, images: &mut Images<'_>, row: &Row) {
         }
         g.text(
             &line,
-            [118., 334. + 32. * i as f32, 706., 32.],
+            [118. + dx, 334. + dy + 32. * i as f32, 706., 32.],
             22,
             SUB,
             false,

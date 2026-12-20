@@ -13,7 +13,9 @@ const ANIME: &[(&str, &str)] = &[
 ];
 
 pub fn panel(data: &Data, field: Option<&'static str>) -> Row {
-    let anime = get(data, "browse")["section"] == "Discover";
+    let browse = get(data, "browse");
+    let anime = browse["section"] == "Discover"
+        || (browse["section"] == "Search" && browse["catalog"] == "anime");
     let fields = if anime { ANIME } else { TV };
     let draft = get(data, "filter-draft");
     let Some(key) = field else {

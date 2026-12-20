@@ -1003,14 +1003,234 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         s.menus = vec![Menu::new(&s.data, Episodes)];
         s.slide = 100.;
         s.closing = false;
-        for _ in 0..3 {
+        let start = episode_start(s.menus[0].current());
+        for _ in 0..=start {
             s.press(Key::Down)
         }
-        assert_eq!(s.menus[0].current().at, 2 + cols);
+        assert_eq!(s.menus[0].current().at, start + cols);
         s.press(Key::Up);
         s.press(Key::Left);
-        assert_eq!(s.menus[0].current().at, 2);
+        assert_eq!(s.menus[0].current().at, start);
         frame(&mut s, g);
     }
     println!("Midnight, Gallery focus and six episode layouts OK");
+    s.go(Home);
+    s.go(Tv);
+    s.show(Keyboard);
+    frame(&mut s, g);
+    assert_eq!(s.hits.len(), 40);
+    for k in [Key::Right, Key::Down, Key::Left, Key::Up, Key::Ok] {
+        s.press(k)
+    }
+    assert_eq!(get(&s.data, "query"), "a");
+    s.menus[0].groups[0].at = 38;
+    s.press(Key::Ok);
+    assert_eq!(get(&s.data, "query"), "");
+    s.menus[0].groups[0].at = 18;
+    s.press(Key::Ok);
+    s.menus[0].groups[0].at = 39;
+    s.press(Key::Ok);
+    assert_eq!(get(&s.data, "browse")["result"]["total"], 25);
+    assert_eq!(s.at, 1);
+    s.press(Key::Back);
+    s.show(Options(Section::Catalog(Tv)));
+    s.press(Key::Right);
+    assert_eq!(
+        confirm(&mut s, g)["scarletTvPrefs"]["native"]["layout"],
+        "Spotlight"
+    );
+    s.press(Key::Back);
+    s.act(Browse("Library"));
+    assert_eq!(jobs.try_recv().unwrap().url, "/catalog-list/tv");
+    let tv = json!({"key":"tv-25","title":{"english":"Show"}});
+    reply(
+        &mut s,
+        g,
+        "list-tv",
+        json!({"revision":1,"ready":true,"items":[tv]}),
+    );
+    assert_eq!(s.rows[1].items[0].title, "Show");
+    s.at = 1;
+    s.press(Key::Ok);
+    let detail = jobs.try_recv().unwrap();
+    reply(
+        &mut s,
+        g,
+        &detail.key,
+        json!({"result":{"episodes":episodes}}),
+    );
+    s.press(Key::Down);
+    assert_eq!(
+        s.menus[0].current().selected().unwrap().title,
+        "Remove from My list"
+    );
+    s.press(Key::Ok);
+    let write = jobs.try_recv().unwrap().body.unwrap();
+    assert_eq!(write["revision"], 1);
+    assert_eq!(write["add"], false);
+    reply(
+        &mut s,
+        g,
+        "list-tv",
+        json!({"revision":2,"ready":true,"items":[]}),
+    );
+    assert_eq!(s.rows.len(), 2);
+    s.go(Anime);
+    s.show(Keyboard);
+    s.press(Key::Ok);
+    s.menus[0].groups[0].at = 39;
+    s.press(Key::Ok);
+    let query = jobs.try_recv().unwrap();
+    assert_eq!(query.url, "/catalog/anime");
+    assert_eq!(query.body.unwrap()["q"], "a");
+    reply(
+        &mut s,
+        g,
+        &query.key,
+        json!({"result":{"results":[{"anime_id":"title-one","title":{"english":"A"}}]}}),
+    );
+    assert_eq!(s.at, 1);
+    println!("Native catalog keyboard, TV search, Anime query, preferences and list edits OK");
+    let series = json!({"key":"tv-99","title":{"english":"Series"},"format":"Series"});
+    let film = json!({"key":"movie-31","title":{"english":"Film"},"format":"Movie"});
+    s.data.insert("tv".into(),json!({"result":{"providers":[{"name":"Test service","key":"test"}],"trending":[series],"rows":[{"title":"Shows of the week","items":[series]},{"title":"Movies","items":[film]}]}}));
+    for layout in [
+        "Gallery",
+        "Apple TV",
+        "Prime Video",
+        "Netflix",
+        "Cinema",
+        "Spotlight",
+        "Watched",
+    ] {
+        s.data.get_mut("settings").unwrap()["scarletTvPrefs"] =
+            json!({"layout":layout,"showAnime":true});
+        s.go(Tv);
+        frame(&mut s, g);
+        match layout {
+            "Gallery" => {
+                s.press(Key::Up);
+                s.press(Key::Right);
+                s.press(Key::Right);
+                s.press(Key::Ok);
+                assert_eq!(s.rows[1].items[0].title, "Film");
+                s.press(Key::Down);
+                assert_eq!(s.at, 1)
+            }
+            "Apple TV" => {
+                s.press(Key::Left);
+                assert_eq!(s.at, 0);
+                s.press(Key::Right);
+                assert_eq!(s.at, 1)
+            }
+            "Prime Video" => {
+                s.press(Key::Up);
+                s.press(Key::Right);
+                s.press(Key::Ok);
+                let j = jobs.try_recv().unwrap();
+                assert_eq!(j.body.unwrap()["kind"], "shows");
+                reply(&mut s, g, &j.key, json!({"result":{"results":[series]}}));
+            }
+            "Netflix" => assert_eq!(s.rows[1].items[0].title, "Film"),
+            _ => assert!(s.rows.len() > 1),
+        }
+        frame(&mut s, g)
+    }
+    s.show(Options(Section::Providers));
+    s.press(Key::Ok);
+    let j = jobs.try_recv().unwrap();
+    let q = j.body.unwrap();
+    assert_eq!(q["kind"], "provider");
+    assert_eq!(q["provider"], "test");
+    reply(&mut s, g, &j.key, json!({"result":{"results":[film]}}));
+    s.act(Browse("Anime"));
+    let j = jobs.try_recv().unwrap();
+    reply(
+        &mut s,
+        g,
+        &j.key,
+        json!({"result":{"rows":[{"items":[series]}]}}),
+    );
+    assert_eq!(s.rows[1].items[0].title, "Series");
+    println!("Seven TV catalog layouts, category switching, providers and mapped Anime OK");
+    let recent = json!({"key":"tv-44","title":{"english":"Saved show"},"season":2,"n":7,"time":120,"durationSec":240});
+    s.data.insert(
+        "list-tv".into(),
+        json!({"ready":true,"revision":3,"items":[],"recent":[recent],"releases":[film]}),
+    );
+    s.go(Tv);
+    assert_eq!(s.rows[1].title, "Continue watching");
+    assert_eq!(s.rows[1].items[0].progress, 0.5);
+    frame(&mut s, g);
+    s.press(Key::Ok);
+    let j = jobs.try_recv().unwrap();
+    assert_eq!(j.body.unwrap()["season"], 2);
+    reply(&mut s, g, &j.key, json!({"result":{"episodes":episodes}}));
+    s.press(Key::Down);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert!(s.menus[0]
+        .current()
+        .items
+        .iter()
+        .any(|item| matches!(&item.action,PlayTitle(r) if r["episode"]==7)));
+    let remove = jobs.try_recv().unwrap().body.unwrap();
+    assert_eq!(remove["removeRecent"], "tv-44");
+    assert_eq!(remove["time"], 120);
+    reply(
+        &mut s,
+        g,
+        "list-tv",
+        json!({"ready":true,"revision":4,"items":[],"recent":[]}),
+    );
+    assert_eq!(s.menus[0].current().at, 0);
+    assert_ne!(s.rows[1].title, "Continue watching");
+    assert_eq!(
+        search::local_results(&s.data, &json!({"q":"film"}), 0)["total"],
+        1
+    );
+    println!("Native progress, safe history removal and indexed title search OK");
+    s.go(Anime);
+    s.show(Options(Section::Catalog(Anime)));
+    for name in ["news", "community"] {
+        s.show(Options(Section::Feed(name)));
+        let read = jobs.try_recv().unwrap();
+        assert_eq!(read.body.unwrap()["kind"], name);
+        reply(
+            &mut s,
+            g,
+            &read.key,
+            json!({"result":{"items":[{"title":"News","content":"<b>Text</b>"}]}}),
+        );
+        s.press(Key::Ok);
+        assert_eq!(s.menus.last().unwrap().kind, Article);
+        assert_eq!(s.menus.last().unwrap().current().items[0].title, "Text");
+        frame(&mut s, g);
+        s.press(Key::Back);
+        s.press(Key::Back);
+    }
+    s.go(Anime);
+    s.data.insert(
+        "selection".into(),
+        json!({"catalog":"anime","initialId":"show","title":"Title page"}),
+    );
+    s.data
+        .insert("detail".into(), json!({"result":{"episodes":episodes}}));
+    s.show(Episodes);
+    s.slide = 100.;
+    frame(&mut s, g);
+    assert!(s.hits.iter().any(|(q, _)| q[1] >= 919.));
+    let first = episode_start(s.menus[0].current());
+    for _ in 0..first + 3 {
+        s.press(Key::Down)
+    }
+    for _ in 0..24 {
+        frame(&mut s, g)
+    }
+    assert!(s.episode_scroll > 700.);
+    assert!(s
+        .hits
+        .iter()
+        .any(|(_, f)| matches!(f, Focus::Option(0, j) if *j==first+18)));
+    println!("Native article navigation and six-column title-page scrolling OK");
 }

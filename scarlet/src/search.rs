@@ -1,0 +1,178 @@
+//! The keyboard belongs to the GLES surface. No system keyboard or separate app.
+use super::*;
+const COLS: usize = 10;
+pub(crate) fn keyboard() -> Row {
+    let mut keys: Vec<_> = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        .chars()
+        .map(|c| Tile::new(&c.to_string(), TypeKey))
+        .collect();
+    for label in ["Space", "Erase", "Clear", "Search"] {
+        keys.push(Tile::new(label, TypeKey))
+    }
+    Row::new("Search", keys)
+}
+pub(super) fn draw(
+    g: &mut Gpu,
+    r: &Row,
+    query: &str,
+    hits: &mut Vec<(Rect, Focus)>,
+    progress: f32,
+) {
+    let y = 232. + (1. - progress) * 48.;
+    g.glass([238., y, 1444., 616.], 38.);
+    g.text("Search", [295., y + 28., 1300., 66.], 40, WHITE, false);
+    g.rect([295., y + 110., 1330., 78.], 24., SOFT);
+    let mut tail = query;
+    while !tail.is_empty() && g.measure(tail, 31) > 1250. {
+        tail = &tail[tail.chars().next().unwrap().len_utf8()..]
+    }
+    g.text(
+        if query.is_empty() {
+            "Enter a title"
+        } else {
+            tail
+        },
+        [320., y + 112., 1270., 72.],
+        31,
+        if query.is_empty() { SUB } else { WHITE },
+        false,
+    );
+    for (i, t) in r.items.iter().enumerate() {
+        let rect = [
+            295. + (i % COLS) as f32 * 134.,
+            y + 222. + (i / COLS) as f32 * 92.,
+            122.,
+            78.,
+        ];
+        let on = r.at == i;
+        g.rect(rect, 20., if on { WHITE } else { SOFT });
+        g.text(
+            &t.title,
+            rect,
+            if i < 36 { 30 } else { 22 },
+            if on { INK } else { WHITE },
+            true,
+        );
+        hits.push((rect, Focus::Option(0, i)))
+    }
+}
+impl Shell {
+    pub(super) fn search_key(&mut self, k: Key) {
+        let row = &mut self.menus.last_mut().unwrap().groups[0];
+        let at = row.at;
+        match k {
+            Key::Left if !at.is_multiple_of(COLS) => row.at -= 1,
+            Key::Right if at % COLS + 1 < COLS => row.at += 1,
+            Key::Down if at + COLS < row.items.len() => row.at += COLS,
+            Key::Up if at >= COLS => row.at -= COLS,
+            Key::Back => self.back(),
+            Key::Ok if at == 39 => {
+                let q = strv(get(&self.data, "query")).trim().to_owned();
+                if q.is_empty() {
+                    return self.say("Enter a title");
+                }
+                self.menus.clear();
+                self.slide = 0.;
+                self.data.insert("filter-draft".into(), json!({"q":q}));
+                self.browse("Search")
+            }
+            Key::Ok => {
+                let mut q = strv(get(&self.data, "query")).to_owned();
+                match at {
+                    37 => {
+                        q.pop();
+                    }
+                    38 => q.clear(),
+                    _ if q.chars().count() >= 90 => return,
+                    36 => q.push(' '),
+                    _ => q.push_str(&row.items[at].title.to_lowercase()),
+                }
+                self.data.insert("query".into(), json!(q));
+            }
+            _ => {}
+        }
+    }
+}
+// Keep title metadata from visited service pages without retaining response bodies.
+pub(super) fn remember(index: &mut Vec<Value>, cards: &[Value]) {
+    let mut seen = HashSet::new();
+    let mut fresh = Vec::new();
+    for card in cards.iter().take(1400) {
+        let id = strv(&card["key"]);
+        if id.is_empty() || !seen.insert(id) {
+            continue;
+        }
+        let mut item = json!({});
+        for key in [
+            "key",
+            "title",
+            "cover",
+            "banner",
+            "season_year",
+            "format",
+            "average_score",
+            "season",
+            "anime",
+            "genres",
+            "votes",
+        ] {
+            if !card[key].is_null() {
+                item[key] = card[key].clone()
+            }
+        }
+        fresh.push(item)
+    }
+    index.retain(|v| !seen.contains(strv(&v["key"])));
+    index.extend(fresh);
+    if index.len() > 1400 {
+        index.drain(..index.len() - 1400);
+    }
+}
+pub(super) fn local_results(d: &Data, filters: &Value, offset: u64) -> Value {
+    let data = &get(d, "tv")["result"];
+    let q = strv(&filters["q"]).trim().to_lowercase();
+    let mut seen = HashSet::new();
+    let mut matches: Vec<_> = list(&data["rows"])
+        .iter()
+        .flat_map(|r| list(&r["items"]))
+        .chain(
+            ["trending", "latest_aired", "new_on_site", "upcoming"]
+                .iter()
+                .flat_map(|k| list(&data[*k])),
+        )
+        .chain(list(get(d, "tv-index")))
+        .chain(list(&get(d, "list-tv")["items"]))
+        .chain(list(&get(d, "list-tv")["recent"]))
+        .filter(|v| {
+            let id = strv(&v["key"]);
+            !id.is_empty()
+                && (v["anime"] != true || catalog_prefs(d, Tv)["showAnime"] == true)
+                && (q.is_empty()
+                    || ["english", "original"]
+                        .iter()
+                        .any(|k| strv(&v["title"][*k]).to_lowercase().contains(&q)))
+                && (filters["genre"].is_null() || list(&v["genres"]).contains(&filters["genre"]))
+                && (filters["year"].is_null()
+                    || v["season_year"] == filters["year"]
+                    || v["season_year"]
+                        .as_u64()
+                        .is_some_and(|n| Some(n) == strv(&filters["year"]).parse().ok()))
+                && seen.insert(id)
+        })
+        .collect();
+    if let Some(k) = match strv(&filters["sort"]) {
+        "Top rated" => Some("average_score"),
+        "Most votes" => Some("votes"),
+        "Newest" => Some("season_year"),
+        _ => None,
+    } {
+        matches.sort_by(|a, b| {
+            b[k].as_f64()
+                .unwrap_or_default()
+                .total_cmp(&a[k].as_f64().unwrap_or_default())
+        })
+    }
+    let total = matches.len();
+    let values: Vec<_> = matches.into_iter().skip(offset as usize).take(35).collect();
+    json!({"results":values,"total":total})
+}

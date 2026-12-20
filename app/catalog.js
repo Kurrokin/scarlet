@@ -10,7 +10,7 @@
     frame.title = kind === 'tv' ? 'ReWatched' : 'ReAnime';
     frame.allow = 'autoplay; fullscreen';
     box.appendChild(frame);
-    let controller, timer, lastFocus, closed = false;
+    let controller, timer, lastFocus, finalSync, closed = false;
     const layer = {
       el: box, instant: true, catalog: true, kind,
       onBack() {
@@ -33,6 +33,7 @@
       },
       onClose() {
         closed = true;
+        finalSync = A.syncList?.(kind,true);
         clearInterval(timer);
         observer.disconnect();
         frame.catalog = null;
@@ -43,7 +44,16 @@
     function closeCatalog() {
       if (closed || A.topLayer() !== layer || document.hidden) return;
       A.popLayer(layer);
-      if (returnToScarlet === true) A.tryLaunch('com.aurora.scarlet').catch(() => {});
+      if (returnToScarlet !== true) return;
+      const version = A.actionVersion?.(), view = A.S.view;
+      function resume() {
+        if (document.hidden || A.topLayer() || A.S.cc || A.S.view !== view || A.actionVersion?.() !== version) return;
+        A.tryLaunch('com.aurora.scarlet').catch(() => {});
+      }
+      if (!finalSync) return resume();
+      let timeout;
+      return Promise.race([finalSync,new Promise(resolve => { timeout = setTimeout(resolve, 2800); })])
+        .finally(() => clearTimeout(timeout)).then(resume,resume);
     }
     function theme() {
       const root = frame.contentDocument?.documentElement;
@@ -67,6 +77,7 @@
     }
     frame.catalog = {
       midnight: document.body?.dataset?.overallTheme === 'midnight',
+      syncList() { if (!closed) A.syncList?.(kind,true); },
       syncPreferences(prefs) { if (!closed && A.syncCatalogOptions) A.syncCatalogOptions(kind,prefs); },
       initial,
       section: ['Library','Search','Settings',...(kind === 'tv' ? ['Movies','Shows','Anime','Live TV'] : ['Discover','Schedule'])].includes(section) ? section : '',
