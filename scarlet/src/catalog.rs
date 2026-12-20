@@ -112,7 +112,7 @@ pub(super) fn featured(g: &mut Gpu, images: &mut Images<'_>, row: &Row, dx: f32,
         if !g.image(banner, [0., 0., 1920., 650.], 0., true) {
             images.want(banner, 1280, 720)
         }
-        g.shade_banner()
+        g.shade_banner([0., 0., 1920., 650.], false)
     }
     let panel = [88. + dx, 140. + dy, 768., 327.];
     g.glass(panel, 34.);
@@ -193,7 +193,7 @@ pub(super) fn watched(
     if !art.is_empty() && !g.image(art, [440., y, 1480., 662.], 0., true) {
         images.want(art, 1280, 720)
     }
-    g.shade_banner();
+    g.shade_banner([0., y, 1920., 662.], true);
     let logo = strv(&item["logo"]);
     if logo.is_empty() || !g.image(logo, [100., y + 146., 518., 140.], 0., false) {
         if !logo.is_empty() {

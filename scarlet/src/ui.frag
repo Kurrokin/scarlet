@@ -20,7 +20,11 @@ void main(){
   gl_FragColor=vec4(texture2D(picture,tex).rgb*(1.-dim),1.);
   return;
  }
- if(mode==9.0){gl_FragColor=vec4(color.rgb,max(.5*(1.-tex.x),smoothstep(.45,1.,tex.y)));return;}
+ if(mode==9.0){
+  // Keep the leading edge of the inset Watched artwork under solid color.
+  float left=options.w==1. ? 1.-smoothstep(.23,.73,tex.x) : .5*(1.-tex.x);
+  gl_FragColor=vec4(color.rgb,max(left,smoothstep(.45,1.,tex.y)));return;
+ }
  if(mode==8.0){
   float f=length(tex*2.-1.);
   float hot=1.-smoothstep(0.,.75,f);

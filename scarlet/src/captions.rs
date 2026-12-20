@@ -11,7 +11,8 @@ struct Cue {
     text: String,
 }
 #[derive(Default)]
-pub struct Track(Vec<Cue>);
+pub struct Track(Vec<Cue>, Vec<(u64, u64)>);
+const BLOCK: usize = 32;
 
 fn timestamp(s: &str) -> Option<u64> {
     let (whole, ms) = s.split_once(['.', ','])?;
@@ -85,18 +86,42 @@ pub fn decode(bytes: &[u8]) -> Option<Track> {
         }
     }
     cues.sort_by_key(|cue| cue.start);
-    (!cues.is_empty()).then_some(Track(cues))
+    // Each block records its last expiry and that of the entire prefix.
+    // This keeps long-running cues visible across many short dialogue lines.
+    let mut latest = 0;
+    let ends = cues
+        .chunks(BLOCK)
+        .map(|chunk| {
+            let end = chunk.iter().map(|cue| cue.end).max().unwrap();
+            latest = latest.max(end);
+            (end, latest)
+        })
+        .collect();
+    (!cues.is_empty()).then_some(Track(cues, ends))
 }
 impl Track {
     // Compare visible indices to avoid redrawing on every clock event.
     fn active(&self, ms: u64) -> [Option<usize>; 3] {
         let hi = self.0.partition_point(|cue| cue.start <= ms);
         let mut found = [None; 3];
-        for (slot, i) in found
-            .iter_mut()
-            .zip((0..hi).rev().take(32).filter(|&i| ms < self.0[i].end))
-        {
-            *slot = Some(i)
+        let mut count = 0;
+        for b in (0..hi.div_ceil(BLOCK)).rev() {
+            let (end, prefix) = self.1[b];
+            if prefix <= ms {
+                break;
+            }
+            if end <= ms {
+                continue;
+            }
+            for i in (b * BLOCK..hi.min((b + 1) * BLOCK)).rev() {
+                if ms < self.0[i].end {
+                    found[count] = Some(i);
+                    count += 1;
+                    if count == found.len() {
+                        return found;
+                    }
+                }
+            }
         }
         found
     }
@@ -227,6 +252,44 @@ impl Captions {
             && self.choice == self.cached
             && self.track.active(a) != self.track.active(b)
     }
+    fn wrap(g: &mut Gpu, text: &str, size: u16, lines: &mut Vec<String>) {
+        const WIDTH: f32 = 1610.;
+        let mut line = String::new();
+        let mut width = 0.;
+        let gap = g.measure(" ", size);
+        for word in text.split_whitespace() {
+            let w = g.measure(word, size);
+            if !line.is_empty() && width + gap + w > WIDTH {
+                lines.push(std::mem::take(&mut line));
+                width = 0.;
+            }
+            if w > WIDTH || word.chars().nth(256).is_some() {
+                // A subtitle without spaces still needs to wrap before the GPU clips it.
+                let mut count = 0;
+                for c in word.chars() {
+                    let advance = g.measure(c.encode_utf8(&mut [0; 4]), size);
+                    if width + advance > WIDTH || count == 256 {
+                        lines.push(std::mem::take(&mut line));
+                        width = 0.;
+                        count = 0;
+                    }
+                    line.push(c);
+                    width += advance;
+                    count += 1;
+                }
+            } else {
+                if !line.is_empty() {
+                    line.push(' ');
+                    width += gap;
+                }
+                line.push_str(word);
+                width += w;
+            }
+        }
+        if !line.is_empty() {
+            lines.push(line);
+        }
+    }
     pub fn draw(&self, g: &mut Gpu, ms: u64, hidden: bool) {
         if self.choice == 0 || self.choice != self.cached {
             return;
@@ -236,23 +299,7 @@ impl Captions {
         let mut lines = Vec::new();
         for i in self.track.active(ms).into_iter().rev().flatten() {
             for text in self.track.0[i].text.lines() {
-                let mut line = String::new();
-                let mut width = 0.;
-                for word in text.split_whitespace() {
-                    let w = g.measure(word, size);
-                    if !line.is_empty() && width + w > 1610. {
-                        lines.push(std::mem::take(&mut line));
-                        width = 0.;
-                    }
-                    if !line.is_empty() {
-                        line.push(' ')
-                    }
-                    line.push_str(word);
-                    width += w + size as f32 * 0.32;
-                }
-                if !line.is_empty() {
-                    lines.push(line)
-                }
+                Self::wrap(g, text, size, &mut lines);
             }
         }
         for (i, line) in lines.iter().rev().take(3).enumerate() {
@@ -282,6 +329,12 @@ pub fn check(g: &mut Gpu) {
     );
     assert!(decode(b"00:60.000 --> 00:01.000\nno").is_none());
     assert!(decode(&[0xff]).is_none());
+    let layered = String::from("00:00.000 --> 00:50.000\nsign\n\n")
+        + &"00:01.000 --> 00:02.000\ntext\n\n".repeat(80);
+    let layered = decode(layered.as_bytes()).unwrap();
+    assert_eq!(layered.active(1000), [Some(80), Some(79), Some(78)]);
+    assert_eq!(layered.active(2000), [Some(0), None, None]);
+    assert_eq!(layered.active(50000), [None; 3]);
     let mut c=Captions::plan(&serde_json::json!({"result":{"tracks":[{"caption":"/scarlet/caption/123456789012345678901234567890123456","lang":"en"}]}}),100).unwrap();
     assert!(c.cycle(false, "a".into()).is_some());
     assert!(c.cycle(false, "b".into()).is_none());
@@ -294,6 +347,11 @@ pub fn check(g: &mut Gpu) {
     assert_eq!(c.next_boundary(3200), Some(4000));
     assert_eq!(c.next_boundary(4000), None);
     assert!(c.changed(1249, 1250) && !c.changed(1250, 1999) && c.changed(3999, 4000));
+    let mut lines = Vec::new();
+    let long = "字幕".repeat(100);
+    Captions::wrap(g, &long, 84, &mut lines);
+    assert!(lines.len() > 1 && lines.concat() == long);
+    assert!(lines.iter().all(|line| g.measure(line, 84) <= 1610.));
     c.draw(g, 2000, true);
     c.draw(g, 1250, false);
     assert!(c.toggle("d".into()).is_none());

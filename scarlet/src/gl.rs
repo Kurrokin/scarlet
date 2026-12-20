@@ -401,12 +401,12 @@ impl Gpu {
             self.quad(full, [0., 0., 1., 1.], WHITE, [0., 4., 0., 0.], 0)
         }
     }
-    pub fn shade_banner(&mut self) {
+    pub fn shade_banner(&mut self, bounds: Rect, featured: bool) {
         self.quad(
-            [0., 0., 1920., 650.],
+            bounds,
             [0., 0., 1., 1.],
             [0.045, 0.045, 0.045, 1.],
-            [0., 9., 0., 0.],
+            [0., 9., 0., featured as u8 as f32],
             0,
         )
     }

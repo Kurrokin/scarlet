@@ -683,7 +683,7 @@ impl Shell {
             .ok()
             .and_then(|v| stream(v, catalog_prefs(&self.data, Tv)["lang"] != "sub"))
         else {
-            return self.full_player();
+            return self.playback_failed();
         };
         let size = catalog_prefs(&self.data, Tv)["size"].as_u64().unwrap_or(50);
         let Some(captions) = result
@@ -691,7 +691,7 @@ impl Shell {
             .ok()
             .and_then(|v| crate::captions::Captions::plan(v, size))
         else {
-            return self.full_player();
+            return self.playback_failed();
         };
         self.player.captions = captions;
         self.player.sources = sources;
@@ -706,11 +706,20 @@ impl Shell {
             p.seek_to = Some((p.clock, Instant::now()));
         }
         if self.player.session.is_none() {
-            self.full_player();
+            self.playback_failed();
             return;
         }
         self.player.waiting = Some(Instant::now());
         self.player.reveal();
+    }
+    fn playback_failed(&mut self) {
+        // Automatic handoff would start the shared player with sound.
+        if self.player.start_paused || (self.player.started && !self.player.playing) {
+            self.stop_video();
+            self.say("Playback stopped while paused. Select Play to retry.");
+        } else {
+            self.full_player();
+        }
     }
     fn full_player(&mut self) {
         let route = self.player.route.clone();
@@ -821,7 +830,7 @@ impl Shell {
     pub(super) fn update_video(&mut self) -> bool {
         if let Some(start) = self.player.switching {
             if start.elapsed() > Duration::from_secs(6) {
-                self.full_player();
+                self.playback_failed();
                 return true;
             }
             if crate::ums::busy() {
@@ -858,7 +867,7 @@ impl Shell {
             .waiting
             .is_some_and(|t| t.elapsed() > Duration::from_secs(23))
         {
-            self.full_player();
+            self.playback_failed();
             return true;
         }
         while let Some(event) = self.player.session.as_ref().and_then(Session::poll) {
@@ -898,7 +907,7 @@ impl Shell {
                         p.waiting = None
                     }
                     if !p.accept_time(t) {
-                        self.full_player();
+                        self.playback_failed();
                         return true;
                     }
                     if p.seek_to.is_none() {
@@ -927,7 +936,7 @@ impl Shell {
                         self.stop_video();
                         self.say("Playback stopped. Open the full player to retry.")
                     } else {
-                        self.full_player()
+                        self.playback_failed()
                     }
                     return true;
                 }
@@ -938,7 +947,7 @@ impl Shell {
                     if p.confirm.is_some() {
                         self.stop_video()
                     } else if !genuine {
-                        self.full_player()
+                        self.playback_failed()
                     } else if let Some(route) =
                         p.next.take().filter(|_| p.auto_next && !p.cancelled_next)
                     {
@@ -1437,8 +1446,9 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     assert_eq!(s.player.selected, 2);
     assert_eq!(s.player.clock, 93000);
     assert!(s.player.switching.is_some() && s.player.start_paused && !s.player.started);
-    s.press(Key::Back);
-    assert!(!s.player.active());
+    s.playback_failed();
+    assert!(!s.player.active() && s.player.transition.is_none());
+    assert!(s.notice.as_ref().unwrap().0.contains("paused"));
     s.player = Player {
         pending: Some("remote".into()),
         started: true,
