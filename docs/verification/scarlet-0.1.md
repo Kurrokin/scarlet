@@ -27,6 +27,19 @@ The offscreen player fixtures also covered invalid relay exclusion, source selec
 The development package is not a verified Home replacement. Live video, physical remote handling and the overlay over other applications remain unverified. The records below describe earlier builds.
 
 
+## Package checks at 4be07b6
+
+The release shell, diagnostics and separate frame meter linked for ARMv7. Clippy passed for the shell and the AArch64 image worker. The final diagnostic passed on the C4 with and without the separate image worker. The updated meter was built only.
+
+The kit check rejected a stale README and passed after rebuilding both archives. It still passed after compiling the separate meter. These SHA-256 values identify the local artifacts for this session. Rebuilding may change archive timestamps.
+
+| Archive in scarlet/dist | SHA-256 |
+| --- | --- |
+| Scarlet-0.1-native-preview-webOS.tar.gz | BC1B4450AEC84DAF1EFAF1E957194721EAF8510C1B88608262C0485EB2BFA145 |
+| Scarlet-0.1-shared-webOS.tar.gz | 167EA13B72A7A81022A4528F1D9DFF849D503AD5903E53F27861B2968B348127 |
+
+The older unqualified Scarlet-0.1-webOS.tar.gz is outside this verification. Use the named profiles above.
+
 ## Catalog work after d658bfd
 
 The C4 ran isolated native checks on a private EGL surface, without launching a window or sending keys to the foreground. Gallery retained focus, all six episode column choices navigated, and the keyboard, TV title lookup, Anime query, preferences and My list changes passed with fixture data. A subsequent pass exercised seven TV layouts, Gallery category switching, a mock provider and mapped Anime results. Those checks establish behavior with fixtures. They do not establish visual equivalence or sustained frame rate.
