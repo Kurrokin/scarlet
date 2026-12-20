@@ -8,6 +8,13 @@ The ARMv7 diagnostics exercised a private 192 × 108 EGL buffer in two runs, wit
 
 The package checksums farther down belong to an earlier build. The current native kit adds a separate optional panel. Neither kit is installed on the C4. Native compositor placement, live playback, embedded tracks, exact visual comparison and sustained frame times for this revision remain open.
 
+Both local kits passed `verify-kits.sh` after the final panel changes in `e2912bf`. These hashes identify the generated archives, including their timestamps.
+
+| Archive in scarlet/dist | SHA-256 |
+| --- | --- |
+| Scarlet-0.1-native-preview-webOS.tar.gz | `fdd917d426f38a1165ccc5ba3e3b9e36818731279f7c5816290463f4d9074fcd` |
+| Scarlet-0.1-shared-webOS.tar.gz | `ee0a15b4b447db5c7e8dd5744c78fde32eb4b62db4e2f815ac44240ef2b8cc50` |
+
 ## Foreground timing and restoration
 
 The approved temporary preview used Default and the installed wallpaper, with Watched for TV and Cinema for Anime. The C4 was on Aurora playing Anime when testing started. The switch interrupted that playback. The test returned to HDMI 3. Further work was restricted to background checks. No playback was restarted.
