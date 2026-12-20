@@ -10,6 +10,7 @@ pub fn spec() -> &'static Value {
 pub enum Section {
     PcEpisodes,
     Providers,
+    Rate(Option<u64>),
     Feed(&'static str),
     Catalog(crate::model::Page),
     Filters,
@@ -99,6 +100,56 @@ pub fn options(data: &Data, section: Section) -> Row {
     let mut v = Vec::new();
     let heading = match section {
         Feed(kind) => return crate::shell::catalog_settings::feed(data, kind),
+        Rate(number) => {
+            let key = crate::model::rating_key(data, number);
+            let saved = get(
+                data,
+                if get(data, "selection")["catalog"] == "anime" {
+                    "list-anime"
+                } else {
+                    "list-tv"
+                },
+            );
+            let score = saved["ratings"][&key].as_u64().unwrap_or(0);
+            if number.is_none() {
+                let watched = saved["watchedTitles"][&key].is_number();
+                let value = if watched {
+                    0
+                } else {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as u64
+                };
+                v.push(Tile::new(
+                    if watched {
+                        "Mark as not watched"
+                    } else {
+                        "Mark as watched"
+                    },
+                    MarkTitle("watchedTitles", key.clone(), value),
+                ));
+            }
+            let mut selected = 0;
+            for i in (1..=10).rev() {
+                let mut tile =
+                    Tile::new(&format!("{i} / 10"), MarkTitle("ratings", key.clone(), i));
+                if i == score {
+                    tile.checked = true;
+                    selected = v.len()
+                }
+                v.push(tile)
+            }
+            if score > 0 {
+                v.push(Tile::new("Remove rating", MarkTitle("ratings", key, 0)))
+            }
+            let mut row = Row::new(
+                &number.map_or_else(|| "Your rating".into(), |n| format!("Rate episode {n}")),
+                v,
+            );
+            row.at = selected;
+            return row;
+        }
         Providers => {
             let prefs = crate::model::catalog_prefs(data, crate::model::Page::Tv);
             let mut items: Vec<_> = list(&get(data, "tv")["result"]["providers"])

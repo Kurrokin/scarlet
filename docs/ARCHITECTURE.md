@@ -18,6 +18,12 @@ The webOS SDL keyboard event includes inputSource in word three. State and repea
 
 TV and Anime launch the selected app or use the complete integrated catalog. A foreground catalog opened by Scarlet can return to it on explicit exit. Both Pixel Cleaning shortcuts use the authenticated launcher dialog. Cancel and Back return to the native drawer. Credentials stay in the launcher. The HDMI overlay keeps its own navigation.
 
+### Native TV playback
+
+The opt-in [video preview](scarlet-playback.md) keeps media service calls off the render thread. Each stream request carries a sequence number. Closing the player cancels resolution and invalidates the reply. The renderer clears to transparent black for the video plane and draws the HUD or active system drawer above it. A transition waits for media teardown and pending history writes before starting another episode or returning to the shared player.
+
+Native TV search merges a bounded index of 1,400 titles with local shelves. My schedule reads saved and recently watched series. The native catalog and shared launcher exchange progress and ratings through the revisioned list endpoint.
+
 ### GPU batching
 
 Each rectangle contributes four 64-byte vertices. A shared table of unsigned 16-bit indices describes both triangles. Batches flush on texture changes or at 512 rectangles. Vertex data per rectangle drops from 384 to 256 bytes before indices. This is a geometry count, not an FPS measurement. Square fills and unrounded pictures skip the rounded-edge shader calculation.

@@ -25,7 +25,7 @@ run('cargo',['build','--lib',...(diagnostics?['--features','diagnostics']:meter?
 run(lld,['-flavor','gnu','-m','armelf_linux_eabi','-pie','--dynamic-linker=/lib/ld-linux.so.3','--gc-sections',
   '-z','noexecstack','-z','relro','-z','now','--as-needed','--strip-all','--build-id=sha1',
   '-o',binary,usr+'Scrt1.o',usr+'crti.o',gcc+'crtbeginS.o',out+'/libscarlet.a',
-  usr+'libSDL2-2.0.so.0.2400.1',usr+'libGLESv2.so.2.1.0',usr+'libcurl.so.4.8.0',...(diagnostics?[usr+'libEGL.so.1.4.0']:[]),
+  usr+'libSDL2-2.0.so.0.2400.1',usr+'libGLESv2.so.2.1.0',usr+'libcurl.so.4.8.0',usr+'libluna-service2.so.3.21.2',usr+'libglib-2.0.so.0.7200.3',...(diagnostics?[usr+'libEGL.so.1.4.0']:[]),
   '--start-group',gcc+'libgcc.a',lib+'libgcc_s.so.1',lib+'libatomic.a',
   ...['pthread','rt','dl','m','util','resolv','c'].map(n=>lib+'lib'+n+'-2.12.2.so'),
   usr+'libc_nonshared.a',usr+'libpthread_nonshared.a',lib+'ld-2.12.2.so','--end-group',gcc+'crtendS.o',usr+'crtn.o']);

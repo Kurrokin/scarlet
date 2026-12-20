@@ -5,7 +5,7 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
-struct Worker(Child);
+struct Worker(Child, #[cfg(feature = "diagnostics")] bool);
 impl Drop for Worker {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -24,6 +24,8 @@ impl Worker {
                 .stderr(Stdio::null())
                 .spawn()
                 .ok()?,
+            #[cfg(feature = "diagnostics")]
+            false,
         );
         // A stopped child must never strand the image thread in a blocking write.
         let fd = p.0.stdin.as_ref()?.as_raw_fd();
@@ -57,6 +59,8 @@ impl Worker {
         Ok(())
     }
     fn request(&mut self, data: &[u8], w: u32, h: u32) -> io::Result<Option<Pixels>> {
+        #[cfg(feature = "diagnostics")]
+        let target = self.0.id() as libc::pid_t;
         let pipe = self.0.stdin.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
         let mut hdr = [0; 12];
         decode::words(&mut hdr.as_mut_slice(), &[data.len() as u32, w, h])?;
@@ -72,7 +76,14 @@ impl Worker {
                 }
                 match pipe.write(bytes) {
                     Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                    Ok(n) => bytes = &bytes[n..],
+                    Ok(n) => {
+                        #[cfg(feature = "diagnostics")]
+                        if self.1 && bytes.len() > n && bytes.len() > 12 {
+                            assert_eq!(unsafe { libc::kill(target, libc::SIGKILL) }, 0);
+                            self.1 = false;
+                        }
+                        bytes = &bytes[n..];
+                    }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
                     Err(e) => return Err(e),
                 }
@@ -103,6 +114,10 @@ impl Pipeline {
     #[cfg(feature = "diagnostics")]
     pub fn wide(&self) -> bool {
         self.0.is_some()
+    }
+    #[cfg(feature = "diagnostics")]
+    pub fn interrupt_transfer(&mut self) {
+        self.0.as_mut().unwrap().1 = true;
     }
     #[cfg(feature = "diagnostics")]
     pub fn interrupt_worker(&mut self) {

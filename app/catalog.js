@@ -2,7 +2,7 @@
 // Only the selected catalog is loaded. Removing the layer releases the entire document.
 (function (A) {
   'use strict';
-  A.openCatalog = function (kind, initialId, episode, season, section, returnToScarlet) {
+  A.openCatalog = function (kind, initialId, episode, season, section, returnToScarlet, detailsOnly) {
     if (kind !== 'tv' && kind !== 'anime') return;
     const box = document.createElement('div'), frame = document.createElement('iframe');
     box.className = 'catalogLayer';
@@ -72,7 +72,9 @@
     const initial = typeof initialId === 'string' && valid.test(initialId) ? { id: initialId } : null;
     if (initial && Number.isSafeInteger(episode) && episode > 0 && episode <= 999999) {
       initial.ep = episode;
-      initial.play = true;
+      if (!detailsOnly) initial.play = true;
+    }
+    if(initial){
       if (kind === 'tv' && Number.isSafeInteger(season) && season >= 0 && season < 10000) initial.season = season;
     }
     frame.catalog = {
@@ -80,7 +82,7 @@
       syncList() { if (!closed) A.syncList?.(kind,true); },
       syncPreferences(prefs) { if (!closed && A.syncCatalogOptions) A.syncCatalogOptions(kind,prefs); },
       initial,
-      section: ['Library','Search','Settings',...(kind === 'tv' ? ['Movies','Shows','Anime','Live TV'] : ['Discover','Schedule'])].includes(section) ? section : '',
+      section: ['Library','Search','Settings',...(kind === 'tv' ? ['Movies','Shows','Anime','Live TV','Schedule'] : ['Discover','Schedule'])].includes(section) ? section : '',
       async read(query) {
         if (closed) throw Error('Catalog closed');
         const reply = await A.api('/catalog/' + kind, query, 64000);

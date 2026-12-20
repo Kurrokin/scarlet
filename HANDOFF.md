@@ -8,9 +8,13 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Current C4 state
 
-The temporary Scarlet app was removed. The original launcher files and daemon matched their backups and the supervised service answered with Default, sidebar and a 15-second delay for both idle and paused video. The current settings differed from the pre-test backup, so only five preview-specific keys were removed. All other settings matched the post-viewing copy. HDMI 3 remained in front during restoration. A later read showed YouTube. The backup directory was removed after verification.
+**Background tests only. Keep the TV picture untouched.** The approved foreground session ended. Aurora 2.6.8 is restored. The original launcher files, service and settings matched the backup. Both idle delays are 15 seconds. Scarlet is uninstalled. HDMI 3 was in front during cleanup. Do not launch, switch inputs, send keys, wake the set, change the idle time or start media during background testing.
 
-The new native catalog code is in the private repository. It has not been installed as the TV’s Home app. Keep the selected input undisturbed. The [verification record](docs/verification/scarlet-0.1.md) separates the earlier foreground comparisons, the offscreen checks and the latest changes. Test the production and diagnostic binaries from the same build. The native list service must ship with the launcher, overlay and matching backend.
+See the [C4 measurements](docs/verification/scarlet-0.1.md) and [outstanding tests](TASKS.md). The three foreground phases reached 59.85–59.88 FPS before later playback and layout changes. Previous runs were at a different cadence. No HDMI overlay speedup has been established.
+
+The native player is an opt-in TV preview. The media thread owns the webOS Luna session, while SDL owns the window and GLES controls. Diagnostics disable real session creation. Native image processing uses the AArch64 helper and has an ARMv7 fallback. Keep the graphics process ARMv7 for the C4’s installed SDL, GLES and media libraries. Preserve the shared path for hosted sources, external subtitle tracks and Anime.
+
+The shared launcher, overlay, catalog-list module and backend belong to one build. The mirrored data is separate from the shared catalog storage. The shared document must run to seed the library and search cache. Pending per-title changes are reapplied on entry. Do not commit screenshots, viewing history or stream addresses. The latest test notes take precedence over older entries below.
 
 ## Earlier session
 

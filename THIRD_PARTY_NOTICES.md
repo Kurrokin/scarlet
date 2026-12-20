@@ -67,3 +67,5 @@ Aurora settings. Check their current terms before sharing this project publicly.
 
 Remote button remapping uses **lginputhook** (https://github.com/Simon34545/lginputhook), installed separately from its release
 page. Nothing from it is copied into this project.
+
+The native preview includes a static regular instance of the bundled Outfit font. To reproduce it, decompress app/catalog/outfit.woff2 with wawoff2 2.0.1 and use fontTools 4.59 to run `python -m fontTools.varLib.instancer Outfit-variable.ttf wght=400 --update-name-table -o scarlet/assets/Outfit.ttf`. The IPK includes the Outfit license.

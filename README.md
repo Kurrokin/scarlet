@@ -1,10 +1,12 @@
 # Scarlet 0.1 for webOS
 
+**Native video preview** is available under TV → Settings in the native catalog. It is off by default. Compatible progressive streams use webOS media playback with GLES controls. The shared player handles hosted pages, external subtitles, unsupported sources and startup failures. Anime keeps its hosted player. See [the implementation notes](https://github.com/Kurrokin/scarlet/blob/main/docs/scarlet-playback.md) for the test boundary.
+
 **Development preview.** Aurora remains the configured Home target. The temporary preview was removed and the original launcher and service were verified on the C4. See [handoff](HANDOFF.md) before using the TV.
 
 **Midnight** is available in Launcher settings under Appearance → Overall theme. Native catalog browsing now reads each submenu’s saved layout, episode view, title language and audio preference. The [test checklist](TASKS.md) tracks remaining native and visual differences.
 
-The [build guide](scarlet/README.md) covers the shared build and optional native preview. The shared build uses Aurora's launcher, themes, overlay, player and full menus. The preview uses Rust and OpenGL ES for Home, Apps, the themed PC library, Wallpapers, Quick Settings, Inputs, recent apps, settings, profile switching and the foreground screensaver. The optional TV and Anime previews add remote search, My list, streaming services, playback preferences and episode pages. Playback, some advanced actions and the HDMI overlay still use shared Aurora components. See [C4 results and gaps](docs/verification/scarlet-0.1.md).
+The [build guide](scarlet/README.md) covers the shared build and optional native preview. The shared build uses Aurora's launcher, themes, overlay, player and full menus. The preview uses Rust and OpenGL ES for Home, Apps, the themed PC library, Wallpapers, Quick Settings, Inputs, recent apps, settings, profile switching and the foreground screensaver. The optional TV and Anime previews add remote search, My list, streaming services, playback preferences and episode pages. Hosted playback, some advanced actions and the HDMI overlay still use shared Aurora components. See [C4 results and gaps](docs/verification/scarlet-0.1.md).
 
 **Native catalog preview**
 
@@ -12,7 +14,7 @@ In **Launcher settings → TV & streaming**, choose **Integrated** for the tab y
 
 **Native catalog filters.** In the native preview, choose Filters on Movies, Shows or Discover. TV supports genre, year and sort order. Anime supports genre, format, season, year, audio and status. Select Show results to apply changes or Reset to clear them. Back leaves changes unapplied. Discover keeps the selection across pages. Schedule groups duplicate listings by title ID, release time and episode.
 
-TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Search, Library, Settings and playback continue to use the shared interface.
+TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Search, Library and catalog preferences have native views. TV Library includes My schedule. Hold OK on an episode to rate it.
 
 On the local Scarlet builds, **green** puts the Magic Remote pointer to sleep in TV and Anime. During playback, tap green to hide or show the controls. When hidden with green, the bar stays down through pointer drift and timeline hover. Use green, a navigation key or a click to interact again. Hold green for the player settings. Home and Quick Settings show a weather symbol beside a known temperature when that display is enabled.
 

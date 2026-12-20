@@ -5,6 +5,16 @@ use crate::{
 };
 use serde_json::Value;
 use std::{
+    cell::RefCell,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+extern "C" fn cancelled(ctx: *const AtomicBool, _: f64, _: f64, _: f64, _: f64) -> i32 {
+    i32::from(unsafe { &*ctx }.load(Ordering::Acquire))
+}
+use std::{
     ffi::{c_long, c_void, CString},
     sync::mpsc::{self, Receiver, Sender, SyncSender},
     thread,
@@ -36,7 +46,12 @@ impl Client {
     fn new() -> Self {
         Self(unsafe { curl_easy_init() })
     }
-    fn fetch(&mut self, path: &str, body: Option<&Value>) -> Result<Vec<u8>, String> {
+    fn fetch(
+        &mut self,
+        path: &str,
+        body: Option<&Value>,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Vec<u8>, String> {
         let local = path.starts_with('/') && !path.starts_with("//");
         if self.0.is_null() || (!local && (!path.starts_with("https://") || body.is_some())) {
             return Err("Invalid service address".into());
@@ -92,7 +107,24 @@ impl Client {
             } else {
                 opt!(80, 1 as c_long);
             }
+            // Only the dedicated stream worker supplies a token. Its Arc
+            // outlives curl_easy_perform, including all progress callbacks.
+            if let Some(flag) = cancel {
+                if flag.load(Ordering::Acquire) {
+                    return Err("Cancelled".into());
+                }
+                opt!(
+                    20056,
+                    cancelled as extern "C" fn(*const AtomicBool, f64, f64, f64, f64) -> i32
+                );
+                opt!(10057, flag as *const AtomicBool);
+                opt!(43, 0 as c_long);
+            }
             let code = curl_easy_perform(h);
+            if cancel.is_some() {
+                opt!(43, 1 as c_long);
+                opt!(10057, std::ptr::null::<c_void>());
+            }
             let mut http = 0 as c_long;
             curl_easy_getinfo(h, 0x200002, &mut http);
             if code != 0 || !(200..300).contains(&http) {
@@ -104,6 +136,7 @@ impl Client {
 }
 #[derive(Debug)]
 pub struct Job {
+    cancel: Option<Arc<AtomicBool>>,
     pub key: String,
     pub url: String,
     pub body: Option<Value>,
@@ -125,6 +158,8 @@ struct Artwork {
 }
 
 pub struct Service {
+    stream: SyncSender<Job>,
+    cancel: RefCell<Option<Arc<AtomicBool>>>,
     cmd: SyncSender<Job>,
     catalog: SyncSender<Job>,
     browse: SyncSender<Job>,
@@ -143,7 +178,7 @@ fn requests(tx: Sender<Reply>, size: usize) -> SyncSender<Job> {
         let mut c = Client::new();
         while let Ok(j) = rx.recv() {
             let res = c
-                .fetch(&j.url, j.body.as_ref())
+                .fetch(&j.url, j.body.as_ref(), j.cancel.as_deref())
                 .and_then(|b| {
                     serde_json::from_slice::<Value>(&b).map_err(|_| "Invalid reply".to_string())
                 })
@@ -178,6 +213,8 @@ impl Service {
         (
             Self {
                 cmd: tx.clone(),
+                stream: tx.clone(),
+                cancel: RefCell::default(),
                 catalog: tx.clone(),
                 browse: tx.clone(),
                 stills: tx.clone(),
@@ -216,6 +253,7 @@ impl Service {
         }
         let (tx, rx) = mpsc::channel();
         let cmd = requests(tx.clone(), 48);
+        let stream = requests(tx.clone(), 2);
         let catalog = requests(tx.clone(), 3);
         let browse = requests(tx.clone(), 1);
         let stills = requests(tx.clone(), 1);
@@ -230,7 +268,7 @@ impl Service {
         thread::spawn(move || {
             let mut c = Client::new();
             while let Ok(mut art) = downloads.recv() {
-                match c.fetch(&art.path, None) {
+                match c.fetch(&art.path, None, None) {
                     Ok(bytes) => {
                         art.downloaded = Some(bytes);
                         if decode.send(art).is_err() {
@@ -263,7 +301,7 @@ impl Service {
                     pipe.load(include_bytes!("../../app/youtube.webp"), w, h)
                 } else {
                     downloaded
-                        .or_else(|| c.fetch(&path, None).ok())
+                        .or_else(|| c.fetch(&path, None, None).ok())
                         .and_then(|b| pipe.load(&b, w, h))
                 };
                 if tx.send(Reply::Image(path, pic)).is_err() {
@@ -279,6 +317,8 @@ impl Service {
             background,
             launch,
             catalog,
+            stream,
+            cancel: RefCell::default(),
             browse,
             stills,
             remote,
@@ -286,14 +326,26 @@ impl Service {
             rx,
         }
     }
+    pub fn cancel_stream(&self) {
+        if let Some(old) = self.cancel.take() {
+            old.store(true, Ordering::Release)
+        }
+    }
     pub fn request(&self, key: &str, url: &str, body: Option<Value>) -> bool {
-        let tx = if key == "keys" {
+        let mut cancel = None;
+        let tx = if key.starts_with("stream-") {
+            self.cancel_stream();
+            cancel = Some(Arc::new(AtomicBool::new(false)));
+            self.cancel.replace(cancel.clone());
+            &self.stream
+        } else if key == "keys" {
             &self.events
         } else if matches!(url, "/launch" | "/screensaver") {
             &self.launch
         } else if matches!(url, "/picture" | "/sleep" | "/volume") {
             &self.controls
         } else if key == "weather"
+            || key == "saved-index"
             || matches!(
                 url,
                 "/connection-features" | "/pixel-cleaning" | "/status" | "/plex/refresh"
@@ -310,6 +362,7 @@ impl Service {
             &self.cmd
         };
         tx.try_send(Job {
+            cancel,
             key: key.into(),
             url: url.into(),
             body,

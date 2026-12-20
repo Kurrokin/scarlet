@@ -77,6 +77,11 @@ fn choices(p: Page) -> Vec<(&'static str, &'static str, Value)> {
                     "Hide both"
                 ]),
             ),
+            (
+                "nativeVideo",
+                "Native video (preview)",
+                json!([false, true]),
+            ),
             ("api", "Watched API", json!([true, false])),
             ("showLive", "Show Live TV", json!([true, false])),
             ("showAnime", "Show Anime", json!([false, true])),

@@ -3,6 +3,16 @@ use serde_json::{json, Value};
 pub fn strv(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
+pub fn year(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| {
+        let text = strv(v);
+        if text.len() == 4 && text.bytes().all(|c| c.is_ascii_digit()) {
+            text.parse().ok()
+        } else {
+            None
+        }
+    })
+}
 pub fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or(&[])
 }
@@ -62,6 +72,7 @@ pub enum Action {
     Channel(usize),
     ToggleList,
     RemoveRecent,
+    MarkTitle(&'static str, String, u64),
     PlayTitle(Value),
     CatalogChange(&'static str),
     PcSettings,
@@ -467,7 +478,7 @@ fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, va
             if let Some(slot)=v["slot"].as_str(){meta.push(slot.to_owned())}
             let format=strv(&v["format"]);
             if !format.is_empty(){meta.push(format.to_owned())}
-            if let Some(year)=v["season_year"].as_i64(){meta.push(year.to_string())}
+            if let Some(year)=year(&v["season_year"]){meta.push(year.to_string())}
             if let Some(score)=v["average_score"].as_f64().filter(|s|*s>0.){meta.push(format!("★ {:.1}",score/10.))}
             let description=strv(&v["description"]).chars().take(500).scan(false,|tag,c|{
                 if c=='<'{*tag=true}
@@ -477,7 +488,7 @@ fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, va
             }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
             let mut tile=Tile::new(
                     name,
-                    Detail(json!({"catalog":page.kind(),"initialId":id,"title":name,"cover":art,"number":episode,"season":v["season"],"format":format,"year":v["season_year"],"anime":v["anime"],"banner":banner.replace("/t/p/original/","/t/p/w1280/"),"description":description})),
+                    Detail(json!({"catalog":page.kind(),"initialId":id,"title":name,"cover":art,"number":episode,"targetEpisode":if page==Tv && title=="Schedule"{v["n"].clone()}else if page==Anime{v["episode"]["episode_number"].clone()}else{v["firstEp"].clone()},"season":v["season"],"format":format,"year":v["season_year"],"anime":v["anime"],"banner":banner.replace("/t/p/original/","/t/p/w1280/"),"description":description})),
                 )
                 .note(&meta.join("  ·  ")).art(&picture.replace("/t/p/original/", if wide{"/t/p/w780/"}else{"/t/p/w342/"}));
             if let (Some(time),Some(duration))=(v["time"].as_f64(),v["durationSec"].as_f64()){if duration>0.{tile.progress=(time/duration).clamp(0.,1.) as f32;}}
@@ -634,6 +645,9 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                     actions.push(Tile::new("Next page", Browse("Next")))
                 }
                 if library {
+                    if page == Tv {
+                        actions.push(Tile::new("My schedule", Browse("Schedule")))
+                    }
                     for (key, label) in [
                         ("items", "My list"),
                         ("recent", "Recently watched"),
@@ -943,16 +957,46 @@ pub fn episode_start(r: &Row) -> usize {
         .take_while(|t| {
             matches!(
                 t.action,
-                ToggleList | RemoveRecent | PlayTitle(_) | Adjust("season")
+                ToggleList
+                    | RemoveRecent
+                    | PlayTitle(_)
+                    | Adjust("season")
+                    | Show(Options(crate::customize::Section::Rate(_)))
             )
         })
         .count()
+}
+pub fn rating_key(d: &Data, n: Option<u64>) -> String {
+    let id = strv(&get(d, "selection")["initialId"]);
+    if get(d, "selection")["catalog"] == "anime" {
+        return n.map_or_else(|| id.to_owned(), |n| format!("{id}:e{n}"));
+    }
+    let season = get(d, "detail")["result"]["title"]["season"]
+        .as_u64()
+        .unwrap_or(1);
+    n.map_or_else(|| id.to_owned(), |n| format!("{id}:s{season}e{n}"))
 }
 fn episode_menu(d: &Data) -> Vec<Row> {
     let item = get(d, "selection");
     let details = &get(d, "detail")["result"];
     let mut route = json!({"catalog":item["catalog"],"initialId":item["initialId"]});
-    let mut options = vec![Tile::new("Full details & library", Open(route.clone()))];
+    let season = &details["title"]["season"];
+    let target = item["targetEpisode"]
+        .as_u64()
+        .filter(|_| season.is_null() || item["season"].is_null() || item["season"] == *season);
+    let mut full = route.clone();
+    if let Some(n) = target {
+        full["episode"] = json!(n);
+        full["detailsOnly"] = json!(true);
+    }
+    if item["catalog"] == "tv" {
+        full["season"] = if season.is_null() {
+            item["season"].clone()
+        } else {
+            season.clone()
+        }
+    }
+    let mut options = vec![Tile::new("Full details & library", Open(full))];
     let saved = get(d, &format!("list-{}", strv(&item["catalog"])));
     if saved["ready"] == true {
         let on = list(&saved["items"])
@@ -976,7 +1020,27 @@ fn episode_menu(d: &Data) -> Vec<Row> {
             RemoveRecent,
         ))
     }
-    let season = &details["title"]["season"];
+    if saved["ratings"].is_object() {
+        let id = strv(&item["initialId"]);
+        let score = saved["ratings"][id].as_u64().unwrap_or(0);
+        let status = if saved["watchedTitles"][id].is_number() {
+            "Watched"
+        } else {
+            "Mark as watched"
+        };
+        let note = if score == 0 {
+            status.into()
+        } else {
+            format!("{score}/10 · {status}")
+        };
+        options.push(
+            Tile::new(
+                "Your rating",
+                Show(Options(crate::customize::Section::Rate(None))),
+            )
+            .note(&note),
+        );
+    }
     if list(&details["seasons"]).len() > 1 {
         options.push(Tile::new("Season", Adjust("season")).note(&season.to_string()))
     }
@@ -1014,6 +1078,12 @@ fn episode_menu(d: &Data) -> Vec<Row> {
         let mut tile = Tile::new(&title, Open(route.clone()))
             .art(&strv(&e["still"]).replace("/t/p/original/", "/t/p/w342/"))
             .note(note);
+        if saved["ratings"].is_object() {
+            let key = rating_key(d, Some(n));
+            if let Some(score) = saved["ratings"][&key].as_u64() {
+                tile = tile.note(&format!("★ {score}/10  {note}"));
+            }
+        }
         if let Some(p) = progress.filter(|v| v["n"] == n) {
             let duration = p["durationSec"].as_f64().unwrap_or(0.);
             if duration > 0. {
@@ -1034,10 +1104,14 @@ fn episode_menu(d: &Data) -> Vec<Row> {
         let resume = progress.and_then(|p| p["n"].as_u64());
         let saved = options[controls..]
             .iter()
-            .find(|t| matches!(&t.action,Open(r) if r["episode"].as_u64()==resume));
+            .find(|t| matches!(&t.action,Open(r) if r["episode"].as_u64()==target.or(resume)));
         let selected = saved.unwrap_or(&options[controls]);
         if let Open(route) = &selected.action {
-            let label = if saved.is_some() { "Resume" } else { "Play" };
+            let label = if saved.is_some() && resume == route["episode"].as_u64() {
+                "Resume"
+            } else {
+                "Play"
+            };
             let note = if details["title"]["format"] == "Movie" {
                 "Movie".to_owned()
             } else {
@@ -1049,5 +1123,49 @@ fn episode_menu(d: &Data) -> Vec<Row> {
             );
         }
     }
-    vec![Row::new(strv(&item["title"]), options)]
+    let mut rows = vec![Row::new(strv(&item["title"]), options)];
+    if matches!(layout, "Watched" | "Title page") {
+        let anime = item["catalog"] == "anime";
+        let meta = if anime {
+            &details["anime"]
+        } else {
+            &details["title"]
+        };
+        let cast = list(&meta["people"])
+            .iter()
+            .take(24)
+            .filter_map(|person| {
+                let name = person["name"].as_str().filter(|s| !s.is_empty())?;
+                let role = strv(&person["role"]);
+                let details = if role.is_empty() {
+                    strv(&item["title"]).to_owned()
+                } else {
+                    format!("{} · {role}", strv(&item["title"]))
+                };
+                Some(
+                    Tile::new(name, ReadPost(name.into(), details))
+                        .art(strv(&person["photo"]))
+                        .note(role),
+                )
+            })
+            .collect::<Vec<_>>();
+        if !cast.is_empty() {
+            let mut row = Row::new("Cast", cast);
+            row.key = "cast";
+            rows.push(row);
+        }
+        let page = if anime { Anime } else { Tv };
+        catalog_slice(
+            catalog_prefs(d, page),
+            &mut rows,
+            page,
+            if anime {
+                "Related titles"
+            } else {
+                "More like this"
+            },
+            list(&meta["relations"]),
+        );
+    }
+    rows
 }

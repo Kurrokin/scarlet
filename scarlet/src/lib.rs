@@ -18,6 +18,7 @@ mod pipeline;
 mod service;
 mod settings;
 mod shell;
+mod ums;
 use shell::{Key, Shell};
 use std::{
     ffi::{c_char, c_void, CStr},
@@ -134,7 +135,10 @@ unsafe fn run(window: Handle) -> Result<(), String> {
                 continue;
             }
             match v[0] {
-                0x100 | 0x101 => return Ok(()),
+                0x100 | 0x101 => {
+                    app.finish_video();
+                    return Ok(());
+                }
                 0x103 | 0x104 => {
                     app.suspend();
                     app.dismiss_intro();
@@ -161,7 +165,10 @@ unsafe fn run(window: Handle) -> Result<(), String> {
                         visible = true;
                         draw = true
                     }
-                    14 => return Ok(()),
+                    14 => {
+                        app.finish_video();
+                        return Ok(());
+                    }
                     _ => {}
                 },
                 0x300 if visible => {
@@ -170,7 +177,9 @@ unsafe fn run(window: Handle) -> Result<(), String> {
                             || matches!(k, Key::Up | Key::Down | Key::Left | Key::Right)
                         {
                             SDL_ShowCursor(0);
-                            if matches!(k, Key::Ok) {
+                            if matches!(k, Key::Green) {
+                                app.green(true)
+                            } else if matches!(k, Key::Ok) {
                                 app.begin_ok(false)
                             } else {
                                 app.press(k)
@@ -178,6 +187,10 @@ unsafe fn run(window: Handle) -> Result<(), String> {
                             draw = true
                         }
                     }
+                }
+                0x301 if visible && matches!(key(v), Some(Key::Green)) => {
+                    app.green(false);
+                    draw = true
                 }
                 0x301 if visible && matches!(key(v), Some(Key::Ok)) => {
                     draw |= app.finish_ok(Some(false))
@@ -202,6 +215,8 @@ unsafe fn run(window: Handle) -> Result<(), String> {
             ready = SDL_PollEvent(&mut ev) > 0;
         }
         if !visible {
+            #[cfg(feature = "frame-meter")]
+            meter.hidden();
             continue;
         }
         #[cfg(feature = "frame-meter")]
@@ -247,6 +262,7 @@ unsafe fn startup() -> Result<(), String> {
         (0, 8),
         (1, 8),
         (2, 8),
+        (3, 8),
         (6, 0),
     ] {
         SDL_GL_SetAttribute(attr, v);

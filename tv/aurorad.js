@@ -2060,6 +2060,14 @@ function authorizedApp(body) {
     return /^[a-f0-9]{64}$/.test(key) && crypto.timingSafeEqual(Buffer.from(given, 'hex'), Buffer.from(key, 'hex'));
   } catch (_) { return false; }
 }
+let tvIndex;
+function searchCache() {
+  if(tvIndex===undefined){
+    try { tvIndex=require('./catalog-list').titleIndex(BASE); }
+    catch (_) { tvIndex=null; log('TV search cache unavailable'); }
+  }
+  return tvIndex;
+}
 function readBody(req) {
   return new Promise(function (resolve) {
     let length = 0;
@@ -2108,6 +2116,15 @@ const server = http.createServer(async function (req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   try {
     const u = new URL(req.url, 'http://localhost');
+    if (u.pathname === '/catalog-index/tv') {
+      if(!searchCache())return send(res,503,{error:'Search cache unavailable'});
+      if (req.method === 'GET') return send(res,200,{items:await tvIndex.read()});
+      if (req.method !== 'POST') return send(res,405,{error:'Unsupported method'});
+      const seed=await readBody(req);
+      if (!Array.isArray(seed) || seed.length>100) return send(res,400,{error:'Invalid title batch'});
+      await tvIndex.remember(seed,true);
+      return send(res,200,{ok:true});
+    }
     if (u.pathname === '/catalog-list/tv' || u.pathname === '/catalog-list/anime') {
       const kind=u.pathname.split('/').pop();
       if(req.method!=='POST' && req.method!=='GET')return send(res,405,{error:'Unsupported method'});
@@ -2148,6 +2165,7 @@ const server = http.createServer(async function (req, res) {
       if (!query || typeof query.kind !== 'string') return send(res, 400, { error: 'Missing catalog request' });
       try {
         const result = await require('./catalog-worker').read(u.pathname.slice(9), query);
+        if (u.pathname === '/catalog/tv' && ['home','shows','movies','provider','anime'].includes(query.kind)) searchCache()?.page(result).catch(()=>{});
         // Progressive streams for Aurora's own player go through the relay (see tv/stream-relay.js).
         if (query.kind === 'play' && streamRelay && Array.isArray(result?.sources)) {
           for (const s of result.sources) if (/^https:\/\//.test(s.url) && (s.kind === 'mp4' || (!s.kind && !/\.(m3u8|mpd)(\?|#|$)/i.test(s.url)))) s.relay = streamRelay.address(cfg.port, s.url);

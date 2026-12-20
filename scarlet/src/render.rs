@@ -171,11 +171,29 @@ impl Shell {
         if let Some(sky) = self.sky.as_mut().filter(|s| s.ready) {
             return sky.draw(g, dt);
         }
+        if self.video_front() {
+            self.hits.clear();
+            self.player.draw(g);
+            return false;
+        }
         let mut moving = false;
         paint_theme(g, get(&self.data, "settings"));
         let prefs = catalog_prefs(&self.data, self.page);
         let dark = midnight(get(&self.data, "settings"))
             || (self.page.catalog() && prefs["theme"] == "Midnight");
+        let liquid_catalog = self.page.catalog() && !dark && prefs["theme"] == "Liquid Glass";
+        g.select_font(if self.page == Tv {
+            prefs["font"].as_str().unwrap_or("DM Sans")
+        } else if self.page == Anime {
+            "Outfit"
+        } else {
+            ""
+        });
+        if liquid_catalog {
+            g.tint = [0.062, 0.096, 0.153, 1.];
+            g.shade = 0.72;
+            g.liquid = true;
+        }
         if dark != g.midnight {
             g.midnight = dark;
             g.drawer_valid = false;
@@ -207,7 +225,9 @@ impl Shell {
                 "Watched" | "Title page"
             )
             && self.menus.last().is_some_and(|m| m.kind == Episodes);
-        if title_page && self.slide >= 100. && !self.closing {
+        if self.player.active() {
+            self.player.draw(g)
+        } else if title_page && self.slide >= 100. && !self.closing {
             g.begin_opaque()
         } else {
             g.begin();
@@ -222,7 +242,9 @@ impl Shell {
                     }
                 }
             }
-            if !home && !dark {
+            if liquid_catalog {
+                g.rect([0., 0., 1920., 1080.], 0., [0.043, 0.063, 0.125, 0.9]);
+            } else if !home && !dark {
                 let (v, a) = if glass {
                     (11. / 255., 0.74)
                 } else {
@@ -738,7 +760,7 @@ impl Shell {
                 )
             } else if title_page {
                 moving |= title_page::TitlePage {
-                    row: m.current(),
+                    menu: m,
                     data: &self.data,
                     loading: self.wait.contains(&format!("detail-{}", self.serial)),
                     scroll: &mut self.episode_scroll,

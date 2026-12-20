@@ -391,6 +391,11 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Quick);
     assert!(s.closing);
     frame(&mut s, g);
+    if let Some(([x, y, w, h], _)) = s.hits.last().copied() {
+        assert!(!s.pointer(x + w * 0.5, y + h * 0.5, true));
+        assert!(s.closing);
+        assert!(jobs.try_recv().is_err())
+    }
     s.press(Key::Quick);
     assert!(!s.closing);
     for job in jobs.try_iter().collect::<Vec<_>>() {
@@ -1013,7 +1018,56 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         assert_eq!(s.menus[0].current().at, start);
         frame(&mut s, g);
     }
-    println!("Midnight, Gallery focus and six episode layouts OK");
+    s.data.insert(
+        "list-tv".into(),
+        json!({"ready":true,"revision":5,"items":[],"ratings":{},"watchedTitles":{}}),
+    );
+    s.menus = vec![Menu::new(&s.data, Episodes)];
+    s.menus[0].groups[0].at = episode_start(s.menus[0].current());
+    s.begin_ok(false);
+    s.held.as_mut().unwrap().start -= HOLD;
+    assert!(s.finish_ok(None));
+    assert_eq!(
+        s.menus.last().unwrap().kind,
+        Options(Section::Rate(Some(1)))
+    );
+    s.press(Key::Ok);
+    let mark = jobs.try_recv().unwrap().body.unwrap();
+    assert_eq!(mark["mark"]["id"], "tv-25:s2e1");
+    assert_eq!(mark["mark"]["value"], 10);
+    reply(
+        &mut s,
+        g,
+        "list-tv",
+        json!({"ready":true,"revision":6,"items":[],"ratings":{"tv-25:s2e1":10}}),
+    );
+    assert!(s.menus[0]
+        .current()
+        .selected()
+        .unwrap()
+        .note
+        .contains("10/10"));
+    s.data.remove("list-tv");
+    s.change("season", 1);
+    let first = jobs.try_recv().unwrap();
+    for _ in 0..5 {
+        s.change("season", 1)
+    }
+    s.act(Open(json!({"initialId":"tv-25","episode":1})));
+    assert!(jobs.try_recv().is_err());
+    reply(
+        &mut s,
+        g,
+        &first.key,
+        json!({"result":{"title":{"season":1}}}),
+    );
+    let last = jobs.try_recv().unwrap();
+    assert_eq!(last.body.unwrap()["season"], 2);
+    reply(&mut s, g, &last.key, json!({"error":"Offline"}));
+    assert!(!s.data.contains_key("pending-season"));
+    assert_eq!(get(&s.data, "detail")["result"]["title"]["season"], 2);
+    println!("Rapid season navigation, blocked stale playback and failure recovery OK");
+    println!("Midnight, Gallery focus, long OK episode rating and six episode layouts OK");
     s.go(Home);
     s.go(Tv);
     s.show(Keyboard);
@@ -1189,6 +1243,111 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         search::local_results(&s.data, &json!({"q":"film"}), 0)["total"],
         1
     );
+    s.go(Tv);
+    let stored = json!({"key":"tv-901","title":{"english":"Restored Drama"},"format":"Series","season":3,"genres":["Drama"]});
+    s.data.insert(
+        "filter-draft".into(),
+        json!({"q":"restored","format":"Series","genre":"Drama"}),
+    );
+    s.browse("Search");
+    reply(&mut s, g, "saved-index", json!({"items":[stored]}));
+    assert_eq!(get(&s.data, "browse")["result"]["total"], 1);
+    assert_eq!(
+        search::local_results(&s.data, &json!({"q":"restored","format":"Movie"}), 0)["total"],
+        0
+    );
+    s.wait.insert("list-tv".into());
+    s.browse("Schedule");
+    assert!(jobs.try_recv().is_err());
+    reply(
+        &mut s,
+        g,
+        "list-tv",
+        json!({"items":[stored,film],"recent":[stored]}),
+    );
+    let job = jobs.try_recv().unwrap();
+    assert_eq!(job.body.unwrap()["season"], 3);
+    reply(
+        &mut s,
+        g,
+        &job.key,
+        json!({"result":{"title":stored,"episodes":[{"n":1,"date":"2026-02-01"},{"n":2,"date":"2026-02-08"},{"n":3}]}}),
+    );
+    let dates = &get(&s.data, "browse")["result"]["items"];
+    assert_eq!(dates.as_array().unwrap().len(), 2);
+    assert_eq!(dates[0]["slot"], "2026-02-08 · S3 E2");
+    frame(&mut s, g);
+    s.rows[1].at = 1;
+    s.at = 1;
+    s.rebuild();
+    assert_eq!(s.rows[1].at, 1);
+    s.rows[1].at = 0;
+    s.data.get_mut("list-tv").unwrap()["recent"][0]["season"] = json!(1);
+    s.data.get_mut("settings").unwrap()["scarletTvPrefs"]["episodeLayout"] = json!("Watched");
+    s.press(Key::Ok);
+    let job = jobs.try_recv().unwrap();
+    assert_eq!(job.body.unwrap()["season"], 3);
+    reply(
+        &mut s,
+        g,
+        &job.key,
+        json!({"result":{"title":stored,"episodes":episodes}}),
+    );
+    assert!(s.menus[0]
+        .current()
+        .items
+        .iter()
+        .any(|t| matches!(&t.action,PlayTitle(r) if r["episode"]==2)));
+    s.data.get_mut("settings").unwrap()["scarletTvPrefs"]["nativeVideo"] = json!(true);
+    s.data.get_mut("list-tv").unwrap()["ready"] = json!(true);
+    let route = json!({"catalog":"tv","initialId":"tv-901","episode":2,"season":3});
+    s.act(PlayTitle(route.clone()));
+    let cancelled = jobs.try_recv().unwrap();
+    assert_eq!(cancelled.body.unwrap()["kind"], "play");
+    s.press(Key::Back);
+    s.act(PlayTitle(route.clone()));
+    let current = jobs.try_recv().unwrap();
+    reply(&mut s, g, &cancelled.key, json!({"result":{"sources":[]}}));
+    assert!(jobs.try_recv().is_err());
+    player::check_controls(&mut s, g);
+    let progress = loop {
+        let job = jobs.try_recv().unwrap();
+        if job.key == "list-tv" {
+            break job;
+        }
+        assert!(matches!(
+            job.key.as_str(),
+            "inputs" | "status" | "features" | "pixel" | "volume" | "picture" | "sleep" | "remote"
+        ));
+        reply(&mut s, g, &job.key, json!({}));
+    };
+    assert_eq!(progress.body.unwrap()["progress"]["time"], 93.);
+    reply(
+        &mut s,
+        g,
+        &progress.key,
+        json!({"items":[stored],"ready":true,"revision":2,"recent":[]}),
+    );
+    reply(&mut s, g, &current.key, json!({"result":{"sources":[]}}));
+    assert!(jobs.try_recv().is_err());
+    s.act(PlayTitle(route));
+    let job = jobs.try_recv().unwrap();
+    reply(&mut s, g, &job.key, json!({"result":{"sources":[]}}));
+    let fallback = jobs.try_recv().unwrap();
+    assert_eq!(fallback.url, "/launch");
+    assert_eq!(fallback.body.unwrap()["params"]["episode"], 2);
+    reply(&mut s, g, "launch", json!({"returnValue":true}));
+    println!("Native player HUD, seek bar sleep, Green hold, cancellation, progress and hosted fallback OK");
+    s.press(Key::Green);
+    assert!(!s.pointer_awake(50., 50., false));
+    s.menus.clear();
+    s.browse("Refresh");
+    let job = jobs.try_recv().unwrap();
+    s.go(Tv);
+    reply(&mut s, g, &job.key, json!({"result":{}}));
+    assert!(!s.data.contains_key("browse"));
+    assert!(jobs.try_recv().is_err());
+    println!("Saved TV index, format filtering, schedule ordering and cancellation OK");
     println!("Native progress, safe history removal and indexed title search OK");
     s.go(Anime);
     s.show(Options(Section::Catalog(Anime)));
@@ -1232,5 +1391,27 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         .hits
         .iter()
         .any(|(_, f)| matches!(f, Focus::Option(0, j) if *j==first+18)));
-    println!("Native article navigation and six-column title-page scrolling OK");
+    s.data.get_mut("detail").unwrap()["result"]["anime"] = json!({"people":[{"name":"Test actor","role":"Lead"}],"relations":[{"anime_id":"next","title":{"english":"Next title"}}]});
+    s.menus[0].refresh(&s.data);
+    s.press(Key::Down);
+    assert_eq!(s.menus[0].group, 1);
+    s.press(Key::Down);
+    assert_eq!(s.menus[0].group, 2);
+    for _ in 0..24 {
+        frame(&mut s, g)
+    }
+    assert!(s.hits.iter().any(|(_, f)| matches!(f, Focus::Option(2, 0))));
+    s.press(Key::Ok);
+    let related = jobs.try_recv().unwrap();
+    assert_eq!(related.body.unwrap()["id"], "next");
+    s.press(Key::Back);
+    assert_eq!(s.menus[0].group, 2);
+    reply(
+        &mut s,
+        g,
+        &related.key,
+        json!({"result":{"anime":{"anime_id":"next"}}}),
+    );
+    assert_eq!(get(&s.data, "selection")["initialId"], "show");
+    println!("Native article, title page, cast and related title return OK");
 }

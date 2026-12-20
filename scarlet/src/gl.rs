@@ -169,7 +169,9 @@ pub struct Gpu {
     selected: Id,
     vertices: Vec<f32>,
     fonts: Vec<Font>,
-    glyphs: HashMap<(char, u16), (Metrics, Rect)>,
+    face: usize,
+    dm_sans: usize,
+    glyphs: HashMap<(char, u16, usize), (Metrics, Rect)>,
     pen: [usize; 3],
     images: HashMap<String, Entry>,
     used: usize,
@@ -211,7 +213,15 @@ impl Gpu {
                 }
             }
         }
+        let dm_sans = fonts.len();
         fonts.push(fallback);
+        fonts.push(
+            Font::from_bytes(
+                include_bytes!("../assets/Outfit.ttf") as &[u8],
+                FontSettings::default(),
+            )
+            .map_err(|e| e.to_string())?,
+        );
         for name in ["LG_Smart_UI_Dingbat", "LG_Smart_UI_AR_HE_TH-Regular"] {
             if let Ok(data) = std::fs::read(format!("/usr/share/fonts/{name}.ttf")) {
                 if let Ok(font) = Font::from_bytes(data, FontSettings::default()) {
@@ -232,7 +242,7 @@ impl Gpu {
                 glEnableVertexAttribArray(i)
             }
             glEnable(0xbe2);
-            glBlendFunc(0x302, 0x303);
+            glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
             let mut g = Self {
                 ui,
                 blur,
@@ -246,6 +256,8 @@ impl Gpu {
                 selected: atlas,
                 vertices: Vec::with_capacity(QUAD_FLOATS * BATCH),
                 fonts,
+                face: 0,
+                dm_sans,
                 glyphs: HashMap::new(),
                 pen: [1, 1, 0],
                 images: HashMap::new(),
@@ -398,6 +410,15 @@ impl Gpu {
             0,
         )
     }
+    pub fn video(&mut self) {
+        self.flush();
+        self.begin_opaque();
+        unsafe {
+            glClearColor(0., 0., 0., 0.);
+            glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
+            glClear(0x4000)
+        }
+    }
     pub fn night(&mut self) {
         self.flush();
         self.alpha = 1.;
@@ -418,7 +439,7 @@ impl Gpu {
     }
     pub fn finish_night(&mut self) {
         self.flush();
-        unsafe { glBlendFunc(0x302, 0x303) }
+        unsafe { glBlendFuncSeparate(0x302, 0x303, 1, 0x303) }
     }
     pub fn begin_opaque(&mut self) {
         self.serial += 1;
@@ -481,7 +502,7 @@ impl Gpu {
         unsafe {
             glBindFramebuffer(FB, 0);
             glViewport(0, 0, self.display[0], self.display[1]);
-            glBlendFunc(0x302, 0x303);
+            glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
         }
         self.drawer_pass = false;
         self.drawer_valid = true;
@@ -501,7 +522,7 @@ impl Gpu {
         );
         self.flush();
         unsafe {
-            glBlendFunc(0x302, 0x303);
+            glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
         }
         self.selected = self.atlas;
         self.alpha = 1.;
@@ -653,15 +674,29 @@ impl Gpu {
             false
         }
     }
+    pub fn select_font(&mut self, name: &str) {
+        let face = match name {
+            "DM Sans" => self.dm_sans,
+            "Outfit" => self.dm_sans + 1,
+            _ => 0,
+        };
+        if self.face != face {
+            self.drawer_valid = false;
+            self.face = face
+        }
+    }
     fn glyph(&mut self, c: char, size: u16) -> (Metrics, Rect) {
-        if let Some(g) = self.glyphs.get(&(c, size)) {
+        if let Some(g) = self.glyphs.get(&(c, size, self.face)) {
             return *g;
         }
-        let font = self
-            .fonts
-            .iter()
-            .find(|f| f.has_glyph(c))
-            .unwrap_or(&self.fonts[0]);
+        let font = if self.fonts[self.face].has_glyph(c) {
+            &self.fonts[self.face]
+        } else {
+            self.fonts
+                .iter()
+                .find(|f| f.has_glyph(c))
+                .unwrap_or(&self.fonts[0])
+        };
         let (m, b) = font.rasterize(c, size as f32);
         if self.pen[0] + m.width + 2 > 1024 {
             self.pen = [1, self.pen[1] + self.pen[2] + 2, 0]
@@ -696,7 +731,7 @@ impl Gpu {
             m.width as f32 / 1024.,
             m.height as f32 / 1024.,
         ];
-        self.glyphs.insert((c, size), (m, uv));
+        self.glyphs.insert((c, size, self.face), (m, uv));
         (m, uv)
     }
     pub fn icon(&mut self, name: &str, q: Rect, color: Color) {

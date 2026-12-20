@@ -1,4 +1,29 @@
-# Scarlet 0.1 · C4 checks · 2026-12-18
+# Scarlet 0.1 · C4 checks · 2026-12-20
+
+## Foreground timing and restoration
+
+The approved temporary preview used Default and the installed wallpaper, with Watched for TV and Cinema for Anime. The C4 was on Aurora playing Anime when testing started. The switch interrupted that playback. The test returned to HDMI 3. Further work was restricted to background checks. No playback was restarted.
+
+The frame meter ran three consecutive phases with five seconds of warmup and 30 seconds of continuous drawing per phase. Home moved the dock and toggled Quick Settings. TV and Anime used repeated directional keys with real artwork. An external activity heartbeat prevented the two-second testing screensaver from replacing the measured view. Each sample measures time between SDL swaps.
+
+| Native foreground view | Intervals | Mean FPS | Median | 99th percentile | Over 25 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Home and Quick Settings | 1,796 | 59.88 | 16.7 ms | 18.9 ms | 5 |
+| TV | 1,797 | 59.88 | 16.7 ms | 19.9 ms | 4 |
+| Anime | 1,796 | 59.85 | 16.7 ms | 18.6 ms | 3 |
+
+Shell resident memory sampled roughly once a second reached 167,548 KiB and finished at 141,368 KiB. These figures exclude the separate image worker. The two earlier 49.92 FPS runs below had a 20 ms median. The cadence changed between sessions, so the difference cannot be attributed to code alone. HDMI overlay, video playback, cold launch, panel refresh and long-term stability still need separate measurements. This run preceded the player, font weight correction, RGBA configuration and expanded title page.
+
+Home matched the reference closely in dock geometry, wallpaper crop, header placement and input positions. Text and glass edges differed. Anime text was visibly too thin because the Outfit variable font defaulted to weight 100. The new static 400 instance needs a panel comparison.
+
+The original service and every backed-up launcher file compared equal after restoration. The settings object matched the backup including both 15-second delays. Scarlet was removed. Its temporary staging directory, private captures and preview-only cache files were removed from the TV. HDMI 3 stayed selected through cleanup.
+
+## Background checks
+
+The isolated C4 JavaScript run passed 188 tests including season zero, title cache recovery, rating edits and progress recovery after a failed acknowledgement. Native checks used a private EGL surface and isolated jobs. They exercised a forced worker exit during a 4 MiB transfer, fallback and a subsequent decode, saved search, delayed schedule loading, season changes, pointer suppression, related titles, stale responses and cancellation. The new alpha test confirms that a translucent fill leaves the launcher opaque and that the video clear produces transparent pixels. No diagnostic creates an exported media window or starts a real stream.
+
+The development package is not a verified Home replacement. Live video, physical remote handling and the overlay over other applications remain unverified. The records below describe earlier builds.
+
 
 ## Catalog work after d658bfd
 

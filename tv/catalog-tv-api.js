@@ -150,8 +150,9 @@ async function answer(q, get) {
     }
     case 'play': {
       const { type, id } = key(q);
-      const target = { tmdbId: id, mediaType: type, season: type === 'tv' ? +q.season || 1 : null, episode: type === 'tv' ? +q.ep : null };
-      if (type === 'tv' && !(target.episode > 0)) throw Error('Invalid episode');
+      const target = { tmdbId: id, mediaType: type, season: type === 'tv' ? Number(q.season ?? 1) : null, episode: type === 'tv' ? +q.ep : null };
+      if(type==='tv' && (!Number.isInteger(target.season)||target.season<0||target.season>9999))throw Error('Invalid season');
+      if (type === 'tv' && (!Number.isInteger(target.episode)||target.episode<1||target.episode>999999)) throw Error('Invalid episode');
       const plan = await get(API + '/play', target);
       const servers = (Array.isArray(plan.servers) ? plan.servers : [])
         .filter(s => s && s.online !== false && s.resolver === 'api' && /^[a-z0-9_-]{1,30}$/i.test(str(s.id)));

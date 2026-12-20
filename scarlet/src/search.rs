@@ -151,6 +151,7 @@ pub(super) fn local_results(d: &Data, filters: &Value, offset: u64) -> Value {
                     || ["english", "original"]
                         .iter()
                         .any(|k| strv(&v["title"][*k]).to_lowercase().contains(&q)))
+                && (filters["format"].is_null() || v["format"] == filters["format"])
                 && (filters["genre"].is_null() || list(&v["genres"]).contains(&filters["genre"]))
                 && (filters["year"].is_null()
                     || v["season_year"] == filters["year"]
@@ -167,6 +168,9 @@ pub(super) fn local_results(d: &Data, filters: &Value, offset: u64) -> Value {
         _ => None,
     } {
         matches.sort_by(|a, b| {
+            if k == "season_year" {
+                return year(&b[k]).cmp(&year(&a[k]));
+            }
             b[k].as_f64()
                 .unwrap_or_default()
                 .total_cmp(&a[k].as_f64().unwrap_or_default())
@@ -175,4 +179,70 @@ pub(super) fn local_results(d: &Data, filters: &Value, offset: u64) -> Value {
     let total = matches.len();
     let values: Vec<_> = matches.into_iter().skip(offset as usize).take(35).collect();
     json!({"results":values,"total":total})
+}
+
+// Fetch only one saved series at a time. Leaving the grid drops the remaining
+// work with the browse state, and a late reply cannot update a newer section.
+pub(super) fn schedule(d: &Data) -> Value {
+    let saved = get(d, "list-tv");
+    let mut seen = HashSet::new();
+    let mut requests = Vec::new();
+    let prefs = catalog_prefs(d, Tv);
+    for card in list(&saved["recent"]).iter().chain(list(&saved["items"])) {
+        let key = strv(&card["key"]);
+        if !key.starts_with("tv-")
+            || (card["anime"] == true && prefs["showAnime"] != true)
+            || !seen.insert(key)
+        {
+            continue;
+        }
+        requests.push(json!({"kind":"detail","id":key,"season":card["season"],"single":true,"api":false,"host":prefs["host"]}));
+    }
+    requests.reverse();
+    Value::Array(requests)
+}
+pub(super) fn next_schedule(view: &mut Value, reply: Option<&Value>) -> Option<Value> {
+    if let Some(response) = reply {
+        let title = &response["title"];
+        let season = title["season"].as_u64().unwrap_or(1);
+        let mut cards = view["dated"]
+            .take()
+            .as_array_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        for ep in list(&response["episodes"]) {
+            let (Some(date), Some(n)) = (
+                ep["date"].as_str().filter(|d| !d.is_empty()),
+                ep["n"].as_u64(),
+            ) else {
+                continue;
+            };
+            if !title.is_object() {
+                break;
+            }
+            let mut card = json!({"n":n,"slot":format!("{date} · S{season} E{n}"),"season":season});
+            for k in [
+                "key",
+                "title",
+                "cover",
+                "banner",
+                "format",
+                "average_score",
+                "season_year",
+                "anime",
+            ] {
+                card[k] = title[k].clone()
+            }
+            cards.push(card)
+        }
+        cards.sort_by(|a, b| strv(&b["slot"]).cmp(strv(&a["slot"])));
+        cards.truncate(140);
+        view["dated"] = Value::Array(cards);
+    }
+    let query = view["queue"].as_array_mut()?.pop();
+    if query.is_none() {
+        let cards = view["dated"].take();
+        view["result"] = json!({"items":cards});
+    }
+    query
 }

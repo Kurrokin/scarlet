@@ -8,13 +8,24 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 Use the physical C4 for runtime checks. No emulator. Check each item only after recording the build and actual result in [verification](docs/verification/scarlet-0.1.md).
 
+### December 20 · Native playback and review
+
+- [x] Measure native Home and Quick Settings, TV and Anime separately on the C4 and record shell memory.
+- [x] Restore Aurora and HDMI 3 and compare all backed-up files and settings.
+- [x] Add TV title cache, My schedule, ratings for both catalogs, season and episode targeting, and cancellation of stale player requests.
+- [x] Run 188 JavaScript checks in an isolated C4 directory. Include conflicting edits, failed acknowledgements and Specials.
+- [x] Exercise the native player controls offscreen with real playback disabled. Check GL alpha, seek protection, Green, cancellation and fallback separately.
+- [ ] Verify the native video plane with a permitted progressive test clip, including user pause before the first timestamp, seek, forced early end, loss of foreground, natural completion, queued progress and return. Check subtitle and hosted fallback separately.
+- [ ] Compare the corrected Outfit weight, cast, related titles, facts, logos and new controls on the panel.
+- [ ] Finish remaining native coverage for hosted playback, external tracks, advanced settings and cross-app overlays. Preserve authentication and the original controls until replacements are verified.
+
 ### Midnight preview follow-up
 
 - [x] Restore the original launcher and service, remove the preview and confirm the live idle delays. Preserve settings changed after testing began.
 - [x] Compare 30-second dock and Quick Settings runs with identical input timing. Both measured 49.92 FPS.
 - [x] Inspect Midnight Home in the shared and native builds and open TV Watched and Anime Cinema on the C4.
 - [x] Run the C4 diagnostics for Gallery focus, all six episode layout choices, the catalog keyboard and provider navigation. Repeat the JavaScript suite after the Live TV routing change.
-- [ ] Rerun the final build on the C4 after the new full-screen title pages, resume button, News and Community, and synchronization safeguards.
+- [x] Rerun offscreen title pages, resume, News and Community, and synchronization checks on the C4.
 - [ ] Compare wide episode cards, Netflix ranks, Apple TV navigation, Prime Video channels, Gallery category selection, Spotlight and title panels. Check stills on page boundaries, long titles, empty filters and season changes.
 - [x] Add native remote search, My list edits and catalog preferences.
 - [ ] Verify list changes across a real shared player round trip, test a conflicting edit, compare the saved TV index and check resumed playback after an episode ends.
@@ -32,7 +43,8 @@ Use the physical C4 for runtime checks. No emulator. Check each item only after 
 - [x] Compare all eight profile avatars and PNG, WebP and JPEG output with ARMv7. Verify corrupt input rejection and recovery from worker exit between requests.
 - [ ] Check alpha edges on the physical panel with light and dark backgrounds.
 - [x] Repeat decoder checks without the worker.
-- [ ] Interrupt the worker during a large image and verify fallback, cancellation and memory recovery. Confirm the 32-bit webOS shell stays responsive.
+- [x] Interrupt a 4 MiB transfer and verify fallback plus the next request.
+- [ ] Check repeated interruptions, memory recovery and responsiveness during foreground scrolling.
 
 ### 3. Features
 

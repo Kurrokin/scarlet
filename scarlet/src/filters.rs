@@ -16,7 +16,18 @@ pub fn panel(data: &Data, field: Option<&'static str>) -> Row {
     let browse = get(data, "browse");
     let anime = browse["section"] == "Discover"
         || (browse["section"] == "Search" && browse["catalog"] == "anime");
-    let fields = if anime { ANIME } else { TV };
+    let fields = if anime {
+        ANIME
+    } else if browse["section"] == "Search" {
+        &[
+            ("genre", "Genre"),
+            ("year", "Year"),
+            ("format", "Format"),
+            ("sort", "Sort"),
+        ]
+    } else {
+        TV
+    };
     let draft = get(data, "filter-draft");
     let Some(key) = field else {
         let mut items: Vec<_> = fields
@@ -88,6 +99,7 @@ pub fn panel(data: &Data, field: Option<&'static str>) -> Row {
             "Sci-Fi & Fantasy",
             "Reality",
         ],
+        "format" if !anime => &["Series", "Movie"],
         "format" => &["TV", "MOVIE", "OVA", "ONA", "SPECIAL"],
         "season" => &["WINTER", "SPRING", "SUMMER", "FALL"],
         "audio" => &["dub", "sub"],

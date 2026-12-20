@@ -152,3 +152,15 @@ test('a player that hangs up while the server is still answering drops that requ
   assert.equal(server.requests[0].destroyed, true);
   assert.equal(out.code, 0);
 });
+
+test('TV playback preserves Specials and rejects invalid seasons before contacting a server',async()=>{
+  let reads=0;
+  const play=season=>api.answer({kind:'play',id:'tv-13',season,ep:4},async(path,body)=>{
+    reads++;
+    assert.equal(body.season,0);
+    return {};
+  });
+  await play(0);
+  for(const n of [-1,1.5,10000])await assert.rejects(play(n),/Invalid season/);
+  assert.equal(reads,1);
+});

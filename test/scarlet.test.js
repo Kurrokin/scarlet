@@ -267,7 +267,7 @@ test('native media links are restricted to the corresponding catalog pages',()=>
     vm.runInNewContext(source('app/catalog.js'),{window:{Aurora:A},document,MutationObserver:class{}});
     for (const section of ['Library','Search','Settings','Movies','Shows','Discover','Schedule','web','watch','https://invalid']){
       A.openCatalog(kind,null,null,null,section);
-      const allowed=['Library','Search','Settings',...(kind==='tv'?['Movies','Shows']:['Discover','Schedule'])];
+      const allowed=['Library','Search','Settings',...(kind==='tv'?['Movies','Shows','Schedule']:['Discover','Schedule'])];
       assert.equal(frame.catalog.section,allowed.includes(section)?section:'');
     }
   }

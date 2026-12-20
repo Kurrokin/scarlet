@@ -1176,7 +1176,7 @@
   }
   // The catalog assets load only when the viewer opens one of these tabs.
   var openingTv = false;
-  function openCatalog(kind, initialId, episode, season, section, returnToScarlet) {
+  function openCatalog(kind, initialId, episode, season, section, returnToScarlet, detailsOnly) {
     var anime = kind === 'anime', mode = window.Aurora.cfg[kind + 'Tab'];
     if (mode === 'app') {
       var name = anime ? 'ReAnime' : 'ReWatched';
@@ -1187,7 +1187,7 @@
     if (!anime && ['browser', 'livetv'].includes(mode)) return openTv(mode);
     var id = ++actionId;
     return Promise.all([loadAsset('catalog.js'),window.Aurora.prepareCatalog?.(kind)]).then(function () {
-      if (id === actionId && !S.cc && !topLayer()) window.Aurora.openCatalog(kind, initialId, episode, season, section, returnToScarlet);
+      if (id === actionId && !S.cc && !topLayer()) window.Aurora.openCatalog(kind, initialId, episode, season, section, returnToScarlet, detailsOnly);
     }).catch(function () { toast('Could not load ' + (anime ? 'Anime' : 'TV')); });
   }
   function openTv(mode) {
@@ -2813,7 +2813,7 @@
     }
     if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
     if (p.catalog === 'tv' || p.catalog === 'anime') {
-      paramsAt = Date.now(); closeOverlays(); return openCatalog(p.catalog, p.initialId, p.episode, p.season, p.section, p.returnToScarlet === true && !OVERLAY);
+      paramsAt = Date.now(); closeOverlays(); return openCatalog(p.catalog, p.initialId, p.episode, p.season, p.section, p.returnToScarlet === true && !OVERLAY, p.detailsOnly === true);
     }
     if (p.open === 'pixelCleaning' && p.returnToScarlet === true && !OVERLAY) {
       paramsAt = Date.now(); closeOverlays(); hook('pixelCleaning', true); return;

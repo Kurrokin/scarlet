@@ -4,6 +4,8 @@ mod fireworks;
 mod intro;
 #[path = "pc.rs"]
 pub(crate) mod pc;
+#[path = "player.rs"]
+mod player;
 #[path = "remote.rs"]
 pub(crate) mod remote;
 #[path = "timer.rs"]
@@ -146,6 +148,9 @@ struct HomePress {
     input: bool,
 }
 pub struct Shell {
+    player: player::Player,
+    writing_progress: bool,
+    final_position: Option<Value>,
     pc: pc::State,
     intro: intro::Intro,
     held: Option<HomePress>,
@@ -179,6 +184,7 @@ pub struct Shell {
     at: usize,
     vertical: f32,
     episode_scroll: f32,
+    title_history: Vec<(Value, Value, usize, usize, f32)>,
     menus: Vec<Menu>,
     slide: f32,
     closing: bool,
@@ -206,6 +212,9 @@ impl Shell {
     fn with_data(svc: Service, data: Data) -> Self {
         let now = Instant::now();
         Self {
+            player: player::Player::default(),
+            writing_progress: false,
+            final_position: None,
             pc: pc::State::default(),
             intro: intro::Intro::Waiting,
             serial: 0,
@@ -226,6 +235,7 @@ impl Shell {
             at: 1,
             vertical: 0.,
             episode_scroll: 0.,
+            title_history: Vec::new(),
             menus: vec![],
             slide: 0.,
             closing: false,
@@ -284,6 +294,10 @@ impl Shell {
         let add = !list(&saved["items"]).iter().any(|v| v[field] == *id);
         let mut item = json!({(field):id,"title":{"english":selected["title"]},"format":selected["format"],"season_year":selected["year"],"anime":selected["anime"]});
         if self.page == Tv {
+            item["season"] = get(&self.data, "detail")["result"]["title"]["season"]
+                .as_u64()
+                .map(Value::from)
+                .unwrap_or_else(|| selected["season"].clone());
             item["cover"] = selected["cover"].clone();
             item["banner"] = selected["banner"].clone()
         } else {
@@ -411,7 +425,7 @@ impl Shell {
             (Tv, "Provider") => "provider",
             (Tv, "Anime") => "anime",
             (Anime, "Discover") | (_, "Search") => "search",
-            (Anime, "Schedule") => "schedule",
+            (_, "Schedule") => "schedule",
             _ => return,
         };
         if requested != "Search"
@@ -457,7 +471,16 @@ impl Shell {
         self.browse_id += 1;
         // Keep only the latest destination behind the active read. A long provider
         // timeout must not fill the service queue with abandoned sections.
-        if self.page == Tv && section == "Search" {
+        if self.page == Tv && section == "Schedule" {
+            if self.wait.contains("list-tv") {
+                state["waiting"] = json!(true);
+                self.next_grid = None;
+            } else {
+                state["queue"] = search::schedule(&self.data);
+                state["dated"] = json!([]);
+                self.next_grid = search::next_schedule(&mut state, None);
+            }
+        } else if self.page == Tv && section == "Search" {
             state["result"] = search::local_results(&self.data, &state["filters"], offset);
             self.next_grid = None;
         } else {
@@ -511,7 +534,35 @@ impl Shell {
             .unwrap_or("ready");
         self.request("keys", &format!("/scarlet/keys?saver={saver}"), None)
     }
+    #[cfg(feature = "frame-meter")]
+    pub fn sample_ready(&self, phase: usize) -> bool {
+        !self.sleeping()
+            && self.page == [Home, Tv, Anime][phase]
+            && (phase == 0
+                || self
+                    .rows
+                    .iter()
+                    .skip(1)
+                    .any(|row| row.items.iter().any(|t| matches!(t.action, Detail(_)))))
+    }
+    #[cfg(feature = "frame-meter")]
+    pub fn measure_page(&mut self, p: Page) -> bool {
+        if p.catalog() {
+            let mode = strv(&get(&self.data, "settings")[format!("{}Tab", p.kind())]);
+            if !matches!(mode, "" | "integrated") {
+                return false;
+            }
+            self.experimental_menus = true;
+        }
+        self.go(p);
+        true
+    }
     fn go(&mut self, p: Page) {
+        self.title_history.clear();
+        if self.player.active() {
+            self.stop_video()
+        }
+        self.hits.clear();
         self.cancel_press();
         if self.moving_dock {
             self.move_dock(Key::Ok);
@@ -565,7 +616,13 @@ impl Shell {
         self.data.remove("gallery-tab");
         self.page = p;
         if p.catalog() && get(&self.data, "settings")["scarlet"] == true {
-            self.sync_list(None)
+            self.sync_list(None);
+            if p == Tv {
+                if !self.wait.contains("saved-index") {
+                    self.data.remove("index-delta");
+                }
+                self.request("saved-index", "/catalog-index/tv", None)
+            }
         }
         self.wall_control = (p == Walls).then(|| {
             FILTERS
@@ -612,6 +669,7 @@ impl Shell {
         }
     }
     fn rebuild(&mut self) {
+        self.hits.clear();
         if self.moving_dock {
             return;
         }
@@ -682,7 +740,7 @@ impl Shell {
             if let Some(Detail(prev)) = focus {
                 let locate = |row: &Row| {
                     row.items.iter().position(
-                        |t| matches!(&t.action,Detail(x) if x["initialId"]==prev["initialId"]),
+                        |t| matches!(&t.action,Detail(x) if x["initialId"]==prev["initialId"] && x["season"]==prev["season"] && x["targetEpisode"]==prev["targetEpisode"]),
                     )
                 };
                 let dest = fresh
@@ -737,6 +795,7 @@ impl Shell {
         }
     }
     fn show(&mut self, p: Panel) {
+        self.hits.clear();
         if p == Television && get(&self.data, "settings")["tvSettingsLayout"] == false {
             return self.send("com.palm.app.settings", json!({}));
         }
@@ -833,7 +892,24 @@ impl Shell {
         self.rows[1].at = target.min(self.rows[1].items.len() - 1);
     }
     fn back(&mut self) {
+        self.hits.clear();
         self.preview_speed = None;
+        if self.menus.last().is_some_and(|m| m.kind == Episodes) {
+            if let Some((item, detail, group, at, scroll)) = self.title_history.pop() {
+                self.serial += 1;
+                self.data.remove("pending-season");
+                self.data.remove("still-page");
+                self.data.insert("selection".into(), item);
+                self.data.insert("detail".into(), detail);
+                self.episode_scroll = scroll;
+                let mut menu = Menu::new(&self.data, Episodes);
+                menu.group = group.min(menu.groups.len() - 1);
+                menu.groups[menu.group].at = at.min(menu.current().items.len() - 1);
+                self.menus.pop();
+                self.menus.push(menu);
+                return;
+            }
+        }
         if self.menus.len() > 1 {
             self.menus.pop();
         } else if !self.menus.is_empty() {
@@ -856,10 +932,15 @@ impl Shell {
                     .iter()
                     .map(|s| s["n"].clone())
                     .collect();
-                let next = cycle(&options, &detail["title"]["season"], dir);
-                if next.is_some() {
+                let current = d
+                    .get("pending-season")
+                    .unwrap_or(&detail["title"]["season"]);
+                if let Some(next) = cycle(&options, current, dir) {
                     self.episode_scroll = 0.;
-                    self.detail(next)
+                    self.data.insert("pending-season".into(), next.clone());
+                    if !self.wait.contains(&format!("detail-{}", self.serial)) {
+                        self.detail(Some(next))
+                    }
                 }
                 return;
             }
@@ -920,6 +1001,9 @@ impl Shell {
                 .and_then(|p| p["season"].as_u64())
         };
         if let Some(season) = season.or_else(|| {
+            if item["targetEpisode"].is_number() && item["season"].is_number() {
+                return Some(item["season"].clone());
+            }
             (k == "tv")
                 .then(resume)
                 .flatten()
@@ -928,12 +1012,16 @@ impl Shell {
         }) {
             q["season"] = season
         }
+        let key = format!("detail-{}", self.serial + 1);
+        let url = format!("/catalog/{k}");
+        let sent = q["season"].clone();
+        self.request(&key, &url, Some(q));
         self.serial += 1;
-        self.request(
-            &format!("detail-{}", self.serial),
-            &format!("/catalog/{k}"),
-            Some(q),
-        )
+        if self.wait.contains(&key) {
+            self.data.insert("sent-season".into(), sent);
+        } else {
+            self.data.remove("pending-season");
+        }
     }
     fn save_settings(&mut self, body: Value) {
         let Some(changes) = body.as_object() else {
@@ -995,6 +1083,11 @@ impl Shell {
         self.say(&label);
     }
     fn act(&mut self, a: Action) {
+        if self.data.contains_key("pending-season")
+            && matches!(&a,Open(v)|PlayTitle(v) if v["initialId"].is_string())
+        {
+            return self.say("Loading season…");
+        }
         match a {
             Library(_) | MorePc | PcSettings | PcTitle(..) | PcSeries(..) => self.pc_action(a),
             Remap(body) => self.remap(body),
@@ -1056,6 +1149,18 @@ impl Shell {
                     .insert("provider".into(), json!({"key":key,"name":name}));
                 self.browse("Provider");
             }
+            MarkTitle(field, id, value) => {
+                let key = format!("list-{}", self.page.kind());
+                if self.page.catalog() && !self.wait.contains(&key) {
+                    let revision = &get(&self.data, &key)["revision"];
+                    self.sync_list(Some(
+                        json!({"revision":revision,"mark":{"field":field,"id":id,"value":value}}),
+                    ));
+                    if self.wait.contains(&key) {
+                        self.back()
+                    }
+                }
+            }
             RemoveRecent => {
                 let saved = get(&self.data, &format!("list-{}", self.page.kind()));
                 let id = &get(&self.data, "selection")["initialId"];
@@ -1081,8 +1186,24 @@ impl Shell {
             TypeKey => self.search_key(Key::Ok),
             Browse(section) => self.browse(section),
             Detail(item) => {
+                if self.menus.last().is_some_and(|m| m.kind == Episodes) {
+                    let menu = self.menus.pop().unwrap();
+                    if self.title_history.len() == 3 {
+                        self.title_history.remove(0);
+                    }
+                    self.title_history.push((
+                        self.data.remove("selection").unwrap_or_default(),
+                        self.data.remove("detail").unwrap_or_default(),
+                        menu.group,
+                        menu.current().at,
+                        self.episode_scroll,
+                    ));
+                } else {
+                    self.title_history.clear()
+                }
                 self.data.insert("selection".into(), item);
                 self.episode_scroll = 0.;
+                self.data.remove("pending-season");
                 self.data.remove("detail");
                 self.data.remove("still-page");
                 self.show(Episodes);
@@ -1099,7 +1220,7 @@ impl Shell {
             Go(p) => self.go(p),
             Show(p) => self.show(p),
             Launch(id) => self.send(&id, json!({})),
-            Open(params) | PlayTitle(params) => self.aurora(params),
+            Open(params) | PlayTitle(params) => self.open_episode(params),
             Command(n) => self.request("cmd", &format!("/cmd/{n}"), None),
             Adjust(k) => self.change(k, 1),
             Choice(k @ ("clockZone" | "ccClockZone")) => self.show(Options(Section::Zones(k))),
@@ -1221,7 +1342,29 @@ impl Shell {
             Retry => self.load(),
         }
     }
+    fn rating_target(&self) -> Option<(&str, u64)> {
+        let m = self.menus.last()?;
+        if !self.page.catalog()
+            || m.kind != Episodes
+            || !get(&self.data, &format!("list-{}", self.page.kind()))["ratings"].is_object()
+        {
+            return None;
+        }
+        if m.current().at < episode_start(m.current()) || self.data.contains_key("pending-season") {
+            return None;
+        }
+        let tile = m.current().selected()?;
+        let Open(route) = &tile.action else {
+            return None;
+        };
+        Some((&tile.title, route["episode"].as_u64()?))
+    }
     fn home_target(&self) -> Option<(&str, bool)> {
+        if !self.closing && self.context_menu.is_none() {
+            if let Some((name, _)) = self.rating_target() {
+                return Some((name, false));
+            }
+        }
         if !self.closing && self.context_menu.is_none() {
             if let Some(m) = self
                 .menus
@@ -1284,6 +1427,9 @@ impl Shell {
         }
     }
     pub fn suspend(&mut self) {
+        if self.player.active() {
+            self.stop_video()
+        }
         self.cancel_press();
         self.pc.cancel_choice();
     }
@@ -1291,6 +1437,9 @@ impl Shell {
         self.held = None;
     }
     pub fn begin_ok(&mut self, pointer: bool) {
+        if self.video_front() {
+            return self.video_key(Key::Ok);
+        }
         if self.held.is_some() {
             return;
         }
@@ -1332,7 +1481,9 @@ impl Shell {
             return false;
         }
         if held {
-            if self
+            if let Some((_, number)) = self.rating_target() {
+                self.show(Options(Section::Rate(Some(number))))
+            } else if self
                 .menus
                 .last()
                 .is_some_and(|m| m.kind == Options(Section::Picture))
@@ -1363,10 +1514,20 @@ impl Shell {
         true
     }
     pub fn press(&mut self, k: Key) {
+        if self.player.active() && matches!(k, Key::Quick | Key::Inputs) {
+            return self.video_shortcut(k);
+        }
+        if self.video_front() {
+            return self.video_key(k);
+        }
         if self.page == Pc && !matches!(k, Key::Ok) {
             self.pc.cancel_choice();
         }
         self.cancel_press();
+        if self.page.catalog() && matches!(k, Key::Green) {
+            self.pointer_rest = Some((Instant::now(), None));
+            return;
+        }
         if self.context_menu.is_some() {
             return self.context_key(k);
         }
@@ -1445,8 +1606,43 @@ impl Shell {
                 }
                 return;
             }
+            if m.kind == Episodes && m.group > 0 {
+                let row = &mut m.groups[m.group];
+                match k {
+                    Key::Up => m.group -= 1,
+                    Key::Down => m.group = (m.group + 1).min(m.groups.len() - 1),
+                    Key::Left | Key::Right => row.at = step(row.at, dir, row.items.len()),
+                    Key::Ok => {
+                        if let Some(a) = row.selected().map(|t| t.action.clone()) {
+                            self.act(a)
+                        }
+                    }
+                    Key::Back => self.back(),
+                    _ => {}
+                }
+                return;
+            }
+            let groups = m.groups.len();
             let r = &mut m.groups[m.group];
             if m.kind == Episodes {
+                if groups > 1
+                    && matches!(k, Key::Down)
+                    && r.at >= episode_start(r).saturating_sub(1)
+                {
+                    let start = episode_start(r);
+                    if start >= r.items.len()
+                        || (r.at >= start
+                            && start
+                                + ((r.at - start)
+                                    / episode_columns(episode_layout(&self.data, self.page))
+                                    + 1)
+                                    * episode_columns(episode_layout(&self.data, self.page))
+                                >= r.items.len())
+                    {
+                        m.group = 1;
+                        return;
+                    }
+                }
                 let start = episode_start(r);
                 let cols = episode_columns(episode_layout(&self.data, self.page));
                 let len = r.items.len();
@@ -1640,19 +1836,18 @@ impl Shell {
                     self.act(a)
                 }
             }
-            Key::Green => {
-                if self.page.catalog() {
-                    self.pointer_rest = Some((Instant::now(), None))
-                } else if self.page == Apps || r.title == "Dock" {
-                    if let Launch(id) = a {
-                        self.act(Pin(id))
-                    }
+            Key::Green if self.page == Apps || r.title == "Dock" => {
+                if let Launch(id) = a {
+                    self.act(Pin(id))
                 }
             }
             _ => {}
         }
     }
     pub fn pointer_awake(&mut self, x: f32, y: f32, click: bool) -> bool {
+        if self.video_front() && self.player.lock_pointer() && !click {
+            return false;
+        }
         if let Some((at, anchor)) = &mut self.pointer_rest {
             if !click {
                 if at.elapsed() < HOLD {
@@ -1668,6 +1863,13 @@ impl Shell {
         true
     }
     pub fn pointer(&mut self, x: f32, y: f32, click: bool) -> bool {
+        if self.video_front() {
+            return self.video_pointer(x, y, click);
+        }
+        if self.closing {
+            self.cancel_press();
+            return false;
+        }
         let Some(&(_, f)) = self
             .hits
             .iter()
@@ -1730,6 +1932,9 @@ impl Shell {
             }
             Focus::Option(i, j) => {
                 if let Some(m) = self.menus.last_mut() {
+                    if m.kind == Episodes && i < m.groups.len() && j < m.groups[i].items.len() {
+                        m.group = i
+                    }
                     if m.reordering || i != m.group || j >= m.current().items.len() {
                         return false;
                     }
@@ -1805,6 +2010,9 @@ impl Shell {
         let Some(menu) = self.menus.last().filter(|m| m.kind == Episodes) else {
             return;
         };
+        if menu.group != 0 {
+            return;
+        }
         let r = menu.current();
         let Some(Open(route)) = r.items.get(r.at.max(episode_start(r))).map(|t| &t.action) else {
             return;
@@ -1849,6 +2057,9 @@ impl Shell {
             self.request("volume", "/volume", Some(get(&self.data, "volume").clone()));
         }
         let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due);
+        if self.player.active() {
+            dirty |= self.update_video()
+        }
         if self.inputs_poll.is_some_and(|when| Instant::now() >= when) {
             self.inputs_poll = None;
             if self
@@ -1877,6 +2088,11 @@ impl Shell {
             match reply {
                 Reply::Data(k, result) => {
                     self.wait.remove(&k);
+                    if k.starts_with("stream-") {
+                        self.stream_reply(&k, result);
+                        dirty = true;
+                        continue;
+                    }
                     if matches!(k.as_str(), "news" | "community") {
                         self.data
                             .insert(k.clone(), result.unwrap_or_else(|_| json!({"failed":true})));
@@ -1888,11 +2104,45 @@ impl Shell {
                         }
                         continue;
                     }
+                    if k == "saved-index" {
+                        if let Ok(mut v) = result {
+                            if let Value::Array(mut stored) = v["items"].take() {
+                                search::remember(&mut stored, list(get(&self.data, "index-delta")));
+                                self.data.insert("tv-index".into(), Value::Array(stored));
+                                let browse = get(&self.data, "browse");
+                                if self.page == Tv && browse["section"] == "Search" {
+                                    let result = search::local_results(
+                                        &self.data,
+                                        &browse["filters"],
+                                        browse["offset"].as_u64().unwrap_or(0),
+                                    );
+                                    self.data.get_mut("browse").unwrap()["result"] = result;
+                                    self.rebuild();
+                                    dirty = true;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if k == "list-tv" && self.writing_progress {
+                        self.progress_reply(result.as_ref().ok());
+                        if self.player.active() && result.is_ok() {
+                            continue;
+                        }
+                    }
                     if k.starts_with("list-") {
+                        let waiting = k == "list-tv"
+                            && self.page == Tv
+                            && get(&self.data, "browse")["waiting"] == true;
                         let current = k == format!("list-{}", self.page.kind());
                         match result {
                             Ok(v) if v["items"].is_array() => {
                                 self.data.insert(k, v);
+                                if waiting {
+                                    self.browse("Refresh");
+                                    dirty = true;
+                                    continue;
+                                }
                                 if current {
                                     if !self.data.contains_key("browse")
                                         || get(&self.data, "browse")["section"] == "Library"
@@ -1911,15 +2161,19 @@ impl Shell {
                                             .iter()
                                             .position(|t| Some(&t.action) == old.as_ref())
                                         {
-                                            m.groups[0].at = pos
+                                            m.groups[m.group].at = pos
                                         } else {
-                                            m.groups[0].at = 0
+                                            m.groups[m.group].at = 0
                                         }
                                     }
                                     dirty = true
                                 }
                             }
                             _ if current => {
+                                if waiting {
+                                    self.data.get_mut("browse").unwrap()["failed"] = json!(true);
+                                    self.rebuild()
+                                }
                                 self.say("My list unavailable. Refresh or open the full library.");
                                 dirty = true
                             }
@@ -1969,25 +2223,38 @@ impl Shell {
                         self.request_grid();
                         if k == format!("browse-{}", self.browse_id) {
                             if let Some(view) = self.data.get_mut("browse") {
-                                match result {
-                                    Ok(mut response) if response["result"].is_object() => {
-                                        if view["section"] == "Anime" {
-                                            let rows = response["result"]["rows"].take();
-                                            let mut cards = Vec::new();
-                                            if let Value::Array(rows) = rows {
-                                                for mut row in rows {
-                                                    if let Value::Array(mut items) =
-                                                        row["items"].take()
-                                                    {
-                                                        cards.append(&mut items)
+                                if self.page == Tv && view["section"] == "Schedule" {
+                                    let detail = result
+                                        .as_ref()
+                                        .ok()
+                                        .map(|r| &r["result"])
+                                        .unwrap_or(&Value::Null);
+                                    self.next_grid = search::next_schedule(view, Some(detail));
+                                    if self.next_grid.is_some() {
+                                        self.request_grid();
+                                        continue;
+                                    }
+                                } else {
+                                    match result {
+                                        Ok(mut response) if response["result"].is_object() => {
+                                            if view["section"] == "Anime" {
+                                                let rows = response["result"]["rows"].take();
+                                                let mut cards = Vec::new();
+                                                if let Value::Array(rows) = rows {
+                                                    for mut row in rows {
+                                                        if let Value::Array(mut items) =
+                                                            row["items"].take()
+                                                        {
+                                                            cards.append(&mut items)
+                                                        }
                                                     }
                                                 }
+                                                response["result"]["results"] = Value::Array(cards)
                                             }
-                                            response["result"]["results"] = Value::Array(cards)
+                                            view["result"] = response["result"].take()
                                         }
-                                        view["result"] = response["result"].take()
+                                        _ => view["failed"] = json!(true),
                                     }
-                                    _ => view["failed"] = json!(true),
                                 }
                                 if self.page == Tv {
                                     let mut index =
@@ -1997,6 +2264,17 @@ impl Shell {
                                             stored,
                                             list(&get(&self.data, "browse")["result"]["results"]),
                                         );
+                                    }
+                                    if self.wait.contains("saved-index") {
+                                        let mut delta = self
+                                            .data
+                                            .remove("index-delta")
+                                            .unwrap_or_else(|| json!([]));
+                                        search::remember(
+                                            delta.as_array_mut().unwrap(),
+                                            list(&get(&self.data, "browse")["result"]["results"]),
+                                        );
+                                        self.data.insert("index-delta".into(), delta);
                                     }
                                     self.data.insert("tv-index".into(), index);
                                 }
@@ -2019,6 +2297,25 @@ impl Shell {
                     let k = if k.starts_with("detail-") {
                         if k != format!("detail-{}", self.serial) {
                             continue;
+                        }
+                        if let Some(pending) = self.data.get("pending-season").cloned() {
+                            if !self.menus.iter().any(|m| m.kind == Episodes) || self.closing {
+                                self.data.remove("pending-season");
+                                continue;
+                            }
+                            if pending != *get(&self.data, "sent-season") {
+                                self.detail(Some(pending));
+                                continue;
+                            }
+                            self.data.remove("pending-season");
+                            if !result
+                                .as_ref()
+                                .is_ok_and(|v| v["result"]["title"]["season"] == pending)
+                            {
+                                self.say("Season unavailable. Try again.");
+                                dirty = true;
+                                continue;
+                            }
                         }
                         "detail".into()
                     } else {

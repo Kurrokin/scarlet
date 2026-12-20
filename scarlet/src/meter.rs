@@ -1,11 +1,14 @@
 //! Dedicated non-packaged C4 benchmark. No media launches or settings writes.
-use super::{gl, Instant, Key, Shell};
+use super::{gl, model::Page, Instant, Key, Shell};
 pub struct Meter {
     start: Instant,
     prev: Option<Instant>,
     samples: Vec<f32>,
     step: u128,
     report: String,
+    phase: usize,
+    invalid: bool,
+    lines: Vec<String>,
 }
 impl Meter {
     pub fn new() -> Self {
@@ -15,6 +18,14 @@ impl Meter {
             samples: Vec::with_capacity(2400),
             step: 0,
             report: String::new(),
+            phase: 0,
+            invalid: false,
+            lines: Vec::new(),
+        }
+    }
+    pub fn hidden(&mut self) {
+        if self.start.elapsed().as_secs() >= 5 {
+            self.invalid = true
         }
     }
     pub fn report_pending(&self) -> bool {
@@ -37,10 +48,43 @@ impl Meter {
                 a[n * 99 / 100],
                 a.iter().filter(|v| **v > 25.).count()
             );
+            if self.invalid {
+                self.report = "Invalid run (hidden or no catalog content)".into()
+            }
+            self.lines.push(format!(
+                "{}  {}",
+                ["Home + drawer", "TV", "Anime"][self.phase],
+                self.report
+            ));
+            if self.phase < 2 {
+                self.phase += 1;
+                if app.measure_page(if self.phase == 1 {
+                    Page::Tv
+                } else {
+                    Page::Anime
+                }) {
+                    self.invalid = false;
+                    self.prev = None;
+                    self.samples.clear();
+                    self.step = 0;
+                    self.report.clear();
+                    self.start = Instant::now();
+                }
+            }
         } else if t >= 5000 {
+            self.invalid |= !app.sample_ready(self.phase);
             let step = (t - 5000) / 250 + 1;
             if step != self.step {
                 self.step = step;
+                if self.phase > 0 {
+                    app.press(match (step - 1) % 24 {
+                        0..=3 | 12..=15 => Key::Down,
+                        4..=7 | 16..=19 => Key::Right,
+                        8..=11 => Key::Left,
+                        _ => Key::Up,
+                    });
+                    return true;
+                }
                 app.press(match (step - 1) % 20 {
                     0..=2 => Key::Right,
                     3..=5 => Key::Left,
@@ -63,9 +107,17 @@ impl Meter {
     }
     pub fn overlay(&self, g: &mut gl::Gpu) {
         if !self.report.is_empty() {
-            let q = [110., 400., 1700., 130.];
+            let q = [60., 360., 1800., 320.];
             g.rect(q, 22., [0., 0., 0., 1.]);
-            g.text(&self.report, q, 35, gl::WHITE, true);
+            for (i, line) in self.lines.iter().enumerate() {
+                g.text(
+                    line,
+                    [60., 375. + i as f32 * 95., 1800., 90.],
+                    32,
+                    gl::WHITE,
+                    true,
+                );
+            }
         }
     }
 }

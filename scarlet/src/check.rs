@@ -9,6 +9,7 @@ use serde_json::json;
 use std::time::Duration;
 
 pub fn check() {
+    crate::ums::check();
     // Real C4 network input key-up, including uninitialized SDL padding.
     let mut event = [0; 16];
     event[..7].copy_from_slice(&[769, 4093, 1, 0, -1966080, 79, 1073741903]);
@@ -124,6 +125,21 @@ pub fn check() {
         assert_eq!(pipe.load(bytes, 80, 64).unwrap().rgba, expected.rgba);
     }
     assert_eq!(pipe.wide(), wide);
+    if wide {
+        let mut other = Pipeline::new();
+        let mut large = jpeg.clone();
+        large.resize(4 * 1024 * 1024, 0);
+        let expected = decode::decode(&large, 80, 64).unwrap();
+        other.interrupt_transfer();
+        let start = std::time::Instant::now();
+        assert_eq!(other.load(&large, 80, 64).unwrap().rgba, expected.rgba);
+        assert!(!other.wide());
+        assert_eq!(other.load(icon, 40, 40).unwrap().rgba, small.rgba);
+        println!(
+            "Interrupted 4 MiB transfer, fallback and next request OK in {:?}",
+            start.elapsed()
+        );
+    }
     pipe.interrupt_worker();
     assert_eq!(pipe.load(icon, 40, 40).unwrap().rgba, small.rgba);
     assert!(!pipe.wide());

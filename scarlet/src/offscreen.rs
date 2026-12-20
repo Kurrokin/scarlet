@@ -26,7 +26,7 @@ pub unsafe fn check(data: crate::model::Data) {
     let mut count = 0;
     // EGL_SURFACE_TYPE=PBUFFER_BIT, RENDERABLE_TYPE=OPENGL_ES2_BIT
     let choose = [
-        0x3033, 1, 0x3040, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3038,
+        0x3033, 1, 0x3040, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3038,
     ];
     if eglChooseConfig(display, choose.as_ptr(), &mut cfg, 1, &mut count) == 0 || count < 1 {
         println!("No offscreen config ({:#x})", eglGetError());
@@ -59,6 +59,13 @@ pub unsafe fn check(data: crate::model::Data) {
             pixel[0] > 230 && pixel[1] < 20 && pixel[2] < 20,
             "unexpected colour {pixel:?}"
         );
+        g.rect([900., 450., 120., 180.], 0., [0., 0., 1., 0.5]);
+        g.flush();
+        glReadPixels(96, 54, 1, 1, 0x1908, 0x1401, pixel.as_mut_ptr());
+        assert_eq!(pixel[3], 255, "Opaque UI lost alpha");
+        g.video();
+        glReadPixels(96, 54, 1, 1, 0x1908, 0x1401, pixel.as_mut_ptr());
+        assert_eq!(pixel, [0; 4], "Video surface must be transparent");
         println!("GLES2 shaders, glass, atlas and offscreen draw OK");
         crate::shell::check_frames(&mut g, data);
         assert_eq!(glGetError(), 0, "Rendering a view failed");
