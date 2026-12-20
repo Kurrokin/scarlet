@@ -2,7 +2,7 @@
 // Single-use native overlay. Keep the existing web overlay for older installations.
 // Each process claims one session. Closing a previous process cannot dismiss a new one.
 const ID = 'com.aurora.scarlet.panel';
-function create({ launch, close, foreground, capture, glass, send, timeout = 3200 }) {
+function create({ launch, close, foreground, capture, glass, send, timeout = 3200, heartbeat = 12000 }) {
   let current, serial = 0;
   function finish(state, ready) {
     if (current !== state) return;
@@ -52,7 +52,9 @@ function create({ launch, close, foreground, capture, glass, send, timeout = 320
       const s = current = { id:Date.now() + '-' + ++serial, origin, key, first:key, version:1, resolve,
         claimed:false, ready:false, backs:0, pending:null, started:false, glass:false };
       async function start() {
-        if (key !== 'recents' && glass()) s.glass = !!await capture();
+        if (key !== 'recents' && glass()) {
+          try { s.glass = !!await capture(); } catch { s.glass = false; }
+        }
         if (current !== s) return;
         if (foreground() !== origin) return finish(s, true);
         s.started = true;
@@ -79,7 +81,12 @@ function create({ launch, close, foreground, capture, glass, send, timeout = 320
       return reply(event(s));
     }
     clearTimeout(s.timer);
-    s.timer = setTimeout(() => finish(s,true), 12000);
+    s.timer = setTimeout(() => {
+      // A hung renderer cannot receive an exit event. Only retire its own window.
+      if (current !== s) return;
+      finish(s,true);
+      close(ID, 'native panel stopped polling');
+    }, heartbeat);
     s.ready = true;
     s.resolve(true);
     if (s.pending) s.pending({key:'exit'});

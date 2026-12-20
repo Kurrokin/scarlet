@@ -10,7 +10,7 @@ Use the physical C4 for runtime checks. No emulator. Check each item only after 
 
 ### Native panel, playback controls and catalog follow-up
 
-- [x] Run 200 JavaScript tests in an isolated directory on the physical C4.
+- [x] Run 202 JavaScript tests in an isolated directory on the physical C4.
 - [x] Check external WebVTT and SRT parsing, overlapping cues, timing between media reports, paused time, delayed replies and bounded downloads. Exercise Yellow and Blue with fixtures.
 - [x] Check native Quick Settings, Inputs, Recently opened, nested Back, failed input launch, deferred exit, glass strengths and transparent pixels offscreen. Cover Back during startup and over both movie players in the service tests.
 - [x] Exercise Watched featured rotation, opening cancellation and providers. Check edited search filters and Surprise me candidate selection. Exercise Up Next focus, pointer cancellation and seeking back.

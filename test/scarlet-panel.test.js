@@ -117,3 +117,25 @@ test('retiring an old session cannot close a new panel',async()=>{
   assert.equal(waiting.event.key,'exit');
   assert.equal(panel.back(),false);
 });
+
+test('a failed glass snapshot keeps the native panel usable', async()=>{
+  const h=setup({glass:()=>true,capture:async()=>{throw new Error('unavailable');}});
+  const opened=h.panel.open('quick');
+  await new Promise(resolve=>setImmediate(resolve));
+  const event=h.poll().event;
+  assert.equal(event.glass,false);
+  assert.equal(event.key,'quick');
+  h.poll(event);
+  assert.equal(await opened,true);
+  h.panel.stop();
+});
+test('a frozen panel is closed when it stops polling after presentation',async()=>{
+  const h=setup({heartbeat:15});
+  const opened=h.panel.open('quick');
+  const waiting=h.poll(h.poll().event);
+  assert.equal(await opened,true);
+  await new Promise(resolve=>setTimeout(resolve,40));
+  assert.equal(waiting.event.key,'exit');
+  assert.equal(h.panel.active(),false);
+  assert.deepEqual(h.calls,[ID,'close '+ID]);
+});

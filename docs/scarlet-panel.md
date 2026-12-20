@@ -9,7 +9,7 @@ The preview requires both the optional package and `scarletOverlay` set to boole
 1. The service optionally acquires the existing 480 × 270 screen glass snapshot. Midnight and Off skip capture. A repeated press cancels opening.
 2. A single native process requests the pending panel, then acknowledges its first SDL swap by polling with its session and version. It never registers for Home events. Changing shortcuts replaces the panel, keeping a single window. Back cancels an unconfirmed launch or dismisses the current child menu before closing the window. The panel reports its session on exit and allows up to two seconds for queued writes.
 3. The GPU clears to transparent black. A two-pass blur uses the existing 160 × 90 render targets. Missing snapshots use a dark panel. Only the panel pixels should cover the underlying picture.
-4. The service falls back to the shared overlay on a failed start while the original input remains selected. A different foreground application invalidates the pending session. Fireworks still use the existing overlay outside Scarlet.
+4. The service falls back to the shared overlay on a failed start while the original input remains selected. A different foreground application invalidates the pending session. If a presented panel stops polling for 12 seconds, the service requests closure of the optional panel alone. A normal long poll returns within seven seconds. Fireworks still use the existing overlay outside Scarlet.
 
 ## Verification
 

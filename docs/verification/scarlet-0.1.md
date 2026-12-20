@@ -2,7 +2,7 @@
 
 ## Subsequent background-only round
 
-The C4 ran 200 isolated JavaScript tests successfully. These include launch failure, shortcut replacement, retirement of a stale panel, Back during startup, Back over PC and TV movies, foreground activity, caption relay bounds and redirect rejection. Media and overlay fixtures substitute their own requests. No on-screen app was launched.
+The C4 ran 202 isolated JavaScript tests successfully. These include launch failure, shortcut replacement, failed snapshots, recovery from a frozen panel, retirement of a stale panel, Back during startup, Back over PC and TV movies, foreground activity, caption relay bounds and redirect rejection. Media and overlay fixtures substitute their own requests. No on-screen app was launched.
 
 The ARMv7 diagnostics exercised a private 192 × 108 EGL buffer in two runs, with the AArch64 helper available and with it absent. The checks sample transparent pixels outside the drawer, verify the drawer itself has opaque content, and apply all glass strengths to an artificial image. They also exercise nested menus, failed input selection, queued work on exit, subtitles between clock reports, response cancellation, Watched navigation, search filters, source switching and Up Next. The regression fixtures check a paused source failure, a long caption across 80 short cues and wrapping text without spaces. The Watched shade now shares the scrolling artwork bounds. The rendering fixture never exports a decoder window. Screen glass tests do not sample HDMI.
 

@@ -12,7 +12,7 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Latest background work
 
-The C4 passed 200 isolated JavaScript tests. The offscreen native checks cover the Watched featured area and services, search edits, Surprise me, Up Next, simulated caption timing and panel navigation. See [native playback](docs/scarlet-playback.md) and [the optional panel](docs/scarlet-panel.md). The panel IPK is in the native kit's optional directory. Never install it as part of the regular preview. Its compositor behavior is unverified. The active service and TV picture have not been changed in this round.
+The C4 passed 202 isolated JavaScript tests. The offscreen native checks cover the Watched featured area and services, search edits, Surprise me, Up Next, simulated caption timing and panel navigation. See [native playback](docs/scarlet-playback.md) and [the optional panel](docs/scarlet-panel.md). The panel IPK is in the native kit's optional directory. Never install it as part of the regular preview. Its compositor behavior is unverified. The active service and TV picture have not been changed in this round.
 
 The next foreground comparison needs separate approval. First compare the current Watched layout and scrolling. Then check real media, pause, captions, language switching and exit. Test the optional panel last, with the web overlay retained and the original foreground recorded. Keep the device on Aurora outside those tests.
 
