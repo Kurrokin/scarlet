@@ -19,9 +19,11 @@ node scarlet/verify-ui.cjs "$W"
 (cd "$W" && sh build.sh)
 if [ "$profile" = native-preview ]; then
   cp scarlet/dist/com.aurora.scarlet_0.1.0_arm.ipk "$W/dist/"
+  mkdir "$W/optional"
+  cp scarlet/dist/com.aurora.scarlet.panel_0.1.0_arm.ipk "$W/optional/"
 fi
 cp scarlet/README.md "$W/SCARLET.md"
-(cd "$W" && tar -czf kit.tar.gz tv app dist tools deploy.ps1 THIRD_PARTY_NOTICES.md SCARLET.md)
+(cd "$W" && { set -- tv app dist tools deploy.ps1 THIRD_PARTY_NOTICES.md SCARLET.md; if [ -d optional ]; then set -- "$@" optional; fi; tar -czf kit.tar.gz "$@"; })
 out="scarlet/dist/Scarlet-0.1-$profile-webOS.tar.gz"
 mv "$W/kit.tar.gz" "$out"
 echo "Built $out"

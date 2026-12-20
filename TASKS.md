@@ -8,6 +8,17 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 Use the physical C4 for runtime checks. No emulator. Check each item only after recording the build and actual result in [verification](docs/verification/scarlet-0.1.md).
 
+### Native panel, playback controls and catalog follow-up
+
+- [x] Run 200 JavaScript tests in an isolated directory on the physical C4.
+- [x] Check external WebVTT and SRT parsing, overlapping cues, timing between media reports, paused time, delayed replies and bounded downloads. Exercise Yellow and Blue with fixtures.
+- [x] Check native Quick Settings, Inputs, Recently opened, nested Back, failed input launch, deferred exit, glass strengths and transparent pixels offscreen. Cover Back during startup and over both movie players in the service tests.
+- [x] Exercise Watched featured rotation, opening cancellation and providers. Check edited search filters and Surprise me candidate selection. Exercise Up Next focus, pointer cancellation and seeking back.
+- [ ] Verify a real decoder and audio with the external caption relay. Check language coverage, full player handoff, embedded tracks, caption size, Up Next and paused resume.
+- [ ] Compare the featured area, provider rail, card artwork, title logos, badges and animated scrolling with Aurora on the same content.
+- [ ] Confirm the optional panel stays above the original input without replacing it. Verify real transparency, shortcut switching and focus recovery on HDMI, PC playback and hosted TV playback. Repeat with screen glass off, every strength and Midnight. Verify automatic fallback if the panel fails before presenting.
+- [ ] Complete hosted player and advanced option parity. Preserve the shared player and authentication until each native path is verified.
+
 ### December 20 · Native playback and review
 
 - [x] Measure native Home and Quick Settings, TV and Anime separately on the C4 and record shell memory.

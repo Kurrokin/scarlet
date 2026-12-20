@@ -46,3 +46,4 @@ for(const p of graph.packages.filter(p=>p.source)){
 }
 fs.writeFileSync(path.join(notices,'DEPENDENCIES.txt'),index.join('\n')+'\n');
 run('sh',['package.sh']);
+run('sh',['package.sh','--panel']);

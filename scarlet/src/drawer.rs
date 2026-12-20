@@ -613,7 +613,7 @@ impl Shell {
                 self.act(Save(key, json!(get(&self.data, "settings")[key] != true)));
             }
             _ if id.starts_with("app:") => {
-                self.closing = true;
+                self.closing = self.panel.is_none();
                 self.send(&id[4..], json!({}));
             }
             _ if contains(&spec()["features"], &id) => {

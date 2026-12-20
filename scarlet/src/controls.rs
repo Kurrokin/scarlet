@@ -257,8 +257,10 @@ impl Shell {
                     2 => self.request("recent", "/recent/close-all", Some(json!({}))),
                     1 => self.request("recent", "/recent/close", Some(json!({"id":id}))),
                     _ => {
-                        self.menus.clear();
-                        self.slide = 0.;
+                        if self.panel.is_none() {
+                            self.menus.clear();
+                            self.slide = 0.;
+                        }
                         self.send(&id, json!({}));
                     }
                 }

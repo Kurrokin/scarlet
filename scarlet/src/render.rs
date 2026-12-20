@@ -168,13 +168,28 @@ impl Images<'_> {
 }
 impl Shell {
     pub fn frame(&mut self, g: &mut Gpu, dt: f32) -> bool {
+        if self.panel.as_ref().is_some_and(|p| p.exit) {
+            g.video();
+            return false;
+        }
         if let Some(sky) = self.sky.as_mut().filter(|s| s.ready) {
             return sky.draw(g, dt);
         }
         if self.video_front() {
             self.hits.clear();
+            let motion = self.player.animate_next();
+            if let Some(art) = self.player.upcoming_art() {
+                if !g.cached(art) {
+                    Images {
+                        svc: &self.svc,
+                        waiting: &mut self.pictures,
+                        failed: &mut self.failed,
+                    }
+                    .want(art, 340, 195);
+                }
+            }
             self.player.draw(g);
-            return false;
+            return motion;
         }
         let mut moving = false;
         paint_theme(g, get(&self.data, "settings"));
@@ -204,8 +219,12 @@ impl Shell {
             waiting: &mut self.pictures,
             failed: &mut self.failed,
         };
-        if !dark && self.loaded != self.wall {
-            images.want(&self.wall, 1920, 1080)
+        if !dark && !self.wall.is_empty() && self.loaded != self.wall {
+            if self.panel.is_some() {
+                images.want(&self.wall, 480, 270)
+            } else {
+                images.want(&self.wall, 1920, 1080)
+            }
         }
         let home = self.page == Home;
         let catalog = self.page.catalog();
@@ -216,6 +235,8 @@ impl Shell {
         let prime = catalog && !browse && layout == "Prime Video";
         let spotlight = catalog && !browse && layout == "Spotlight";
         let grid = browse || gallery;
+        let watched = catalog && self.rows.get(1).is_some_and(|r| r.key == "featured");
+        let providers = watched && self.rows.get(2).is_some_and(|r| r.key == "services");
 
         let cfg = get(&self.data, "settings");
         let glass = glass_layout(cfg);
@@ -225,7 +246,24 @@ impl Shell {
                 "Watched" | "Title page"
             )
             && self.menus.last().is_some_and(|m| m.kind == Episodes);
-        if self.player.active() {
+        if self.panel.is_some() {
+            g.video();
+            let strength = match strv(&cfg["screenGlass"]) {
+                "0" => 0.,
+                "10" => 0.10,
+                "50" => 0.50,
+                "100" => 1.,
+                _ => 0.30,
+            };
+            g.shade = if self.loaded.is_empty() || self.loaded != self.wall {
+                1.
+            } else {
+                1. - strength
+            };
+            if g.shade == 1. {
+                g.tint = [0.09, 0.10, 0.13, 0.94];
+            }
+        } else if self.player.active() {
             self.player.draw(g)
         } else if title_page && self.slide >= 100. && !self.closing {
             g.begin_opaque()
@@ -271,6 +309,18 @@ impl Shell {
                         strv(&view["summary"])
                     };
                     g.text(text, [425., 118., 1400., 55.], 23, SUB, false);
+                } else if watched {
+                    if self.vertical < 662. {
+                        catalog::watched(
+                            g,
+                            &mut images,
+                            &self.rows[1],
+                            self.at == 1,
+                            -self.vertical,
+                            &self.data,
+                            &mut self.hits,
+                        )
+                    }
                 } else if let Some(row) = self.rows.get(self.at.max(1)) {
                     if spotlight {
                         catalog::preview(g, &mut images, row)
@@ -365,6 +415,8 @@ impl Shell {
                 };
                 let (left, top_edge, clip_h, padding) = if spotlight {
                     (820., 132., 925., 12.)
+                } else if watched {
+                    (96., 104., 976., 10.)
                 } else if grid {
                     (88.32, 180., 900., 18.)
                 } else if catalog {
@@ -388,12 +440,32 @@ impl Shell {
                 // frame when a held arrow changes direction, even on a short final row.
                 // The final grid row is a compact toolbar, not a poster shelf.
                 let footer = browse && self.rows.len() > 1;
-                let content = self.rows.len().saturating_sub(1) as f32 * stride
-                    + padding
-                    + if footer { 90. - stride } else { 4. };
+                let offset = |i: usize| -> f32 {
+                    if !watched || i <= 1 {
+                        return i.saturating_sub(1) as f32 * stride;
+                    }
+                    if providers && i == 2 {
+                        return 558.;
+                    }
+                    558. + if providers { 134. } else { 0. }
+                        + i.saturating_sub(if providers { 3 } else { 2 }) as f32 * stride
+                };
+                let content = if watched {
+                    offset(self.rows.len()) + padding + 20.
+                } else {
+                    self.rows.len().saturating_sub(1) as f32 * stride
+                        + padding
+                        + if footer { 90. - stride } else { 4. }
+                };
                 let max = (content - clip_h).max(0.);
-                let top = self.at.saturating_sub(1) as f32 * stride;
-                if spotlight {
+                let top = offset(self.at);
+                if watched {
+                    self.scroll_goal = if self.at <= 1 {
+                        0.
+                    } else {
+                        (top - 130.).max(0.)
+                    };
+                } else if spotlight {
                     self.scroll_goal = (top - 367.).max(0.);
                 } else if catalog && !grid {
                     self.scroll_goal = top;
@@ -469,9 +541,45 @@ impl Shell {
                     clip_h,
                 ]));
                 // Skip whole rows outside the scissor region on long lists.
-                let first = ((self.vertical - padding) / stride).floor().max(0.) as usize;
+                let first = if watched {
+                    1
+                } else {
+                    ((self.vertical - padding) / stride).floor().max(0.) as usize
+                };
                 for (i, r) in self.rows.iter_mut().enumerate().skip(1 + first) {
-                    let y = top_edge + padding + (i - 1) as f32 * stride - self.vertical;
+                    let y = top_edge + padding + offset(i) - self.vertical;
+                    if y + stride < top_edge {
+                        continue;
+                    }
+                    if r.key == "services" {
+                        let max = (r.items.len() as f32 * 219. - 1740.).max(0.);
+                        moving |= ease(
+                            &mut r.scroll,
+                            (r.at as f32 * 219. - 715.).clamp(0., max),
+                            dt,
+                        );
+                        for (j, t) in r.items.iter().enumerate() {
+                            let x = left + j as f32 * 219. - r.scroll;
+                            if x + 204. < left || x > 1825. {
+                                continue;
+                            }
+                            let q = [x, y, 204., 98.];
+                            let on = self.at == i && r.at == j;
+                            g.rect(q, 17., if on { WHITE } else { SOFT });
+                            if t.icon.is_empty()
+                                || !g.image(&t.icon, [x + 25., y + 20., 154., 58.], 0., false)
+                            {
+                                if !t.icon.is_empty() {
+                                    images.want(&t.icon, 192, 80)
+                                }
+                                g.text(&t.title, q, 21, if on { INK } else { WHITE }, true)
+                            }
+                            if y >= top_edge && y < 1080. {
+                                self.hits.push((q, Focus::Body(i, j)))
+                            }
+                        }
+                        continue;
+                    }
                     if y > top_edge + clip_h {
                         break;
                     }
@@ -539,6 +647,8 @@ impl Shell {
                     } else if catalog && !grid && r.key == "wide" {
                         if layout == "Prime Video" {
                             (422.4, 238.08, 445.056, 0.)
+                        } else if side {
+                            (460.8, 218.496, 483.456, 0.)
                         } else {
                             (388.8, 218.496, 411.456, 0.)
                         }
@@ -547,6 +657,20 @@ impl Shell {
                     };
                     if catalog && !grid {
                         g.text(&r.title, [left, y, 1460., 42.], 34, WHITE, false);
+                        if !watched && !ranked {
+                            let count = r.items.len();
+                            g.text(
+                                &format!(
+                                    "{} {}",
+                                    count,
+                                    if count == 1 { "title" } else { "titles" }
+                                ),
+                                [1630., y, 185., 42.],
+                                19,
+                                SUB,
+                                true,
+                            );
+                        }
                         top += 55.;
                         let target = (r.at as f32 * pitch - 710.).clamp(
                             0.,
@@ -634,10 +758,18 @@ impl Shell {
                                 )
                             }
                             if let Detail(d) = &t.action {
-                                if let Some(n) = d["number"].as_u64() {
+                                if let Some(n) = d["number"]
+                                    .as_u64()
+                                    .filter(|_| self.page != Tv || d["format"] != "Movie")
+                                {
                                     let badge = [x + 11., top + 10., 96., 34.];
                                     g.rect(badge, 12., [0., 0., 0., 0.78]);
-                                    g.text(&format!("EP {n}"), badge, 18, WHITE, true)
+                                    let text = if self.page == Tv {
+                                        format!("S{} E{n}", d["season"].as_u64().unwrap_or(1))
+                                    } else {
+                                        format!("EP {n}")
+                                    };
+                                    g.text(&text, badge, 18, WHITE, true)
                                 }
                             }
                             if !ranked {

@@ -183,3 +183,66 @@ function handle(req, res, url, log, get) {
 }
 const address = (port, url) => 'http://127.0.0.1:' + port + PATH + TOKEN + '/' + encode(url) + '/video.mp4';
 module.exports = { handle, address, parseRange, target, privateAddress, TOKEN };
+
+// Keep provider URLs out of the native downloader. Short lived opaque handles
+// resolve only to the tracks returned by a recent local playback request.
+const tracks = new Map();
+const captionLimit = 2 * 1024 * 1024;
+function captionAddress(url) {
+  if (typeof url !== 'string' || !target(url)) return null;
+  const id = crypto.randomBytes(18).toString('hex');
+  while (tracks.size >= 80) tracks.delete(tracks.keys().next().value);
+  tracks.set(id, {url, until:Date.now()+6*3600*1000});
+  return '/scarlet/caption/' + id;
+}
+function caption(path, res, get=https.get) {
+  const entry = tracks.get(path.slice('/scarlet/caption/'.length));
+  let active, pending, timer, done=false;
+  function finish(code, body) {
+    if (done) return;
+    done=true;
+    clearTimeout(timer);
+    active?.destroy();
+    pending?.destroy();
+    if (res.destroyed || !code) return;
+    res.writeHead(code, {'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});
+    res.end(body);
+  }
+  if (!entry || entry.until<Date.now()) return finish(404);
+  res.once('close',()=>finish(0));
+  res.once('error',()=>finish(0));
+  timer=setTimeout(()=>finish(504),10000);
+  function read(url,hops) {
+    const u=target(url);
+    if (!u || hops>3) return finish(502);
+    const request=get({host:u.hostname,path:u.pathname+u.search,lookup:publicLookup,agent:false,
+      headers:{Accept:'text/vtt,text/plain,*/*','Accept-Encoding':'identity'}}, response=>{
+      if(done || request!==pending) return response.destroy();
+      active=response;
+      response.once('error',()=>{if(active===response)finish(502);});
+      if ([301,302,303,307,308].includes(response.statusCode) && response.headers.location) {
+        active=null;
+        response.destroy();
+        try { read(new URL(response.headers.location,u).href,hops+1); } catch (_) {finish(502);}
+        return;
+      }
+      if(response.statusCode!==200) return finish(502);
+      if(Number(response.headers['content-length'])>captionLimit) return finish(413);
+      let length=0;
+      const chunks=[];
+      response.on('data',chunk=>{
+        if(done)return;
+        length+=chunk.length;
+        if(length>captionLimit)return finish(413);
+        chunks.push(chunk);
+      });
+      response.once('end',()=>{if(!done)finish(200,Buffer.concat(chunks,length));});
+      response.once('close',()=>{if(!done)finish(502);});
+    });
+    pending=request;
+    request.once('error',()=>{if(request===pending)finish(502);});
+  }
+  try {read(entry.url,0);} catch(_){finish(502);}
+}
+module.exports.captionAddress=captionAddress;
+module.exports.caption=caption;

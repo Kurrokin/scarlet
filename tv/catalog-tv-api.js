@@ -161,7 +161,7 @@ async function answer(q, get) {
         for (const s of Array.isArray(stream && stream.sources) ? stream.sources : []) {
           if (!img(s && s.url)) continue;
           sources.push({ url: s.url, name: str(s.name) || str(stream.server) || 'Source', quality: str(s.quality) || 'Auto',
-            language: 'Original', kind: str(s.kind) || str(stream.kind) });
+            language: str(s.language) || str(stream.language) || 'Original', kind: str(s.kind) || str(stream.kind) });
         }
         for (const t of Array.isArray(stream && stream.subtitles) ? stream.subtitles : [])
           if (img(t && t.url) && tracks.length < 20) tracks.push({ url: t.url, label: str(t.label) || str(t.language), lang: str(t.language).slice(0, 8) });

@@ -67,6 +67,9 @@ pub enum Action {
     Library(String),
     MorePc,
     TypeKey,
+    Surprise,
+    Featured(usize),
+    ClearBrowse,
     ReadPost(String, String),
     Provider(String, String),
     Channel(usize),
@@ -509,11 +512,16 @@ fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, va
             let picture=if wide && !thumbnail.is_empty(){thumbnail}else{art};
             let episode=v["n"].as_u64().or_else(||v["episode"]["episode_number"].as_u64());
             let mut meta=vec![];
-            if let Some(slot)=v["slot"].as_str(){meta.push(slot.to_owned())}
+            let slot=strv(&v["slot"]);
             let format=strv(&v["format"]);
             if !format.is_empty(){meta.push(format.to_owned())}
             if let Some(year)=year(&v["season_year"]){meta.push(year.to_string())}
-            if let Some(score)=v["average_score"].as_f64().filter(|s|*s>0.){meta.push(format!("★ {:.1}",score/10.))}
+            if page==Anime {if v["dubbed"]==true || v["dubbed"].as_u64().is_some_and(|n|n>0){meta.push("Sub + Dub".into())}else if v["subbed"]==true||v["subbed"].as_u64().is_some_and(|n|n>0){meta.push("Sub".into())}}else if let Some(score)=v["average_score"].as_f64().filter(|s|*s>0.){meta.push(format!("★ {:.1}",score/10.))}
+            if !slot.is_empty(){meta=vec![slot.to_owned()]}
+            if title=="Library" {
+                if let Some(n)=v["episodeCount"].as_u64().filter(|n|*n>0){meta=vec![format!("{n} episodes")]}
+                if page==Anime {if let Some(n)=v["subbed"].as_u64().filter(|n|*n>0){meta=vec![format!("E{n} available")]}}
+            }
             let description=synopsis(strv(&v["description"]));
             let mut tile=Tile::new(
                     name,
@@ -552,7 +560,10 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
             let id = strv(&a["id"]);
             !matches!(
                 id,
-                "" | "com.aurora.scarlet" | "com.aurora.pcplayer" | "org.webosbrew.inputhook"
+                "" | "com.aurora.scarlet"
+                    | "com.aurora.scarlet.panel"
+                    | "com.aurora.pcplayer"
+                    | "org.webosbrew.inputhook"
             ) && (id != "com.webos.app.livetv" || cfg["blockLiveTv"] == false)
         })
     };
@@ -687,6 +698,17 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                         }
                     }
                 }
+                if matches!(
+                    section,
+                    "Search" | "Discover" | "Movies" | "Shows" | "Provider" | "Anime"
+                ) {
+                    if out.len() > 1 {
+                        actions.push(Tile::new("Surprise me", Surprise));
+                    }
+                    if browse["filters"].as_object().is_some_and(|v| !v.is_empty()) {
+                        actions.push(Tile::new("Reset", ClearBrowse));
+                    }
+                }
                 if section == "Search" {
                     actions.push(Tile::new("Edit search", Show(Keyboard)))
                 }
@@ -723,6 +745,55 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
             let layout = strv(&prefs["layout"]);
             let tv = page == Tv;
             let saved = get(data, &format!("list-{}", page.kind()));
+            if tv && matches!(layout, "Watched" | "") {
+                let trending = list(&d["trending"]);
+                let mut candidates = Vec::new();
+                catalog_slice(prefs, &mut candidates, page, "Featured", trending);
+                if let Some(mut picks) = candidates.pop() {
+                    picks.items.truncate(12);
+                    let index = get(data, "featured-index").as_u64().unwrap_or_default() as usize
+                        % picks.items.len();
+                    let mut play = picks.items.remove(index);
+                    if let Detail(item) = &mut play.action {
+                        item["logo"] = trending
+                            .iter()
+                            .find(|v| v["key"] == item["initialId"])
+                            .map(|v| v["logo"].clone())
+                            .unwrap_or_default();
+                    }
+                    let mut buttons = vec![
+                        play,
+                        Tile::new("My list", Featured(1)),
+                        Tile::new("Details", Featured(2)),
+                        Tile::new("Rotation", Featured(3)),
+                    ];
+                    for n in 0..=picks.items.len() {
+                        let mut pip = Tile::new("Featured title", Featured(4 + n));
+                        pip.checked = n == index;
+                        buttons.push(pip);
+                    }
+                    let mut row = Row::new("Featured", buttons);
+                    row.key = "featured";
+                    out.push(row);
+                }
+                let providers = list(&d["providers"])
+                    .iter()
+                    .filter(|v| {
+                        !strv(&v["key"]).is_empty()
+                            && (v["key"] != "crunchyroll" || prefs["showAnime"] == true)
+                    })
+                    .map(|v| {
+                        let name = strv(&v["name"]);
+                        Tile::new(name, Provider(strv(&v["key"]).into(), name.into()))
+                            .art(strv(&v["logo"]))
+                    })
+                    .collect::<Vec<_>>();
+                if !providers.is_empty() {
+                    let mut row = Row::new("Streaming services", providers);
+                    row.key = "services";
+                    out.push(row);
+                }
+            }
             let mut up_next = false;
             if !matches!(layout, "Gallery" | "Spotlight") {
                 let continuing = list(&saved["recent"])
@@ -823,7 +894,20 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                     ("upcoming", upcoming),
                 ],
             };
+            let releases = if (layout == "Netflix" || (layout == "Apple TV" && !up_next))
+                && out.last().is_some_and(|r| r.title == "New releases")
+            {
+                out.pop()
+            } else {
+                None
+            };
+            let mut releases = releases;
             for (index, (field, label)) in sections.into_iter().enumerate() {
+                if index == 1 {
+                    if let Some(r) = releases.take() {
+                        out.push(r)
+                    }
+                }
                 if up_next && index == 0 {
                     continue;
                 }

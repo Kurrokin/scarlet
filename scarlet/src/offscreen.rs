@@ -91,3 +91,12 @@ pub fn drawer_pixels() -> Vec<u8> {
     }
     rgba
 }
+
+pub fn private_pixel(x: i32, y: i32) -> [u8; 4] {
+    let mut rgba = [0; 4];
+    unsafe {
+        glReadPixels(x, y, 1, 1, 0x1908, 0x1401, rgba.as_mut_ptr());
+        assert_eq!(glGetError(), 0);
+    }
+    rgba
+}

@@ -1,5 +1,13 @@
 # Scarlet 0.1 · C4 checks · 2026-12-20
 
+## Subsequent background-only round
+
+The C4 ran 200 isolated JavaScript tests successfully. These include launch failure, shortcut replacement, retirement of a stale panel, Back during startup, Back over PC and TV movies, foreground activity, caption relay bounds and redirect rejection. Media and overlay fixtures substitute their own requests. No on-screen app was launched.
+
+The ARMv7 diagnostics exercised a private 192 × 108 EGL buffer in two runs, with the AArch64 helper available and with it absent. The checks sample transparent pixels outside the drawer, verify the drawer itself has opaque content, and apply all glass strengths to an artificial image. They also exercise nested menus, failed input selection, queued work on exit, subtitles between clock reports, response cancellation, Watched navigation, search filters, source switching and Up Next. The rendering fixture never exports a decoder window. Screen glass tests do not sample HDMI.
+
+The package checksums farther down belong to an earlier build. The current native kit adds a separate optional panel. Neither kit is installed on the C4. Native compositor placement, live playback, embedded tracks, exact visual comparison and sustained frame times for this revision remain open.
+
 ## Foreground timing and restoration
 
 The approved temporary preview used Default and the installed wallpaper, with Watched for TV and Cinema for Anime. The C4 was on Aurora playing Anime when testing started. The switch interrupted that playback. The test returned to HDMI 3. Further work was restricted to background checks. No playback was restarted.

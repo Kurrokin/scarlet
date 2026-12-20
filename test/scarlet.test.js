@@ -68,7 +68,7 @@ test('Catalog handoff preserves explicit episode and season without constructing
 test('Home choice is opt-in and falls back when Scarlet is unavailable', async () => {
   const sourceCode = source('tv/aurorad.js');
   const calls = [];
-  const env = { homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
+  const env = { cfg:{}, homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
     noteActivity() {}, log() {}, isPictureOff: () => false, scarletKey: () => false,
     SCARLET: 'scarlet', launcherId: () => 'aurora', launch: async id => {
       calls.push(id);
@@ -347,4 +347,28 @@ test('a PC title returns only to the foreground launcher that opened it',async()
   }
   env.missing=true;await env.resumePcCatalog('scarlet');
   assert.deepEqual(calls,['player','scarlet','player','aurora','scarlet','aurora']);
+});
+
+test('native playback activity stays local to the active Scarlet session', () => {
+  const h = shortcuts(), calls = [];
+  h.noteActivity = key => calls.push(key);
+  h.fwApp = '';
+  assert.equal(h.scarletPlayback(), true);
+  h.actualForeground = 'com.webos.app.hdmi3';
+  assert.equal(h.scarletPlayback(), false);
+  h.actualForeground = 'com.aurora.scarlet';
+  h.fwApp = h.actualForeground;
+  assert.equal(h.scarletPlayback(), false);
+  assert.deepEqual(calls, [false]);
+});
+
+test('native Recents requires an opted-in listener and preserves fallback', () => {
+  const h = shortcuts(), a = new EventEmitter(), b = new EventEmitter();
+  h.waitForScarlet(a);
+  assert.equal(h.scarletKey('recents'), false);
+  assert.equal(h.scarletKey('quick'), true);
+  h.waitForScarlet(b, false, '', true);
+  assert.equal(h.scarletKey('recents'), true);
+  assert.equal(b.reply, 'recents');
+  assert.equal(h.scarletKey('recents'), false);
 });

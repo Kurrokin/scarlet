@@ -825,7 +825,12 @@ function scarletKey(key, payload) {
   if (actualForeground !== SCARLET || overlayVisible || !scarletWaiter) return false;
   return scarletWaiter(key, payload);
 }
-function waitForScarlet(res, homeOnly, saver) {
+function scarletPlayback() {
+  const active = actualForeground === SCARLET && !fwApp;
+  if (active) noteActivity(false);
+  return active;
+}
+function waitForScarlet(res, homeOnly, saver, recents) {
   if (scarletWaiter) scarletWaiter('');
   const timer = setTimeout(() => finish(''), 9000);
   function clear() {
@@ -833,6 +838,7 @@ function waitForScarlet(res, homeOnly, saver) {
     if (scarletWaiter === finish) scarletWaiter = null;
   }
   function finish(key, payload) {
+    if (!recents && key === 'recents') return false;
     if (!saver && (key === 'fireworks' || key === 'stopFireworks')) return false;
     if (homeOnly && key && key !== 'home') return false;
     clear();
@@ -858,6 +864,7 @@ async function launchHome() {
 }
 function openHome() {
   if (homeRequest) return homeRequest;
+  if (cfg.scarletOverlay === true) nativePanel?.stop();
   noteActivity();
   const started = performance.now();
   const ready = panelRequest || isPictureOff(tvPower) ? restorePicture() : Promise.resolve();
@@ -1052,7 +1059,34 @@ function openRecentsFromHold() {
   openRecents(true);
 }
 
-function openRecents(hold) {
+// A second process owns the optional native transparent surface. Keep the
+// current web overlay as the default, including when a native launch fails.
+let nativePanel;
+const PANEL_ID='com.aurora.scarlet.panel';
+async function routePanel(key) {
+  if (cfg.scarletOverlay !== true) return false;
+  if (nativePanel?.toggle(key)) return true;
+  if (!actualForeground || actualForeground === SCARLET || isLauncher(actualForeground) ||
+      fwApp || overlayVisible || actualForeground === CC_APP || actualForeground === PANEL_ID) return false;
+  if (!nativePanel) {
+    try {
+      nativePanel = require('./scarlet-panel').create({
+        launch, close:closeApp, foreground:()=>actualForeground, glass:screenGlassOn,
+        capture:async()=>{await captureGlass(); return glassShotAt > 0;}, send
+      });
+    } catch (err) { log('native overlay unavailable:',err.message); return false; }
+  }
+  const outcome = await nativePanel.open(key);
+  if (typeof outcome === 'string') {
+    const params = outcome === 'quick' ? {controlCenter:true} : outcome === 'inputs' ? {inputs:true} :
+      {recents:true,recent:recent.slice(),returnTo:fgApp};
+    await launch(CC_APP,params);
+    return true;
+  }
+  return outcome;
+}
+async function openRecents(hold) {
+  if (scarletKey('recents') || await routePanel('recents')) return { returnValue: true };
   const params = { recents: true, recent: recent.slice(), hold: !!hold, returnTo: fgApp };
   return launch(isLauncher(fgApp) ? fgApp : CC_APP, params);
 }
@@ -1123,6 +1157,7 @@ function backRelease() {
     // Any screensaver: BACK only ends it (2.5.4). Over an app the overlay is not the app in front, and the BACK used to go
     // on to the app below (a paused PC film left the film behind the black overlay).
     if (fwApp) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
+    else if (nativePanel?.back()) { /* consume Back before the underlying player */ }
     else if (actualForeground === PC_PLAYER && pcReturn?.arrived) returnFromPcTitle().catch(err => log('PC return:', err.message));
     else if (actualForeground === TV_PLAYER) tvPlayerBack().catch(err => log('TV player BACK:', err.message));
     else sendBack();
@@ -1267,7 +1302,8 @@ let powerGuard = null;
 function updateForeground(m) {
   if (m.returnValue === false || typeof m.appId !== 'string') return;
   foregroundSeenAt = performance.now();
-  if (m.appId === actualForeground) return;
+  nativePanel?.change(m.appId);
+  if (m.appId === PANEL_ID || m.appId === actualForeground) return;
   const previousWindow = actualForeground;
   actualForeground = m.appId;
   // Every change of the app in front, for the crash audit (a black screen, a jump to Home): what came in front, when.
@@ -1940,7 +1976,7 @@ const COMMANDS = {
   'launcher': openHome,
   'recents': function () { return openRecents(false); },
   'inputs': async function () {
-    if (scarletKey('inputs')) return { returnValue: true };
+    if (scarletKey('inputs') || await routePanel('inputs')) return { returnValue: true };
     if (!overlayVisible || isLauncher(fgApp)) readInputStatus(0).catch(function () {});
     if (isLauncher(fgApp)) return launch(launcherId(), { inputs: true });
     if (screenGlassOn() && !overlayVisible && !await prepareGlass('inputs')) return { returnValue: true };
@@ -1951,7 +1987,7 @@ const COMMANDS = {
   // keeps playing). In Aurora itself: Aurora's own control center. Pressing again closes it. If the overlay cannot open,
   // the launcher shows it instead, and BACK goes back to the app.
   'control-center': async function () {
-    if (scarletKey('quick')) return { returnValue: true };
+    if (scarletKey('quick') || await routePanel('quick')) return { returnValue: true };
     if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
     // The overlay can leave HDMI as the foreground app even during a second press.
     // Closing must reach webOS immediately. Opening waits for the screen picture (about 0.25 s on the C4) when Screen glass
@@ -2168,6 +2204,9 @@ const server = http.createServer(async function (req, res) {
         if (u.pathname === '/catalog/tv' && ['home','shows','movies','provider','anime'].includes(query.kind)) searchCache()?.page(result).catch(()=>{});
         // Progressive streams for Aurora's own player go through the relay (see tv/stream-relay.js).
         if (query.kind === 'play' && streamRelay && Array.isArray(result?.sources)) {
+          if (Array.isArray(result.tracks) && streamRelay.captionAddress) {
+            for (const t of result.tracks) t.caption = streamRelay.captionAddress(t.url);
+          }
           for (const s of result.sources) if (/^https:\/\//.test(s.url) && (s.kind === 'mp4' || (!s.kind && !/\.(m3u8|mpd)(\?|#|$)/i.test(s.url)))) s.relay = streamRelay.address(cfg.port, s.url);
         }
         return send(res, 200, { result });
@@ -2468,8 +2507,21 @@ const server = http.createServer(async function (req, res) {
       try { return send(res, 200, await reports.send({ note: typeof b.note === 'string' ? b.note : '', kind: b.kind })); }
       catch (e) { log('report:', e.message); return send(res, 502, { error: e.message }); }
     }
+    if (u.pathname.startsWith('/scarlet/caption/') && req.method==='GET' && !req.headers.origin && streamRelay?.caption) {
+      return streamRelay.caption(u.pathname,res);
+    }
+    if (u.pathname === '/scarlet/panel/close' && req.method === 'POST' && !req.headers.origin) {
+      return send(res,200,{retired:!!nativePanel?.retire(u.searchParams.get('session'))});
+    }
+    if (u.pathname === '/scarlet/panel' && req.method === 'GET' && !req.headers.origin) {
+      if (!nativePanel) return send(res,200,{key:'exit'});
+      return nativePanel.poll(res,u.searchParams.get('session'),Number(u.searchParams.get('version')));
+    }
+    if (u.pathname === '/scarlet/playing' && req.method === 'GET' && !req.headers.origin) {
+      return send(res, 200, { active: scarletPlayback() });
+    }
     if (u.pathname === '/scarlet/keys' && req.method === 'GET' && !req.headers.origin) {
-      return waitForScarlet(res, u.searchParams.get('home') === '1', u.searchParams.get('saver'));
+      return waitForScarlet(res, u.searchParams.get('home') === '1', u.searchParams.get('saver'), u.searchParams.get('recents') === '1');
     }
     if (u.pathname === '/home') return send(res, 200, {
       scarlet: true, primaryHomeId: primaryHomeId(),

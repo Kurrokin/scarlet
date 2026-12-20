@@ -1,0 +1,303 @@
+//! Bounded UTF-8 WebVTT and SubRip decoding. The service worker handles parsing.
+use crate::{
+    gl::{Gpu, WHITE},
+    model::{list, strv, synopsis},
+};
+use serde_json::Value;
+
+struct Cue {
+    start: u64,
+    end: u64,
+    text: String,
+}
+#[derive(Default)]
+pub struct Track(Vec<Cue>);
+
+fn timestamp(s: &str) -> Option<u64> {
+    let (whole, ms) = s.split_once(['.', ','])?;
+    let mut parts = whole.rsplit(':');
+    let seconds = parts.next()?.parse::<u64>().ok()?;
+    let minutes = parts.next()?.parse::<u64>().ok()?;
+    let hours = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    if parts.next().is_some()
+        || ms.len() != 3
+        || !ms.bytes().all(|b| b.is_ascii_digit())
+        || minutes >= 60
+        || seconds >= 60
+        || hours > 168
+    {
+        return None;
+    }
+    Some(((hours * 60 + minutes) * 60 + seconds) * 1000 + ms.parse::<u64>().ok()?)
+}
+pub fn decode(bytes: &[u8]) -> Option<Track> {
+    if bytes.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    let mut lines = std::str::from_utf8(bytes)
+        .ok()?
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim);
+    let mut cues = Vec::new();
+    while let Some(line) = lines.next() {
+        if line == "NOTE" || line.starts_with("NOTE ") || matches!(line, "STYLE" | "REGION") {
+            for s in lines.by_ref() {
+                if s.is_empty() {
+                    break;
+                }
+            }
+            continue;
+        }
+        let Some((lo, hi)) = line.split_once("-->") else {
+            continue;
+        };
+        let (Some(start), Some(end)) = (
+            timestamp(lo.trim()),
+            hi.split_whitespace().next().and_then(timestamp),
+        ) else {
+            continue;
+        };
+        if start >= end {
+            continue;
+        }
+        let mut text = String::new();
+        for line in lines.by_ref() {
+            if line.is_empty() {
+                break;
+            }
+            if text.len() > 1024 {
+                continue;
+            }
+            let plain = synopsis(line);
+            if !plain.is_empty() {
+                if !text.is_empty() {
+                    text.push('\n')
+                }
+                text.push_str(&plain)
+            }
+        }
+        if !text.is_empty() {
+            cues.push(Cue { start, end, text })
+        }
+        if cues.len() > 16000 {
+            return None;
+        }
+    }
+    cues.sort_by_key(|cue| cue.start);
+    (!cues.is_empty()).then_some(Track(cues))
+}
+impl Track {
+    // Compare visible indices to avoid redrawing on every clock event.
+    fn active(&self, ms: u64) -> [Option<usize>; 3] {
+        let hi = self.0.partition_point(|cue| cue.start <= ms);
+        let mut found = [None; 3];
+        for (slot, i) in found
+            .iter_mut()
+            .zip((0..hi).rev().take(32).filter(|&i| ms < self.0[i].end))
+        {
+            *slot = Some(i)
+        }
+        found
+    }
+}
+#[derive(Default)]
+pub struct Captions {
+    choices: Vec<(String, String)>,
+    choice: usize,
+    preferred: usize,
+    cached: usize,
+    key: Option<String>,
+    track: Track,
+    pub size: u64,
+    failed: bool,
+}
+impl Captions {
+    pub fn plan(response: &Value, size: u64) -> Option<Self> {
+        let tracks = &response["result"]["tracks"];
+        if !tracks.is_null() && !tracks.is_array() {
+            return None;
+        }
+        let mut choices = Vec::new();
+        let mut preferred = 0;
+        for item in list(&response["result"]["tracks"]) {
+            let url = item["caption"].as_str()?;
+            let id = url.strip_prefix("/scarlet/caption/")?;
+            if choices.len() >= 20 || id.len() != 36 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            let label = [strv(&item["label"]), strv(&item["lang"]), "Subtitles"]
+                .into_iter()
+                .find(|s| !s.is_empty())?;
+            if preferred == 0
+                && [label, strv(&item["lang"])].iter().any(|v| {
+                    matches!(
+                        v.split(|c: char| !c.is_ascii_alphabetic())
+                            .next()
+                            .unwrap_or("")
+                            .to_ascii_lowercase()
+                            .as_str(),
+                        "en" | "eng" | "english"
+                    )
+                })
+            {
+                preferred = choices.len() + 1
+            }
+            choices.push((label.chars().take(60).collect(), url.to_owned()));
+        }
+        Some(Self {
+            preferred: if choices.is_empty() {
+                0
+            } else {
+                preferred.max(1)
+            },
+            choices,
+            size: size.clamp(50, 200),
+            ..Default::default()
+        })
+    }
+    pub fn label(&self) -> &str {
+        if self.choices.is_empty() {
+            "Unavailable"
+        } else if self.failed {
+            "Unavailable · Full player"
+        } else if self.key.is_some() {
+            "Loading…"
+        } else if self.choice == 0 {
+            "Off"
+        } else {
+            &self.choices[self.choice - 1].0
+        }
+    }
+    pub fn cycle(&mut self, reverse: bool, key: String) -> Option<String> {
+        let n = self.choices.len() + 1;
+        self.choice = (self.choice + if reverse { n - 1 } else { 1 }) % n;
+        self.select(key)
+    }
+    pub fn toggle(&mut self, key: String) -> Option<String> {
+        self.choice = if self.choice == 0 { self.preferred } else { 0 };
+        self.select(key)
+    }
+    fn select(&mut self, key: String) -> Option<String> {
+        self.failed = false;
+        if self.choice == 0 || self.choice == self.cached {
+            self.key = None;
+            return None;
+        }
+        self.key = (self.choice != 0).then_some(key);
+        self.choice
+            .checked_sub(1)
+            .map(|i| self.choices[i].1.clone())
+    }
+    pub fn receive(&mut self, key: &str, track: Option<Track>) -> bool {
+        if self.key.as_deref() != Some(key) {
+            return false;
+        }
+        self.key = None;
+        self.failed = track.is_none();
+        if let Some(track) = track {
+            self.track = track;
+            self.cached = self.choice;
+            self.preferred = self.choice;
+        }
+        true
+    }
+    pub fn next_boundary(&self, ms: u64) -> Option<u64> {
+        if self.choice == 0 || self.choice != self.cached {
+            return None;
+        }
+        let track = &self.track;
+        let next = track.0.partition_point(|cue| cue.start <= ms);
+        track
+            .0
+            .get(next)
+            .map(|cue| cue.start)
+            .into_iter()
+            .chain(
+                track
+                    .active(ms)
+                    .into_iter()
+                    .flatten()
+                    .map(|i| track.0[i].end),
+            )
+            .min()
+    }
+    pub fn changed(&self, a: u64, b: u64) -> bool {
+        self.choice != 0
+            && self.choice == self.cached
+            && self.track.active(a) != self.track.active(b)
+    }
+    pub fn draw(&self, g: &mut Gpu, ms: u64, hidden: bool) {
+        if self.choice == 0 || self.choice != self.cached {
+            return;
+        }
+        let size = (self.size * 42 / 100) as u16;
+        let height = size as f32 * 1.27;
+        let mut lines = Vec::new();
+        for i in self.track.active(ms).into_iter().rev().flatten() {
+            for text in self.track.0[i].text.lines() {
+                let mut line = String::new();
+                let mut width = 0.;
+                for word in text.split_whitespace() {
+                    let w = g.measure(word, size);
+                    if !line.is_empty() && width + w > 1610. {
+                        lines.push(std::mem::take(&mut line));
+                        width = 0.;
+                    }
+                    if !line.is_empty() {
+                        line.push(' ')
+                    }
+                    line.push_str(word);
+                    width += w + size as f32 * 0.32;
+                }
+                if !line.is_empty() {
+                    lines.push(line)
+                }
+            }
+        }
+        for (i, line) in lines.iter().rev().take(3).enumerate() {
+            let w = g.measure(line, size).min(1620.) + 36.;
+            let y = if hidden { 1008. } else { 807. } - (i + 1) as f32 * height;
+            let q = [960. - w / 2., y, w, height];
+            g.rect(q, 6., [0., 0., 0., 0.78]);
+            g.text(line, q, size, WHITE, true);
+        }
+    }
+}
+#[cfg(feature = "diagnostics")]
+pub fn check(g: &mut Gpu) {
+    let vtt="\u{feff}WEBVTT\r\n\r\nNOTE note\r\n00:00.000 --> 00:09.000\r\nignore\r\n\r\nid\r\n00:01.250 --> 00:03.000 align:start\r\n<i>Hello</i>\r\nworld\r\n\r\n00:02.000 --> 00:04.000\r\nAnother\r\n";
+    let track = decode(vtt.as_bytes()).unwrap();
+    assert_eq!(track.0.len(), 2);
+    assert_eq!(track.0[0].text, "Hello\nworld");
+    assert_eq!(track.active(2000), [Some(1), Some(0), None]);
+    assert_eq!(track.active(3000), [Some(1), None, None]);
+    assert_eq!(track.active(4000), [None; 3]);
+    assert_eq!(
+        decode(b"1\n01:02:03,456 --> 01:02:04,500\nExample")
+            .unwrap()
+            .0[0]
+            .start,
+        3723456
+    );
+    assert!(decode(b"00:60.000 --> 00:01.000\nno").is_none());
+    assert!(decode(&[0xff]).is_none());
+    let mut c=Captions::plan(&serde_json::json!({"result":{"tracks":[{"caption":"/scarlet/caption/123456789012345678901234567890123456","lang":"en"}]}}),100).unwrap();
+    assert!(c.cycle(false, "a".into()).is_some());
+    assert!(c.cycle(false, "b".into()).is_none());
+    assert!(!c.receive("a", None));
+    c.cycle(true, "c".into());
+    assert!(c.receive("c", Some(track)));
+    assert_eq!(c.next_boundary(1000), Some(1250));
+    assert_eq!(c.next_boundary(1250), Some(2000));
+    assert_eq!(c.next_boundary(2200), Some(3000));
+    assert_eq!(c.next_boundary(3200), Some(4000));
+    assert_eq!(c.next_boundary(4000), None);
+    assert!(c.changed(1249, 1250) && !c.changed(1250, 1999) && c.changed(3999, 4000));
+    c.draw(g, 2000, true);
+    c.draw(g, 1250, false);
+    assert!(c.toggle("d".into()).is_none());
+    assert!(!c.changed(1000, 2000));
+    assert!(c.toggle("e".into()).is_none());
+    assert!(c.changed(1000, 2000));
+}

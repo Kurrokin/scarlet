@@ -177,3 +177,140 @@ pub(super) fn preview(g: &mut Gpu, images: &mut Images<'_>, row: &Row) {
     g.text(&t.title, [64., 841., 690., 70.], 40, WHITE, true);
     g.text(&t.note, [64., 916., 690., 44.], 22, SUB, true)
 }
+
+pub(super) fn watched(
+    g: &mut Gpu,
+    images: &mut Images<'_>,
+    row: &Row,
+    focused: bool,
+    y: f32,
+    data: &Data,
+    hits: &mut Vec<(Rect, Focus)>,
+) {
+    let title = &row.items[0];
+    let Detail(item) = &title.action else { return };
+    let art = strv(&item["banner"]);
+    if !art.is_empty() && !g.image(art, [440., y, 1480., 662.], 0., true) {
+        images.want(art, 1280, 720)
+    }
+    g.shade_banner();
+    let logo = strv(&item["logo"]);
+    if logo.is_empty() || !g.image(logo, [100., y + 146., 518., 140.], 0., false) {
+        if !logo.is_empty() {
+            images.want(logo, 520, 140);
+        }
+        let size = if g.measure(&title.title, 68) > 760. {
+            46
+        } else {
+            68
+        };
+        g.text(
+            &title.title,
+            [100., y + 178., 770., 110.],
+            size,
+            WHITE,
+            false,
+        );
+    }
+    g.text(&title.note, [100., y + 300., 760., 44.], 23, SUB, false);
+    let mut words = strv(&item["description"]).split_whitespace().peekable();
+    for line in 0..3 {
+        let mut text = String::new();
+        let mut width = 0.;
+        while let Some(word) = words.peek() {
+            let n = g.measure(word, 22) + 6.;
+            if !text.is_empty() && width + n > 706. {
+                break;
+            }
+            if !text.is_empty() {
+                text.push(' ')
+            }
+            text.push_str(word);
+            width += n;
+            words.next();
+        }
+        if text.is_empty() {
+            break;
+        }
+        if line == 2 && words.peek().is_some() {
+            text.push('…')
+        }
+        g.text(
+            &text,
+            [100., y + 362. + line as f32 * 32., 712., 32.],
+            22,
+            WHITE,
+            false,
+        );
+    }
+    let saved = list(&get(data, "list-tv")["items"])
+        .iter()
+        .any(|v| v["key"] == item["initialId"]);
+    let mut left = 1810. - (row.items.len() - 4) as f32 * 32. - 91.;
+    for (j, t) in row.items.iter().enumerate() {
+        let on = focused && row.at == j;
+        let q = match j {
+            0 => [100., y + 491., 175., 65.],
+            1 => [295., y + 491., 65., 65.],
+            2 => [365., y + 491., 65., 65.],
+            _ => {
+                let w = if j == 3 {
+                    47.
+                } else if t.checked {
+                    58.
+                } else {
+                    32.
+                };
+                let q = [left, y + 534., w, 44.];
+                left += w;
+                q
+            }
+        };
+        if on {
+            g.rect(grow(q, 5.), 36., WHITE);
+            g.rect(grow(q, 2.), 34., INK);
+        }
+        if j < 4 {
+            let glyph = match j {
+                0 => "media-play",
+                1 if saved => "media-check",
+                1 => "media-plus",
+                2 => "media-info",
+                _ if get(data, "featured-paused") == true => "media-play",
+                _ => "media-pause",
+            };
+            let ink = if j == 0 { INK } else { WHITE };
+            g.rect(
+                q,
+                q[3] * 0.5,
+                if j == 0 {
+                    WHITE
+                } else {
+                    [0.15, 0.16, 0.2, 0.92]
+                },
+            );
+            g.icon(
+                glyph,
+                [
+                    q[0] + if j == 0 { 33. } else { (q[2] - 24.) * 0.5 },
+                    q[1] + (q[3] - 24.) * 0.5,
+                    24.,
+                    24.,
+                ],
+                ink,
+            );
+            if j == 0 {
+                g.text("Play", [166., q[1], 90., 65.], 26, INK, false);
+            }
+        } else {
+            g.rect(
+                [q[0] + 7., q[1] + 18., q[2] - 14., 8.],
+                4.,
+                if t.checked { WHITE } else { [1., 1., 1., 0.48] },
+            );
+        }
+        if q[1] > 104. {
+            hits.push((q, Focus::Body(1, j)))
+        }
+    }
+}

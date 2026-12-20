@@ -1,6 +1,6 @@
 # Scarlet 0.1 for the LG C4
 
-**Native video preview** is available under TV → Settings in the native catalog. It is off by default. Compatible progressive streams use webOS media playback with GLES controls. The shared player handles hosted pages, external subtitles, unsupported sources and startup failures. Anime keeps its hosted player. See [the implementation notes](https://github.com/Kurrokin/scarlet/blob/main/docs/scarlet-playback.md) for the test boundary.
+**Native video preview** is available under TV → Settings in the native catalog. It is off by default. Compatible progressive streams use webOS media playback with GLES controls. Native video accepts external UTF-8 WebVTT and SRT subtitles. Hosted pages, unsupported sources and startup failures use the shared player. Anime keeps its hosted player. See [the implementation notes](https://github.com/Kurrokin/scarlet/blob/main/docs/scarlet-playback.md) for the test boundary.
 
 This is a development preview. Keep Aurora as the Home target. See HANDOFF.md for the current C4 state.
 
@@ -16,7 +16,7 @@ For timing builds only, run `node build.cjs --frame-meter`. The separate scarlet
 - The Anime settings wheel opens a launcher panel that handles Done, Back and another hold. Both Pixel Cleaning shortcuts offer Now, Later at power-off and Cancel with Cancel focused.
 - Home and the drawer use the same weather symbols as Aurora. TV and Anime use green to put the pointer to sleep. Tap during playback to toggle controls, or hold for 650 ms for the player settings. A hidden timeline cannot reopen on pointer movement alone.
 - The complete integrated catalogs remain accessible. Hosted playback, advanced options and system text entry still use Aurora components. External app mode opens the chosen app directly. Developers can force both preview switches with `SCARLET_EXPERIMENTAL_MENUS=1`.
-- The graphics process draws fireworks when Scarlet is in front. Other apps and HDMI keep the existing webOS overlay for Quick Settings, Inputs and fireworks. Each screensaver launch requires confirmation from the active window. No screen image is captured by the native process.
+- The graphics process draws fireworks when Scarlet is in front. Other apps and HDMI use the existing webOS overlay by default. A [separate native panel preview](https://github.com/Kurrokin/scarlet/blob/main/docs/scarlet-panel.md) is packaged in optional/ and stays disabled. Each screensaver launch requires confirmation from the active window. No screen image is captured by the native process.
 
 ## Build and packaging
 

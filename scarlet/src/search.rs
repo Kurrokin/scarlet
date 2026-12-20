@@ -73,7 +73,16 @@ impl Shell {
                 }
                 self.menus.clear();
                 self.slide = 0.;
-                self.data.insert("filter-draft".into(), json!({"q":q}));
+                let view = get(&self.data, "browse");
+                let mut filters = if (view["section"] == "Search" || view["section"] == "Discover")
+                    && view["filters"].is_object()
+                {
+                    view["filters"].clone()
+                } else {
+                    json!({})
+                };
+                filters["q"] = json!(q);
+                self.data.insert("filter-draft".into(), filters);
                 self.browse("Search")
             }
             Key::Ok => {
@@ -92,6 +101,24 @@ impl Shell {
             _ => {}
         }
     }
+}
+// Select only rendered cards. The header, footer and provider-filtered
+// entries must never become playable candidates.
+pub(super) fn pick(rows: &[Row], seed: u64) -> Option<(usize, usize)> {
+    let cards = rows.iter().enumerate().skip(1).flat_map(|(r, row)| {
+        row.items
+            .iter()
+            .enumerate()
+            .filter_map(move |(c, t)| matches!(t.action, Detail(_)).then_some((r, c)))
+    });
+    let n = cards.clone().count();
+    if n == 0 {
+        return None;
+    }
+    let mixed = seed.wrapping_mul(0x9e3779b97f4a7c15);
+    cards
+        .clone()
+        .nth(((mixed as u128 * n as u128) >> 64) as usize)
 }
 // Keep title metadata from visited service pages without retaining response bodies.
 pub(super) fn remember(index: &mut Vec<Value>, cards: &[Value]) {

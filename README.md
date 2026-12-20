@@ -1,6 +1,6 @@
 # Scarlet 0.1 for webOS
 
-**Native video preview** is available under TV → Settings in the native catalog. It is off by default. Compatible progressive streams use webOS media playback with GLES controls. The shared player handles hosted pages, external subtitles, unsupported sources and startup failures. Anime keeps its hosted player. See [the implementation notes](https://github.com/Kurrokin/scarlet/blob/main/docs/scarlet-playback.md) for the test boundary.
+**Native video preview** is available under TV → Settings in the native catalog. It is off by default. Compatible progressive streams use webOS media playback with GLES controls. Native video accepts external UTF-8 WebVTT and SRT subtitles. Hosted pages, unsupported sources and startup failures use the shared player. Anime keeps its hosted player. See [the implementation notes](https://github.com/Kurrokin/scarlet/blob/main/docs/scarlet-playback.md) for the test boundary.
 
 **Development preview.** Aurora remains the configured Home target. The temporary preview was removed and the original launcher and service were verified on the C4. See [handoff](HANDOFF.md) before using the TV.
 

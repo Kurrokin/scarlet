@@ -1,6 +1,7 @@
 //! webOS native process. Only the display thread owns GL objects and SDL state.
 #![cfg_attr(feature = "diagnostics", allow(dead_code))]
 mod auxv;
+mod captions;
 #[cfg(feature = "diagnostics")]
 mod check;
 mod customize;
@@ -92,7 +93,7 @@ unsafe fn error() -> String {
         .to_string_lossy()
         .into_owned()
 }
-unsafe fn run(window: Handle) -> Result<(), String> {
+unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
     let (mut dw, mut dh, mut ww, mut wh) = (0, 0, 0, 0);
     SDL_GL_GetDrawableSize(window, &mut dw, &mut dh);
     SDL_GetWindowSize(window, &mut ww, &mut wh);
@@ -101,7 +102,7 @@ unsafe fn run(window: Handle) -> Result<(), String> {
     }
     let sync = SDL_GL_SetSwapInterval(1) == 0;
     let mut gpu = gl::Gpu::new([dw, dh])?;
-    let mut app = Shell::new();
+    let mut app = Shell::new(panel);
     let mut visible = true;
     let mut draw = true;
     let mut motion = false;
@@ -179,6 +180,8 @@ unsafe fn run(window: Handle) -> Result<(), String> {
                             SDL_ShowCursor(0);
                             if matches!(k, Key::Green) {
                                 app.green(true)
+                            } else if matches!(k, Key::Settings | Key::Full) {
+                                app.remote_color(k)
                             } else if matches!(k, Key::Ok) {
                                 app.begin_ok(false)
                             } else {
@@ -214,6 +217,9 @@ unsafe fn run(window: Handle) -> Result<(), String> {
             }
             ready = SDL_PollEvent(&mut ev) > 0;
         }
+        if panel && !visible {
+            return Ok(());
+        }
         if !visible {
             #[cfg(feature = "frame-meter")]
             meter.hidden();
@@ -225,6 +231,9 @@ unsafe fn run(window: Handle) -> Result<(), String> {
         }
         let sleeping = app.sleeping();
         draw |= app.update(&mut gpu)?;
+        if app.panel_finished() {
+            return Ok(());
+        }
         if !sleeping && app.sleeping() {
             SDL_ShowCursor(0);
         }
@@ -238,6 +247,7 @@ unsafe fn run(window: Handle) -> Result<(), String> {
             meter.overlay(&mut gpu);
             gpu.flush();
             SDL_GL_SwapWindow(window);
+            app.panel_swapped();
             #[cfg(feature = "frame-meter")]
             meter.swapped();
             draw = false;
@@ -251,6 +261,10 @@ unsafe fn run(window: Handle) -> Result<(), String> {
 unsafe fn startup() -> Result<(), String> {
     libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     std::env::set_var("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
+    let panel = std::env::current_exe().is_ok_and(|p| p.ends_with("scarlet-panel"));
+    if panel {
+        std::env::set_var("SDL_HINT_WEBOS_WINDOW_GROUP_TYPE", "overlay");
+    }
     if SDL_Init(0x20) != 0 {
         return Err(error());
     }
@@ -276,7 +290,7 @@ unsafe fn startup() -> Result<(), String> {
         return Err(error());
     }
     *EVENT_LOOP.lock().unwrap() = true;
-    let result = run(w);
+    let result = run(w, panel);
     *EVENT_LOOP.lock().unwrap() = false;
     SDL_GL_DeleteContext(c);
     SDL_DestroyWindow(w);

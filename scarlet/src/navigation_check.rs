@@ -37,6 +37,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             p.kind()
         );
     }
+    panel::check(g, &data);
     let mut s = Shell::with_data(svc, data);
     intro::check(&mut s, g);
     let frame = |s: &mut Shell, g: &mut Gpu| {
@@ -715,11 +716,15 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         s.press(Key::Back);
         assert_eq!(s.page, Tv);
     }
+    if s.rows[1].key == "featured" {
+        s.press(Key::Down);
+    }
+    let first_shelf = s.at;
     for _ in 0..8 {
         s.press(Key::Right)
     }
     frame(&mut s, g);
-    assert!(s.rows[1].scroll > 0.);
+    assert!(s.rows[first_shelf].scroll > 0.);
     s.press(Key::Down);
     s.press(Key::Down);
     frame(&mut s, g);
@@ -727,7 +732,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Up);
     s.press(Key::Up);
     s.press(Key::Left);
-    assert_eq!(s.rows[1].at, 7);
+    assert_eq!(s.rows[first_shelf].at, 7);
     s.press(Key::Back);
     assert_eq!(s.page, Home);
     frame(&mut s, g);
@@ -1190,7 +1195,34 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         }
         frame(&mut s, g)
     }
-    s.show(Options(Section::Providers));
+    assert_eq!(s.rows[1].key, "featured");
+    assert_eq!(s.rows[2].key, "services");
+    s.data.get_mut("tv").unwrap()["result"]["trending"] = json!([series, film]);
+    s.rebuild();
+    s.featured_at -= Duration::from_secs(11);
+    s.update(g).unwrap();
+    assert_eq!(s.rows[1].items[0].title, "Film");
+    s.act(Featured(3));
+    s.featured_at -= Duration::from_secs(11);
+    s.update(g).unwrap();
+    assert_eq!(s.rows[1].items[0].title, "Film");
+    s.act(Featured(4));
+    assert_eq!(s.rows[1].items[0].title, "Series");
+    s.press(Key::Ok);
+    let stopped = jobs.try_recv().unwrap();
+    assert_eq!(stopped.body.unwrap()["id"], "tv-99");
+    s.press(Key::Back);
+    reply(
+        &mut s,
+        g,
+        &stopped.key,
+        json!({"result":{"title":series,"episodes":[{"n":1}]}}),
+    );
+    assert!(jobs.try_recv().is_err());
+    s.go(Tv);
+    s.press(Key::Down);
+    frame(&mut s, g);
+    assert_eq!(s.at, 2);
     s.press(Key::Ok);
     let j = jobs.try_recv().unwrap();
     let q = j.body.unwrap();
@@ -1213,8 +1245,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         json!({"ready":true,"revision":3,"items":[],"recent":[recent],"releases":[film]}),
     );
     s.go(Tv);
-    assert_eq!(s.rows[1].title, "Continue watching");
-    assert_eq!(s.rows[1].items[0].progress, 0.5);
+    s.press(Key::Down);
+    s.press(Key::Down);
+    assert_eq!(s.rows[s.at].title, "Continue watching");
+    assert_eq!(s.rows[s.at].items[0].progress, 0.5);
     frame(&mut s, g);
     s.press(Key::Ok);
     let j = jobs.try_recv().unwrap();
@@ -1238,7 +1272,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         json!({"ready":true,"revision":4,"items":[],"recent":[]}),
     );
     assert_eq!(s.menus[0].current().at, 0);
-    assert_ne!(s.rows[1].title, "Continue watching");
+    assert!(!s.rows.iter().any(|r| r.title == "Continue watching"));
     assert_eq!(
         search::local_results(&s.data, &json!({"q":"film"}), 0)["total"],
         1
@@ -1252,6 +1286,23 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.browse("Search");
     reply(&mut s, g, "saved-index", json!({"items":[stored]}));
     assert_eq!(get(&s.data, "browse")["result"]["total"], 1);
+    assert!(s
+        .rows
+        .last()
+        .unwrap()
+        .items
+        .iter()
+        .any(|t| t.action == Surprise));
+    assert_eq!(search::pick(&s.rows, 37), Some((1, 0)));
+    assert_eq!(search::pick(&s.rows[..1], 17), None);
+    s.show(Keyboard);
+    s.menus.last_mut().unwrap().groups[0].at = 39;
+    s.data.insert("query".into(), json!("restored"));
+    s.press(Key::Ok);
+    assert_eq!(get(&s.data, "browse")["filters"]["genre"], "Drama");
+    s.act(ClearBrowse);
+    assert_eq!(get(&s.data, "browse")["filters"], json!({}));
+    assert!(!s.data.contains_key("query"));
     assert_eq!(
         search::local_results(&s.data, &json!({"q":"restored","format":"Movie"}), 0)["total"],
         0
@@ -1317,7 +1368,15 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         }
         assert!(matches!(
             job.key.as_str(),
-            "inputs" | "status" | "features" | "pixel" | "volume" | "picture" | "sleep" | "remote"
+            "recent"
+                | "inputs"
+                | "status"
+                | "features"
+                | "pixel"
+                | "volume"
+                | "picture"
+                | "sleep"
+                | "remote"
         ));
         reply(&mut s, g, &job.key, json!({}));
     };

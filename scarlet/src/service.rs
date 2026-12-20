@@ -33,13 +33,18 @@ impl Drop for Client {
         unsafe { curl_easy_cleanup(self.0) }
     }
 }
+struct Download {
+    bytes: Vec<u8>,
+    limit: usize,
+}
 extern "C" fn append(p: *mut u8, n: usize, k: usize, ctx: *mut c_void) -> usize {
-    let out = unsafe { &mut *(ctx as *mut Vec<u8>) };
+    let out = unsafe { &mut *ctx.cast::<Download>() };
     let count = n.saturating_mul(k);
-    if count > MAX_SOURCE - out.len() {
+    if count > out.limit - out.bytes.len() {
         return 0;
     }
-    out.extend_from_slice(unsafe { std::slice::from_raw_parts(p, count) });
+    out.bytes
+        .extend_from_slice(unsafe { std::slice::from_raw_parts(p, count) });
     count
 }
 impl Client {
@@ -63,7 +68,14 @@ impl Client {
         })
         .map_err(|_| "Invalid address")?;
         let payload = body.map(|b| b.to_string()).unwrap_or_default();
-        let mut out: Vec<u8> = vec![];
+        let mut out = Download {
+            bytes: vec![],
+            limit: if path.starts_with("/scarlet/caption/") {
+                2 * 1024 * 1024
+            } else {
+                MAX_SOURCE
+            },
+        };
         let h = self.0;
         unsafe {
             macro_rules! opt {
@@ -131,7 +143,7 @@ impl Client {
                 return Err(format!("Service unavailable ({http}/{code})"));
             }
         }
-        Ok(out)
+        Ok(out.bytes)
     }
 }
 #[derive(Debug)]
@@ -142,6 +154,7 @@ pub struct Job {
     pub body: Option<Value>,
 }
 pub enum Reply {
+    Captions(String, Option<crate::captions::Track>),
     Data(String, Result<Value, String>),
     Image(String, Option<Pixels>),
 }
@@ -177,6 +190,17 @@ fn requests(tx: Sender<Reply>, size: usize) -> SyncSender<Job> {
     thread::spawn(move || {
         let mut c = Client::new();
         while let Ok(j) = rx.recv() {
+            if j.key.starts_with("captions-") {
+                let result = c
+                    .fetch(&j.url, None, j.cancel.as_deref())
+                    .ok()
+                    .and_then(|b| crate::captions::decode(&b));
+                if tx.send(Reply::Captions(j.key, result)).is_err() {
+                    break;
+                }
+                crate::wake();
+                continue;
+            }
             let res = c
                 .fetch(&j.url, j.body.as_ref(), j.cancel.as_deref())
                 .and_then(|b| {
@@ -333,12 +357,12 @@ impl Service {
     }
     pub fn request(&self, key: &str, url: &str, body: Option<Value>) -> bool {
         let mut cancel = None;
-        let tx = if key.starts_with("stream-") {
+        let tx = if key.starts_with("stream-") || key.starts_with("captions-") {
             self.cancel_stream();
             cancel = Some(Arc::new(AtomicBool::new(false)));
             self.cancel.replace(cancel.clone());
             &self.stream
-        } else if key == "keys" {
+        } else if matches!(key, "keys" | "panel") {
             &self.events
         } else if matches!(url, "/launch" | "/screensaver") {
             &self.launch
@@ -375,6 +399,7 @@ impl Service {
             || url.starts_with("https://")
             || url.starts_with("/plex/img?src=")
             || url.starts_with("/icon?p=")
+            || url.starts_with("/glass-shot.jpg?panel=")
             || url.starts_with("/wallpaper.jpg?"))
         {
             return false;

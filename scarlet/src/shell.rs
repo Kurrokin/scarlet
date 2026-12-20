@@ -2,6 +2,8 @@
 mod fireworks;
 #[path = "intro.rs"]
 mod intro;
+#[path = "panel.rs"]
+mod panel;
 #[path = "pc.rs"]
 pub(crate) mod pc;
 #[path = "player.rs"]
@@ -149,6 +151,7 @@ struct HomePress {
 }
 pub struct Shell {
     player: player::Player,
+    panel: Option<panel::Window>,
     writing_progress: bool,
     final_position: Option<Value>,
     pc: pc::State,
@@ -168,6 +171,8 @@ pub struct Shell {
     scroll_goal: f32,
     last_dock: Option<String>,
     serial: u64,
+    featured_at: Instant,
+    play_featured: Option<u64>,
     browse_id: u64,
     next_grid: Option<Value>,
     experimental_menus: bool,
@@ -204,20 +209,27 @@ pub struct Shell {
     start: Instant,
 }
 impl Shell {
-    pub fn new() -> Self {
+    pub fn new(panel: bool) -> Self {
         let mut s = Self::with_data(Service::start(), Data::new());
-        s.resume();
+        if panel {
+            s.open_panel()
+        } else {
+            s.resume();
+        }
         s
     }
     fn with_data(svc: Service, data: Data) -> Self {
         let now = Instant::now();
         Self {
             player: player::Player::default(),
+            panel: None,
             writing_progress: false,
             final_position: None,
             pc: pc::State::default(),
             intro: intro::Intro::Waiting,
             serial: 0,
+            featured_at: now,
+            play_featured: None,
             browse_id: 0,
             next_grid: None,
             experimental_menus: cfg!(feature = "diagnostics")
@@ -309,6 +321,9 @@ impl Shell {
         ))
     }
     pub fn resume(&mut self) {
+        if self.panel_mode() {
+            return;
+        }
         if get(&self.data, "settings")["scarlet"] == true {
             self.sync_list(None)
         }
@@ -339,7 +354,13 @@ impl Shell {
         if k == "launch" && self.wait.contains(k) {
             return;
         }
+        let writing = b.is_some() || u.starts_with("/cmd/");
         if self.svc.request(k, u, b) {
+            if let Some(panel) = &mut self.panel {
+                if writing {
+                    panel.writes.insert(k.to_owned());
+                }
+            }
             self.wait.insert(k.into());
         } else {
             self.say("Please try again")
@@ -354,9 +375,10 @@ impl Shell {
         self.request("launch", "/launch", Some(json!({"id":id,"params":v})))
     }
     fn aurora(&mut self, mut params: Value) {
-        if params.get("catalog").is_some()
-            || params["view"] == "plex"
-            || params["open"] == "pixelCleaning"
+        if !self.panel_mode()
+            && (params.get("catalog").is_some()
+                || params["view"] == "plex"
+                || params["open"] == "pixelCleaning")
         {
             params["returnToScarlet"] = Value::Bool(true);
         }
@@ -532,7 +554,11 @@ impl Shell {
             .as_ref()
             .map(|s| s.token.as_str())
             .unwrap_or("ready");
-        self.request("keys", &format!("/scarlet/keys?saver={saver}"), None)
+        self.request(
+            "keys",
+            &format!("/scarlet/keys?saver={saver}&recents=1"),
+            None,
+        )
     }
     #[cfg(feature = "frame-meter")]
     pub fn sample_ready(&self, phase: usize) -> bool {
@@ -558,6 +584,9 @@ impl Shell {
         true
     }
     fn go(&mut self, p: Page) {
+        if self.panel_mode() {
+            return self.aurora(page_params(p));
+        }
         self.title_history.clear();
         if self.player.active() {
             self.stop_video()
@@ -614,6 +643,9 @@ impl Shell {
         self.data.remove("filter-draft");
         self.data.remove("query");
         self.data.remove("gallery-tab");
+        self.data.remove("featured-index");
+        self.featured_at = Instant::now();
+        self.play_featured = None;
         self.page = p;
         if p.catalog() && get(&self.data, "settings")["scarlet"] == true {
             self.sync_list(None);
@@ -792,6 +824,15 @@ impl Shell {
                     }
                 }
             }
+        }
+    }
+    fn show_recents(&mut self) {
+        if self.player.active() {
+            self.video_panel(Recent);
+        } else {
+            self.cancel_press();
+            self.context_menu = None;
+            self.show(Recent);
         }
     }
     fn show(&mut self, p: Panel) {
@@ -1110,9 +1151,58 @@ impl Shell {
             }
             ApplyFilters(reset) => {
                 if reset {
+                    self.data.remove("query");
                     self.data.insert("filter-draft".into(), json!({}));
                 }
                 self.back();
+                self.browse("Apply");
+            }
+            Featured(which) => {
+                let Some(row) = self.rows.get(1).filter(|r| r.key == "featured") else {
+                    return;
+                };
+                let Detail(item) = row.items[0].action.clone() else {
+                    return;
+                };
+                self.featured_at = Instant::now();
+                match which {
+                    0 | 2 => {
+                        self.act(Detail(item));
+                        if which == 0 {
+                            self.play_featured = Some(self.serial);
+                        }
+                    }
+                    1 => {
+                        self.data.insert("selection".into(), item);
+                        self.data.remove("detail");
+                        self.toggle_list();
+                    }
+                    3 => {
+                        let paused = get(&self.data, "featured-paused") != true;
+                        self.data.insert("featured-paused".into(), json!(paused));
+                    }
+                    _ => {
+                        let at = row.at;
+                        self.data.insert("featured-index".into(), json!(which - 4));
+                        self.rows = rows(&self.data, Tv);
+                        self.rows[1].at = at.min(self.rows[1].items.len() - 1);
+                        self.hits.clear();
+                    }
+                }
+            }
+            Surprise => {
+                if let Some((row, col)) =
+                    search::pick(&self.rows, self.start.elapsed().as_nanos() as u64)
+                {
+                    self.at = row;
+                    self.rows[row].at = col;
+                    let title = self.rows[row].items[col].action.clone();
+                    self.act(title)
+                }
+            }
+            ClearBrowse => {
+                self.data.remove("query");
+                self.data.insert("filter-draft".into(), json!({}));
                 self.browse("Apply");
             }
             CatalogChange(k) => self.adjust_catalog(k, 1),
@@ -1427,6 +1517,7 @@ impl Shell {
         }
     }
     pub fn suspend(&mut self) {
+        self.play_featured = None;
         if self.player.active() {
             self.stop_video()
         }
@@ -1437,6 +1528,9 @@ impl Shell {
         self.held = None;
     }
     pub fn begin_ok(&mut self, pointer: bool) {
+        if self.panel_locked() {
+            return;
+        }
         if self.video_front() {
             return self.video_key(Key::Ok);
         }
@@ -1455,6 +1549,7 @@ impl Shell {
         }
     }
     pub fn wait_ms(&self, max: i32) -> i32 {
+        let max = self.player.wait_ms(max);
         let max = if !self.wait.contains("volume") {
             self.volume_due.map_or(max, |at| {
                 max.min(at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1)
@@ -1514,6 +1609,13 @@ impl Shell {
         true
     }
     pub fn press(&mut self, k: Key) {
+        self.play_featured = None;
+        if self.panel_locked() {
+            if matches!(k, Key::Back) {
+                self.panel.as_mut().unwrap().exit = true;
+            }
+            return;
+        }
         if self.player.active() && matches!(k, Key::Quick | Key::Inputs) {
             return self.video_shortcut(k);
         }
@@ -1699,8 +1801,10 @@ impl Shell {
                     }
                 }
                 Key::Ok if m.kind == Inputs && matches!(a, Launch(_)) => {
-                    self.menus.clear();
-                    self.slide = 0.;
+                    if self.panel.is_none() {
+                        self.menus.clear();
+                        self.slide = 0.;
+                    }
                     self.act(a);
                 }
                 Key::Ok => self.act(a),
@@ -1822,6 +1926,9 @@ impl Shell {
                 self.at = next
             }
             Key::Ok => {
+                if r.key == "featured" && r.at == 0 {
+                    return self.act(Featured(0));
+                }
                 if self.page == Apps && self.at > 0 && get(&self.data, "picking") == true {
                     if let Launch(id) = a {
                         return self.act(Pin(id));
@@ -1863,6 +1970,12 @@ impl Shell {
         true
     }
     pub fn pointer(&mut self, x: f32, y: f32, click: bool) -> bool {
+        if click {
+            self.play_featured = None;
+        }
+        if self.panel_locked() {
+            return false;
+        }
         if self.video_front() {
             return self.video_pointer(x, y, click);
         }
@@ -2057,6 +2170,23 @@ impl Shell {
             self.request("volume", "/volume", Some(get(&self.data, "volume").clone()));
         }
         let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due);
+        if self.at == 1
+            && self.page == Tv
+            && self.menus.is_empty()
+            && self.held.is_none()
+            && self.rows.get(1).is_some_and(|r| r.key == "featured")
+            && self.rows[1].at == 0
+            && get(&self.data, "featured-paused") != true
+        {
+            if self.featured_at.elapsed() >= Duration::from_secs(10) && self.rows[1].items.len() > 5
+            {
+                let n = get(&self.data, "featured-index").as_u64().unwrap_or(0) as usize;
+                self.act(Featured(4 + (n + 1) % (self.rows[1].items.len() - 4)));
+                dirty = true;
+            }
+        } else {
+            self.featured_at = Instant::now();
+        }
         if self.player.active() {
             dirty |= self.update_video()
         }
@@ -2080,14 +2210,37 @@ impl Shell {
             self.notice = None;
             dirty = true
         }
-        dirty |= self.update_clock(false);
+        if !self.panel_mode() {
+            dirty |= self.update_clock(false);
+        }
         // Workers push an SDL wake when publishing a reply. Several wakes can
         // coalesce before drawing, so recheck once after each texture upload.
         self.drain_replies = false;
         while let Ok(reply) = self.svc.rx.try_recv() {
             match reply {
+                Reply::Captions(k, track) => {
+                    self.wait.remove(&k);
+                    dirty |= self.player.captions.receive(&k, track);
+                }
                 Reply::Data(k, result) => {
                     self.wait.remove(&k);
+                    if let Some(p) = &mut self.panel {
+                        p.writes.remove(&k);
+                    }
+                    if k == "panel" {
+                        self.panel_event(result.as_ref().unwrap_or(&Value::Null));
+                        dirty = true;
+                        continue;
+                    }
+                    if k == "launch"
+                        && self.panel_mode()
+                        && result.as_ref().is_ok_and(|r| r["returnValue"] == true)
+                    {
+                        self.panel.as_mut().unwrap().exit = true;
+                    }
+                    if k == "media-active" {
+                        continue;
+                    }
                     if k.starts_with("stream-") {
                         self.stream_reply(&k, result);
                         dirty = true;
@@ -2445,6 +2598,7 @@ impl Shell {
                                 "home" => self.go(Home),
                                 "quick" => self.press(Key::Quick),
                                 "inputs" => self.press(Key::Inputs),
+                                "recents" => self.show_recents(),
                                 _ => continue,
                             }
                             dirty = true;
@@ -2482,6 +2636,7 @@ impl Shell {
                         self.listen()
                     }
                     match k.as_str() {
+                        "wallpaper" if self.panel_mode() => continue,
                         "wallpaper" => {
                             if let Some(walls) = self.data.get_mut("walls") {
                                 walls["current"] = v["id"].clone();
@@ -2525,6 +2680,10 @@ impl Shell {
                                 || (!self.page.catalog()
                                     && self.page != Pc
                                     && matches!(k.as_str(), "inputs" | "apps"));
+                            let play = k == "detail"
+                                && self.play_featured.take() == Some(self.serial)
+                                && !self.closing
+                                && self.menus.last().is_some_and(|m| m.kind == Episodes);
                             let sleep = k == "sleep";
                             let settings = k == "settings";
                             self.data.insert(k, v);
@@ -2533,7 +2692,7 @@ impl Shell {
                                 self.wheel = timer::Wheel::new(&self.data);
                                 self.wheel.column = column;
                             }
-                            if settings {
+                            if settings && !self.panel_mode() {
                                 self.intro
                                     .configure(get(&self.data, "settings")["intro"] == true);
                                 self.update_clock(true);
@@ -2544,6 +2703,21 @@ impl Shell {
                             self.refresh_drawer();
                             for menu in &mut self.menus {
                                 menu.refresh(&self.data)
+                            }
+                            if play {
+                                let choice =
+                                    self.menus.last().unwrap().current().items.iter().find_map(
+                                        |t| {
+                                            if let PlayTitle(route) = &t.action {
+                                                Some(route.clone())
+                                            } else {
+                                                None
+                                            }
+                                        },
+                                    );
+                                if let Some(route) = choice {
+                                    self.open_episode(route)
+                                }
                             }
                         }
                     }

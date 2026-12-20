@@ -24,6 +24,8 @@ The opt-in [video preview](scarlet-playback.md) keeps media service calls off th
 
 Native TV search merges a bounded index of 1,400 titles with local shelves. My schedule reads saved and recently watched series. The native catalog and shared launcher exchange progress and ratings through the revisioned list endpoint.
 
+See the [native panel preview](scarlet-panel.md) for the separate window and foreground guards.
+
 ### GPU batching
 
 Each rectangle contributes four 64-byte vertices. A shared table of unsigned 16-bit indices describes both triangles. Batches flush on texture changes or at 512 rectangles. Vertex data per rectangle drops from 384 to 256 bytes before indices. This is a geometry count, not an FPS measurement. Square fills and unrounded pictures skip the rounded-edge shader calculation.
@@ -219,7 +221,7 @@ Stop. `prepare-pc-player.py` applies the patch after `pc-return.patch`; `pc-play
 own self-test of its bench tool (`ci/test_build_bench.py`), on purpose; they appear in the passing 2.4.0 run too. The 2.5.3 run
 (48612291607) concluded success.
 
-Evidence: [docs/verification/2.5.5.md](docs/verification/2.5.5.md).
+Evidence: [docs/verification/2.5.5.md](verification/2.5.5.md).
 
 **LAN presence (`tv/ssh.js` `lanPresence`, `defaultRoute`, `tv/aurorad.js`).** The "SSH not reachable" outage was reproduced on
 2026-12-12: the TV stayed associated and its own SSH answered, yet the PC on the router's wired side reached nothing for five
@@ -282,7 +284,7 @@ every 0.5 s for 5 s; once it has quit, the PC submenu opens unless a key was pre
 screensaver and PC player lines. `tools/wake-tv.ps1` sends Wake-on-LAN to the TV's Wi-Fi and wired addresses and waits for SSH;
 `deploy.ps1` runs it when port 22 is closed.
 
-Evidence: [docs/verification/2.5.4.md](docs/verification/2.5.4.md).
+Evidence: [docs/verification/2.5.4.md](verification/2.5.4.md).
 
 ## 2.5.2 changes
 
@@ -307,7 +309,7 @@ It pauses the player and opens the title's page through `openSiteTrip()`. Home c
 internet). New lines: `watched.cx in the browser: <url> | MemAvailable <n> MB, swap free <n> MB`, `closed <app> (<why>)`,
 `paused 15s in <app> -> screensaver`, and `memory low: ... MB swap free`.
 
-Evidence and measurements: [docs/verification/2.5.2.md](docs/verification/2.5.2.md).
+Evidence and measurements: [docs/verification/2.5.2.md](verification/2.5.2.md).
 
 ## 2.5.1 changes
 
@@ -341,7 +343,7 @@ one the film came from (`{ view: 'plex', resumePc: true }`), and closes the PC p
 reports, with the memory available. `/tmp/aurorad.log` also gets `front: a -> b` for every change of the app in front and `memory low`
 under 120 MB (at most every 10 minutes). `cmd media-active` is no longer logged.
 
-Evidence and measurements: [docs/verification/2.5.1.md](docs/verification/2.5.1.md).
+Evidence and measurements: [docs/verification/2.5.1.md](verification/2.5.1.md).
 
 ## 2.5.0 changes
 
