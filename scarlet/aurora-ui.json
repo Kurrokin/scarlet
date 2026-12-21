@@ -1,10 +1,9 @@
 {
-  "commit": "b06aef78fb02d32cefb5c9e44962bc21cb7faefa",
   "assets": {
-    "app/appinfo.json": "5bbdda452607fe3a1d418179f3fc14a57666f04a6bfca88bed86093e3b4afe08",
+    "app/appinfo.json": "49a4813d6cd6ee66ba43bf5b84f0e08618af0de9a166604c57c74d97db1d81c0",
     "app/catalog/DMSans-LICENSE.txt": "2af94f4fb533be8fa23282eb33e08ca311ddf47c2f32777e2040b282deeec65c",
     "app/catalog/Outfit-LICENSE.txt": "0e5fcef5d93bfcae273c11c00f0bb453d3b5491860e1ac8b658767b7577c938f",
-    "app/catalog/anime.css": "c93315e1a2c53991ff20250f905a02813321ef22246b44217a94f11dd0016c14",
+    "app/catalog/anime.css": "703a168c855f93f253a1685fa984e2f7de915d66583a071327a0416d1c470824",
     "app/catalog/dmsans.woff2": "ca72d2bcea8f4daa783dbdfa2d9b46068c3ce38168e05918fb867aa453b4f890",
     "app/catalog/glass.css": "8b9726e1a5207e9b1f6e98d7dcd51a127028d1221fdaa1607a61f8effc864bbb",
     "app/catalog/outfit.woff2": "6c18d579fd87c3776be068b762cbc83fde3acb543d49eabd3ade842eb987e887",
@@ -18,7 +17,7 @@
     "app/pc-catalog.js": "9c9a78a2b1d6f27a48a40feeb625feecefe6f344ddc89ab67b4496b5abd5be10",
     "app/privacy-ui.js": "aeb0f8a6db9c5aec8c8cfcdf73c23a43ffb5e1cbdc6859483a22d4466117c626",
     "app/settings-ui.css": "2adc250e87f91a19e538ea52832ed4ac259f57ef35d10d904c257769bc95f47f",
-    "app/style.css": "bdb85b758ef9b2b0e22f19d951ee32812cd4fc3217f288e5265f2868abc5ef96",
+    "app/style.css": "9e98b9f09617ff2cf74d211a1337cd34682a92ef628b8b1e8bffb7e82d040a6b",
     "app/themes.css": "396c32490dae63bd22ad279a6ce3231a39adeea79e0f9de2201be851cc22cde4",
     "app/youtube.webp": "0d17f8282b1fa5a94297721989b17144b7d23b9d269c6ca5bb8bb62ed5f97e22",
     "tv/tv-settings-glass.css": "0db0cd400f35170de8caf45c1c0194a615a0cc7775ee742d6516877efeefb91e",
@@ -31,8 +30,8 @@
       "hash": "cd44c244a18274fbe3f7244e5d88890b02c69c645f18e8491bb8d297aa252caf"
     },
     "app/catalog/anime.js": {
-      "count": 441,
-      "hash": "88ca2c2fd76e5d529b30fb4f66301c5a7d0ec82ecf8d73368ffe63562b58f3e5"
+      "count": 455,
+      "hash": "9a92698e003675fb96945f3471dc3849a3322037efb13345fe5bc8831ae810b5"
     },
     "app/catalog/tv.js": {
       "count": 499,

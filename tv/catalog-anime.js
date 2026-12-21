@@ -121,7 +121,7 @@ function parse(kind,text){
 /* Episode stills for the anime title page (2.6.5): Kitsu's episode thumbnails (most episodes of most series) and, for
  * the episodes Kitsu has none, AniList's streaming-episode thumbnails. Public read-only APIs: no account, nothing sent
  * but the series' Kitsu / AniList number and the episode numbers on screen. */
-const STILL_HOSTS = ['kitsu.io', 'graphql.anilist.co'];
+const STILL_HOSTS = ['kitsu.io', 'graphql.anilist.co', 'api.aniskip.com'];
 function fetchJSON(host, path, body) {
   if (!STILL_HOSTS.includes(host)) throw Error('Unknown image service');
   return new Promise((resolve, reject) => {
@@ -176,6 +176,13 @@ async function stills(q) {
 }
 
 async function read(q,request=fetchText){
+  if(q.kind==='markers'){
+    if(!/^\d{1,9}$/.test(q.mal)||!/^\d{1,5}$/.test(q.ep))throw Error('Invalid episode');
+    const response=await fetchJSON('api.aniskip.com','/v2/skip-times/'+q.mal+'/'+q.ep+'?types[]=op&types[]=ed&episodeLength=0');
+    return {markers:(response.results||[]).filter(m=>m.skipType==='op'||m.skipType==='ed').slice(0,12).map(m=>({
+      kind:m.skipType,start:m.interval?.startTime,end:m.interval?.endTime,length:m.episodeLength
+    }))};
+  }
   if(q.kind==='stills')return stills(q);
   const path=route(q);
   const order=[...new Set([q.host,...domains].filter(h=>domains.includes(h)))];

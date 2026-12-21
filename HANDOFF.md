@@ -1,6 +1,18 @@
 # Handoff for Scarlet
 
-_Scarlet 0.1 development · Aurora restored · 2026-12-20_
+_Current C4 installation · Aurora 2.6.10_
+
+## Stop point · Aurora 2.6.10
+
+The last changes were the critic’s fixes in `app/catalog/anime.js` and `app/catalog/tv.js`. A displayed list keeps its option mapping during refresh. Edit keeps focus during recovery. A paused Anime server switch waits for its position without autoplay. TV recovery loses authority when a new source is selected. The integrated players restore Play/Pause focus on reveal.
+
+The C4 ran 174 Aurora and 211 Scarlet checks in isolated directories. No foreground comparison, video playback, input change, capture or testing mode was used. The next approved playback check is Title C S2E6. Check subtitle labels and exclusivity, saved Edit order after reopening, a paused server change, OP skip on a matching runtime, early credits Cancel, S2E7 auto play and final episode behavior. Repeat on a TV series with two seasons and test a rapid quality change during recovery. Verify logo cropping and focus with a remote. Do not repeat the package work unless code changes.
+
+Aurora 2.6.10 was installed in the background. HDMI 3 remained in front. Keep all future checks offscreen until authorized.
+
+Scarlet is still a private, uninstalled preview. Both kits passed verification. The shared UI matched 23 assets and 1,105 literal tags. The native C4 offscreen checks passed with and without the AArch64 image worker. These results cover fixture navigation and rendering, not live video or a sustained frame rate.
+
+Resume native work in `scarlet/src/shell.rs` at the profile hold action and `customize.rs` at Add profile. Both still delegate editing to Aurora. Reuse the native keyboard for names and guard against deleting the active or only profile. Then finish the remaining native playback paths in `player.rs` and `ums.rs`. The full remaining checklist is at the top of TASKS.md. The current opening art, seek bar, wheel, leave dialog, next-season selection and subtitle offset all need an approved live comparison.
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +20,7 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Current C4 state
 
-**Background tests only. Keep the TV picture untouched.** The approved foreground session ended. Aurora 2.6.8 is restored. The original launcher files, service and settings matched the backup. Both idle delays are 15 seconds. Scarlet is uninstalled. HDMI 3 was in front during cleanup. Do not launch, switch inputs, send keys, wake the set, change the idle time or start media during background testing.
+**Background tests only. Keep the TV picture untouched.** The approved foreground session ended. Aurora 2.6.10 is installed. The original launcher files, service and settings matched the backup. Both idle delays are 15 seconds. Scarlet is uninstalled. HDMI 3 was in front during cleanup. Do not launch, switch inputs, send keys, wake the set, change the idle time or start media during background testing.
 
 ## Latest background work
 

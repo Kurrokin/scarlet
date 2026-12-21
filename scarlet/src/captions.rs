@@ -135,6 +135,7 @@ pub struct Captions {
     key: Option<String>,
     track: Track,
     pub size: u64,
+    pub delay_ms: i64,
     failed: bool,
 }
 impl Captions {
@@ -227,11 +228,21 @@ impl Captions {
         }
         true
     }
+    fn cue_time(&self, ms: u64) -> Option<u64> {
+        ms.checked_add_signed(-self.delay_ms)
+    }
+    fn visible(&self, ms: u64) -> [Option<usize>; 3] {
+        self.cue_time(ms)
+            .map_or([None; 3], |t| self.track.active(t))
+    }
     pub fn next_boundary(&self, ms: u64) -> Option<u64> {
         if self.choice == 0 || self.choice != self.cached {
             return None;
         }
         let track = &self.track;
+        let Some(ms) = self.cue_time(ms) else {
+            return track.0.first()?.start.checked_add_signed(self.delay_ms);
+        };
         let next = track.0.partition_point(|cue| cue.start <= ms);
         track
             .0
@@ -245,12 +256,11 @@ impl Captions {
                     .flatten()
                     .map(|i| track.0[i].end),
             )
-            .min()
+            .min()?
+            .checked_add_signed(self.delay_ms)
     }
     pub fn changed(&self, a: u64, b: u64) -> bool {
-        self.choice != 0
-            && self.choice == self.cached
-            && self.track.active(a) != self.track.active(b)
+        self.choice != 0 && self.choice == self.cached && self.visible(a) != self.visible(b)
     }
     fn wrap(g: &mut Gpu, text: &str, size: u16, lines: &mut Vec<String>) {
         const WIDTH: f32 = 1610.;
@@ -297,7 +307,7 @@ impl Captions {
         let size = (self.size * 42 / 100) as u16;
         let height = size as f32 * 1.27;
         let mut lines = Vec::new();
-        for i in self.track.active(ms).into_iter().rev().flatten() {
+        for i in self.visible(ms).into_iter().rev().flatten() {
             for text in self.track.0[i].text.lines() {
                 Self::wrap(g, text, size, &mut lines);
             }
@@ -352,6 +362,13 @@ pub fn check(g: &mut Gpu) {
     Captions::wrap(g, &long, 84, &mut lines);
     assert!(lines.len() > 1 && lines.concat() == long);
     assert!(lines.iter().all(|line| g.measure(line, 84) <= 1610.));
+    c.delay_ms = 1500;
+    assert_eq!(c.next_boundary(500), Some(2750));
+    assert!(c.changed(2749, 2750));
+    c.delay_ms = -500;
+    assert_eq!(c.next_boundary(500), Some(750));
+    assert!(c.changed(749, 750));
+    c.delay_ms = 0;
     c.draw(g, 2000, true);
     c.draw(g, 1250, false);
     assert!(c.toggle("d".into()).is_none());

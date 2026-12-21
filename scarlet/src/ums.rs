@@ -129,7 +129,6 @@ fn events(v: &Value, id: &str, mut emit: impl FnMut(Event)) {
         ("loadCompleted", Event::Ready),
         ("playing", Event::Playing(true)),
         ("paused", Event::Playing(false)),
-        ("endOfStream", Event::End),
     ] {
         if (v[k] == true || v[k].is_object()) && v[k]["mediaId"].as_str().is_none_or(|s| s == id) {
             emit(e)
@@ -149,6 +148,12 @@ fn events(v: &Value, id: &str, mut emit: impl FnMut(Event)) {
         {
             emit(Event::Length(t))
         }
+    }
+    // The final clock, duration and end flag can arrive in one media notification.
+    let end = &v["endOfStream"];
+    if (end == true || end.is_object()) && end["mediaId"].as_str().is_none_or(|other| other == id) {
+        emit(Event::End);
+        return;
     }
     let size = &v["videoInfo"];
     if size["mediaId"].as_str().is_some_and(|s| s != id) {
@@ -416,7 +421,7 @@ pub fn check() {
         json!({"currentTime":{"currentTime":4234}}),
         json!({"sourceInfo":{"duration":99500}}),
         json!({"paused":true}),
-        json!({"endOfStream":true}),
+        json!({"endOfStream":true,"currentTime":99498,"sourceInfo":{"duration":99500}}),
     ] {
         events(&v, "sample", |e| got.push(e))
     }
@@ -428,6 +433,8 @@ pub fn check() {
             Event::Clock(4234),
             Event::Length(99500),
             Event::Playing(false),
+            Event::Clock(99498),
+            Event::Length(99500),
             Event::End
         ]
     );

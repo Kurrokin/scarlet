@@ -57,6 +57,7 @@ fn choices(p: Page) -> Vec<(&'static str, &'static str, Value)> {
             json!([50, 75, 90, 100, 110, 125, 150, 175, 200]),
         ),
         ("auto", "Auto next", json!([true, false])),
+        ("nextSeason", "Auto next season", json!([true, false])),
         ("autoplay", "Autoplay", json!([true, false])),
         ("skip", "Auto skip", json!([false, true])),
     ];

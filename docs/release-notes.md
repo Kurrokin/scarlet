@@ -1,3 +1,13 @@
+## Aurora 2.6.10 · Playback controls
+
+In Anime, hold Green or open the gear and choose **Edit**. Press OK on a row to hide it or show it again. Left moves it up and Right moves it down. The pointer arrows do the same. Changes save immediately on this TV. **Restore default order and visibility** clears the custom layout. Settings, Edit and Done remain available. Changing the visible rows leaves your playback preferences intact.
+
+The local wheel reads the settings the active player provides. The available choices vary by episode, soundtrack and server. Blue switches between Off and one subtitle track. If the player cannot share its menu, retry after playback starts. The basic speed and caption shortcuts remain available.
+
+TV and Anime put directional focus on Play/Pause when the bar returns. The first arrow reveals the bar. Press Up for the timeline. **Settings → Playback → Auto next season** is on by default and independent of Auto next episode. It can follow a verified TV season or an explicitly linked Anime sequel with a playable episode. Use Cancel to stay on the current episode. These controls apply to the integrated players. A separate hosted TV page still controls its own playback.
+
+Home enlarges the YouTube logo by 18% within the existing tile.
+
 # Aurora 2.6.7
 
 Quick Settings reads available tile data together while the overlay opens. Screen glass uses one quarter as many canvas pixels for the same nominal blur radius. The memory guard responds faster under pressure and rechecks the foreground app during cleanup.

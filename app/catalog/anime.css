@@ -553,3 +553,15 @@ main,.rail{overflow-anchor:none}   /* glides set the scroll position; the browse
 /* 2.6.5: the page and the shelves scroll as ready GPU layers, so a glide frame moves them instead of repainting the
    posters (TV menu Home on the C4: 39 → 48 fps during arrow moves). */
 main,.rail{will-change:scroll-position}
+
+/* Anime player customization. Arrow buttons are also available to the pointer. */
+.wheelTabs{display:flex;gap:.35rem;padding:.3rem;border-radius:1.2rem;background:#0004;margin:0 0 1.1rem}
+.wheelTabs button{flex:1;justify-content:center;height:2.55rem;border-radius:.92rem;font-size:1.08rem;color:var(--soft)}
+.wheelTabs button[aria-selected=true]{background:#ffffff25;color:white}
+.wheelItem{display:grid;grid-template-columns:minmax(0,1fr) 3rem 3rem;gap:.55rem;align-items:center}
+.wheelItem .setting{min-width:0;gap:.8rem;padding:.85rem 1rem;margin:.25rem 0}
+.wheelItem .setting span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wheelItem .muted:not(:focus){opacity:.58}
+.wheelItem button:not(.setting){height:3rem;border-radius:.85rem;background:#ffffff14;justify-content:center;font-size:1.38rem}
+.wheelTabs button:focus,.wheelItem button:focus{background:var(--hot);color:var(--bg)}
+.wheelItem .setting:focus small{color:inherit}

@@ -1,4 +1,4 @@
-// Compare the shared UI with an unmodified Aurora 2.6.8 export.
+// Compare the shared UI with an unmodified Aurora 2.6.10 export.
 // Hash complete assets. For scripts with intentional logic changes, check the
 // literal HTML fragments separately. This does not measure rendered pixels.
 'use strict';
@@ -52,6 +52,6 @@ if (require.main === module) {
   }
   if (errors.length) throw Error('Review Aurora UI differences in ' + errors.join(', '));
   const tags = Object.values(actual.markup).reduce((sum,item) => sum+item.count,0);
-  console.log('Aurora 2.6.8 match for ' + Object.keys(actual.assets).length + ' files and ' + tags + ' literal tags');
+  console.log('Aurora 2.6.10 match for ' + Object.keys(actual.assets).length + ' files and ' + tags + ' literal tags');
 }
 module.exports = fingerprint;

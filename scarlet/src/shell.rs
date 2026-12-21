@@ -2241,6 +2241,11 @@ impl Shell {
                     if k == "media-active" {
                         continue;
                     }
+                    if k.starts_with("sequel-") {
+                        self.sequel_reply(&k, result.unwrap_or(Value::Null));
+                        dirty = true;
+                        continue;
+                    }
                     if k.starts_with("stream-") {
                         self.stream_reply(&k, result);
                         dirty = true;

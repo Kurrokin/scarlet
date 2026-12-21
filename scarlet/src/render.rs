@@ -177,6 +177,11 @@ impl Shell {
         }
         if self.video_front() {
             self.hits.clear();
+            g.select_font(
+                catalog_prefs(&self.data, Tv)["font"]
+                    .as_str()
+                    .unwrap_or("DM Sans"),
+            );
             let motion = self.player.animate_next();
             if let Some(art) = self.player.upcoming_art() {
                 if !g.cached(art) {
@@ -185,7 +190,19 @@ impl Shell {
                         waiting: &mut self.pictures,
                         failed: &mut self.failed,
                     }
-                    .want(art, 340, 195);
+                    .want(
+                        art,
+                        if self.player.opening.is_some() {
+                            1280
+                        } else {
+                            340
+                        },
+                        if self.player.opening.is_some() {
+                            720
+                        } else {
+                            195
+                        },
+                    );
                 }
             }
             self.player.draw(g);

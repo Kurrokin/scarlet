@@ -410,6 +410,42 @@ impl Gpu {
             0,
         )
     }
+    pub fn episode_scrim(&mut self) {
+        self.quad(
+            [0., 0., 1920., 1080.],
+            [0., 0., 1., 1.],
+            WHITE,
+            [0., 13., 0., 0.],
+            0,
+        );
+    }
+    pub fn loading_ring(&mut self, center: [f32; 2], phase: f32, color: Color) {
+        self.quad(
+            [center[0] - 20., center[1] - 20., 40., 40.],
+            [0., 0., 1., 1.],
+            color,
+            [0., 14., phase.cos(), phase.sin()],
+            0,
+        )
+    }
+    pub fn player_shade(&mut self, wheel: bool) {
+        // Only the two edge strips need shading during ordinary playback.
+        let mut strip = |q, kind| {
+            self.quad(
+                q,
+                [0., 0., 1., 1.],
+                [0.024, 0.027, 0.047, 1.],
+                [0., 12., 0., kind],
+                0,
+            )
+        };
+        if wheel {
+            strip([0., 0., 1920., 1080.], 2.)
+        } else {
+            strip([0., 0., 1920., 201.], 0.);
+            strip([0., 833., 1920., 247.], 1.)
+        }
+    }
     pub fn video(&mut self) {
         self.flush();
         self.begin_opaque();
@@ -668,7 +704,19 @@ impl Gpu {
         if let Some(e) = self.images.get_mut(key) {
             e.used = self.serial;
             let tex = *e;
-            self.draw_image(tex, q, r, cover);
+            if key == "@youtube" {
+                let side = 1. / 1.18;
+                let inset = (1. - side) * 0.5;
+                self.quad(
+                    q,
+                    [inset, inset, side, side],
+                    WHITE,
+                    [r, 1., 0., 0.],
+                    tex.tex,
+                );
+            } else {
+                self.draw_image(tex, q, r, cover);
+            }
             true
         } else {
             false

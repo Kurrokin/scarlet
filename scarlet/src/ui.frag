@@ -14,6 +14,24 @@ void main(){
   if(mode==0.0){gl_FragColor=color;return;}
   if(mode==1.0){gl_FragColor=color*texture2D(picture,tex);return;}
  }
+ if(mode==14.0){
+  vec2 p=tex*2.-1.;
+  float r=length(p);
+  float ring=smoothstep(.70,.78,r)*(1.-smoothstep(.93,1.,r));
+  float arc=smoothstep(.65,.72,dot(p,options.zw)/max(r,.01));
+  gl_FragColor=vec4(color.rgb,ring*mix(.16,1.,arc)*color.a);return;
+ }
+ if(mode==13.0){
+  float horizontal=.867*(1.-min(1.,tex.x/.92));
+  float vertical=max(0.,(tex.y-.1)/.9);
+  gl_FragColor=vec4(.03,.034,.065,1.-(1.-horizontal)*(1.-vertical));return;
+ }
+ if(mode==12.0){
+  float a=options.w==2. ? .85*tex.x : options.w==1. ?
+    min(min(tex.y*2.22,.533+(tex.y-.24)*1.262),1.) :
+    min(.98-.721*tex.y,1.298*(1.-tex.y));
+  gl_FragColor=vec4(color.rgb,a*color.a);return;
+ }
  if(mode==11.0){
   float dim=options.w==1.0 ? .22*max(0.,1.-screen.y/.20)+.34*max(0.,(screen.y-.62)/.38)
                             : .30*max(0.,1.-screen.y/.24)+.45*max(0.,(screen.y-.66)/.34);

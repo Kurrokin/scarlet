@@ -1,5 +1,5 @@
 //! Native playback for progressive streams already accepted by Aurora's local
-//! relay. Hosted sources and streams with external subtitles retain their player.
+//! relay. Hosted sources stay in the shared player. External text tracks use the local relay.
 use super::*;
 use crate::ums::{Control, Event, Session};
 
@@ -16,6 +16,13 @@ pub(super) struct Player {
     seek_to: Option<(u64, Instant)>,
     auto_next: bool,
     next: Option<Value>,
+    season_request: Option<(String, u64)>,
+    season_detail: Option<Value>,
+    season_boundary: bool,
+    episode_label: String,
+    poster: String,
+    pub(super) opening: Option<Instant>,
+    aurora_theme: bool,
     previous: Option<Value>,
     route: Value,
     session: Option<Session>,
@@ -55,31 +62,62 @@ pub(super) struct Player {
     waiting: Option<Instant>,
 }
 fn adjacent(detail: &Value, route: &Value) -> (Option<Value>, Option<Value>) {
-    let mut previous = None;
+    let Some(current) = route["episode"].as_u64() else {
+        return (None, None);
+    };
     let mut found = false;
-    for ep in list(&detail["result"]["episodes"]) {
-        let Some(n) = ep["n"].as_u64().filter(|n| *n > 0 && *n <= 999999) else {
-            continue;
-        };
-        if ep["play"] == false {
-            continue;
+    let (mut prev, mut next) = (None, None);
+    for n in list(&detail["result"]["episodes"])
+        .iter()
+        .filter(|e| e["play"] != false)
+        .filter_map(|e| e["n"].as_u64())
+        .filter(|n| (1..=999999).contains(n))
+    {
+        match n.cmp(&current) {
+            std::cmp::Ordering::Equal => found = true,
+            std::cmp::Ordering::Less => prev = Some(n.max(prev.unwrap_or(n))),
+            std::cmp::Ordering::Greater => next = Some(n.min(next.unwrap_or(n))),
         }
-        if route["episode"] == n {
-            found = true;
-            continue;
-        }
-        let mut link = route.clone();
-        link["episode"] = json!(n);
-        if found {
-            return (previous, Some(link));
-        }
-        previous = Some(link)
     }
+    let link = |n: u64| {
+        let mut item = route.clone();
+        item["episode"] = json!(n);
+        item
+    };
     if found {
-        (previous, None)
+        (prev.map(link), next.map(link))
     } else {
         (None, None)
     }
+}
+fn following_season(detail: &Value, route: &Value) -> Option<u64> {
+    let season = route["season"].as_u64().filter(|n| *n > 0)?;
+    let ep = route["episode"].as_u64()?;
+    if detail["title"]["season"] != season
+        || detail["title"]["key"] != route["initialId"]
+        || !list(&detail["episodes"]).iter().any(|v| v["n"] == ep)
+        || list(&detail["episodes"])
+            .iter()
+            .any(|v| v["n"].as_u64().is_some_and(|n| n > ep))
+    {
+        return None;
+    }
+    list(&detail["seasons"])
+        .iter()
+        .filter_map(|v| v["n"].as_u64())
+        .filter(|&n| n > season)
+        .min()
+}
+fn first_episode(detail: &Value, id: &Value, season: u64) -> Option<u64> {
+    if detail["title"]["season"] != season || detail["title"]["key"] != *id {
+        return None;
+    }
+    list(&detail["episodes"])
+        .iter()
+        .filter(|e| e["play"] == true)
+        .filter_map(|e| e["n"].as_u64())
+        .filter(|n| (1..=999999).contains(n))
+        .min()
 }
 fn stream(response: &Value, dub: bool) -> Option<(Vec<Value>, usize)> {
     let plan = &response["result"];
@@ -145,6 +183,9 @@ impl Player {
         .then(|| self.duration.saturating_sub(self.clock).div_ceil(1000))
     }
     pub(super) fn upcoming_art(&self) -> Option<&str> {
+        if !self.started && !self.poster.is_empty() {
+            return Some(&self.poster);
+        }
         (self.started
             && self.auto_next
             && self.duration > 30000
@@ -153,6 +194,11 @@ impl Player {
         .then_some(self.next_art.as_str())
     }
     pub(super) fn animate_next(&mut self) -> bool {
+        if !self.started && self.active() {
+            self.opening.get_or_insert_with(Instant::now);
+            return true;
+        }
+        self.opening = None;
         if self.countdown().is_none() || !self.started {
             self.next_opened = None;
             self.next_cancel_focus = None;
@@ -182,7 +228,12 @@ impl Player {
             .as_ref()
             .and_then(|v| v["episode"].as_u64())
             .unwrap_or_default();
-        let season = self.route["season"].as_u64().unwrap_or(1);
+        let season = self
+            .next
+            .as_ref()
+            .and_then(|v| v["season"].as_u64())
+            .or_else(|| self.route["season"].as_u64())
+            .unwrap_or(1);
         g.text(
             &format!("Season {season}  ·  Episode {ep}"),
             [l, 588., 360., 32.],
@@ -218,7 +269,7 @@ impl Player {
     }
     fn stay(&mut self) {
         self.confirm = None;
-        self.controls = None;
+        self.controls = Some(1);
         self.reveal();
         if self.resume_after {
             self.send(Control::Play)
@@ -234,6 +285,9 @@ impl Player {
         self.wheel = false
     }
     fn reveal(&mut self) {
+        if self.hidden {
+            self.controls = Some(1);
+        }
         self.hidden = false;
         self.hide_at = Some(Instant::now() + HIDE)
     }
@@ -247,6 +301,8 @@ impl Player {
             t
         };
         self.seek_to = Some((t, Instant::now()));
+        self.subtitle_sample = None;
+        self.subtitle_ms = t;
         self.send(Control::Seek(t));
         self.reveal()
     }
@@ -267,8 +323,11 @@ impl Player {
         // Keep the requested position while the decoder still reports its old clock.
         if self
             .seek_to
-            .is_none_or(|(_, at)| at.elapsed() >= Duration::from_secs(2))
+            .is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(2))
         {
+            self.seek_to = None;
+        }
+        if self.seek_to.is_none() {
             self.clock = t;
             if self.clock.saturating_add(15000) < self.duration {
                 self.cancelled_next = false;
@@ -321,6 +380,9 @@ impl Player {
     fn toggle_wheel(&mut self) {
         self.draft = self.selected;
         self.wheel = !self.wheel;
+        if !self.wheel {
+            self.controls = Some(1);
+        }
         self.option = 0;
         self.reveal()
     }
@@ -384,47 +446,98 @@ impl Player {
     }
     pub(super) fn draw(&self, g: &mut Gpu) {
         g.video();
+        let hot = if self.aurora_theme {
+            WHITE
+        } else {
+            [0.584, 0.906, 0.922, 1.]
+        };
         if !self.started {
-            g.rect([0., 0., 1920., 1080.], 0., [0.025, 0.026, 0.045, 1.]);
+            g.rect([0., 0., 1920., 1080.], 0., [0.043, 0.047, 0.074, 1.]);
+            let elapsed = self.opening.map_or(0., |t| t.elapsed().as_secs_f32());
+            if !self.poster.is_empty() {
+                let alpha = g.alpha;
+                g.alpha *= 0.54;
+                let drift = 28. * (1. - (1. - (elapsed / 10.).min(1.)).powi(3));
+                g.image(
+                    &self.poster,
+                    [
+                        -drift,
+                        -drift * 0.5625,
+                        1920. + drift * 2.,
+                        1080. + drift * 1.125,
+                    ],
+                    0.,
+                    true,
+                );
+                g.alpha = alpha;
+            }
+            g.episode_scrim();
             g.text(
-                "Opening episode…",
-                [120., 470., 1680., 92.],
-                42,
-                WHITE,
-                true,
-            );
-            g.text("Back to cancel", [120., 565., 1680., 58.], 24, SUB, true);
-            return;
-        }
-        if let Some(leave) = self.confirm {
-            g.rect([0., 0., 1920., 1080.], 0., [0., 0., 0., 0.62]);
-            g.rect([530., 315., 860., 450.], 34., [0.07, 0.075, 0.1, 0.98]);
-            g.text(
-                "Leave this episode?",
-                [584., 361., 750., 78.],
-                46,
-                WHITE,
-                false,
-            );
-            g.text(&self.title, [584., 455., 750., 55.], 29, SUB, false);
-            g.text(
-                &format!(
-                    "{}  /  {}",
-                    Self::clock_label(self.clock),
-                    Self::clock_label(self.duration)
-                ),
-                [584., 526., 740., 50.],
+                &self.episode_label,
+                [115., 592., 1305., 42.],
                 23,
                 SUB,
                 false,
             );
+            g.text(
+                if self.title.is_empty() {
+                    "Opening episode…"
+                } else {
+                    &self.title
+                },
+                [115., 644., 1305., 82.],
+                60,
+                WHITE,
+                false,
+            );
+            g.loading_ring([135., 800.], elapsed * std::f32::consts::TAU / 0.9, hot);
+            g.rect([183., 770., 175., 60.], 30., WHITE);
+            g.text("Cancel", [183., 770., 175., 60.], 22, INK, true);
+            return;
+        }
+        if let Some(leave) = self.confirm {
+            g.rect([0., 0., 1920., 1080.], 0., [0.02, 0.02, 0.03, 0.66]);
+            g.rect([640., 352., 640., 376.], 28., [0.105, 0.11, 0.15, 0.97]);
+            g.text(&self.episode_label, [688., 389., 544., 29.], 17, SUB, false);
+            g.text(
+                "Leave this episode?",
+                [688., 428., 544., 52.],
+                40,
+                WHITE,
+                false,
+            );
+            g.text(&self.title, [688., 487., 544., 32.], 21, SUB, false);
+            g.text(
+                &Self::clock_label(self.clock),
+                [688., 537., 97., 35.],
+                18,
+                SUB,
+                false,
+            );
+            g.text(
+                &Self::clock_label(self.duration),
+                [1140., 537., 96., 35.],
+                18,
+                SUB,
+                true,
+            );
+            g.rect([786., 552., 343., 6.], 3., SOFT);
+            if self.duration > 0 {
+                let w = 343. * self.clock.min(self.duration) as f32 / self.duration as f32;
+                if w > 0. {
+                    g.rect([786., 552., w, 6.], 3., WHITE)
+                }
+            }
             for (i, label) in ["Stay", "Back to episodes"].iter().enumerate() {
                 let on = leave == (i == 1);
-                let q = [584. + i as f32 * 382., 620., 365., 86.];
-                g.rect(q, 24., if on { WHITE } else { SOFT });
-                g.text(label, q, 27, if on { INK } else { WHITE }, true)
+                let q = [688. + i as f32 * 280., 616., 264., 64.];
+                g.rect(q, 32., if on { WHITE } else { SOFT });
+                g.text(label, q, 20, if on { INK } else { WHITE }, true);
             }
             return;
+        }
+        if !self.hidden {
+            g.player_shade(self.wheel)
         }
         if !self.wheel {
             self.captions.draw(g, self.subtitle_ms, self.hidden);
@@ -435,83 +548,111 @@ impl Player {
         if self.hidden {
             return;
         }
-        let panel = [85., 834., 1750., 186.];
-        g.rect([85., 48., 1750., 98.], 24., [0.038, 0.043, 0.065, 0.94]);
-        g.icon("media-back", [121., 76., 38., 38.], WHITE);
-        g.text(&self.title, [185., 61., 1170., 66.], 32, WHITE, false);
-        let auto = if self.auto_next {
-            "Auto next   On"
-        } else {
-            "Auto next   Off"
-        };
-        g.text(auto, [1460., 61., 330., 66.], 25, SUB, true);
-        g.rect(panel, 27., [0.038, 0.043, 0.065, 0.94]);
-        let line = [130., 891., 1660., 9.];
-        g.rect(line, 4., [1., 1., 1., 0.28]);
-        if self.duration > 0 {
-            let filled = 1660. * self.seek_base().min(self.duration) as f32 / self.duration as f32;
-            g.rect([130., 891., filled, 9.], 4., [1., 0.16, 0.26, 1.]);
-            g.rect([119. + filled, 884., 22., 22.], 11., WHITE);
-        }
-        if let Some(t) = self.hover.filter(|_| self.duration > 0) {
-            let x = (130. + 1660. * t as f32 / self.duration as f32 - 85.).clamp(85., 1665.);
-            let q = [x, 768., 170., 58.];
-            g.rect(q, 16., [0., 0., 0., 0.9]);
-            g.text(&Self::clock_label(t), q, 24, WHITE, true)
-        }
-        let label = format!(
-            "{}   /   {}",
-            Self::clock_label(self.seek_base()),
-            Self::clock_label(self.duration)
+        let auto = format!(
+            "{}   {}",
+            if self.season_boundary {
+                "Auto next season"
+            } else {
+                "Auto next"
+            },
+            if self.auto_next { "On" } else { "Off" }
         );
-        g.text(&label, [130., 923., 460., 58.], 25, WHITE, false);
-        for (i, (x, glyph, available)) in [
-            (815., "media-previous", self.previous.is_some()),
-            (
-                916.,
-                if self.playing {
-                    "media-pause"
-                } else {
-                    "media-play"
-                },
-                true,
-            ),
-            (1017., "media-skip", self.next.is_some()),
-            (1698., "media-gear", true),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let on = self.controls == Some(i);
-            g.rect([x, 916., 84., 78.], 36., if on { WHITE } else { SOFT });
-            g.icon(
-                glyph,
-                [x + 24., 936., 36., 36.],
-                if on {
-                    INK
-                } else if available {
-                    WHITE
-                } else {
-                    [1., 1., 1., 0.35]
-                },
+
+        if !self.wheel {
+            g.rect([65., 44., 56., 56.], 28., [0.075, 0.08, 0.11, 0.75]);
+            g.icon("media-back", [78., 57., 30., 30.], WHITE);
+            g.text(&self.title, [143., 40., 1280., 40.], 33, WHITE, false);
+            g.text(&self.episode_label, [143., 81., 1280., 28.], 21, SUB, false);
+            g.rect(
+                [1532., 61., 41., 23.],
+                12.,
+                if self.auto_next { hot } else { SOFT },
             );
-        }
-        if let Some(source) = self.sources.get(self.selected) {
-            let server = strv(&source["name"]);
-            let lang = strv(&source["language"]);
-            let summary = match self.bar.as_str() {
-                "Hide both" => String::new(),
-                "Server only" => server.into(),
-                "Soundtrack only" => lang.into(),
-                _ => [server, lang]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("   ·   "),
-            };
-            g.text(&summary, [1140., 923., 524., 58.], 24, SUB, true);
-        }
-        if self.wheel {
+            g.rect(
+                [if self.auto_next { 1552. } else { 1535. }, 64., 17., 17.],
+                9.,
+                if self.auto_next { INK } else { WHITE },
+            );
+            g.text(
+                if self.season_boundary {
+                    "Auto next season"
+                } else {
+                    "Auto next"
+                },
+                [1585., 43., 256., 58.],
+                22,
+                WHITE,
+                false,
+            );
+            let line = [65., 913., 1790., 7.];
+            g.rect(line, 4., [1., 1., 1., 0.28]);
+            if self.duration > 0 {
+                let filled =
+                    1790. * self.seek_base().min(self.duration) as f32 / self.duration as f32;
+                g.rect([65., 913., filled, 7.], 4., hot);
+                g.rect([56. + filled, 907., 18., 18.], 9., WHITE);
+            }
+            if let Some(t) = self.hover.filter(|_| self.duration > 0) {
+                let x = (65. + 1790. * t as f32 / self.duration as f32 - 85.).clamp(85., 1665.);
+                let q = [x, 768., 170., 58.];
+                g.rect(q, 16., [0., 0., 0., 0.9]);
+                g.text(&Self::clock_label(t), q, 24, WHITE, true)
+            }
+            let label = format!(
+                "{}   /   {}",
+                Self::clock_label(self.seek_base()),
+                Self::clock_label(self.duration)
+            );
+            g.text(&label, [65., 959., 460., 58.], 22, WHITE, false);
+            for (i, (x, glyph, available)) in [
+                (848., "media-previous", self.previous.is_some()),
+                (
+                    929.,
+                    if self.playing {
+                        "media-pause"
+                    } else {
+                        "media-play"
+                    },
+                    true,
+                ),
+                (1010., "media-skip", self.next.is_some()),
+                (1793., "media-gear", true),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let on = self.controls == Some(i);
+                if i == 1 || on {
+                    g.rect([x, 957., 62., 62.], 31., if on { hot } else { WHITE })
+                }
+                g.icon(
+                    glyph,
+                    [x + 15., 972., 32., 32.],
+                    if on || i == 1 {
+                        INK
+                    } else if available {
+                        WHITE
+                    } else {
+                        [1., 1., 1., 0.35]
+                    },
+                );
+            }
+            if let Some(source) = self.sources.get(self.selected) {
+                let server = strv(&source["name"]);
+                let lang = strv(&source["language"]);
+                let summary = match self.bar.as_str() {
+                    "Hide both" => String::new(),
+                    "Server only" => server.into(),
+                    "Soundtrack only" => lang.into(),
+                    _ => [server, lang]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("   ·   "),
+                };
+                g.text(&summary, [1236., 959., 524., 58.], 22, SUB, true);
+            }
+        } else {
             let source = self.sources.get(self.draft).unwrap_or(&Value::Null);
             let label = |field: &str| {
                 if strv(&source[field]).is_empty() {
@@ -520,32 +661,60 @@ impl Player {
                     strv(&source[field])
                 }
             };
-            g.rect([1140., 152., 672., 660.], 28., [0.04, 0.048, 0.07, 0.98]);
+            g.rect([1344., 254., 499., 742.], 25., [0.063, 0.071, 0.106, 0.96]);
             g.text(
                 "Player settings",
-                [1180., 164., 600., 54.],
-                31,
+                [1394., 274., 393., 54.],
+                29,
                 WHITE,
                 false,
             );
             for (i, title) in [
                 format!("Seek interval    {} s", self.seek_step / 1000),
-                auto.into(),
+                auto,
                 format!("Quality    {}", label("quality")),
                 format!("Soundtrack    {}", label("language")),
                 format!("Video server    {}", label("name")),
                 format!("Subtitles    {}", self.captions.label()),
                 format!("Subtitle size    {}%", self.captions.size),
+                format!(
+                    "Subtitle timing    {:+.1} s",
+                    self.captions.delay_ms as f64 / 1000.
+                ),
                 "Full player".into(),
                 "Apply & return".into(),
             ]
             .iter()
             .enumerate()
             {
-                let q = [1166., 230. + i as f32 * 64., 620., 58.];
+                let q = [1376., 333. + i as f32 * 63., 435., 61.];
                 let on = i == self.option;
-                g.rect(q, 18., if on { WHITE } else { SOFT });
-                g.text(title, q, 28, if on { INK } else { WHITE }, true);
+                if on {
+                    g.rect(q, 13., hot)
+                }
+                let (key, value) = title.split_once("    ").unwrap_or((title, ""));
+                g.text(
+                    key,
+                    [
+                        q[0] + 16.,
+                        q[1],
+                        if value.is_empty() { 389. } else { 193. },
+                        q[3],
+                    ],
+                    22,
+                    if on { INK } else { WHITE },
+                    false,
+                );
+                if !value.is_empty() {
+                    let width = g.measure(value, 20).min(195.);
+                    g.text(
+                        value,
+                        [q[0] + 410. - width, q[1], width, q[3]],
+                        20,
+                        if on { INK } else { SUB },
+                        false,
+                    );
+                }
             }
         }
     }
@@ -600,7 +769,13 @@ impl Shell {
         let key = format!("stream-{seq}");
         let query = json!({"kind":"play","id":route["initialId"],"ep":route["episode"],"season":route["season"],"host":prefs["host"],"api":prefs["api"]!=false});
         let (previous, next) = adjacent(get(&self.data, "detail"), &route);
-        let auto_next = prefs["auto"] != false;
+        let season = if prefs["nextSeason"] != false && next.is_none() {
+            following_season(&get(&self.data, "detail")["result"], &route)
+        } else {
+            None
+        };
+        let auto_next = season.is_some() || prefs["auto"] != false;
+        let query_season=season.map(|n|(n,json!({"kind":"detail","id":route["initialId"],"season":n,"host":prefs["host"],"api":prefs["api"]!=false})));
         let selected = get(&self.data, "selection");
         let saved = list(&get(&self.data, "list-tv")["recent"])
             .iter()
@@ -622,11 +797,35 @@ impl Shell {
         } else {
             0
         };
-        let title = format!(
-            "{}   ·   Episode {}",
-            strv(&selected["title"]),
-            route["episode"]
-        );
+        let title = strv(&selected["title"]).to_owned();
+        let poster = [&selected["banner"], &selected["cover"]]
+            .into_iter()
+            .map(strv)
+            .find(|url| url.starts_with("https://"))
+            .unwrap_or("")
+            .to_owned();
+        let aurora_theme = !midnight(get(&self.data, "settings"))
+            && prefs["theme"] != "Midnight"
+            && prefs["theme"] != "Liquid Glass";
+        let episode_label = if selected["format"] == "Movie" {
+            "Movie".to_owned()
+        } else {
+            let label = list(&get(&self.data, "detail")["result"]["episodes"])
+                .iter()
+                .find(|v| v["n"] == route["episode"])
+                .map(|v| strv(&v["t"]))
+                .unwrap_or("");
+            let number = format!(
+                "S{} E{}",
+                route["season"].as_u64().unwrap_or(1),
+                route["episode"]
+            );
+            if label.is_empty() {
+                number
+            } else {
+                format!("{number} · {label}")
+            }
+        };
         let mut next_art = String::new();
         let mut next_title = String::new();
         if let Some(route) = &next {
@@ -661,6 +860,9 @@ impl Shell {
             auto_next,
             route,
             title,
+            episode_label,
+            poster,
+            aurora_theme,
             seq,
             saved,
             clock,
@@ -672,6 +874,33 @@ impl Shell {
             last_save: Some(Instant::now()),
             ..Default::default()
         };
+        if let Some((n, query)) = query_season {
+            let key = format!("sequel-{seq}");
+            self.request(&key, "/catalog/tv", Some(query));
+            self.player.season_boundary = true;
+            self.player.season_request = Some((key, n));
+        }
+    }
+    pub(super) fn sequel_reply(&mut self, key: &str, response: Value) {
+        let p = &mut self.player;
+        let Some((_, n)) = p.season_request.take_if(|(k, _)| k == key) else {
+            return;
+        };
+        let detail = &response["result"];
+        let Some(number) = first_episode(detail, &p.route["initialId"], n) else {
+            return;
+        };
+        let mut route = p.route.clone();
+        route["season"] = json!(n);
+        route["episode"] = json!(number);
+        let ep = list(&detail["episodes"])
+            .iter()
+            .find(|e| e["n"] == number)
+            .unwrap();
+        p.next_art = strv(&ep["still"]).replace("/t/p/original/", "/t/p/w342/");
+        p.next_title = format!("Next season · {}", strv(&ep["t"]));
+        p.next = Some(route);
+        p.season_detail = Some(response);
     }
     pub(super) fn stream_reply(&mut self, key: &str, result: Result<Value, String>) {
         if self.player.pending.as_deref() != Some(key) {
@@ -726,7 +955,25 @@ impl Shell {
         self.transition_video(route, true);
     }
     fn transition_video(&mut self, route: Value, shared: bool) {
+        let detail = if !shared && route["season"] != self.player.route["season"] {
+            self.player.season_detail.take()
+        } else {
+            None
+        };
         self.stop_video();
+        if let Some(detail) = detail {
+            self.data.insert("detail".into(), detail);
+            self.data
+                .insert("sent-season".into(), route["season"].clone());
+            if let Some(item) = self.data.get_mut("selection") {
+                item["season"] = route["season"].clone();
+                item["targetEpisode"] = route["episode"].clone();
+            }
+            self.episode_scroll = 0.;
+            if let Some(menu) = self.menus.last_mut().filter(|m| m.kind == Episodes) {
+                *menu = Menu::new(&self.data, Episodes);
+            }
+        }
         if !route.is_object() {
             return;
         }
@@ -1072,7 +1319,7 @@ impl Shell {
     pub(super) fn video_key(&mut self, key: Key) {
         let p = &mut self.player;
         if !p.started {
-            if matches!(key, Key::Back) {
+            if matches!(key, Key::Back | Key::Ok) {
                 self.stop_video()
             }
             return;
@@ -1091,10 +1338,15 @@ impl Shell {
         if p.wheel {
             match key {
                 Key::Up => p.option = p.option.saturating_sub(1),
-                Key::Down => p.option = (p.option + 1).min(8),
+                Key::Down => p.option = (p.option + 1).min(9),
                 Key::Ok if p.option == 1 => {
                     p.auto_next = !p.auto_next;
-                    self.adjust_catalog("auto", 1)
+                    let setting = if p.season_boundary {
+                        "nextSeason"
+                    } else {
+                        "auto"
+                    };
+                    self.adjust_catalog(setting, 1)
                 }
                 Key::Ok | Key::Left | Key::Right if (2..=4).contains(&p.option) => p.choose_source(
                     ["quality", "language", "name"][p.option - 2],
@@ -1110,8 +1362,15 @@ impl Shell {
                         .unwrap_or(50)
                         .clamp(50, 200);
                 }
-                Key::Ok if p.option == 7 => self.full_player(),
-                Key::Ok if p.option == 8 && p.draft != p.selected => {
+                Key::Left | Key::Right | Key::Ok if p.option == 7 => {
+                    p.captions.delay_ms = match key {
+                        Key::Left => (p.captions.delay_ms - 100).max(-10000),
+                        Key::Right => (p.captions.delay_ms + 100).min(10000),
+                        _ => 0,
+                    };
+                }
+                Key::Ok if p.option == 8 => self.full_player(),
+                Key::Ok if p.option == 9 && p.draft != p.selected => {
                     self.switch_source();
                 }
                 Key::Ok if p.option == 0 => {
@@ -1124,6 +1383,10 @@ impl Shell {
                 Key::Ok | Key::Back | Key::Green | Key::Quick | Key::Settings => p.toggle_wheel(),
                 _ => {}
             }
+            return;
+        }
+        if p.hidden && matches!(key, Key::Up | Key::Down | Key::Left | Key::Right) {
+            p.reveal();
             return;
         }
         if p.countdown().is_some() && p.controls.is_none() {
@@ -1226,9 +1489,17 @@ impl Shell {
     }
     pub(super) fn video_pointer(&mut self, x: f32, y: f32, click: bool) -> bool {
         let p = &mut self.player;
+        if !p.started {
+            if click && (183.0..358.0).contains(&x) && (770.0..830.0).contains(&y) {
+                self.stop_video()
+            }
+            return true;
+        }
         if p.confirm.is_some() {
-            if (620.0..706.0).contains(&y) && (584.0..1331.0).contains(&x) {
-                p.confirm = Some(x >= 966.);
+            if (616.0..680.0).contains(&y)
+                && ((688.0..952.0).contains(&x) || (968.0..1232.0).contains(&x))
+            {
+                p.confirm = Some(x >= 968.);
                 if click {
                     self.video_key(Key::Ok)
                 }
@@ -1256,8 +1527,8 @@ impl Shell {
             return click;
         }
         if p.wheel {
-            if (1166.0..1786.0).contains(&x) && (230.0..806.0).contains(&y) {
-                p.option = ((y - 230.) / 64.) as usize;
+            if (1376.0..1811.0).contains(&x) && (333.0..963.0).contains(&y) {
+                p.option = ((y - 333.) / 63.) as usize;
                 if click {
                     self.video_key(Key::Ok)
                 }
@@ -1266,30 +1537,39 @@ impl Shell {
             }
         } else {
             p.hover = None;
-            p.controls = None;
-            if !p.started {
-                return false;
+            if click {
+                p.controls = None;
             }
             p.reveal();
-            if (130.0..=1790.0).contains(&x) && (852.0..=913.0).contains(&y) && p.duration > 0 {
-                let at = ((x - 130.) / 1660. * p.duration as f32) as u64;
+            if (65.0..=1855.0).contains(&x) && (882.0..=948.0).contains(&y) && p.duration > 0 {
+                let at = ((x - 65.) / 1790. * p.duration as f32) as u64;
                 p.hover = Some(at);
-                p.controls = None;
+                if click {
+                    p.controls = None;
+                }
                 if click {
                     p.seek(at)
                 }
-            } else if (916.0..=994.0).contains(&y) {
-                p.controls = [815., 916., 1017., 1698.]
+            } else if (957.0..=1019.0).contains(&y) {
+                let hover = [848., 929., 1010., 1793.]
                     .iter()
-                    .position(|left| x >= *left && x <= *left + 84.);
+                    .position(|left| x >= *left && x <= *left + 62.);
+                if hover.is_some() {
+                    p.controls = hover;
+                }
                 if click && p.controls.is_some() {
                     self.video_key(Key::Ok)
                 }
-            } else if click && (48.0..146.0).contains(&y) && (85.0..184.0).contains(&x) {
+            } else if click && (40.0..107.0).contains(&y) && (61.0..130.0).contains(&x) {
                 self.stop_video()
-            } else if click && (48.0..146.0).contains(&y) && (1460.0..1790.0).contains(&x) {
+            } else if click && (40.0..107.0).contains(&y) && (1520.0..1855.0).contains(&x) {
                 p.auto_next = !p.auto_next;
-                self.adjust_catalog("auto", 1)
+                let setting = if p.season_boundary {
+                    "nextSeason"
+                } else {
+                    "auto"
+                };
+                self.adjust_catalog(setting, 1)
             } else if click {
                 p.controls = None;
                 self.video_key(Key::Ok)
@@ -1301,6 +1581,13 @@ impl Shell {
 
 #[cfg(feature = "diagnostics")]
 pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
+    let route = json!({"season":1,"episode":12,"initialId":"tv-99"});
+    let mut detail = json!({"title":{"season":1,"key":"tv-99"},"seasons":[{"n":0},{"n":3},{"n":2}],"episodes":[{"n":12,"play":true}]});
+    assert_eq!(following_season(&detail, &route), Some(2));
+    assert_eq!(first_episode(&detail, &route["initialId"], 2), None);
+    detail["title"]["season"] = json!(2);
+    detail["episodes"] = json!([{"n":3,"play":true},{"n":1,"play":false},{"n":2,"play":true}]);
+    assert_eq!(first_episode(&detail, &route["initialId"], 2), Some(2));
     let relay = "http://127.0.0.1:7777/relay/abc/test/video.mp4";
     let (sources,selected) = stream(&json!({"result":{"sources":[
         {"relay":"https://example.invalid/video.mp4","quality":"4K"},
@@ -1369,6 +1656,9 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     assert!(s.player.tick());
     assert_eq!(s.player.countdown(), Some(15));
     assert!(s.player.animate_next());
+    s.press(Key::Right);
+    assert_eq!(s.player.controls, Some(1));
+    s.press(Key::Up);
     s.press(Key::Up);
     s.press(Key::Right);
     assert_eq!(s.player.next_cancel_focus, Some(true));
@@ -1396,6 +1686,8 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     assert!(s.player.accept_time(0));
     assert_eq!(s.player.clock, 93000);
     assert!(s.player.accept_time(93000));
+    s.player.seek_to = Some((180000, Instant::now() - Duration::from_secs(3)));
+    assert!(s.player.accept_time(93000) && s.player.seek_to.is_none());
     assert_eq!(s.player.last_real, 93000);
     s.player.clock = 93000;
     s.player.draw(g);
@@ -1439,9 +1731,15 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     s.press(Key::Down);
     s.press(Key::Down);
     s.press(Key::Right);
-    for _ in 0..6 {
+    for _ in 0..5 {
         s.press(Key::Down);
     }
+    s.press(Key::Left);
+    assert_eq!(s.player.captions.delay_ms, -100);
+    s.press(Key::Ok);
+    assert_eq!(s.player.captions.delay_ms, 0);
+    s.press(Key::Down);
+    s.press(Key::Down);
     s.press(Key::Ok);
     assert_eq!(s.player.selected, 2);
     assert_eq!(s.player.clock, 93000);

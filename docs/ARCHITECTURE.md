@@ -1,5 +1,15 @@
 # Architecture
 
+## Integrated TV and Anime playback in 2.6.10
+
+The catalog owns remote navigation. Opening the wheel never gives focus to the episode frame. `tv/anime-wheel.js` uses the same local webOS connection as the TV player guard. It requires a foreground launcher and matches the exact episode frame. The adapter enumerates player settings and calls the existing selection handler. Each selection checks the displayed group and choice again to guard against a changed menu. A normal subtitle selection replaces a multi-track selection. Blue remembers the last single track for the current player. If the bridge is unavailable before an action, the basic player shortcut is used. An uncertain result after submission is never retried as a second toggle.
+
+`aurora.anime.wheelLayout` stores only order and hidden setting keys in local storage. The Edit tab freezes its row list while provider data arrives. Hidden choices and absent server settings survive a change of source. The gear, Back, Edit and Done are independent of the saved rows.
+
+The episode clock is processed before terminal status. An end event during the settings sheet is held until dismissal. Cancel, explicit pause, a hidden document and superseded frames suppress advancement. With Auto skip enabled, the Anime service requests opening and ending intervals from AniSkip using the MAL identifier and episode number. The fallback requires a runtime within four seconds and bounded intervals. An ending that reaches the last frame reserves time for a cancelable prompt. No fixed opening duration is assumed.
+
+Auto next season defaults on. The TV player checks the returned title key and numbered season to reject providers that substitute a different season. Anime requires an explicit SEQUEL of type TV, TV_SHORT or ONA. The integrated player keeps the full episode list for the destination season and skips unavailable items.
+
 ## Native catalog and rendering updates
 
 The shared launcher mirrors a fixed set of presentation and playback options from each catalog to the settings bridge. Only the built-in service domains can be selected. Native preference edits are applied to local storage before opening the shared frame, preserving unrelated data and the episode layout migration flag. The settings response carries no catalog credentials or watch history. The grid uses stable title IDs to retain focus after asynchronous updates. Episode layouts share their column counts with directional navigation. The renderer limits work to visible rows and clips pointer regions. A separate request queue handles Anime stills in 48-episode batches. Each response carries the selection generation and page number.

@@ -1,5 +1,15 @@
 # Scarlet 0.1 for webOS
 
+## Aurora 2.6.10 · Playback controls
+
+In Anime, hold Green or open the gear and choose **Edit**. Press OK on a row to hide it or show it again. Left moves it up and Right moves it down. The pointer arrows do the same. Changes save immediately on this TV. **Restore default order and visibility** clears the custom layout. Settings, Edit and Done remain available. Changing the visible rows leaves your playback preferences intact.
+
+The local wheel reads the settings the active player provides. The available choices vary by episode, soundtrack and server. Blue switches between Off and one subtitle track. If the player cannot share its menu, retry after playback starts. The basic speed and caption shortcuts remain available.
+
+TV and Anime put directional focus on Play/Pause when the bar returns. The first arrow reveals the bar. Press Up for the timeline. **Settings → Playback → Auto next season** is on by default and independent of Auto next episode. It can follow a verified TV season or an explicitly linked Anime sequel with a playable episode. Use Cancel to stay on the current episode. These controls apply to the integrated players. A separate hosted TV page still controls its own playback.
+
+Home enlarges the YouTube logo by 18% within the existing tile.
+
 **Native video preview** is available under TV → Settings in the native catalog. It is off by default. Compatible progressive streams use webOS media playback with GLES controls. Native video accepts external UTF-8 WebVTT and SRT subtitles. Hosted pages, unsupported sources and startup failures use the shared player. Anime keeps its hosted player. See [the implementation notes](https://github.com/Kurrokin/scarlet/blob/main/docs/scarlet-playback.md) for the test boundary.
 
 **Development preview.** Aurora remains the configured Home target. The temporary preview was removed and the original launcher and service were verified on the C4. See [handoff](HANDOFF.md) before using the TV.

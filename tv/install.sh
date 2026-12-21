@@ -30,6 +30,14 @@ close_background_aurora() {
 }
 
 BEFORE=$(foreground_app)
+# A background-only update must never close or reopen a visible app.
+background_guard() {
+  [ "$AURORA_BACKGROUND_ONLY" = 1 ] || return 0
+  case "$1" in
+    ''|com.aurora.*|com.webos.app.home) echo "Visible app needs to stay open. Update deferred."; exit 1 ;;
+  esac
+}
+background_guard "$BEFORE"
 SELF_UPDATE=${AURORA_SELF_UPDATE:-0}
 # Aurora on screen (the owner, 2026-12-12: "deploy even if screen is on aurora"): the deploy goes ahead; Aurora's pages
 # are replaced and Aurora is opened again at the end (REOPEN_AURORA). Other apps and inputs are still left in place.
@@ -60,7 +68,7 @@ node --check "$SRC/tv/pixel-cleaning.js" || exit 1
 node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/plex-route.js" || exit 1
 node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
-for file in scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js; do node --check "$SRC/tv/$file" || exit 1; done
+for file in scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js; do node --check "$SRC/tv/$file" || exit 1; done
 node --check "$SRC/tv/broadcast.js" || exit 1
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/wallpapers.js" || { echo "wallpapers.js has a syntax error - nothing changed"; exit 1; }
@@ -70,7 +78,7 @@ node --check "$SRC/tv/report.js" || exit 1
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/plex-route.js" "$SRC/tv/home.js" "$BASE/"
 cp "$SRC/tv/scarlet-panel.js" "$SRC/tv/catalog-worker.js" "$SRC/tv/catalog-list.js" "$SRC/tv/catalog-tv.js" "$SRC/tv/catalog-tv-api.js" "$SRC/tv/catalog-anime.js" "$BASE/"
 # Aurora TV Player guard (2.6.3): attaches to the player page over the local DevTools port
-cp "$SRC/tv/tvplayer-guard.js" "$SRC/tv/tvplayer-page.js" "$SRC/tv/stream-relay.js" "$BASE/"
+cp "$SRC/tv/tvplayer-guard.js" "$SRC/tv/anime-wheel.js" "$SRC/tv/tvplayer-page.js" "$SRC/tv/stream-relay.js" "$BASE/"
 cp "$SRC/tv/idle.js" "$SRC/tv/wallpapers.js" "$SRC/tv/broadcast.js" "$BASE/"
 cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
@@ -83,7 +91,7 @@ cp "$SRC/tv/remote.js" "$SRC/tv/report.js" "$BASE/"
 cp "$SRC/tv/keybinds.json" "$BASE/keybinds-aurora.json"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
-for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js broadcast.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings-glass.js tv-settings-glass.css updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
+for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js broadcast.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings-glass.js tv-settings-glass.css updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done
@@ -189,6 +197,7 @@ fi
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
   FRONT=$(foreground_app)
+  background_guard "$FRONT"
   # Aurora's own launcher and overlay are installed even while they are on screen (the owner, 2026-12-12: "deploy even if
   # screen is on aurora"): the page is closed, installed and Aurora is opened again at the end. Other apps (the PC player
   # with a film) still wait.

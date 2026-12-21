@@ -1,6 +1,38 @@
 # Tasks
 
+## 2.6.10 checkpoint
+
+- [x] Reviewed both submenus with the critic, fixed source recovery, added wheel editing and tested in isolation.
+- [x] Installed Aurora over HDMI 3 without launching a player.
+- [ ] Complete [live playback and remote checks](docs/verification/2.6.10.md) when authorized.
+
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
+
+## Remaining work for full Scarlet parity
+
+This is the current checklist. Older dated reports below are historical evidence. A new change needs its own live result before it can be marked visually verified.
+
+### Implementation
+
+- [ ] Finish native playback for supported hosted TV and Anime paths, preserving phone authentication, account state, source selection, login persistence and the current hosted fallback.
+- [ ] Complete native playback controls for embedded audio and subtitle tracks, speed, mute, chapter skip, playback toggles, server changes, caption formatting and provider-specific options. Carry across the shared Anime wheel editor wherever playback becomes native.
+- [ ] Finish native profile creation, renaming, picture editing and confirmed deletion. Audit remaining shared advanced actions in Home, PC, TV, Anime, launcher settings, TV settings and app management.
+- [ ] Finish the optional native overlay on HDMI and external apps. Preserve focus, Back, screen glass, transparency, rapid shortcut changes, safe dismissal and fallback during startup failures.
+- [ ] Reconcile remaining differences found by same-content comparisons. Keep the working shared paths until replacements pass.
+
+### Physical C4 checks requiring an uninterrupted test window
+
+- [ ] Compare Home, app icons including YouTube, dock, header, clock, weather, inputs, profiles, wallpapers, recents and the two settings navigation styles against Aurora.
+- [ ] Compare every launcher theme and both catalog palettes including Midnight, typography, glass Off and 10/30/50/100%, light and dark backgrounds, focus edges, transitions and pointer hitboxes.
+- [ ] Exercise all six PC layouts, Plex playback, cancellation, server selection, details, episode return and remembered positions.
+- [ ] Compare TV Watched and both catalogs’ Cinema, Gallery, Spotlight, Netflix, Prime Video and Apple TV layouts. Check hero rotation, providers, cards, badges, ranks, logos, detail facts, cast, related titles and scrolling.
+- [ ] Exercise TV Watched, Anime Title page and Thumbnails, Classic, List and Grid episode views. Cover Specials, pagination, dates and incomplete rows.
+- [ ] Verify each search and filter, reset, cancellation, pagination, Surprise me, news, community, saved lists, ratings, history removal, conflicting edits, schedule and synchronization after real playback.
+- [ ] Test TV and Anime switches together and separately, including selected apps and return from shared playback. Check actual decoder output, audio, progress, seek accuracy, language, subtitles, paused source switching, cancellation, network recovery and the next season.
+- [ ] Reproduce Title C S2E6 on both relevant servers. Verify real track names, Blue, single captions, timing, opening skip, Up Next, Cancel and Edit persistence. Check Green, pointer sleep, Back, Done and the first D-pad arrow after reveal.
+- [ ] Confirm HDMI 3 stays selected beneath the panel. Exercise PC and hosted movies, app switches, unavailable inputs and launch failures. Verify no stale panel or lost shortcuts.
+- [ ] Record comparable sustained FPS, frame times, missed frames, warm and cold starts, memory, worker fallback and recovery. Include fast direction reversals, repeated Home and drawer use, twelve rapid section changes, standby and crash logs.
+- [ ] Re-run critical review, verify both release bundles, restore Aurora and the original input after the approved comparison and record exact build IDs and results.
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 

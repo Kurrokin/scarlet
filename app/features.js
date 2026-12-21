@@ -43,7 +43,7 @@
   // Catalog storage remains authoritative for account, library and player data.
   function catalogOptions(prefs,kind) {
     var out = {};
-    ['layout','episodeLayout','theme','font','bar','titles','lang','auto','autoplay','showLive','showAnime','showFallback','skip','api','size','player','nativeVideo'].forEach(function (k) {
+    ['layout','episodeLayout','theme','font','bar','titles','lang','auto','nextSeason','autoplay','showLive','showAnime','showFallback','skip','api','size','player','nativeVideo'].forEach(function (k) {
       var v = prefs[k];
       if (typeof v === 'boolean' || (typeof v === 'string' && v.length < 64) || (k === 'size' && Number.isFinite(v))) out[k] = v;
     });

@@ -1,5 +1,7 @@
 # Scarlet 0.1 for the LG C4
 
+The shared Anime player includes the Edit tab. Its visibility and order settings persist on this TV. The native TV preview supports season handoff and subtitle timing in 0.1 second steps. See the root task list for the remaining live checks.
+
 **Native video preview** is available under TV → Settings in the native catalog. It is off by default. Compatible progressive streams use webOS media playback with GLES controls. Native video accepts external UTF-8 WebVTT and SRT subtitles. Hosted pages, unsupported sources and startup failures use the shared player. Anime keeps its hosted player. See [the implementation notes](https://github.com/Kurrokin/scarlet/blob/main/docs/scarlet-playback.md) for the test boundary.
 
 This is a development preview. Keep Aurora as the Home target. See HANDOFF.md for the current C4 state.
@@ -31,7 +33,7 @@ sh scarlet/bundle.sh --native-preview
 
 The first bundle command needs only Node, Git, tar, ar and a shell. It produces Scarlet-0.1-shared-webOS.tar.gz. The other two commands build the native IPK and Scarlet-0.1-native-preview-webOS.tar.gz. Both archives are in scarlet/dist. Neither command contacts the TV. Keep the IPK with its matching service and launcher. After building both kits, run `sh scarlet/verify-kits.sh` from the repository root to compare the packaged scripts, native binaries, manifest and font notices with the checkout.
 
-Both builds check the 2.6.8 reference in aurora-ui.json. Run node scarlet/verify-ui.cjs to check the shared files and literal tags separately. The 80-glyph icon sheet is generated from Aurora’s launcher and catalog SVG declarations by node scarlet/icons.cjs with @resvg/resvg-wasm 2.6.2 available to Node. Ordinary builds check the generated sheet without requiring that dependency.
+Both builds check the 2.6.10 reference in aurora-ui.json. Run node scarlet/verify-ui.cjs to check the shared files and literal tags separately. The 80-glyph icon sheet is generated from Aurora’s launcher and catalog SVG declarations by node scarlet/icons.cjs with @resvg/resvg-wasm 2.6.2 available to Node. Ordinary builds check the generated sheet without requiring that dependency.
 
 ## Native catalog preview
 

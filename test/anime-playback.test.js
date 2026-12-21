@@ -18,7 +18,7 @@ function harness(){
   const node={style:{},querySelector:s=>s==='iframe'?frame:s==='.track'?bar:null,addEventListener(){}};
   const context=vm.createContext({
     document:{querySelector:s=>s==='.track'?bar:node,addEventListener:(k,f)=>listeners[k]=f},
-    history:{state:{tvControls:true}},window:{addEventListener(){}},addEventListener(){},
+    history:{state:{tvControls:true}},window:{addEventListener(){}},addEventListener:(k,f)=>listeners[k]=f,
     localStorage:{getItem(){return null}},setTimeout(){},clearTimeout(){},console
   });
   const run=expr=>vm.runInContext(expr,context);
@@ -138,7 +138,7 @@ test('color buttons act once per press, only in active playback',()=>{
   assert.equal(run("calls.join()"),'hide,show,audio,captions');
   assert.equal(run("watch=null;remoteColor({keyCode:405})"),false);
 });
-test('yellow keeps the available server and position, blue uses the player captions shortcut',()=>{
+test('yellow keeps the available server and position, blue requests a single caption choice',()=>{
   const {run,commands}=harness();
   run("notify=()=>{};const find=player.querySelector;player.querySelector=s=>s.includes('server')?{}:find(s);watch.servers=['dub','sub'].flatMap(lang=>['HD-1','HD-2'].map(name=>({lang,name})));watch.source=watch.servers[1];watch.playing=true;loadRendition=(pos,play)=>{watch.resumed=[pos,play]};swapSoundtrack()");
   assert.equal(run('watch.source.lang'),'sub');
@@ -146,16 +146,16 @@ test('yellow keeps the available server and position, blue uses the player capti
   assert.equal(run('watch.alternate.name'),'HD-1');
   assert.equal(run('watch.resumed.join()'),'50,true');
   assert.equal(run('swapSoundtrack();watch.source.lang'),'dub');
-  run('toggleCaptions()');
-  assert.deepEqual(commands.at(-1),['shortcut','captions','https://flixcloud.cc']);
+  assert.equal(run('refreshWheel=n=>n;toggleCaptions()'),-2);
+  assert.deepEqual(commands,[]);
 });
 
 test('gear, Done and Back use the same catalog wheel and never reload the stream',()=>{
   for (const closing of ["back()", "action('wheel:close')", "togglePlayerMenu()", "action('close')"]) {
     const {run,commands}=harness();
-    run("let restored=0;focusTimeline=()=>restored++;overlay.innerHTML='';overlay.querySelectorAll=()=>[];watch.a={title:{english:'Demo'}};watch.playing=true;loadRendition=()=>{throw Error('Unexpected reload')}");
+    run("let restored=0;playbackRow=k=>{if(k==='bottom')restored++};watch.alternate=true;watch.menu=[{title:'Subtitles',value:'Off'}];overlay.innerHTML='';overlay.querySelectorAll=()=>[];watch.a={title:{english:'Demo'}};watch.playing=true;loadRendition=()=>{throw Error('Unexpected reload')}");
     run("action('playerSettings')");
-    assert.match(run("overlay.innerHTML"),/wheel:captions.*wheel:server.*wheel:close/);
+    assert.match(run("overlay.innerHTML"),/Subtitles.*wheel:server.*wheel:close/);
     run(closing);
     assert.equal(run("overlay.innerHTML"),'');
     assert.equal(run("restored"),1);
@@ -195,4 +195,76 @@ test('the anime title page lays out the series with stills, facts and ratings (2
   assert.doesNotMatch(page,/<b>Plot<\/b>/);
   run("rate=rate;ratings={};save=()=>{};notify=()=>{}");
   assert.match(run("cfg.episodeLayout='Thumbnails';details()"),/class="list episodeThumbnails".*?epStill/);
+});
+
+test('episode 6 OP uses the matched runtime once, and ED gives a cancel window',()=>{
+  const {run,commands}=harness();
+  run("cfg.skip=true;watch.playing=true;watch.n=6;state.data={episodes:[{n:7,play:true}]};watch.markers=[{kind:'op',start:11.75,end:102.25,length:1382.173},{kind:'ed',start:1291.9,end:1382.173,length:1382.173}];watch.time=12;skipChapter(watch)");
+  assert.equal(commands.length,0);
+  run('watch.durationSec=1382;skipChapter(watch);skipChapter(watch)');
+  assert.equal(commands.length,1);
+  assert.equal(commands[0][1],102.4);
+  assert.equal(run('providerOutro()'),false);
+  assert.equal(run('watch.time=1292;skipChapter(watch);watch.countdownEnd'),1307);
+  assert.equal(commands.length,1);
+  run("watch.nextCanceled=true;watch.countdownEnd=0;hideUpNext=()=>{};player.querySelector=()=>({});checkNext()");
+  assert.equal(run('watch.nextCanceled'),true);
+});
+test('terminal events wait for the open wheel and cannot change another episode',()=>{
+  for(const status of ['Ended','Paused']){
+    const {run,listeners}=harness();
+    const source=run("watch.n=6;state.data={episodes:[{n:9,play:true},{n:7,play:true}]};let plays=[];startEpisode=n=>{plays.push(n);watch={n,time:0}};overlay.innerHTML='wheel';player.querySelector('iframe').contentWindow");
+    const event={origin:'https://flixcloud.cc',source,data:{playerStatus:status,currentTime:999.4,duration:1000}};
+    listeners.message({...event,source:{}});
+    assert.equal(run('watch.time'),50);
+    listeners.message(event);
+    assert.equal(run('plays.length'),0);
+    run("overlay.innerHTML='';pendingEnd();pendingEnd()");
+    assert.equal(run('plays.join()'),'7');
+    assert.equal(run('watch.time'),0);
+  }
+});
+test('D-pad reveal targets play and leaves visible navigation alone',()=>{
+  const {run}=harness();
+  run("let row='',hidden=true;playbackRow=x=>row=x;player.contains=()=>true;document.activeElement={};player.classList={remove(){}};player.querySelector=()=>({classList:{contains:()=>hidden,remove(){hidden=false}}})");
+  const code=readFileSync(join(__dirname,'../app/catalog/anime.js'),'utf8');
+  run(code.slice(code.indexOf('function showControls()'),code.indexOf('function timeline()')));
+  assert.equal(run('showControls();row'),'bottom');
+  assert.equal(run("row='top';showControls();row"),'top');
+});
+test('only a playable TV sequel can cross a season boundary, independent of auto episode',async()=>{
+  const {run}=harness();
+  await run("cfg.auto=false;watch.n=12;watch.a={anime_id:'first',status:'Finished',relations:[{relation_type:'SIDE_STORY',format:'TV',anime_id:'other'},{relation_type:'SEQUEL',format:'TV',anime_id:'second'}]};state.data={episodes:[{n:12,play:true}]};read=async q=>({anime:{anime_id:q.id,title:{english:'Season 2'}},episodes:[{n:1,play:true}]});prepareSeason(watch)");
+  assert.equal(run('nextEpisode()?.t'),'Season 2');
+  assert.equal(run('autoEnabled()'),true);
+  assert.equal(run('cfg.nextSeason=false;!!nextEpisode()'),false);
+});
+test('manual pause, hidden document and Cancel never trigger a queued advance',()=>{
+  for(const condition of ['watch.userPaused','document.hidden','watch.nextCanceled']){
+    const {run}=harness();
+    run("watch.n=6;watch.ended=true;state.data={episodes:[{n:7,play:true}]};advance=()=>{throw Error('unexpected transition')};"+condition+"=true;pendingEnd()");
+  }
+});
+
+test('Anime wheel Edit can hide, restore and move settings without closing playback',()=>{
+  const {run}=harness();
+  run("let persisted;save=(k,v)=>{persisted=[k,v]};sheet=(title,html)=>overlay.innerHTML=html;watch.source={lang:'sub'};watch.menu=[{title:'Quality',value:'720p'},{title:'Subtitles',value:'English'}];playerWheel()");
+  assert.match(run('overlay.innerHTML'),/role="tab".*Edit/);
+  run("action('wheel:edit');action('arrange:2:up');action('arrange:1:toggle');action('wheel:return')");
+  assert.equal(run('persisted[0]'),'wheelLayout');
+  assert.doesNotMatch(run('overlay.innerHTML'),/>Subtitles</);
+  run("watch.menu.reverse();action('wheel:edit');action('arrange:1:toggle');action('wheel:return')");
+  assert.match(run('overlay.innerHTML'),/Subtitles.*Quality/);
+  assert.equal(run('watch.time'),50);
+  run("action('wheel:edit');action('wheel:reset');action('wheel:return')");
+  assert.equal(run('wheelOrder.length+hiddenWheel.size'),0);
+});
+test('empty wheel retains accessible Edit and Done and keeps unavailable provider settings',()=>{
+  const {run}=harness();
+  run("save=()=>{};sheet=(title,html)=>overlay.innerHTML=html;wheelOrder=['provider/quality/0','auto'];watch.menu=[{title:'Subtitles',value:'Off'}];editWheel();arrangeWheel(1,'up');for(let i=0;i<watch.editRows.length;i++)arrangeWheel(i,'toggle');playerWheel()");
+  assert.match(run('overlay.innerHTML'),/wheel:edit.*wheel:close/);
+  assert.doesNotMatch(run('overlay.innerHTML'),/wheel:audio/);
+  assert.equal(run("wheelOrder.includes('provider/quality/0')"),true);
+  run("action('wheel:edit');back()");
+  assert.equal(run('watch.editRows'),null);
 });
