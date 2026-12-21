@@ -19,6 +19,39 @@ Stop state: round 4 re-score about 23:42; code unchanged since 5913db7; no round
 - [ ] 13. Re-run both critics on the new tree with `SCARLET_SHOTS` pictures (Coder 2.0 gave no scores; Layouter final: title pages 9.0, TV 9.3, Anime 9.3, PC 9.4, launcher 9.4). 48 pictures were drawn on the C4 from 5913db7; diagnostics exit 0.
 - [ ] 14. Deploy only after 1 to 13 pass, with HDMI 3 in front.
 - [ ] 15. Try the Home switch both ways on the TV screen with the owner present (`app/settings-ui.js`, `/scarlet/home` in `tv/aurorad.js`). Not yet tried.
+
+### New from the owner (2026-12-22), not started
+
+Follow the round 4 fixes above; the owner gave no other order. Nothing below is started or done. Critics (coder-2.0, layouter-2.0) design and review only; the main session implements. The 9.5 gate applies.
+
+- [ ] A. Full native Magic Remote control in Scarlet. Every Magic Remote key and the remote's pointer work natively in Scarlet, with no hand-off to Aurora or LG for them.
+- [ ] B. Blue Crimson layout, designed by the critics, for Home, PC, Anime and TV submenus, Launcher settings, Quick Settings, the input picker and Recents. It works with the default theme and also gets its own special Blue Crimson theme. Make it smooth and beautiful.
+  - [ ] B1. Home layout.
+  - [ ] B2. PC submenu layout.
+  - [ ] B3. Anime submenu layout.
+  - [ ] B4. TV submenu layout.
+  - [ ] B5. Launcher settings layout.
+  - [ ] B6. Quick Settings layout.
+  - [ ] B7. Input picker layout.
+  - [ ] B8. Recents layout.
+  - [ ] B9. Blue Crimson special theme.
+  - [ ] B10. Each part (each screen's layout and the theme) applies individually, on its own.
+- [ ] C. Critics audit the Anime submenu and the playback wheel. Everything there works flawlessly.
+  - [ ] C1. Every Anime submenu item and action works.
+  - [ ] C2. Every playback wheel option works.
+- [ ] D. Improve all the old themes; they look bad now.
+- [ ] E. Critics audit and fix Screen glass, Glass transparency and Liquid Glass tint. The owner reports all three as buggy; make them work correctly and better.
+  - [ ] E1. Screen glass.
+  - [ ] E2. Glass transparency.
+  - [ ] E3. Liquid Glass tint.
+- [ ] F. Replace the LG TV settings with native TV settings in our own style, following RULES.md. Fast, smooth, and every setting works and is verified.
+  - [ ] F1. FIRST save all current TV settings, so the state can be restored exactly when the settings work is done.
+  - [ ] F2. Native TV settings built in our style under RULES.md, and every setting verified to work.
+  - [ ] F3. Restore the saved TV settings to exactly the state saved in F1 when the work is done.
+  - [ ] F4. The owner can swap back to LG's TV settings in Launcher settings.
+- [ ] G. Remove the existing Liquid Glass restyling of LG's TV settings. This is the owner's explicit request for that feature only. Expected files, to confirm: `tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`, and their switch in `app/settings-ui.js`.
+  - [ ] G1. Name every file and switch removed in this task, once confirmed.
+  - [ ] G2. Add a separate toggle for the new native TV settings (from F).
 - [x] Deploy Scarlet 0.2.0 in background with HDMI 3 in front. Installed files match the checkout by SHA-256; /privacy answers and acr2 does not start; LG Sports process not running. Aurora's version number is still 2.6.10.
 - [ ] Bug report on the TV was not filed: label `crash-report` does not exist in the repository.
 - [ ] Slow first title-page frame (23 to 595 ms CPU, cause unknown): time the dry pass in `Shell::present` in `scarlet/src/render.rs`; draw title-classic before title-page.

@@ -24,6 +24,7 @@ Continue in this order, so finished work is not redone:
 4. All checks: diagnostics build with `SCARLET_PBUFFER=1` and `SCARLET_SHOTS`, then both critics again on the new tree.
 5. Deploy in the background with HDMI 3 in front, only after 1 to 4 pass.
 6. With the owner on screen: try the Home switch both ways.
+7. Then the owner's new tasks (2026-12-22). They follow the round 4 fixes above; the owner gave no other order. Nothing in them is started. See [TASKS.md](TASKS.md), section "New from the owner (2026-12-22), not started".
 
 Verified: 48 pictures drawn on the C4 from this source, and the diagnostics run ended with exit code 0 (before any fix). Not verified: any fix; the Home switch on screen; the critic re-run; scarletd unit tests.
 
