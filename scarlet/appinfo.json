@@ -1,10 +1,10 @@
 {
   "id": "com.aurora.scarlet",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "vendor": "Aurora",
   "type": "native",
   "main": "scarlet",
-  "title": "Scarlet 0.1",
+  "title": "Scarlet",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "resolution": "1920x1080",

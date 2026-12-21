@@ -8,6 +8,7 @@ case "$*" in
 esac
 VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$META")
 mkdir -p dist
+rm -f "dist/${ID}"_*_arm.ipk
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 APP="$W/data/usr/palm/applications/$ID"
@@ -19,7 +20,7 @@ cp "$META" "$APP/appinfo.json"
 cp ../app/icon.png ../app/largeIcon.png assets/OFL.txt ../app/catalog/Outfit-LICENSE.txt "$APP/"
 cp -R target/notices "$APP/"
 chmod 755 "$APP/$MAIN" "$APP/scarlet-images"
-printf '{"app":"%s","id":"%s","loc_name":"Scarlet 0.1","package_format_version":2,"vendor":"Aurora","version":"%s"}\n' "$ID" "$ID" "$VER" > "$PKG/packageinfo.json"
+printf '{"app":"%s","id":"%s","loc_name":"Scarlet","package_format_version":2,"vendor":"Aurora","version":"%s"}\n' "$ID" "$ID" "$VER" > "$PKG/packageinfo.json"
 cat > "$W/control/control" <<CTL
 Package: $ID
 Version: $VER

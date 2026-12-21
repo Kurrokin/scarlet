@@ -1,4 +1,4 @@
-# Scarlet 0.1 for webOS
+# Scarlet 0.2.0 for webOS
 
 ## Aurora 2.6.10 · Playback controls
 
@@ -16,7 +16,7 @@ Home enlarges the YouTube logo by 18% within the existing tile.
 
 **Midnight** is available in Launcher settings under Appearance → Overall theme. Native catalog browsing now reads each submenu’s saved layout, episode view, title language and audio preference. The [test checklist](TASKS.md) tracks remaining native and visual differences.
 
-Scarlet's direction is set in [docs/scarlet-architecture.md](docs/scarlet-architecture.md): Rust where possible, 64-bit where the C4 allows it, and OpenGL ES on the GPU. Aurora remains the web launcher.
+Scarlet's direction is set in [docs/scarlet-architecture.md](docs/scarlet-architecture.md): Rust where possible, 64-bit where the C4 allows it, and OpenGL ES on the GPU. Aurora remains the web launcher. Launcher settings → System → Home launcher switches Home between Aurora and Scarlet; if Scarlet does not respond within 15 seconds of opening as Home, Aurora returns to Home.
 
 The [build guide](scarlet/README.md) covers the shared build and optional native preview. The shared build uses Aurora's launcher, themes, overlay, player and full menus. The preview uses Rust and OpenGL ES for Home, Apps, the themed PC library, Wallpapers, Quick Settings, Inputs, recent apps, settings, profile switching and the foreground screensaver. The optional TV and Anime previews add remote search, My list, streaming services, playback preferences and episode pages. Hosted playback, some advanced actions and the HDMI overlay still use shared Aurora components. See [C4 results and gaps](docs/verification/scarlet-0.1.md).
 

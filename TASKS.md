@@ -1,15 +1,19 @@
 # Tasks
 
-## Now (2026-12-21, branch Crimson, round 3 of the 2.0 critics, pushed to GitHub)
+## Now (2026-12-21, branch Crimson, Scarlet 0.2.0 deployed, critic gate not passed)
 
-Stop state: round 3 of the 2.0 critics. Gate 9.5 NOT passed. Nothing deployed. Details in [HANDOFF.md](HANDOFF.md).
+Stop state: deployed 2026-12-21 23:33 with HDMI 3 in front; critic gate 9.5 NOT passed. Details in [HANDOFF.md](HANDOFF.md).
 
+- [ ] Try the Home switch both ways on the TV screen with the owner present (`app/settings-ui.js`, `/scarlet/home` in `tv/aurorad.js`). Not yet tried.
+- [x] Deploy Scarlet 0.2.0 in background with HDMI 3 in front. Installed files match the checkout by SHA-256; /privacy answers and acr2 does not start; LG Sports process not running. Aurora's version number is still 2.6.10.
+- [ ] Review the Home swap and `watchScarletStart` (`tv/aurorad.js`) with the critics; not reviewed yet.
+- [ ] Bug report on the TV was not filed: label `crash-report` does not exist in the repository.
 - [ ] Re-run both critics (Coder and Layouter) on the final tree, with pictures from `SCARLET_SHOTS` in the diagnostics build. Covers `scarlet/src/gl.rs` (title wash), `scarlet/src/pc_grid.rs` (pill width, not yet drawn), `scarlet/src/title_page.rs` ("Episodes" fade, not yet drawn), `scarletd/`.
 - [ ] Slow first title-page frame (23 to 595 ms CPU, cause unknown): time the dry pass in `Shell::present` in `scarlet/src/render.rs`; draw title-classic before title-page.
 - [ ] 60 FPS over HDMI: not shown (30 to 40 ms per frame with HDMI 3 in front). Run the `--frame-meter` build over HDMI only with the owner's OK.
-- [ ] Deploy in background: `node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`; then read-only checks (mountinfo stubs, sportsalarm gone, /privacy does not start acr2, /scarlet/home).
+- [x] Deploy in background: `node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`; read-only checks done for /privacy and /scarlet/home. The LG Sports stubs are mounted (14 entries in mountinfo) and sportsalarm is not running.
 - [ ] scarletd (`scarletd/`): add unit tests; make `compare` check more than the number of blocked names before it may replace aurorad. Score 8.6 on the last Coder pass.
-- [ ] Bug in `tv/privacy.js` (on-demand services folder; /privacy started acr2): fixed in the checkout with a test. Still open on the TV until deploy.
+- [x] Bug in `tv/privacy.js` (on-demand services folder; /privacy started acr2): fixed with a test and live on the TV since the 2026-12-21 deploy.
 - [x] Round 2 Layouter and Coder patches applied (title tabs, batched letter uploads in `Shell::present`, picker close rule).
 - [x] Round 3 patches applied: title wash, scarletd threads and timeouts, PC pill width, "Episodes" fade. Not re-scored.
 - [x] 29 of 29 native checks and 212 of 212 JS tests on the C4 (JS run just before the last two Rust edits).

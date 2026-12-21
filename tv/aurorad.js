@@ -826,7 +826,7 @@ let homeRequest = null, tvPower = '';
 // Scarlet owns no global keys. A waiting foreground window may take the
 // next shortcut. Otherwise the established overlay and BACK routes apply.
 const SCARLET = 'com.aurora.scarlet';
-let scarletWaiter;
+let scarletWaiter, scarletSeen = 0, scarletTrial = null;
 function scarletKey(key, payload) {
   if (actualForeground !== SCARLET || overlayVisible || !scarletWaiter) return false;
   return scarletWaiter(key, payload);
@@ -837,6 +837,7 @@ function scarletPlayback() {
   return active;
 }
 function waitForScarlet(res, homeOnly, saver, recents) {
+  scarletSeen = Date.now();
   if (scarletWaiter) scarletWaiter('');
   const timer = setTimeout(() => finish(''), 9000);
   function clear() {
@@ -862,11 +863,27 @@ function waitForScarlet(res, homeOnly, saver, recents) {
 // Keep launcherId() as the compatibility target for media and web-only views.
 function primaryHomeId() { return settings.scarletHome === true ? SCARLET : launcherId(); }
 function isHome(id) { return id === SCARLET || isLauncher(id); }
+/* Scarlet proves that it runs by asking for its keys, which it does all the time while it is in front (9 s per question).
+   When it has not asked 15 s after it was opened as Home, it crashed or hangs: Aurora becomes Home again and opens, so a Scarlet
+   that does not start never keeps the viewer from the launcher. Another app or input in front is left alone. */
+function watchScarletStart() {
+  clearTimeout(scarletTrial);
+  const since = Date.now();
+  scarletTrial = setTimeout(async () => {
+    if (settings.scarletHome !== true || scarletSeen >= since || poweringOff || tvPower !== 'Active') return;
+    if (actualForeground && !isHome(actualForeground)) return;
+    log('Scarlet did not start: Aurora is Home again');
+    saveSettings({ scarletHome: false });
+    await closeApp(SCARLET, 'it did not start').catch(() => {});
+    if (!isLauncher(actualForeground)) await launch(launcherId(), { home: true }, 1800).catch(() => {});
+    toast('Scarlet did not start. Aurora is Home again', true);
+  }, 15000);
+}
 async function launchHome() {
   if (primaryHomeId() === SCARLET) {
     if (scarletKey('home')) return { returnValue: true };
     const result = await launch(SCARLET, {}, 1800).catch(() => null);
-    if (result && result.returnValue) return result;
+    if (result && result.returnValue) { watchScarletStart(); return result; }
   }
   return launch(launcherId(), { home: true }, 1800);
 }
@@ -1660,7 +1677,10 @@ function swapHome(on) {
     // A kit that changed since the last install replaces the installed Scarlet (never while Scarlet is in front).
     const kit = on ? scarletKit() : null;
     const stale = !!kit && readJSON(SCARLET_MARK, {}).sha256 !== kitDigest(kit) && actualForeground !== SCARLET;
-    if (on && (stale || !(await scarletInstalled()))) {
+    const present = on && await scarletInstalled();
+    if (on && (stale || !present)) {
+      // An older copy still running in the background would come forward instead of the new one.
+      if (present) await closeApp(SCARLET, 'a newer Scarlet is being installed').catch(() => {});
       const r = await installScarlet();
       if (!r.ok) return r;
       installed = true;
@@ -2602,7 +2622,10 @@ const server = http.createServer(async function (req, res) {
       return nativePanel.poll(res,u.searchParams.get('session'),Number(u.searchParams.get('version')));
     }
     if (u.pathname === '/scarlet/home' && req.method === 'GET') {
-      return send(res, 200, { scarletHome: settings.scarletHome === true, installed: await scarletInstalled(), kit: !!scarletKit() });
+      const kit = scarletKit(), installed = await scarletInstalled();
+      // latest: the installed Scarlet is the one this Aurora came with; otherwise the next switch installs that one first.
+      return send(res, 200, { scarletHome: settings.scarletHome === true, installed, kit: kit ? path.basename(kit) : '',
+        latest: installed && !!kit && readJSON(SCARLET_MARK, {}).sha256 === kitDigest(kit) });
     }
     if (u.pathname === '/scarlet/home' && req.method === 'POST') {
       const b = await readBody(req);

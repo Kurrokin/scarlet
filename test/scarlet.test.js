@@ -69,7 +69,7 @@ test('Home choice is opt-in and falls back when Scarlet is unavailable', async (
   const sourceCode = source('tv/aurorad.js');
   const calls = [];
   const env = { cfg:{}, homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
-    noteActivity() {}, log() {}, isPictureOff: () => false, scarletKey: () => false,
+    noteActivity() {}, log() {}, clearTimeout() {}, setTimeout: () => 0, Date, scarletTrial: null, isPictureOff: () => false, scarletKey: () => false,
     SCARLET: 'scarlet', launcherId: () => 'aurora', launch: async id => {
       calls.push(id);
       return { returnValue: id === 'aurora' };

@@ -40,11 +40,11 @@ sysroot are ARMv7 only. So:
 
 ## Migration order
 
-1. **In review (needs 9.5 and C4 frame times):** native privacy (Glasshouse) screens, profile editing, dialogs and name typing in the Rust
+1. **Deployed 2026-12-21 as Scarlet 0.2.0 (critic gate 9.5 not passed; Home switch not yet tried on screen):** native privacy (Glasshouse) screens, profile editing, dialogs and name typing in the Rust
    shell (`dialog.rs`, `typing.rs`: weather place, preset names, report, restart, turn off, appearance reset); Scarlet as a selectable Home
-   with a switch back to Aurora. Remaining web hand-offs in native screens: PC player settings, Open PC player, Update launcher, Wi-Fi, the
+   with a switch back to Aurora (Launcher settings → System → Home launcher). Remaining web hand-offs in native screens: PC player settings, Open PC player, Update launcher, Wi-Fi, the
    drawer's restartTv and the Plex view.
-2. **Rust backend daemon (`scarletd`, AArch64 static musl)** with aurorad's HTTP API, built module by module and compared with aurorad's
+2. **Rust backend daemon (`scarletd`, AArch64 static musl)**, not installed or packaged yet; it has read-only GET endpoints in `scarletd/` and no unit tests. Built with aurorad's HTTP API, compared with aurorad's
    answers on the C4 (read-only) before it is installed: settings, apps, inputs, status and privacy reads first, then the writes, then
    BACK, the input hook and the overlay (RULES.md 7). It replaces Node in one step, with aurorad kept as the fallback.
 3. **Catalog processing in Rust** (page parsing, the 1,400-title index, search, schedule).

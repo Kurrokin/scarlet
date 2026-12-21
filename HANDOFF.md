@@ -4,7 +4,15 @@ _Current C4 installation · Aurora 2.6.10_
 
 ## Stop point · 2026-12-21 · branch Crimson
 
-On 2026-12-21 (late evening local), branch Crimson, the session stopped at about 91 % of the owner's 5-hour limit, to leave room for the records and the push. Work is in round 3 of the 2.0 critics. This round is the commit after 3e1c11a. The TV runs Aurora 2.6.10. Scarlet is not installed there, and no release kit was built from this tree. Nothing is deployed.
+On 2026-12-21 (23:33 local), branch Crimson, the owner asked for a deploy of this tree. It was deployed with HDMI 3 in front, and HDMI 3 stayed in front. The critic gate was NOT passed (last scores 9.1 to 9.5). Aurora still reports version 2.6.10, but its content is now this tree. Scarlet 0.2.0 is installed on the TV in the background and has not been opened. `GET /scarlet/home` reports installed true, latest true, scarletHome false; Aurora is still Home.
+
+What was checked: the installed aurorad.js, privacy.js, services.js, wallpapers.js, settings-ui.js, catalog/tv.js and the Scarlet kit match this checkout by SHA-256. The privacy fix is live: GET /privacy answered and acr2 did not start. The LG Sports alerts process was not running. 219 of 219 JavaScript tests pass on the C4 (new: `test/scarlet-home.test.js`, 7 tests). The 29 native checks last ran before the version number change, on the same Rust source. The deploy script could not file the TV's stored bug report on GitHub because the label `crash-report` does not exist in the repository; the report stays on the TV.
+
+NOT done: the Home switch has not been tried on the TV screen in either direction, because HDMI 3 was being watched. This change has not been reviewed by the critics. Home swap: Launcher settings → System → Home launcher, in both launchers. Switching to Scarlet installs the kit from `/media/developer/aurora/kits` when it differs from the installed copy, so the switch always opens the version of the last deploy. If Scarlet is already Home when a new version is deployed, the new one is installed only at the next switch. New safety: `watchScarletStart` in `tv/aurorad.js` makes Aurora Home again 15 s after Scarlet opens as Home if Scarlet has not asked for its keys.
+
+Continue in this order: (1) with the owner present, try the Home switch both ways on screen. (2) Then the round 3 list below. Its first items are the critic re-runs and the slow first title frame.
+
+Earlier entry, before the deploy (kept for history): on 2026-12-21 (late evening local), branch Crimson, the session stopped at about 91 % of the owner's 5-hour limit. Work was in round 3 of the 2.0 critics. The TV then ran Aurora 2.6.10 and nothing was deployed.
 
 Last critic scores (given before the final fixes). Coder: change 9.5, launcher 9.5, PC 9.5, TV 9.4, Anime 9.4, scarletd 8.6. Layouter: change 9.3, launcher 9.4, PC 9.4, TV 9.1, Anime 9.1. The 9.5 gate is NOT passed. Round 3 fixes were applied after those scores and have not been re-scored: a blurred wash of the title's art on title pages (`Pixels::wash` in `scarlet/src/gl.rs`); scarletd one thread per connection, at most 48, write timeout, no polling; PC library pills no longer cut short names (`scarlet/src/pc_grid.rs`); the "Episodes" heading fades before the header (`scarlet/src/title_page.rs`). The last two Rust edits were not drawn or looked at. All 29 native checks passed after them; 212 JavaScript tests passed just before them.
 
@@ -28,7 +36,7 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Current C4 state
 
-**Background tests only. Keep the TV picture untouched.** The approved foreground session ended. Aurora 2.6.10 is installed. The original launcher files, service and settings matched the backup. Both idle delays are 15 seconds. Scarlet is uninstalled. HDMI 3 was in front during cleanup. Do not launch, switch inputs, send keys, wake the set, change the idle time or start media during background testing.
+**Background tests only. Keep the TV picture untouched.** Aurora 2.6.10 (this tree, deployed 2026-12-21 23:33) is installed and is Home. Scarlet 0.2.0 is installed and has not been opened. Both idle delays are 15 seconds. HDMI 3 was in front during the deploy. Do not launch, switch inputs, send keys, wake the set, change the idle time or start media during background testing.
 
 ## Latest background work
 
