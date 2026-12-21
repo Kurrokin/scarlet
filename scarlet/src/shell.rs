@@ -12,8 +12,12 @@ mod player;
 pub(crate) mod remote;
 #[path = "privacy.rs"]
 pub(crate) mod privacy;
+#[path = "dialog.rs"]
+pub(crate) mod dialog;
 #[path = "profiles.rs"]
 pub(crate) mod profiles;
+#[path = "typing.rs"]
+mod typing;
 #[path = "timer.rs"]
 mod timer;
 use crate::customize::{self, Section};
@@ -73,6 +77,38 @@ struct Menu {
     side: bool,
     reordering: bool,
     scroll: f32,
+    opened: Instant,
+    /// Its first frame is on screen.
+    shown: bool,
+    /// When a settings category or page last changed.
+    turned: Instant,
+    wrapped: Wrapped,
+}
+/// The title and explanation as lines, measured once after the menu's content changes.
+#[derive(Default)]
+struct Wrapped {
+    ready: bool,
+    group: usize,
+    title: Vec<String>,
+    help: Vec<String>,
+}
+/// How long a panel, dialog or popup takes to open and to close (Aurora: 0.16 s and 0.14 s).
+const ENTER: f32 = 0.16;
+const LEAVE: f32 = 0.14;
+fn entered(since: Instant) -> f32 {
+    let t = (since.elapsed().as_secs_f32() / ENTER).min(1.);
+    1. - (1. - t).powi(3)
+}
+/// The tabs and tools of a catalog header, without the chips after them.
+fn header_end(row: &Row) -> usize {
+    row.items
+        .iter()
+        .position(|t| matches!(t.action, Channel(_)))
+        .unwrap_or(row.items.len())
+}
+/// The tab of the page that is open.
+fn tab_on(row: &Row) -> usize {
+    row.items.iter().position(|t| t.checked).unwrap_or(1)
 }
 impl Menu {
     fn new(data: &Data, kind: Panel) -> Self {
@@ -83,6 +119,38 @@ impl Menu {
             side: matches!(kind, Launcher | Television),
             reordering: false,
             scroll: 0.,
+            opened: Instant::now(),
+            shown: false,
+            turned: Instant::now() - Duration::from_secs(1),
+            wrapped: Wrapped::default(),
+        }
+    }
+    fn wrap(&mut self, g: &mut Gpu, data: &Data) {
+        if self.wrapped.ready && self.wrapped.group == self.group {
+            return;
+        }
+        if matches!(self.kind, Launcher | Television) {
+            let summary = strv(&crate::settings::spec()["summary"][self.current().key]);
+            self.wrapped = Wrapped {
+                ready: true,
+                group: self.group,
+                title: vec![],
+                help: render::preferences::wrap(g, summary, 24, 402.),
+            };
+            return;
+        }
+        let width = if dialog::is(self.kind) {
+            572.
+        } else if matches!(self.kind, Options(Section::Privacy(_))) {
+            634.
+        } else {
+            394.
+        };
+        self.wrapped = Wrapped {
+            ready: true,
+            group: self.group,
+            title: render::preferences::wrap(g, &self.groups[0].title, 24, width),
+            help: render::preferences::wrap(g, &dialog::detail(data, self.kind), 15, width),
         }
     }
     fn current(&self) -> &Row {
@@ -92,6 +160,7 @@ impl Menu {
         if self.reordering {
             return;
         }
+        self.wrapped.ready = false;
         let mut fresh = panels(d, self.kind);
         if matches!(self.kind, Launcher | Television) {
             self.group = fresh
@@ -146,6 +215,26 @@ fn ease(pos: &mut f32, target: f32, dt: f32) -> bool {
     *pos += delta * (1. - (-dt * 22.).exp());
     true
 }
+/// Aurora's scroll spring (app/catalog/motion.js): keeps its speed on repeated presses, drops it on a change of direction,
+/// and never overshoots.
+fn glide(pos: &mut f32, speed: &mut f32, to: f32, dt: f32) -> bool {
+    let d = *pos - to;
+    if d * *speed > 0. {
+        *speed = 0.
+    }
+    const W: f32 = 40.;
+    let c = *speed + W * d;
+    let k = (-W * dt).exp();
+    let next = to + (d + c * dt) * k;
+    *speed = (*speed - W * c * dt) * k;
+    if (next - to).abs() < 0.55 || (next - to) * d <= 0. {
+        *pos = to;
+        *speed = 0.;
+        return false;
+    }
+    *pos = next;
+    true
+}
 const HOLD: Duration = Duration::from_millis(550);
 struct HomePress {
     start: Instant,
@@ -157,11 +246,18 @@ pub struct Shell {
     player: player::Player,
     panel: Option<panel::Window>,
     writing_progress: bool,
+    caption_keep: Option<String>,
     final_position: Option<Value>,
     pc: pc::State,
     intro: intro::Intro,
     held: Option<HomePress>,
     context_menu: Option<controls::Context>,
+    context_out: Option<(controls::Context, Instant)>,
+    page_at: Instant,
+    page_shown: bool,
+    leaving: Option<(Menu, Instant)>,
+    /// Hit areas of layers that cannot be pressed (under or on their way out).
+    idle_hits: Vec<(Rect, Focus)>,
     moving_dock: bool,
     drawer: drawer::Drawer,
     queued_picture: Option<Value>,
@@ -193,6 +289,13 @@ pub struct Shell {
     at: usize,
     vertical: f32,
     episode_scroll: f32,
+    episode_speed: f32,
+    vertical_speed: f32,
+    /// Where each row of the page starts.
+    tops: Vec<f32>,
+    hero: render::catalog::Hero,
+    /// The title page has its own, so a title never opens under another title's picture.
+    title_hero: render::catalog::Hero,
     title_history: Vec<(Value, Value, usize, usize, f32)>,
     menus: Vec<Menu>,
     slide: f32,
@@ -228,6 +331,7 @@ impl Shell {
             player: player::Player::default(),
             panel: None,
             writing_progress: false,
+            caption_keep: None,
             final_position: None,
             pc: pc::State::default(),
             intro: intro::Intro::Waiting,
@@ -251,6 +355,11 @@ impl Shell {
             at: 1,
             vertical: 0.,
             episode_scroll: 0.,
+            episode_speed: 0.,
+            vertical_speed: 0.,
+            tops: vec![],
+            hero: Default::default(),
+            title_hero: Default::default(),
             title_history: Vec::new(),
             menus: vec![],
             slide: 0.,
@@ -271,6 +380,11 @@ impl Shell {
             start: now,
             held: None,
             context_menu: None,
+            context_out: None,
+            page_at: now,
+            page_shown: false,
+            leaving: None,
+            idle_hits: vec![],
             moving_dock: false,
             drawer: drawer::Drawer::default(),
             queued_picture: None,
@@ -495,6 +609,7 @@ impl Shell {
         query["host"] = catalog_prefs(&self.data, self.page)["host"].clone();
         query["api"] = json!(catalog_prefs(&self.data, self.page)["api"] != false);
         self.browse_id += 1;
+        self.svc.cancel_browse();
         // Keep only the latest destination behind the active read. A long provider
         // timeout must not fill the service queue with abandoned sections.
         if self.page == Tv && section == "Schedule" {
@@ -628,6 +743,14 @@ impl Shell {
                 _ => {}
             }
         }
+        if self.page != p {
+            self.page_at = Instant::now();
+            self.page_shown = false;
+            self.hero = Default::default()
+        }
+        // Nothing of the old page is still on its way out.
+        self.leaving = None;
+        self.context_out = None;
         self.menus.clear();
         self.slide = 0.;
         self.closing = false;
@@ -823,6 +946,8 @@ impl Shell {
                     {
                         menu.at = at;
                         menu.anchor = old.anchor;
+                        menu.opened = old.opened;
+                        menu.shown = old.shown;
                     } else {
                         self.context_menu = None;
                     }
@@ -896,6 +1021,13 @@ impl Shell {
                 self.privacy_status()
             }
         }
+        if p == Launcher {
+            for (key, url) in [("update", "/update"), ("media", "/media/status")] {
+                if !self.data.contains_key(key) {
+                    self.request(key, url, None)
+                }
+            }
+        }
         if p == Options(Section::Picture) {
             self.request("picture", "/picture", None)
         }
@@ -965,6 +1097,7 @@ impl Shell {
                 self.data.insert("selection".into(), item);
                 self.data.insert("detail".into(), detail);
                 self.episode_scroll = scroll;
+                self.title_hero = Default::default();
                 let mut menu = Menu::new(&self.data, Episodes);
                 menu.group = group.min(menu.groups.len() - 1);
                 menu.groups[menu.group].at = at.min(menu.current().items.len() - 1);
@@ -974,7 +1107,14 @@ impl Shell {
             }
         }
         if self.menus.len() > 1 {
-            self.menus.pop();
+            self.leaving = self
+                .menus
+                .pop()
+                .filter(|m| {
+                    matches!(m.kind, Inputs | ManageInputs)
+                        || matches!(m.kind, Options(s) if s != Section::Remote)
+                })
+                .map(|m| (m, Instant::now()));
         } else if !self.menus.is_empty() {
             self.closing = true
         } else if self.data.contains_key("browse") {
@@ -983,6 +1123,50 @@ impl Shell {
             self.go(Home)
         } else {
             self.show(Recent)
+        }
+    }
+    /// Title pages keep the catalog's header, except in the layout with a side bar.
+    fn has_title_tabs(&self) -> bool {
+        self.page.catalog()
+            && (self.data.contains_key("browse")
+                || strv(&catalog_prefs(&self.data, self.page)["layout"]) != "Apple TV")
+    }
+    /// The header above a title page: its tabs and tools close the page first.
+    fn title_tabs(&mut self, k: Key) {
+        let row = &mut self.rows[0];
+        let end = header_end(row);
+        match k {
+            Key::Left => row.at = row.at.saturating_sub(1),
+            Key::Right => row.at = (row.at + 1).min(end - 1),
+            // The current tab leads back to the page below.
+            Key::Ok if row.at == tab_on(row) => {
+                self.title_history.clear();
+                self.back()
+            }
+            Key::Ok => {
+                let action = row.selected().map(|t| t.action.clone());
+                row.at = tab_on(row);
+                if let Some(a) = action {
+                    self.title_history.clear();
+                    self.menus.clear();
+                    self.hits.clear();
+                    self.slide = 0.;
+                    self.closing = false;
+                    self.page_at = Instant::now();
+                    self.page_shown = false;
+                    self.act(a)
+                }
+            }
+            Key::Down | Key::Back => {
+                row.at = tab_on(row);
+                if let Some(m) = self.menus.last_mut() {
+                    m.side = false
+                }
+                if matches!(k, Key::Back) {
+                    self.back()
+                }
+            }
+            _ => {}
         }
     }
     fn change(&mut self, k: &'static str, dir: i32) {
@@ -1152,10 +1336,13 @@ impl Shell {
             return self.say("Loading season…");
         }
         match a {
-            Library(_) | MorePc | PcSettings | PcTitle(..) | PcSeries(..) => self.pc_action(a),
+            Library(_) | MorePc | PcTitle(..) | PcSeries(..) => self.pc_action(a),
+            PcSettings => self.send("com.aurora.pcplayer", json!({"aurora":{"settings":true}})),
             Remap(body) => self.remap(body),
             PrivacyChange(body) => self.privacy(body),
-            ProfileName(id) => self.profile_name(id),
+            Type(purpose) => self.type_name(purpose),
+            Say(text) => self.say(&text),
+            Confirm(id) => self.confirm(id),
             ProfileEdit(id, field, value) => self.profile_edit(&id, field, value),
             DeleteProfile(id) => self.profile_delete(&id),
             SetFilter(k, v) => {
@@ -1184,7 +1371,11 @@ impl Shell {
                 self.browse("Apply");
             }
             Featured(which) => {
-                let Some(row) = self.rows.get(1).filter(|r| r.key == "featured") else {
+                let Some(row) = self
+                    .rows
+                    .get(1)
+                    .filter(|r| matches!(r.key, "featured" | "hero"))
+                else {
                     return;
                 };
                 let Detail(item) = row.items[0].action.clone() else {
@@ -1210,8 +1401,10 @@ impl Shell {
                     _ => {
                         let at = row.at;
                         self.data.insert("featured-index".into(), json!(which - 4));
-                        self.rows = rows(&self.data, Tv);
-                        self.rows[1].at = at.min(self.rows[1].items.len() - 1);
+                        if let Some(mut fresh) = featured(&self.data, self.page) {
+                            fresh.at = at.min(fresh.items.len() - 1);
+                            self.rows[1] = fresh;
+                        }
                         self.hits.clear();
                     }
                 }
@@ -1318,6 +1511,7 @@ impl Shell {
                     self.title_history.clear()
                 }
                 self.data.insert("selection".into(), item);
+                self.title_hero = Default::default();
                 self.episode_scroll = 0.;
                 self.data.remove("pending-season");
                 self.data.remove("detail");
@@ -1336,6 +1530,8 @@ impl Shell {
             Go(p) => self.go(p),
             Show(p) => self.show(p),
             Launch(id) => self.send(&id, json!({})),
+            // Pressed before the details arrived: play as soon as they do.
+            PlayTitle(route) if route.is_null() => self.play_featured = Some(self.serial),
             Open(params) | PlayTitle(params) => self.open_episode(params),
             Command(n) => self.request("cmd", &format!("/cmd/{n}"), None),
             Adjust(k) => self.change(k, 1),
@@ -1347,12 +1543,25 @@ impl Shell {
                     return self.say("Switching…");
                 }
                 self.say(if v == true { "Switching to Scarlet…" } else { "Switching to Aurora…" });
-                self.request("scarlet-home", "/scarlet/home", Some(json!({"on":v == true})))
+                self.request("scarlet-home", "/scarlet/home", Some(json!({"on":v == true})));
+                if self.wait.contains("scarlet-home") {
+                    self.data.insert("home-switching".into(), json!(true));
+                    for menu in &mut self.menus {
+                        menu.refresh(&self.data)
+                    }
+                }
             }
             Save(k, v) => self.save_settings(json!({(k):v})),
             SetZone(k, v) => {
                 self.back();
-                self.act(Save(k, json!(v)))
+                self.act(Save(
+                    k,
+                    if matches!(k, "idleSeconds" | "pausedIdleSeconds") {
+                        json!(v.parse::<u32>().unwrap_or(15))
+                    } else {
+                        json!(v)
+                    },
+                ))
             }
             SwitchProfile(id) => self.switch_profile(&id),
             ClosePanel => self.back(),
@@ -1474,7 +1683,7 @@ impl Shell {
         {
             return None;
         }
-        if m.current().at < episode_start(m.current()) || self.data.contains_key("pending-season") {
+        if m.side || m.current().at < episode_start(m.current()) || self.data.contains_key("pending-season") {
             return None;
         }
         let tile = m.current().selected()?;
@@ -1557,6 +1766,7 @@ impl Shell {
         }
         self.cancel_press();
         self.pc.cancel_choice();
+        self.drop_episodes()
     }
     pub fn cancel_press(&mut self) {
         self.held = None;
@@ -1591,6 +1801,11 @@ impl Shell {
         } else {
             max
         };
+        // A toast starts to fade a quarter of a second before it goes.
+        let max = self.notice.as_ref().map_or(max, |(_, end)| {
+            let left = end.saturating_duration_since(Instant::now()).as_millis() as i32;
+            max.min(if left > 250 { left - 249 } else { left + 1 })
+        });
         self.held.as_ref().map_or(max, |h| {
             max.min(HOLD.saturating_sub(h.start.elapsed()).as_millis() as i32 + 1)
         })
@@ -1623,13 +1838,7 @@ impl Shell {
                 .last()
                 .is_some_and(|m| m.kind == Options(Section::Profiles))
             {
-                // Hold OK on a profile: its native menu (name, picture, delete).
-                if let Some((id, _)) = self.home_target() {
-                    let list = customize::profiles(get(&self.data, "settings"));
-                    if let Some(i) = list["list"].as_array().and_then(|l| l.iter().position(|p| p["id"] == id)) {
-                        self.show(Options(Section::Person(i)))
-                    }
-                }
+                self.profile_menu(&h.id)
             } else if let Some(m) = self
                 .menus
                 .last_mut()
@@ -1660,7 +1869,12 @@ impl Shell {
         if self.video_front() {
             return self.video_key(k);
         }
-        if self.page == Pc && !matches!(k, Key::Ok) {
+        // Moving in the episode panel does not cancel the list it is waiting for; leaving it does.
+        let episodes = self
+            .menus
+            .last()
+            .is_some_and(|m| m.kind == Options(Section::PcEpisodes));
+        if self.page == Pc && !matches!(k, Key::Ok) && !(episodes && !matches!(k, Key::Back)) {
             self.pc.cancel_choice();
         }
         self.cancel_press();
@@ -1689,7 +1903,11 @@ impl Shell {
             Key::Quick => return self.show(Quick),
             Key::Full => return self.aurora(json!({"home":true})),
             Key::Inputs if self.menus.iter().any(|m| m.kind == Inputs) => {
-                self.closing = true;
+                // Only the picker goes; a page or title below it stays.
+                match self.menus.iter().position(|m| m.kind == Inputs) {
+                    Some(i) if i > 0 => self.menus.truncate(i),
+                    _ => self.closing = true,
+                }
                 return;
             }
             Key::Inputs => return self.show(Inputs),
@@ -1701,6 +1919,7 @@ impl Shell {
         } else {
             1
         };
+        let tabs = self.has_title_tabs();
         if let Some(m) = self.menus.last_mut() {
             if m.kind == Keyboard {
                 return self.search_key(k);
@@ -1722,6 +1941,9 @@ impl Shell {
             }
             if m.kind == Options(Section::Remote) {
                 return self.remote_key(k);
+            }
+            if dialog::is(m.kind) {
+                return self.dialog_key(k);
             }
             if m.kind == Options(Section::Sleep) {
                 return self.timer_key(k);
@@ -1746,6 +1968,9 @@ impl Shell {
                 }
                 return;
             }
+            if m.kind == Episodes && m.side {
+                return self.title_tabs(k);
+            }
             if m.kind == Episodes && m.group > 0 {
                 let row = &mut m.groups[m.group];
                 match k {
@@ -1764,63 +1989,45 @@ impl Shell {
             }
             let groups = m.groups.len();
             let r = &mut m.groups[m.group];
-            if m.kind == Episodes {
-                if groups > 1
-                    && matches!(k, Key::Down)
-                    && r.at >= episode_start(r).saturating_sub(1)
-                {
-                    let start = episode_start(r);
-                    if start >= r.items.len()
-                        || (r.at >= start
-                            && start
-                                + ((r.at - start)
-                                    / episode_columns(episode_layout(&self.data, self.page))
-                                    + 1)
-                                    * episode_columns(episode_layout(&self.data, self.page))
-                                >= r.items.len())
-                    {
-                        m.group = 1;
-                        return;
-                    }
-                }
+            if m.kind == Episodes && !matches!(k, Key::Ok | Key::Back) {
+                // Buttons in a row under the title, episodes in columns, then the shelves below.
                 let start = episode_start(r);
                 let cols = episode_columns(episode_layout(&self.data, self.page));
                 let len = r.items.len();
-                if r.at >= start {
-                    let i = r.at - start;
+                if r.at < start {
                     match k {
-                        Key::Up => {
-                            r.at = if i < cols { start - 1 } else { r.at - cols };
-                            return;
+                        Key::Left => r.at = r.at.saturating_sub(1),
+                        Key::Right => r.at = (r.at + 1).min(start - 1),
+                        // To the episode in progress, else the first.
+                        Key::Down if start < len => {
+                            r.at = start
+                                + r.items[start..]
+                                    .iter()
+                                    .position(|t| t.progress > 0.)
+                                    .unwrap_or(0)
                         }
-                        Key::Down => {
-                            if start + (i / cols + 1) * cols < len {
-                                r.at = (r.at + cols).min(len - 1)
-                            }
-                            return;
-                        }
-                        Key::Left => {
-                            if !i.is_multiple_of(cols) {
-                                r.at -= 1
-                            }
-                            return;
-                        }
-                        Key::Right => {
-                            if i % cols + 1 < cols && r.at + 1 < len {
-                                r.at += 1
-                            }
-                            return;
+                        Key::Down if groups > 1 => m.group = 1,
+                        Key::Up if tabs => {
+                            m.side = true;
+                            self.rows[0].at = tab_on(&self.rows[0])
                         }
                         _ => {}
                     }
-                } else if matches!(k, Key::Up | Key::Down) {
-                    r.at = if matches!(k, Key::Up) {
-                        r.at.saturating_sub(1)
-                    } else {
-                        (r.at + 1).min(len - 1)
-                    };
                     return;
                 }
+                let (row, col) = ((r.at - start) / cols, (r.at - start) % cols);
+                match k {
+                    Key::Up if row == 0 => r.at = 0,
+                    Key::Up => r.at -= cols,
+                    Key::Down if start + (row + 1) * cols < len => {
+                        r.at = (r.at + cols).min(len - 1)
+                    }
+                    Key::Down if groups > 1 => m.group = 1,
+                    Key::Left if col > 0 => r.at -= 1,
+                    Key::Right if col + 1 < cols && r.at + 1 < len => r.at += 1,
+                    _ => {}
+                }
+                return;
             }
             let Some(a) = r.selected().map(|v| v.action.clone()) else {
                 return;
@@ -1880,7 +2087,11 @@ impl Shell {
         if self.page == Walls
             && ((self.at == 1 && matches!(k, Key::Up)) || (self.at == 0 && matches!(k, Key::Down)))
         {
-            self.wall_control = Some(if self.at == 1 { self.rows[1].at } else { 0 });
+            self.wall_control = Some(if self.at == 1 {
+                [0, 4, 5, 6][self.rows[1].at.min(3)]
+            } else {
+                0
+            });
             self.at = 0;
             return;
         }
@@ -1960,11 +2171,13 @@ impl Shell {
                     && self.page != Home
                 {
                     self.rows[next].at = at.min(self.rows[next].items.len() - 1)
+                } else if next != self.at && self.at != 0 && next != 0 && self.page.catalog() {
+                    self.nearest_card(next)
                 }
                 self.at = next
             }
             Key::Ok => {
-                if r.key == "featured" && r.at == 0 {
+                if matches!(r.key, "featured" | "hero") && r.at == 0 {
                     return self.act(Featured(0));
                 }
                 if self.page == Apps && self.at > 0 && get(&self.data, "picking") == true {
@@ -1988,6 +2201,22 @@ impl Shell {
             }
             _ => {}
         }
+    }
+    /// Up and Down between shelves go to the card straight above or below (Aurora's nearbyCard).
+    fn nearest_card(&mut self, next: usize) {
+        let layout = strv(&catalog_prefs(&self.data, self.page)["layout"]);
+        let (from, to) = (&self.rows[self.at], &self.rows[next]);
+        let hero = |r: &Row| matches!(r.key, "featured" | "hero");
+        if hero(from) || hero(to) || layout == "Spotlight" {
+            return;
+        }
+        let [w, _, pitch, inset, _] = rail(from.key, layout);
+        let center = inset + from.at as f32 * pitch - from.target + w / 2.;
+        let [w, _, pitch, inset, _] = rail(to.key, layout);
+        let at = ((center + to.target - inset - w / 2.) / pitch)
+            .round()
+            .max(0.) as usize;
+        self.rows[next].at = at.min(self.rows[next].items.len() - 1)
     }
     pub fn pointer_awake(&mut self, x: f32, y: f32, click: bool) -> bool {
         if self.video_front() && self.player.lock_pointer() && !click {
@@ -2052,6 +2281,13 @@ impl Shell {
             }
         }
         match f {
+            Focus::Body(0, j) if self.menus.last().is_some_and(|m| m.kind == Episodes) => {
+                if j >= header_end(&self.rows[0]) {
+                    return false;
+                }
+                self.rows[0].at = j;
+                self.menus.last_mut().unwrap().side = true
+            }
             Focus::Body(i, j) => {
                 self.wall_control = None;
                 if let Some(r) = self.rows.get_mut(i) {
@@ -2209,18 +2445,29 @@ impl Shell {
         }
         let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due);
         if self.at == 1
-            && self.page == Tv
+            && self.page.catalog()
             && self.menus.is_empty()
             && self.held.is_none()
-            && self.rows.get(1).is_some_and(|r| r.key == "featured")
+            && self
+                .rows
+                .get(1)
+                .is_some_and(|r| matches!(r.key, "featured" | "hero"))
             && self.rows[1].at == 0
             && get(&self.data, "featured-paused") != true
         {
-            if self.featured_at.elapsed() >= Duration::from_secs(10) && self.rows[1].items.len() > 5
-            {
-                let n = get(&self.data, "featured-index").as_u64().unwrap_or(0) as usize;
-                self.act(Featured(4 + (n + 1) % (self.rows[1].items.len() - 4)));
-                dirty = true;
+            if self.featured_at.elapsed() >= Duration::from_secs(10) {
+                let titles = self.rows[1]
+                    .items
+                    .iter()
+                    .filter(|t| matches!(t.action, Featured(4..)))
+                    .count();
+                if titles > 1 {
+                    let n = get(&self.data, "featured-index").as_u64().unwrap_or(0) as usize;
+                    self.act(Featured(4 + (n + 1) % titles));
+                    dirty = true;
+                } else {
+                    self.featured_at = Instant::now()
+                }
             }
         } else {
             self.featured_at = Instant::now();
@@ -2280,15 +2527,16 @@ impl Shell {
                         continue;
                     }
                     if k == "scarlet-home" {
+                        self.data.remove("home-switching");
                         match result {
                             Ok(v) if v["settings"].is_object() => {
                                 self.data.insert("settings".into(), v["settings"].clone());
-                                for menu in &mut self.menus {
-                                    menu.refresh(&self.data)
-                                }
                             }
                             Ok(_) => self.request("settings", "/settings", None),
                             Err(_) => self.say("Could not switch the Home launcher"),
+                        }
+                        for menu in &mut self.menus {
+                            menu.refresh(&self.data)
                         }
                         dirty = true;
                         continue;
@@ -2359,7 +2607,10 @@ impl Shell {
                     }
                     if k == "list-tv" && self.writing_progress {
                         self.progress_reply(result.as_ref().ok());
-                        if self.player.active() && result.is_ok() {
+                        if self.player.active() {
+                            if result.is_err() {
+                                self.reread_list()
+                            }
                             continue;
                         }
                     }
@@ -2431,22 +2682,30 @@ impl Shell {
                                 continue;
                             }
                             if let (Ok(v), Some(detail)) = (result, self.data.get_mut("detail")) {
-                                if let Some(episodes) = detail["result"]["episodes"].as_array_mut()
+                                let still = |n: &Value| {
+                                    v["result"]["stills"][n.to_string()]
+                                        .as_str()
+                                        .filter(|u| u.starts_with("https://"))
+                                };
+                                for e in detail["result"]["episodes"]
+                                    .as_array_mut()
+                                    .into_iter()
+                                    .flatten()
                                 {
-                                    for e in episodes {
-                                        if let Some(url) = v["result"]["stills"][e["n"].to_string()]
-                                            .as_str()
-                                            .filter(|url| url.starts_with("https://"))
-                                        {
-                                            e["still"] = json!(url)
+                                    if let Some(u) = still(&e["n"]) {
+                                        e["still"] = json!(u)
+                                    }
+                                }
+                                // Up to 48 tiles change. Do not rebuild the whole season.
+                                if let Some(m) = self.menus.last_mut() {
+                                    for t in &mut m.groups[0].items {
+                                        if let Open(r) = &t.action {
+                                            if let Some(u) = still(&r["episode"]) {
+                                                t.icon = u.into()
+                                            }
                                         }
                                     }
-                                    if let Some(m) =
-                                        self.menus.last_mut().filter(|m| m.kind == Episodes)
-                                    {
-                                        m.refresh(&self.data);
-                                        dirty = true
-                                    }
+                                    dirty = true
                                 }
                             }
                         }
@@ -2578,6 +2837,26 @@ impl Shell {
                         dirty = true;
                         continue;
                     }
+                    if k == "place" {
+                        self.place(result);
+                        dirty = true;
+                        continue;
+                    }
+                    if k == "report" {
+                        self.say(&match result {
+                            Ok(r) if r["sent"] == true => match r["number"].as_u64() {
+                                Some(n) => format!("Report sent to GitHub (issue #{n})"),
+                                None => "Report sent to GitHub".into(),
+                            },
+                            Ok(_) => "Report kept on the TV; it goes to GitHub with the next deploy from the PC".into(),
+                            Err(_) => "Could not make the report".into(),
+                        });
+                        dirty = true;
+                        continue;
+                    }
+                    if matches!(k.as_str(), "update" | "media") && result.is_err() {
+                        continue;
+                    }
                     if k == "weather" {
                         dirty |= self.temperature(result);
                         continue;
@@ -2673,6 +2952,19 @@ impl Shell {
                                 self.stop_saver();
                             }
                             self.listen();
+                            // The poll also carries the wallpaper on screen, so a rotation reaches Home at once, and an idle
+                            // Home looks at its inputs again each time the poll ends (about 9 s). No timer of its own.
+                            let id = strv(&event["wallpaper"]);
+                            if !id.is_empty() && !self.wall.ends_with(&format!("id={id}")) {
+                                self.request("wallpaper", "/wallpaper", None)
+                            }
+                            if key.is_empty()
+                                && self.page == Home
+                                && self.menus.is_empty()
+                                && !self.sleeping()
+                            {
+                                self.request("inputs", "/inputs", None)
+                            }
                             match key {
                                 "fireworks" | "stopFireworks" => {}
                                 "home" => self.go(Home),
@@ -2686,6 +2978,12 @@ impl Shell {
                             dirty |= self.stop_saver();
                             self.reconnect = Some(Instant::now() + Duration::from_secs(2));
                         }
+                        continue;
+                    }
+                    if k == "inputs"
+                        && self.menus.is_empty()
+                        && result.as_ref().ok() == self.data.get("inputs")
+                    {
                         continue;
                     }
                     dirty = true;
@@ -2830,3 +3128,8 @@ impl Shell {
 mod navigation_check;
 #[cfg(feature = "diagnostics")]
 pub use navigation_check::check_frames;
+#[cfg(feature = "diagnostics")]
+#[path = "shots.rs"]
+mod shots;
+#[cfg(feature = "diagnostics")]
+pub use shots::shots;

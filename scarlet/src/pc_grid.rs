@@ -41,7 +41,7 @@ pub(super) fn draw(
     };
     if cinema {
         let q = [75., 132., 258., height];
-        if g.liquid {
+        if g.liquid || g.midnight {
             g.glass(q, 26.)
         } else {
             g.rect(q, 26., [0.12, 0.12, 0.12, 0.93])
@@ -71,20 +71,21 @@ pub(super) fn draw(
             g.measure(&item.title, 20) + 46.
         };
         let q = [x, y, w, 48.];
-        g.rect(
-            q,
-            if cinema { 14. } else { 24. },
-            if on {
-                WHITE
-            } else if item.checked {
-                [1., 1., 1., 0.26]
-            } else {
-                SOFT
-            },
-        );
+        let radius = if cinema { 14. } else { 24. };
+        if on {
+            g.focus(q, radius)
+        } else {
+            let soft = g.soft();
+            g.rect(q, radius, if item.checked { [1., 1., 1., 0.26] } else { soft })
+        }
         g.text(
             &item.title,
-            [x + 26., y, w - 52., 48.],
+            // A pill is 46 px wider than its name: 52 px of padding cut short names off.
+            if cinema {
+                [x + 26., y, w - 52., 48.]
+            } else {
+                [x + 20., y, w - 40., 48.]
+            },
             19,
             if on { INK } else { WHITE },
             !cinema,
@@ -152,7 +153,11 @@ pub(super) fn draw(
             let on = i == at && j == r.at;
             if matches!(t.action, MorePc) {
                 let q = [x, y, w, 58.];
-                g.rect(q, 18., if on { WHITE } else { SOFT });
+                if on {
+                    g.focus(q, 18.)
+                } else {
+                    g.rect(q, 18., SOFT)
+                }
                 g.text(
                     if state.pending.is_empty() {
                         "Load more"

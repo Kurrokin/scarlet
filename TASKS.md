@@ -1,22 +1,24 @@
 # Tasks
 
-## Now (2026-12-21, branch Crimson)
+## Now (2026-12-21, branch Crimson, staged, not committed)
 
-Stop state (2026-12-21, about 17:00, stopped at 90 % of the 5-hour limit). Nothing deployed. Everything in this pass is pushed to Crimson by git-pusher after the records pass. Items 1 to 5 are done in code and in review, not yet 9.5.
+Stop state: round 3 of the 2.0 critics. Gate 9.5 NOT passed. Nothing deployed. Details in [HANDOFF.md](HANDOFF.md).
 
-- [ ] Coder re-check of items 1 to 5 (first review 7.0 HOLD, all findings applied, re-check not run): `tv/services.js`, `tv/privacy.js`, `scarlet/src/privacy.rs`, `scarlet/src/profiles.rs`, `tv/aurorad.js`. Run first next session.
-- [ ] Layouter open finding 1 (7.0 HOLD): picture grid cannot be navigated; add a PersonPicture key handler in Options key handling (2 rows: 9 faces, 6 colours; OK picks and closes) in `scarlet/src/shell.rs`.
-- [ ] Layouter open finding 2: faces nobody uses show empty; request all eight `@face:` textures while Profiles/PersonPicture is open (`scarlet/src/render.rs` ~289); in `gl.rs` skip the text fallback for FACES in `avatar()`.
-- [ ] Layouter open finding 3: picture page as Aurora's centred 1100 px dialog (one row of 9 faces, one row of 6 colours, 80 px swatches, focus ring and 1.14 scale, no labels or ticks); replace the `picture` branch in `scarlet/src/preferences.rs`.
-- [ ] Layouter open finding 4: profile menu as the native popup (controls::Context like drawer.rs preset_menu) instead of Section::Person; retire Person (`scarlet/src/preferences.rs`, `scarlet/src/drawer.rs`).
-- [ ] Layouter open finding 5: wrap long panel titles to 2 lines (delete confirmation, Power, privacy lockdown) in `scarlet/src/preferences.rs`.
-- [ ] Layouter open finding 6: name typing: prefill exact name; capitalise as typed; NAME_MAX 16 (Aurora); title "New profile name" when adding; "Type a name first"; drop the "Profile: X" toast; clear keyboard-next when show(Keyboard) returns early (profile name typing; file not named in the review, likely `scarlet/src/profiles.rs` and `scarlet/src/shell.rs`).
-- [ ] Layouter open finding 7: "Aurora version" row shows 2.6.8; read `/update current` in `scarlet/src/settings.rs`.
-- [ ] Layouter open finding 8: Scarlet Home launcher row note "Switching…" while running; `/scarlet/home` curl timeout 200 s in `scarlet/src/service.rs`.
-- [ ] Layouter open finding 9: privacy help notes centred, 15 px (`scarlet/src/privacy.rs`).
-- [ ] Layouter open finding 10: cache privacy help text and wrapped lines, no per-frame measuring (`scarlet/src/privacy.rs`).
-- [ ] Layouter open finding 11: entry and exit motion for nested panels and popups (0.16 s opacity + 10 px translate) (`scarlet/src/preferences.rs`, `scarlet/src/drawer.rs`; file not named in the review).
-- [ ] Layouter and coder: re-review both to 9.5 after findings 1 to 11 are fixed.
+- [ ] Re-run both critics (Coder and Layouter) on the final tree, with pictures from `SCARLET_SHOTS` in the diagnostics build. Covers `scarlet/src/gl.rs` (title wash), `scarlet/src/pc_grid.rs` (pill width, not yet drawn), `scarlet/src/title_page.rs` ("Episodes" fade, not yet drawn), `scarletd/`.
+- [ ] Slow first title-page frame (23 to 595 ms CPU, cause unknown): time the dry pass in `Shell::present` in `scarlet/src/shell.rs`; draw title-classic before title-page.
+- [ ] 60 FPS over HDMI: not shown (30 to 40 ms per frame with HDMI 3 in front). Run the `--frame-meter` build over HDMI only with the owner's OK.
+- [ ] Deploy in background: `node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`; then read-only checks (mountinfo stubs, sportsalarm gone, /privacy does not start acr2, /scarlet/home).
+- [ ] scarletd (`scarletd/`): add unit tests; make `compare` check more than the number of blocked names before it may replace aurorad. Score 8.6 on the last Coder pass.
+- [ ] Bug in `tv/privacy.js` (on-demand services folder; /privacy started acr2): fixed in the checkout with a test. Still open on the TV until deploy.
+- [x] Round 2 Layouter and Coder patches applied (title tabs, batched letter uploads in `Shell::present`, picker close rule).
+- [x] Round 3 patches applied: title wash, scarletd threads and timeouts, PC pill width, "Episodes" fade. Not re-scored.
+- [x] 29 of 29 native checks and 212 of 212 JS tests on the C4 (JS run just before the last two Rust edits).
+- [ ] Player fades (`scarlet/src/player.rs`): bar, wheel and leave card .16/.32 s; Up Next fade .3 s.
+- [ ] Tiles settings: wrap long titles and descriptions; row height by tallest tile.
+- [ ] Recents: tile and × scale ease; fireworks fade in and out 0.4 s.
+- [ ] Coder ideas not done: release textures after 20 s hidden; subscribe to HDMI status in aurorad; fewer idle luna-send polls; faster glyph hash; prefetch next hero; upload heroes in strips. Web TV player loses the subtitle choice on auto next.
+- [ ] Remaining web hand-offs: Update launcher, Wi-Fi, app removal confirm, AdvancedPicture, full catalog views, hosted playback, Plex view.
+- [ ] On-screen checks with the owner (needs full TV control): subtitle swap, Home swap both ways, profiles.
 
 ## Scarlet plan (Rust · 64-bit · GPU)
 

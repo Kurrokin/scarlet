@@ -32,20 +32,25 @@ sysroot are ARMv7 only. So:
 - 1,971 MB RAM, 178 MB free, 470 of 600 MB swap in use, 517 MB available; load average about 13.
 - Aurora's web launcher renderer 79 MB resident, the overlay renderer 28 MB, the Node backend 37 MB (32-bit Node).
 - `GET /privacy` took 3.3–5.4 s with sequential Luna calls (now parallel).
+- Catalog parsing in Node, real anime pages, on the C4 (2026-12-21): home 395 KB 22 ms the first time and 7 ms after, search 324 KB
+  4 ms and 3 ms, schedule 400 KB 2 ms and 0.5 ms, all on a worker thread that ends after 30 s. The wait a viewer sees is the network,
+  so porting the parsers alone gains nothing visible.
+- A Rust daemon that runs beside aurorad costs memory until Node is gone. The gain (about 40 MB resident, no GC pauses, faster start)
+  arrives only when `scarletd` can replace aurorad, so it is built and tested module by module off the TV and installed when complete.
 
 ## Migration order
 
-1. **In review (needs 9.5 and C4 frame times):** native privacy (Glasshouse) screens and native profile editing in the Rust shell; Scarlet as a
-   selectable Home with a switch back to Aurora. Remaining web hand-offs in native screens: the `advanced(...)` rows (Restore default
-   appearance, Weather location, Search and Cinema Mode, PC player settings, Open PC player, Update launcher, Send a report, Restart the
-   TV), Wi-Fi, picture preset Rename and Add (`scarlet/src/drawer.rs:492`, `scarlet/src/picture.rs:116`), drawer restartTv and the Plex view.
-2. **Rust backend daemon (`scarletd`, AArch64 static musl)** beside aurorad, taking endpoints over one module at a time behind the
-   same paths: first the read-heavy ones the native shell polls (`/settings`, `/apps`, `/inputs`, `/status`, `/privacy`), then
-   writes. aurorad keeps BACK, the input hook and the overlay until each replacement is verified (RULES.md 7).
+1. **In review (needs 9.5 and C4 frame times):** native privacy (Glasshouse) screens, profile editing, dialogs and name typing in the Rust
+   shell (`dialog.rs`, `typing.rs`: weather place, preset names, report, restart, turn off, appearance reset); Scarlet as a selectable Home
+   with a switch back to Aurora. Remaining web hand-offs in native screens: PC player settings, Open PC player, Update launcher, Wi-Fi, the
+   drawer's restartTv and the Plex view.
+2. **Rust backend daemon (`scarletd`, AArch64 static musl)** with aurorad's HTTP API, built module by module and compared with aurorad's
+   answers on the C4 (read-only) before it is installed: settings, apps, inputs, status and privacy reads first, then the writes, then
+   BACK, the input hook and the overlay (RULES.md 7). It replaces Node in one step, with aurorad kept as the fallback.
 3. **Catalog processing in Rust** (page parsing, the 1,400-title index, search, schedule).
 4. **Native playback paths** for hosted TV and Anime where a direct stream exists; the provider page stays only as a fallback.
 5. **Native HDMI overlay** (the optional panel) once its transparency and compositor behaviour are verified on the C4.
 6. Retire the web launcher and overlay from the Scarlet kit when every screen is native and measured at 60 FPS.
 
-Every step is reviewed by `coder` and `layouter` (9.5 or better), measured on the C4 (frame times, memory, start time) and keeps the
+Every step is reviewed by `coder-2.0` and `layouter-2.0` (9.5 or better), measured on the C4 (frame times, memory, start time) and keeps the
 shared path as a fallback until its replacement passes.

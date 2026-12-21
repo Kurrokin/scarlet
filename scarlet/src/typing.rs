@@ -1,0 +1,136 @@
+//! Names typed on Scarlet's own keyboard: profiles, picture presets and the weather place. `keyboard-for` says what the
+//! text is for and `name-draft` holds it, so the search text is never touched.
+use super::*;
+
+pub(super) fn stamp() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+}
+/// Aurora's titles and lengths (features.js askText).
+pub(super) fn title(purpose: &Value) -> &'static str {
+    match strv(&purpose["for"]) {
+        "profile" if purpose["id"].is_null() => "New profile name",
+        "profile" => "Profile name",
+        "weather" => "Weather location: city",
+        _ => "Preset name",
+    }
+}
+pub(super) fn limit(purpose: &Value) -> usize {
+    match strv(&purpose["for"]) {
+        "profile" => 16,
+        "weather" => 28,
+        _ => 48,
+    }
+}
+/// A name starts each word with a capital, so the field shows exactly what will be saved.
+pub(super) fn push(draft: &mut String, key: &str) {
+    if draft.is_empty() || draft.ends_with(' ') {
+        draft.push_str(key)
+    } else {
+        draft.push_str(&key.to_lowercase())
+    }
+}
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+impl Shell {
+    pub(super) fn type_name(&mut self, mut purpose: Value) {
+        match strv(&purpose["for"]) {
+            "profile" if purpose["id"].is_null() => {
+                let p = customize::profiles(get(&self.data, "settings"));
+                if list(&p["list"]).len() >= profiles::MAX {
+                    return self.say("Six profiles at most");
+                }
+            }
+            "preset" if purpose["id"].is_null() => {
+                if crate::picture::all(&self.data).len() >= 40 {
+                    return self.say("Remove a preset before adding another.");
+                }
+                let pic = get(&self.data, "picture");
+                let mode = strv(&pic["pictureMode"]);
+                if mode.is_empty() || !pic["backlight"].is_number() {
+                    return self.say("Waiting for the TV…");
+                }
+                let name = customize::spec()["modes"][mode].as_str().unwrap_or(mode);
+                purpose = json!({"for":"preset","mode":mode,"backlight":pic["backlight"],"draft":name});
+            }
+            _ => {}
+        }
+        let draft = purpose["draft"].take();
+        self.data
+            .insert("name-draft".into(), json!(draft.as_str().unwrap_or("")));
+        // A search keyboard left open must not take over the name.
+        self.menus.retain(|m| m.kind != Keyboard);
+        self.data.insert("keyboard-next".into(), purpose);
+        self.show(Keyboard)
+    }
+    pub(super) fn typed(&mut self) {
+        let purpose = get(&self.data, "keyboard-for").clone();
+        let name = strv(get(&self.data, "name-draft")).trim().to_owned();
+        if name.is_empty() {
+            return self.say("Type a name first");
+        }
+        self.data.remove("keyboard-for");
+        self.data.remove("name-draft");
+        self.back();
+        let id = purpose["id"].as_str();
+        match strv(&purpose["for"]) {
+            "profile" => self.profile_named(id, name),
+            "weather" => {
+                // Typed again before the first answer: the last one wins.
+                self.wait.remove("place");
+                self.say(&format!("Looking for {name}…"));
+                self.request(
+                    "place",
+                    &format!(
+                        "https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name={}",
+                        encode(&name)
+                    ),
+                    None,
+                )
+            }
+            _ => {
+                let mut presets = crate::picture::all(&self.data);
+                if let Some(id) = id {
+                    for p in &mut presets {
+                        if p["id"] == id {
+                            p["name"] = json!(name)
+                        }
+                    }
+                } else {
+                    presets.push(json!({"id":format!("p{}", stamp()),"name":name,"mode":purpose["mode"],"backlight":purpose["backlight"]}))
+                }
+                self.save_settings(json!({ "picturePresets": presets }))
+            }
+        }
+    }
+    pub(super) fn place(&mut self, result: Result<Value, String>) {
+        let Ok(found) = result else {
+            return self.say("Could not look up the place (no internet?)");
+        };
+        let p = &found["results"][0];
+        let (Some(lat), Some(lon)) = (p["latitude"].as_f64(), p["longitude"].as_f64()) else {
+            return self.say("No place with that name");
+        };
+        let round = |v: f64| (v * 10000.).round() / 10000.;
+        let mut text = format!("Weather: {}", strv(&p["name"]));
+        if let Some(country) = p["country"].as_str() {
+            text += &format!(", {country}")
+        }
+        self.save_settings(
+            json!({"weather":{"city":p["name"],"lat":round(lat),"lon":round(lon)}}),
+        );
+        self.update_clock(true);
+        self.say(&text)
+    }
+}

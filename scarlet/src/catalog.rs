@@ -1,71 +1,156 @@
 //! Catalog header, artwork and rails use Aurora's logical 1920 px canvas.
 use super::*;
-pub(super) fn header(g: &mut Gpu, row: &Row, focused: bool, hits: &mut Vec<(Rect, Focus)>) {
+use crate::gl::Color;
+/// How a catalog looks: Aurora's own glass with pills, or Midnight and Liquid Glass with a plain text header.
+#[derive(Clone, Copy)]
+pub(super) struct Theme<'a> {
+    pub layout: &'a str,
+    /// The launcher's glass theme.
+    pub aurora: bool,
+    /// Tabs as text on the left with a line under the current one (every layout but Watched, outside the glass theme).
+    pub plain: bool,
+    /// The header lies on hero art.
+    pub over_art: bool,
+    /// Without the chips of the layout (title pages).
+    pub tabs_only: bool,
+    pub accent: Color,
+}
+impl Theme<'_> {
+    /// A resting button or chip.
+    fn leaf(&self, g: &Gpu) -> Color {
+        if self.aurora {
+            [1., 1., 1., 0.13]
+        } else if g.midnight {
+            [0.188, 0.192, 0.239, 0.8]
+        } else {
+            [0.102, 0.161, 0.251, 0.88]
+        }
+    }
+}
+const DARK: Color = [0.047, 0.051, 0.075, 1.];
+pub(super) fn header(
+    g: &mut Gpu,
+    row: &Row,
+    focused: bool,
+    theme: Theme<'_>,
+    hits: &mut Vec<(Rect, Focus)>,
+) {
     let end = row
         .items
         .iter()
         .position(|t| matches!(t.action, Channel(_)))
         .unwrap_or(row.items.len());
     let split = end - 3;
-    let width = |g: &mut Gpu, t: &Tile| {
-        if t.glyph.is_empty() {
-            52. + g.measure(&t.title, 20)
-        } else {
-            46.
+    if theme.plain {
+        if theme.over_art {
+            g.top_shade()
         }
-    };
-    let nav = row.items[..split]
-        .iter()
-        .map(|t| width(g, t) + 4.)
-        .sum::<f32>()
-        + 10.;
-    let tools = 160.;
-    let x = (1920. - nav - tools - 14.) / 2.;
-    g.glass([x, 34., nav, 60.], 30.);
-    g.glass([x + nav + 14., 34., tools, 60.], 30.);
-    let mut left = x + 7.;
-    for (j, t) in row.items[..end].iter().enumerate() {
-        if j == split {
-            left = x + nav + 21.
+        const D: f32 = 57.6;
+        let mut left = 69.;
+        for (j, t) in row.items[..end].iter().enumerate() {
+            if j == split {
+                left = 1831.7 - 3. * D - 2. * 16.3
+            }
+            let round = !t.glyph.is_empty();
+            let w = if round { D } else { 35.4 + g.measure(&t.title, 22) };
+            let q = [left, 34.6, w, D];
+            let on = focused && j == row.at;
+            if on {
+                g.rect(q, D / 2., [1., 1., 1., 0.94])
+            } else if round {
+                g.rect(q, D / 2., [1., 1., 1., 0.14]);
+                g.rect(grow(q, -1.), D / 2. - 1., [0.078, 0.082, 0.106, 0.8])
+            }
+            if round {
+                g.icon(t.glyph, grow(q, -13.8), if on { INK } else { WHITE })
+            } else {
+                let c = if on {
+                    INK
+                } else if t.checked {
+                    WHITE
+                } else {
+                    [0.867, 0.875, 0.91, 1.]
+                };
+                g.text(&t.title, q, 22, c, true);
+                if t.checked && !on {
+                    g.rect([left + w * 0.31, 34.6 + D - 5.8, w * 0.38, 3.5], 1.7, theme.accent)
+                }
+            }
+            hits.push((q, Focus::Body(0, j)));
+            left += w + if j < split { 4.8 } else { 16.3 };
         }
-        let w = width(g, t);
-        let q = [left, 41., w, 46.];
-        let on = focused && j == row.at;
-        let c = if on {
-            INK
-        } else if t.checked {
-            WHITE
-        } else {
-            [1., 1., 1., 0.82]
+    } else {
+        let width = |g: &mut Gpu, t: &Tile| {
+            if t.glyph.is_empty() {
+                52. + g.measure(&t.title, 20)
+            } else {
+                46.
+            }
         };
-        if on || t.checked {
-            g.rect(q, 23., [1., 1., 1., if on { 0.94 } else { 0.18 }])
+        let nav = row.items[..split]
+            .iter()
+            .map(|t| width(g, t) + 4.)
+            .sum::<f32>()
+            + 10.;
+        let tools = 160.;
+        let x = (1920. - nav - tools - 14.) / 2.;
+        g.glass([x, 34., nav, 60.], 30.);
+        g.glass([x + nav + 14., 34., tools, 60.], 30.);
+        let mut left = x + 7.;
+        for (j, t) in row.items[..end].iter().enumerate() {
+            if j == split {
+                left = x + nav + 21.
+            }
+            let w = width(g, t);
+            let q = [left, 41., w, 46.];
+            let on = focused && j == row.at;
+            let c = if on {
+                INK
+            } else if t.checked {
+                WHITE
+            } else {
+                [1., 1., 1., 0.82]
+            };
+            if on || t.checked {
+                g.rect(q, 23., [1., 1., 1., if on { 0.94 } else { 0.18 }])
+            }
+            if t.glyph.is_empty() {
+                g.text(&t.title, q, 20, c, true)
+            } else {
+                g.icon(t.glyph, [left + 8., 49., 30., 30.], c)
+            }
+            hits.push((q, Focus::Body(0, j)));
+            left += w + 4.;
         }
-        if t.glyph.is_empty() {
-            g.text(&t.title, q, 20, c, true)
-        } else {
-            g.icon(t.glyph, [left + 8., 49., 30., 30.], c)
-        }
-        hits.push((q, Focus::Body(0, j)));
-        left += w + 4.;
     }
-    let mut x = 455.;
+    if theme.tabs_only {
+        return;
+    }
+    // Gallery's chips share the line of its heading; Prime Video's start above the hero's edge.
+    let (mut x, y) = if theme.layout == "Gallery" {
+        (455., 119.)
+    } else {
+        (88.32, 108.)
+    };
     for (j, t) in row.items.iter().enumerate().skip(end) {
         let w = g.measure(&t.title, 21) + 54.;
-        let q = [x, 108., w, 52.];
+        let q = [x, y, w, 52.];
         let on = focused && row.at == j;
-        g.rect(
-            q,
-            26.,
-            if on {
-                WHITE
-            } else if t.checked {
-                [0.19, 0.32, 0.39, 1.]
-            } else {
-                [0.10, 0.11, 0.14, 0.93]
-            },
-        );
-        g.text(&t.title, q, 21, if on { INK } else { WHITE }, true);
+        let (fill, ink) = if on {
+            (WHITE, INK)
+        } else if t.checked && theme.aurora {
+            ([1., 1., 1., 0.3], WHITE)
+        } else if t.checked {
+            (theme.accent, INK)
+        } else {
+            (theme.leaf(g), WHITE)
+        };
+        if on && !theme.aurora {
+            g.rect(grow(q, 6.), 32., WHITE);
+            g.rect(grow(q, 3.), 29., DARK)
+        }
+        g.rect(q, 26., fill);
+        g.text(&t.title, q, 21, ink, true);
         hits.push((q, Focus::Body(0, j)));
         x += w + 14.
     }
@@ -104,155 +189,459 @@ pub(super) fn side(g: &mut Gpu, row: &Row, focused: bool, hits: &mut Vec<(Rect, 
         hits.push((rect, Focus::Body(0, j)))
     }
 }
-pub(super) fn featured(g: &mut Gpu, images: &mut Images<'_>, row: &Row, dx: f32, dy: f32) {
-    let Some(t) = row.selected() else { return };
-    let Detail(data) = &t.action else { return };
-    let banner = strv(&data["banner"]);
-    if !banner.is_empty() {
-        if !g.image(banner, [0., 0., 1920., 650.], 0., true) {
-            images.want(banner, 1280, 720)
+/// The art behind a hero. It changes only when focus rests on a title for a moment and the new picture is ready, and then
+/// crosses over, so moving quickly along a shelf never blanks the screen or loads pictures nobody sees. The full-width
+/// decode has its own key: the same address is also a small card picture (curl never sends a fragment).
+/// Whole with rounded corners, melting into the page below, or below and to the left.
+pub(super) enum Look {
+    Plain(f32),
+    Bottom,
+    Left,
+}
+#[derive(Default)]
+pub(in crate::shell) struct Hero {
+    shown: String,
+    old: String,
+    asked: String,
+    rest: f32,
+    fade: f32,
+}
+impl Hero {
+    pub(super) fn draw(
+        &mut self,
+        g: &mut Gpu,
+        images: &mut Images<'_>,
+        url: &str,
+        size: [u32; 2],
+        q: Rect,
+        look: Look,
+        dt: f32,
+    ) -> bool {
+        if self.asked.strip_suffix("#hero").unwrap_or("") != url {
+            self.asked = if url.is_empty() {
+                String::new()
+            } else {
+                format!("{url}#hero")
+            };
+            self.rest = 0.
         }
-        g.shade_banner([0., 0., 1920., 650.], false)
+        self.rest += dt;
+        let mut moving = false;
+        if self.asked != self.shown {
+            if self.asked.is_empty()
+                || g.cached(&self.asked)
+                || images.failed.contains_key(&self.asked)
+            {
+                self.old = std::mem::replace(&mut self.shown, self.asked.clone());
+                self.fade = 0.
+            } else if self.rest >= 0.12 || self.shown.is_empty() {
+                images.want(&self.asked, size[0], size[1])
+            } else {
+                moving = true
+            }
+        } else if !g.cached(&self.shown) {
+            images.want(&self.shown, size[0], size[1])
+        }
+        moving |= ease(&mut self.fade, 100., dt);
+        let alpha = g.alpha;
+        let picture = |g: &mut Gpu, key: &str| match look {
+            Look::Plain(radius) => g.image(key, q, radius, true),
+            Look::Left => g.hero(key, q, true),
+            Look::Bottom => g.hero(key, q, false),
+        };
+        if self.fade < 100. && !self.old.is_empty() {
+            // With no picture to take its place it fades out.
+            if !g.cached(&self.shown) {
+                g.alpha = alpha * (1. - self.fade / 100.)
+            }
+            picture(g, &self.old);
+            g.alpha = alpha
+        }
+        if !self.shown.is_empty() {
+            g.alpha = alpha * self.fade / 100.;
+            picture(g, &self.shown);
+            g.alpha = alpha
+        }
+        moving
     }
-    let panel = [88. + dx, 140. + dy, 768., 327.];
-    g.glass(panel, 34.);
-    g.icon("media-trend", [118. + dx, 171. + dy, 27., 27.], WHITE);
-    g.text(
-        &row.title,
-        [159. + dx, 167. + dy, 650., 33.],
-        22,
-        SUB,
-        false,
-    );
-    let size = if g.measure(&t.title, 56) > 700. {
-        39
+}
+/// Play, My list and Details with their names, then the marks: every hero but Watched's.
+fn actions(
+    g: &mut Gpu,
+    row: &Row,
+    focused: bool,
+    (saved, anime): (bool, bool),
+    theme: Theme<'_>,
+    [x, y]: [f32; 2],
+    hits: &mut Vec<(Rect, Focus)>,
+) {
+    let mut left = x;
+    let mut right = x + 708. - (row.items.len() - 3) as f32 * 26. - 24.;
+    for (j, t) in row.items.iter().enumerate() {
+        let on = focused && row.at == j;
+        if j > 2 {
+            let w = if t.checked { 50. } else { 26. };
+            let q = [right, y + 12., w, 38.];
+            if on {
+                g.rect(q, 19., [1., 1., 1., 0.24])
+            }
+            g.rect(
+                [q[0] + 5., q[1] + 15., w - 10., 8.],
+                4.,
+                if t.checked || on {
+                    WHITE
+                } else {
+                    [1., 1., 1., 0.48]
+                },
+            );
+            hits.push((q, Focus::Body(1, j)));
+            right += w;
+            continue;
+        }
+        let (glyph, label) = match j {
+            0 if anime => ("media-play", "Watch now"),
+            0 => ("media-play", "Play"),
+            1 if saved => ("media-check", "In my list"),
+            1 => ("media-plus", "My list"),
+            _ => ("media-info", "Details"),
+        };
+        let w = g.bold(|g| g.measure(label, 22)) + 82.;
+        let q = [left, y, w, 62.];
+        // Corners and fills of Aurora's .btn: Play is brighter at rest, or in the theme's accent.
+        let first = j == 0;
+        let bright = matches!(theme.layout, "Netflix" | "Apple TV");
+        let radius = match theme.layout {
+            "Netflix" if first || !theme.aurora => 7.,
+            "Apple TV" => 31.,
+            _ if theme.aurora && !first => 18.,
+            _ => 16.,
+        };
+        let (fill, ink) = if theme.aurora {
+            match (on, first) {
+                (true, _) => (WHITE, INK),
+                (_, true) => ([1., 1., 1., 0.26], WHITE),
+                _ => (theme.leaf(g), WHITE),
+            }
+        } else if first {
+            (if bright { WHITE } else { theme.accent }, INK)
+        } else {
+            (theme.leaf(g), WHITE)
+        };
+        if on && !theme.aurora {
+            g.rect(grow(q, 6.), radius + 6., WHITE);
+            g.rect(grow(q, 3.), radius + 3., DARK)
+        }
+        g.rect(q, radius, fill);
+        g.icon(glyph, [left + 24., y + 19., 24., 24.], ink);
+        g.title(label, [left + 56., y, w - 66., 62.], 22, ink, false);
+        hits.push((q, Focus::Body(1, j)));
+        left += w + 12.;
+    }
+}
+fn saved(data: &Data, item: &Value) -> bool {
+    let key = if item["catalog"] == "anime" {
+        "list-anime"
     } else {
-        56
+        "list-tv"
     };
-    g.text(
-        &t.title,
+    list(&get(data, key)["items"])
+        .iter()
+        .any(|v| v["key"] == item["initialId"] || v["anime_id"] == item["initialId"])
+}
+/// The line under a hero's title (Aurora .meta): the rating in gold, year, format, genres and a small tag.
+fn meta(g: &mut Gpu, item: &Value, note: &str, [x, y, w, h]: Rect, size: u16, color: Color) {
+    let mut parts = vec![];
+    if let Some(score) = item["score"].as_f64().filter(|n| *n > 0.) {
+        parts.push((format!("★ {:.1}", score / 10.), [1., 0.835, 0.443, 1.]))
+    }
+    if let Some(year) = year(&item["year"]) {
+        parts.push((year.to_string(), color))
+    }
+    for key in ["format", "genres"] {
+        if !strv(&item[key]).is_empty() {
+            parts.push((strv(&item[key]).to_owned(), color))
+        }
+    }
+    if parts.is_empty() {
+        return g.text(note, [x, y, w, h], size, color, false);
+    }
+    let end = x + w;
+    let mut left = x;
+    for (i, (text, color)) in parts.iter().enumerate() {
+        if i > 0 {
+            g.rect([left + 15.4, y + h / 2. - 2.3, 4.6, 4.6], 2.3, [0.82, 0.82, 0.843, 1.]);
+            left += 35.4
+        }
+        let n = (g.measure(text, size) + 1.).min(end - left);
+        if n < 40. {
+            return;
+        }
+        g.text(text, [left, y, n, h], size, *color, false);
+        left += n
+    }
+    let tag = strv(&item["tag"]);
+    let n = g.measure(tag, 17) + 18.;
+    if !tag.is_empty() && left + 15. + n < end {
+        let q = [left + 15., y + h / 2. - 14., n, 28.];
+        g.rect(q, 6.5, [1., 1., 1., 0.18]);
+        g.text(tag, q, 17, WHITE, true)
+    }
+}
+/// The largest of a hero's title sizes that fits the width.
+fn fit(g: &mut Gpu, title: &str, sizes: [u16; 3], width: f32) -> u16 {
+    g.bold(|g| {
+        sizes
+            .into_iter()
+            .find(|s| g.measure(title, *s) <= width)
+            .unwrap_or(sizes[2])
+    })
+}
+/// A few lines of text, cut with an ellipsis.
+pub(super) fn paragraph(
+    g: &mut Gpu,
+    text: &str,
+    [x, y, w, pitch]: Rect,
+    size: u16,
+    color: Color,
+    lines: usize,
+) {
+    let space = g.measure(" ", size);
+    let mut words = text.split_whitespace().peekable();
+    for i in 0..lines {
+        let mut line = String::new();
+        let mut length = 0.;
+        while let Some(word) = words.peek() {
+            let n = g.measure(word, size);
+            if !line.is_empty() && length + space + n > w - 16. {
+                break;
+            }
+            if !line.is_empty() {
+                line.push(' ');
+                length += space
+            }
+            length += n;
+            line.push_str(word);
+            words.next();
+        }
+        if line.is_empty() {
+            break;
+        }
+        if i + 1 == lines && words.peek().is_some() {
+            line.push('…')
+        }
+        g.text(
+            &line,
+            [x, y + pitch * i as f32, w, pitch],
+            size,
+            color,
+            false,
+        );
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn featured(
+    g: &mut Gpu,
+    images: &mut Images<'_>,
+    hero: &mut Hero,
+    rows: &[Row],
+    at: usize,
+    theme: Theme<'_>,
+    data: &Data,
+    dt: f32,
+    hits: &mut Vec<(Rect, Focus)>,
+) -> bool {
+    let layout = theme.layout;
+    let (dx, dy) = (
+        if layout == "Apple TV" { 296. } else { 0. },
+        if layout == "Prime Video" { 38. } else { 0. },
+    );
+    // The page's own title, until focus is on a shelf: then the title under focus.
+    let row = &rows[at.max(1)];
+    let tile = if row.key == "hero" {
+        row.items.first()
+    } else {
+        row.selected()
+    };
+    let Some(t) = tile else { return false };
+    let Detail(item) = &t.action else {
+        return false;
+    };
+    let area = [0., 0., 1920., 650.];
+    let moving = hero.draw(
+        g,
+        images,
+        strv(&item["banner"]),
+        [1280, 720],
+        area,
+        if g.midnight { Look::Left } else { Look::Bottom },
+        dt,
+    );
+    if !g.midnight {
+        g.glass([88. + dx, 140. + dy, 768., 395.], 34.)
+    }
+    g.icon("media-trend", [118. + dx, 171. + dy, 27., 27.], theme.accent);
+    let kicker = if row.key == "hero" {
+        "Trending now"
+    } else {
+        &row.title
+    };
+    g.bold(|g| {
+        g.label(
+            kicker,
+            [157. + dx, 168. + dy, 650., 33.],
+            19,
+            theme.accent,
+            2.6,
+        )
+    });
+    let name = if layout == "Netflix" {
+        t.title.to_uppercase()
+    } else {
+        t.title.clone()
+    };
+    let big = match layout {
+        "Netflix" => 70,
+        "Prime Video" => 58,
+        "Apple TV" => 61,
+        _ => 76,
+    };
+    let size = fit(g, &name, [big, 54, 39], 700.);
+    g.title(
+        &name,
         [117. + dx, 211. + dy, 708., 74.],
         size,
         WHITE,
         false,
     );
-    g.text(&t.note, [118. + dx, 288. + dy, 708., 34.], 22, WHITE, false);
-    let mut words = strv(&data["description"]).split_whitespace().peekable();
-    for i in 0..3 {
-        let mut line = String::new();
-        let mut length = 0.;
-        while let Some(w) = words.peek() {
-            let n = g.measure(w, 22) + 6.;
-            if !line.is_empty() && length + n > 690. {
-                break;
-            }
-            length += n;
-            if !line.is_empty() {
-                line.push(' ')
-            }
-            line.push_str(w);
-            words.next();
-        }
-        if i == 2 && words.peek().is_some() {
-            line.push('…')
-        }
-        g.text(
-            &line,
-            [118. + dx, 334. + dy + 32. * i as f32, 706., 32.],
-            22,
-            SUB,
-            false,
-        );
-        if words.peek().is_none() {
-            break;
-        }
+    meta(
+        g,
+        item,
+        &t.note,
+        [118. + dx, 290. + dy, 700., 34.],
+        22,
+        [0.933, 0.929, 0.957, 1.],
+    );
+    paragraph(
+        g,
+        strv(&item["description"]),
+        [118. + dx, 334. + dy, 706., 32.],
+        22,
+        SUB,
+        3,
+    );
+    if let Some(row) = rows.get(1).filter(|r| r.key == "hero") {
+        actions(
+            g,
+            row,
+            at == 1,
+            (saved(data, item), item["catalog"] == "anime"),
+            theme,
+            [118. + dx, 454. + dy],
+            hits,
+        )
     }
+    moving
 }
 
-pub(super) fn preview(g: &mut Gpu, images: &mut Images<'_>, row: &Row) {
-    let Some(t) = row.selected() else { return };
-    if !t.icon.is_empty() && !g.image(&t.icon, [182., 149., 454., 673.], 30., true) {
-        images.want(&t.icon, 460, 680)
+pub(super) fn preview(
+    g: &mut Gpu,
+    images: &mut Images<'_>,
+    hero: &mut Hero,
+    row: &Row,
+    dt: f32,
+) -> bool {
+    let Some(t) = row.selected() else {
+        return false;
+    };
+    let q = [182., 149., 454., 673.];
+    let moving = hero.draw(g, images, &t.icon, [460, 680], q, Look::Plain(30.), dt);
+    g.title(&t.title, [64., 841., 690., 70.], 40, WHITE, true);
+    g.text(&t.note, [64., 911., 690., 38.], 22, SUB, true);
+    if let Detail(item) = &t.action {
+        let lines = preferences::wrap(g, strv(&item["description"]), 21, 600.);
+        for (i, line) in lines.iter().take(2).enumerate() {
+            let cut = if i == 1 && lines.len() > 2 { "…" } else { "" };
+            g.text(
+                &format!("{line}{cut}"),
+                [84., 957. + 32. * i as f32, 650., 32.],
+                21,
+                SUB,
+                true,
+            )
+        }
     }
-    g.text(&t.title, [64., 841., 690., 70.], 40, WHITE, true);
-    g.text(&t.note, [64., 916., 690., 44.], 22, SUB, true)
+    moving
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn watched(
     g: &mut Gpu,
     images: &mut Images<'_>,
+    hero: &mut Hero,
     row: &Row,
     focused: bool,
     y: f32,
     data: &Data,
+    dt: f32,
     hits: &mut Vec<(Rect, Focus)>,
-) {
+) -> bool {
     let title = &row.items[0];
-    let Detail(item) = &title.action else { return };
-    let art = strv(&item["banner"]);
-    if !art.is_empty() && !g.image(art, [440., y, 1480., 662.], 0., true) {
-        images.want(art, 1280, 720)
-    }
-    g.shade_banner([0., y, 1920., 662.], true);
+    let Detail(item) = &title.action else {
+        return false;
+    };
+    let moving = hero.draw(
+        g,
+        images,
+        strv(&item["banner"]),
+        [1280, 720],
+        [440., y, 1480., 662.],
+        Look::Left,
+        dt,
+    );
+    let dx = if g.midnight {
+        0.
+    } else {
+        g.glass([100., y + 116., 768., 470.], 34.);
+        38.
+    };
+    let x = 100. + dx;
     let logo = strv(&item["logo"]);
-    if logo.is_empty() || !g.image(logo, [100., y + 146., 518., 140.], 0., false) {
-        if !logo.is_empty() {
-            images.want(logo, 520, 140);
-        }
-        let size = if g.measure(&title.title, 68) > 760. {
-            46
-        } else {
-            68
-        };
-        g.text(
+    if logo.is_empty() || images.failed.contains_key(logo) {
+        let size = fit(g, &title.title, [76, 54, 42], 690.);
+        g.title(
             &title.title,
-            [100., y + 178., 770., 110.],
+            [x, y + 178., 700., 110.],
             size,
             WHITE,
             false,
         );
+    } else if !g.logo(logo, [x, y + 146., 518., 140.]) {
+        images.want(logo, 520, 140);
     }
-    g.text(&title.note, [100., y + 300., 760., 44.], 23, SUB, false);
-    let mut words = strv(&item["description"]).split_whitespace().peekable();
-    for line in 0..3 {
-        let mut text = String::new();
-        let mut width = 0.;
-        while let Some(word) = words.peek() {
-            let n = g.measure(word, 22) + 6.;
-            if !text.is_empty() && width + n > 706. {
-                break;
-            }
-            if !text.is_empty() {
-                text.push(' ')
-            }
-            text.push_str(word);
-            width += n;
-            words.next();
-        }
-        if text.is_empty() {
-            break;
-        }
-        if line == 2 && words.peek().is_some() {
-            text.push('…')
-        }
-        g.text(
-            &text,
-            [100., y + 362. + line as f32 * 32., 712., 32.],
-            22,
-            WHITE,
-            false,
-        );
-    }
-    let saved = list(&get(data, "list-tv")["items"])
-        .iter()
-        .any(|v| v["key"] == item["initialId"]);
+    meta(
+        g,
+        item,
+        &title.note,
+        [x, y + 300., 692., 44.],
+        22,
+        [0.933, 0.929, 0.957, 1.],
+    );
+    paragraph(
+        g,
+        strv(&item["description"]),
+        [x, y + 362., 700., 32.],
+        22,
+        WHITE,
+        3,
+    );
+    let saved = saved(data, item);
     let mut left = 1810. - (row.items.len() - 4) as f32 * 32. - 91.;
     for (j, t) in row.items.iter().enumerate() {
         let on = focused && row.at == j;
         let q = match j {
-            0 => [100., y + 491., 175., 65.],
-            1 => [295., y + 491., 65., 65.],
-            2 => [365., y + 491., 65., 65.],
+            0 => [x, y + 491., 175., 65.],
+            1 => [x + 195., y + 491., 65., 65.],
+            2 => [x + 265., y + 491., 65., 65.],
             _ => {
                 let w = if j == 3 {
                     47.
@@ -300,7 +689,7 @@ pub(super) fn watched(
                 ink,
             );
             if j == 0 {
-                g.text("Play", [166., q[1], 90., 65.], 26, INK, false);
+                g.title("Play", [x + 66., q[1], 90., 65.], 26, INK, false);
             }
         } else {
             g.rect(
@@ -313,4 +702,5 @@ pub(super) fn watched(
             hits.push((q, Focus::Body(1, j)))
         }
     }
+    moving
 }

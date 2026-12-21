@@ -28,7 +28,7 @@ report in a few lines what happened.
    key, `credentials*`, `.claude/settings.local.json`, `dist/`, `target/`, captures or screenshots of private content. Unstage
    any of these and mention it.
 3. Commit with a short message that says what changed (a title line, then a few bullet lines). End it with:
-   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+   `Co-Authored-By: Claude Code <noreply@anthropic.com>`
 4. `git fetch origin`; if `origin/Crimson` has commits you lack, `git pull --ff-only origin Crimson` first. If refused, stop.
 5. `git push -u origin Crimson`.
 6. Report the branch, commit hash and title, and the push result.

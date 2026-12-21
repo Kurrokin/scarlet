@@ -195,6 +195,13 @@ impl Captions {
             &self.choices[self.choice - 1].0
         }
     }
+    pub fn chosen(&self) -> Option<String> {
+        Some(self.choices.get(self.choice.checked_sub(1)?)?.0.clone())
+    }
+    pub fn pick(&mut self, label: &str, key: String) -> Option<String> {
+        self.choice = self.choices.iter().position(|c| c.0 == label)? + 1;
+        self.select(key)
+    }
     pub fn cycle(&mut self, reverse: bool, key: String) -> Option<String> {
         let n = self.choices.len() + 1;
         self.choice = (self.choice + if reverse { n - 1 } else { 1 }) % n;

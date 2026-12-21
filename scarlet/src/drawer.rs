@@ -114,7 +114,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
         "wallpaperCycle" => "OK to adjust".into(),
         "sleep" => match get(data, "sleep")["minutesLeft"].as_u64().unwrap_or(0) {
             0 => "Off".into(),
-            n => format!("{n} min"),
+            n => format!("Off in {n} min"),
         },
         "pixelCleaningBig" => format!(
             "Activated · {}\nFinished · {}",
@@ -352,7 +352,7 @@ impl Shell {
                 "spark",
                 Show(Options(Section::Saver)),
             )),
-            "screenOff" => return self.aurora(json!({"open":"restartTv"})),
+            "screenOff" => return self.show(Options(Section::Ask("restart"))),
             _ => {}
         }
         if b.group == "grid" {
@@ -378,12 +378,11 @@ impl Shell {
         };
         items.push(choice("Remove from quick settings", "remove", remove));
         let [x, y, w, h] = b.q;
-        self.context_menu = Some(controls::Context {
-            title: b.title.clone(),
-            anchor: [1452. + x, 28. + y - d.offset, w, h],
+        self.context_menu = Some(controls::Context::new(
+            &b.title,
+            [1452. + x, 28. + y - d.offset, w, h],
             items,
-            at: 0,
-        });
+        ));
     }
     fn drawer_move(&mut self, k: Key) {
         let d = &mut self.drawer;
@@ -489,7 +488,7 @@ impl Shell {
             controls::choice(
                 "Rename",
                 "user",
-                Open(json!({"open":"picturePanel","presetEditor":"rename","presetId":id})),
+                Type(json!({"for":"preset","id":id,"draft":title})),
             ),
             controls::choice(
                 if hide {
@@ -506,18 +505,8 @@ impl Shell {
                 Save("picturePresets", json!(remaining)),
             ),
         ];
-        let anchor = self
-            .hits
-            .iter()
-            .find(|(_, f)| *f == Focus::Option(0, self.menus.last().unwrap().current().at))
-            .map(|(q, _)| *q)
-            .unwrap_or([1475., 125., 394., 60.]);
-        self.context_menu = Some(controls::Context {
-            title,
-            anchor,
-            items,
-            at: 0,
-        });
+        let anchor = self.option_anchor([1475., 125., 394., 60.]);
+        self.context_menu = Some(controls::Context::new(&title, anchor, items));
     }
     fn submit_picture(&mut self, change: Value) {
         let Some(pic) = self.data.get_mut("picture").and_then(Value::as_object_mut) else {

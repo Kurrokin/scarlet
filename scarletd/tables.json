@@ -1,0 +1,437 @@
+{
+ "ads": [
+  "ad.lgappstv.com",
+  "ad.lgsmartad.com",
+  "info.lgsmartad.net",
+  "lgad.cjpowercast.com",
+  "ibis.lgappstv.com",
+  "ibs.lgappstv.com",
+  "lgsmartad.com",
+  "rdx.lgtvcommon.com",
+  "aic.lgtvcommon.com",
+  "smartad.lge.com",
+  "smartclip.com",
+  "smartclip-services.com",
+  "yumenetworks.com",
+  "alphonso.tv",
+  "lgads.tv",
+  "ad-inserter.alphonso.tv",
+  "config-overlay-ads.alphonso.tv",
+  "prov-lg.alphonso.tv",
+  "prov.alphonso.tv",
+  "eulacheck.alphonso.tv",
+  "bl-server.alphonso.tv",
+  "clockskew.alphonso.tv",
+  "acrdb.alphonso.tv",
+  "ads.alphonso.tv",
+  "api.alphonso.tv",
+  "tvads.alphonso.tv",
+  "sync.alphonso.tv",
+  "tr.alphonso.tv",
+  "tn.alphonso.tv",
+  "insights.alphonso.tv",
+  "bwlkup.alphonso.tv",
+  "eu-acr86.alphonso.tv",
+  "ruc.cdpbeacon.lgtvcommon.com",
+  "eic-rum.elsa.lgecloudapm.com",
+  "lgecloudapm.com",
+  "tracking.lgtvsdp.com",
+  "rone-aic.lge.com",
+  "rone-eic.lge.com",
+  "rone-kic.lge.com",
+  "rone-saic.lge.com",
+  "rone-tv-aic.lge.com",
+  "rone-tv-cic.lge.com",
+  "rone-tv-eic.lge.com",
+  "rone-tv-kic.lge.com",
+  "rone-tv-saic.lge.com"
+ ],
+ "regional": [
+  "ad.lgsmartad.com",
+  "info.lgsmartad.com",
+  "ads.lgtvcommon.com",
+  "videoads.lgtvcommon.com",
+  "rdx2.lgtvsdp.com",
+  "rdx2.nextlgsdp.com",
+  "elastic.lgwebostv.com",
+  "ibs.lgappstv.com",
+  "ibsstat.lgappstv.com",
+  "cdpbeacon.lgtvcommon.com",
+  "cdpbeacon2.lgtvcommon.com",
+  "wau.lgtvcommon.com",
+  "api.adts.lgtvcommon.com"
+ ],
+ "extraAcr": [
+  "acr.alphonso.tv",
+  "tkacrs.alphonso.tv"
+ ],
+ "regionPrefixes": [
+  "aic",
+  "eic",
+  "kic",
+  "eu",
+  "eu7",
+  "af",
+  "as",
+  "la",
+  "me",
+  "na"
+ ],
+ "fallbackCountries": [
+  "us",
+  "gb",
+  "au",
+  "br",
+  "ca",
+  "de",
+  "fr",
+  "il",
+  "in"
+ ],
+ "lgChannels": [
+  "lgchhomeapp.lgtvcommon.com",
+  "cdpsvc.lgtvcommon.com",
+  "app-lgwebos.pluto.tv",
+  "sp.pluto.tv",
+  "tags.tiqcdn.com",
+  "lg-channelplus-eu-beacons.xumo.com",
+  "lg-channelplus-eu-mds.xumo.com",
+  "bss.lgechannel.com",
+  "lgechannel.com"
+ ],
+ "lgChannelsRegional": [
+  "lgchhomeapp.lgtvcommon.com",
+  "cdpsvc.lgtvcommon.com"
+ ],
+ "removable": [
+  {
+   "id": "com.webos.app.sportsalarm",
+   "group": "sports",
+   "title": "Sports alerts"
+  },
+  {
+   "id": "com.webos.app.sportsteamsettings",
+   "group": "sports",
+   "title": "Sports (team alerts settings)"
+  },
+  {
+   "id": "com.webos.app.helpandtips",
+   "group": "welcome",
+   "title": "Tips"
+  },
+  {
+   "id": "com.webos.app.learning",
+   "group": "welcome",
+   "title": "Learning"
+  },
+  {
+   "id": "com.webos.app.remotecontrolguide",
+   "group": "welcome",
+   "title": "Learn Remote Control"
+  },
+  {
+   "id": "com.webos.app.aipromotion",
+   "group": "welcome",
+   "title": "AI Promotion"
+  },
+  {
+   "id": "com.webos.app.store-demo",
+   "group": "demo",
+   "title": "Store Demo"
+  },
+  {
+   "id": "com.webos.app.sync-demo",
+   "group": "demo",
+   "title": "Sync Demo"
+  },
+  {
+   "id": "com.webos.app.lgchannels",
+   "group": "channels",
+   "title": "LG Channels"
+  }
+ ],
+ "consent": {
+  "acrAllowed": [
+   "Screen content recognition",
+   "Lets LG identify what is on your screen to profile your viewing",
+   "watching"
+  ],
+  "acrGdprAllowed": [
+   "Screen recognition (GDPR consent)",
+   "The EU consent record for screen content recognition",
+   "watching"
+  ],
+  "acrOnAllowed": [
+   "Screen recognition (master consent)",
+   "Master consent that screen recognition rests on",
+   "watching"
+  ],
+  "acrAdAllowed": [
+   "Ads based on what you watch",
+   "Uses recognised screen content to target advertising",
+   "advertising"
+  ],
+  "customAdAllowed": [
+   "Personalised advertising",
+   "Tailors the ads shown on your TV to you",
+   "advertising"
+  ],
+  "customadsAllowed": [
+   "Personalised advertising (secondary flag)",
+   "A second personalised-advertising consent record",
+   "advertising"
+  ],
+  "cookiesAllowed": [
+   "Advertising cookies",
+   "Stores cookies used for ad tracking",
+   "advertising"
+  ],
+  "marketingOnAllowed": [
+   "Marketing messages",
+   "Lets LG show marketing pop-ups and notifications",
+   "advertising"
+  ],
+  "shoppingOnAllowed": [
+   "Shopping on live TV",
+   "Read by the service that places ads and offers over live TV",
+   "advertising"
+  ],
+  "thirdPartySharingAllowed": [
+   "Sharing your data with other companies",
+   "Passes your usage data to third parties",
+   "analytics"
+  ],
+  "additionalDataAllowed": [
+   "Additional usage data",
+   "Extra analytics beyond what the TV needs to work",
+   "analytics"
+  ],
+  "remoteDiagAllowed": [
+   "Remote diagnostics upload",
+   "Lets LG collect and upload diagnostic reports from your TV",
+   "analytics"
+  ],
+  "voiceAllowed": [
+   "Voice recordings",
+   "Allows voice data to be collected and processed",
+   "watching"
+  ],
+  "voice2Allowed": [
+   "Voice recordings (secondary flag)",
+   "A second voice-data consent record",
+   "watching"
+  ]
+ },
+ "consentLocked": [
+  "generalTermsAllowed",
+  "networkAllowed",
+  "firstUseAllowed",
+  "allAllowed"
+ ],
+ "consentHidden": [
+  "chpAllowed"
+ ],
+ "consentByDocument": {
+  "S_DPA": [
+   "Sharing viewing data with data partners",
+   "Lets LG and Alphonso pass viewing and device information to other companies",
+   "analytics"
+  ],
+  "S_TAK": [
+   "Who.Where.What? (TheTake)",
+   "Content discovery that identifies people, places and products on screen",
+   "watching"
+  ],
+  "S_MKT": [
+   "Marketing messages",
+   "Lets LG show marketing pop-ups and notifications",
+   "advertising"
+  ]
+ },
+ "groupNames": {
+  "advertising": "Advertising",
+  "watching": "What the TV watches and hears",
+  "analytics": "Analytics and sharing"
+ },
+ "lgRows": [
+  {
+   "id": "screenSaverAd",
+   "section": "promotions",
+   "category": "general",
+   "key": "screenSaverAd",
+   "on": "on",
+   "off": "off",
+   "title": "Screen saver ads",
+   "desc": "Adverts some apps, such as LG Channels, show in the screen saver"
+  },
+  {
+   "id": "homePromotion",
+   "section": "promotions",
+   "category": "general",
+   "key": "homePromotion",
+   "on": "on",
+   "off": "off",
+   "title": "Sponsored tiles on Home",
+   "desc": "Adverts marked Sponsored on the LG Home screen"
+  },
+  {
+   "id": "contentRecommendation",
+   "section": "promotions",
+   "category": "other",
+   "key": "contentRecommendation",
+   "on": "on",
+   "off": "off",
+   "title": "Recommendations on Home",
+   "desc": "Rows of recommended programmes and films on the LG Home screen"
+  },
+  {
+   "id": "livePromotion",
+   "section": "promotions",
+   "category": "option",
+   "key": "livePromotion",
+   "on": "on",
+   "off": "off",
+   "title": "Ads while watching",
+   "desc": "Adverts and offers shown over what is on screen while Live Plus is on"
+  },
+  {
+   "id": "aiNudge",
+   "section": "promotions",
+   "category": "general",
+   "key": "aiNudge",
+   "on": "on",
+   "off": "off",
+   "title": "Smart tips",
+   "desc": "Suggestions for TV features that pop up while you watch"
+  },
+  {
+   "id": "aiSettingsNudge",
+   "section": "promotions",
+   "category": "general",
+   "key": "aiSettingsNudge",
+   "on": "on",
+   "off": "off",
+   "title": "Smart tips in Settings",
+   "desc": "Suggested settings shown in LG's Settings menu"
+  },
+  {
+   "id": "dbgLogUpload",
+   "section": "uploads",
+   "category": "option",
+   "key": "dbgLogUpload",
+   "on": true,
+   "off": false,
+   "hold": true,
+   "title": "Debug log upload",
+   "desc": "Lets the TV send debug logs to LG. Some TVs switch it back on at each start; an off here is kept"
+  },
+  {
+   "id": "faultLogUpload",
+   "section": "uploads",
+   "category": "option",
+   "key": "faultLogUpload",
+   "on": true,
+   "off": false,
+   "hold": true,
+   "title": "Fault log upload",
+   "desc": "Lets the TV send crash and fault reports to LG"
+  }
+ ],
+ "begin": "# BEGIN aurora-block (ad & telemetry hosts; names from Glasshouse, MIT)",
+ "services": [
+  {
+   "id": "uploadd",
+   "bin": "uploadd",
+   "unit": "uploadd.service",
+   "upstart": "uploadd",
+   "recommended": true,
+   "title": "Telemetry & diagnostics uploader",
+   "desc": "Uploads crash logs, diagnostic traces and usage telemetry to LG servers."
+  },
+  {
+   "id": "rdxd",
+   "bin": "rdxd",
+   "unit": "rdxd.service",
+   "upstart": "rdxd",
+   "recommended": true,
+   "title": "Remote diagnostics daemon",
+   "desc": "Continuously logs diagnostic traces, core dumps and event data to internal flash memory."
+  },
+  {
+   "id": "crashreportd",
+   "bin": "crashreportd",
+   "unit": null,
+   "upstart": "crashreportd",
+   "recommended": true,
+   "title": "Crash reporter",
+   "desc": "Background daemon on older webOS versions that generates automated crash reports."
+  },
+  {
+   "id": "contentminer",
+   "bin": "contentminer",
+   "unit": "contentminer.service",
+   "upstart": null,
+   "recommended": true,
+   "title": "ACR content miner",
+   "desc": "Scans and indexes on-screen audio and video content for advertising and viewing-habit telemetry."
+  },
+  {
+   "id": "nudge",
+   "bin": "nudge",
+   "unit": "nudge.service",
+   "upstart": null,
+   "recommended": true,
+   "title": "LG promotions & tips pop-ups",
+   "desc": "Pushes marketing notifications, promotional pop-ups and feature tips to the TV interface."
+  },
+  {
+   "id": "remotelogger",
+   "bin": "remotelogger",
+   "unit": "remotelogger.service",
+   "upstart": "remotelogger",
+   "recommended": true,
+   "title": "Remote logging daemon",
+   "desc": "Ships system log messages to remote servers."
+  },
+  {
+   "id": "sportsalarm",
+   "bin": "sportsalarm",
+   "unit": null,
+   "upstart": null,
+   "stub": "/usr/sbin/sportsalarm",
+   "recommended": true,
+   "title": "LG Sports alerts",
+   "desc": "Pushes LG Sports scores and match alerts over the picture. Held down, LG Sports is blocked."
+  },
+  {
+   "id": "sportsalert",
+   "bin": null,
+   "cmd": "/usr/palm/services/com.webos.service.sportsalert",
+   "unit": null,
+   "upstart": null,
+   "stub": "/usr/palm/services/com.webos.service.sportsalert/index.js",
+   "stubKind": "js",
+   "recommended": true,
+   "title": "LG Sports team alerts",
+   "desc": "Schedules LG Sports team alerts from your LG account and reports them to LG."
+  },
+  {
+   "id": "mycar",
+   "bin": "com.webos.service.mycar",
+   "unit": "com.webos.service.mycar.service",
+   "upstart": null,
+   "recommended": false,
+   "title": "Car-to-home telematics",
+   "desc": "Hyundai/Kia vehicle status listener. Unnecessary unless you link a connected car. Saves about 2 MB of RAM."
+  },
+  {
+   "id": "camera",
+   "bin": "com.webos.service.camera2",
+   "unit": "com.webos.service.camera.service",
+   "upstart": null,
+   "recommended": false,
+   "title": "USB camera listener",
+   "desc": "Background USB webcam detection. Unnecessary unless a webcam is attached. Saves about 2.5 MB of RAM."
+  }
+ ]
+}

@@ -52,10 +52,14 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
         let c = if on { INK } else { WHITE };
         let bg = if on {
             [1., 1., 1., 0.94]
-        } else if b.on {
+        } else if b.on && w == 58. {
+            [0.239, 0.545, 1., 1.]
+        } else if b.on && b.id == "dashboard" {
             [0.157, 0.388, 0.718, 1.]
+        } else if b.on && (g.liquid || g.midnight) {
+            [1., 1., 1., 0.26]
         } else {
-            SOFT
+            g.soft()
         };
         if on && d.moving {
             g.rect(
@@ -67,13 +71,17 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
         if w == 58. {
             let r = grow(q, if on { 2.9 } else { 0. });
             if b.id == "profile" {
-                if on {
+                if on && g.midnight {
+                    g.ring(r, 32.)
+                } else if on {
                     g.rect(grow(r, 3.), 36., WHITE);
                 }
                 g.rect(r, 32., d.avatar_color);
                 g.avatar(&d.avatar, r, 24);
             } else if b.id.starts_with("app:") {
-                if on {
+                if on && g.midnight {
+                    g.ring(r, 32.)
+                } else if on {
                     g.rect(grow(r, 3.), 36., WHITE);
                 }
                 g.rect(r, 32., [0.094, 0.094, 0.094, 1.]);
@@ -84,10 +92,16 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                     }
                 }
             } else {
+                if on {
+                    g.ring(r, 32.)
+                }
                 g.rect(r, 32., bg);
                 g.icon(&b.icon, grow(q, -16.), c);
             }
         } else if b.id == "brightness" {
+            if on {
+                g.ring(q, 22.)
+            }
             g.rect(q, 22., bg);
             g.icon("sun", [q[0] + 27., q[1] + 23., 24., 24.], c);
             let track = [q[0] + 74., q[1] + 29., 248., 12.];
@@ -116,6 +130,9 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             } else {
                 q
             };
+            if on {
+                g.ring(face, 22.)
+            }
             g.rect(face, 22., bg);
             let ico = [q[0] + 12., q[1] + (h - 42.) / 2., 42., 42.];
             g.rect(
@@ -194,6 +211,7 @@ pub(super) fn draw(
             surface(g, images, d, clock, x);
         }
     }
+    g.shadow([x, 28., 440., d.height.min(1024.)], 34., 18., 48., 0.30);
     if g.drawer_valid {
         g.draw_drawer(x, progress);
     }

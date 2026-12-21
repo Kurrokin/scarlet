@@ -259,6 +259,12 @@ test('app sandboxes: a stale copy is replaced; with the blocker off only our own
   assert.strictEqual(s.fs.files['/var/palm/jail/other.app/etc/hosts'], clean, 'our copy is cleaned');
   assert.strictEqual(s.fs.files['/var/palm/jail/bad id/etc/hosts'], 'x');
 });
+test('status: the folder webOS really uses says the ACR client would start, so it is not asked', async function () {
+  const s = setup({ opts: { busDir: undefined }, ps: '/usr/sbin/otherthing\n', files: {
+    '/usr/share/luna-service2/services.d/com.webos.service.acr.service': '[D-BUS Service]\nName=com.webos.service.acr;\nExec=/usr/sbin/acr2\nType=dynamic\n' } });
+  await s.p.status();
+  assert.strictEqual(s.tv.calls.filter(function (c) { return JSON.stringify(c).indexOf('getACRSolutionStatus') >= 0; }).length, 0);
+});
 test('unchanged jail copies skip reads and recheck after replacement or a policy change', function () {
   const s = setup(), path = '/var/palm/jail/other.app/etc/hosts';
   const fresh = P.buildTable(['x.example.com'], ['127.0.0.1 localhost']);

@@ -269,7 +269,7 @@ fn run(
     let mut started = false;
     let start = Instant::now();
     'main: loop {
-        let cmd = match rx.recv_timeout(Duration::from_millis(12)) {
+        let cmd = match rx.recv_timeout(Duration::from_millis(if started { 40 } else { 12 })) {
             Err(mpsc::RecvTimeoutError::Disconnected) | Ok(Control::Stop) => break,
             Ok(c) => Some(c),
             _ => None,

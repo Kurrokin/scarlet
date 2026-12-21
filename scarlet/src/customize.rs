@@ -32,7 +32,8 @@ pub enum Section {
     Saver,
     Zones(&'static str),
     Privacy(&'static str),
-    Person(usize),
+    Ask(&'static str),
+    Pick(&'static str),
     PersonPicture(usize),
     PersonDelete(usize),
 }
@@ -105,7 +106,22 @@ pub fn options(data: &Data, section: Section) -> Row {
     let heading = match section {
         Feed(kind) => return crate::shell::catalog_settings::feed(data, kind),
         Privacy(page) => return crate::shell::privacy::page(data, page),
-        Person(i) => return crate::shell::profiles::menu(data, i),
+        Ask(id) => return crate::shell::dialog::question(data, id),
+        Pick(key) => {
+            // The setting's name and value come from the row that opened the list.
+            let row = get(data, "pick");
+            let mut at = 0;
+            for (i, (id, label)) in crate::settings::choices(key, cfg).into_iter().enumerate() {
+                let on = label == strv(&row["value"]);
+                if on {
+                    at = i
+                }
+                v.push(Tile::new(label, SetZone(key, id)).note(if on { "✓" } else { "" }));
+            }
+            let mut list = Row::new(strv(&row["title"]), v);
+            list.at = at;
+            return list;
+        }
         PersonPicture(i) => return crate::shell::profiles::picture(data, i),
         PersonDelete(i) => return crate::shell::profiles::delete(data, i),
         Rate(number) => {
@@ -276,7 +292,7 @@ pub fn options(data: &Data, section: Section) -> Row {
             }
             if v.len() < 6 {
                 v.push(
-                    Tile::new("Add profile", ProfileName(None))
+                    Tile::new("Add profile", Type(json!({"for":"profile"})))
                     .note("+"),
                 )
             }

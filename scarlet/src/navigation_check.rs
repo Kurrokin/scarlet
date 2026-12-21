@@ -1,5 +1,32 @@
 //! Isolated interaction checks. Excluded from the packaged application.
 use super::*;
+/// A layer over another one leaves nothing of an old frame on screen (the back buffer is not cleared).
+fn check_layers(g: &mut Gpu, data: &Data) {
+    for stack in [
+        &[Recent, Quick][..],
+        &[Launcher, Options(Section::Remote)],
+        &[Launcher, Quick],
+    ] {
+        let (svc, _jobs, _replies) = Service::isolated();
+        let mut s = Shell::with_data(svc, data.clone());
+        s.intro = intro::Intro::Done;
+        for &panel in stack {
+            s.show(panel);
+        }
+        s.slide = 100.;
+        for m in &mut s.menus {
+            m.opened -= Duration::from_secs(1)
+        }
+        g.begin();
+        g.rect([0., 0., 1920., 1080.], 0., [1., 0., 1., 1.]);
+        g.flush();
+        s.frame(g, 1. / 60.);
+        g.flush();
+        let [r, green, b, _] = crate::offscreen::private_pixel(2, 54);
+        assert!(!(r > 200 && green < 60 && b > 200), "an old frame shows through");
+    }
+    println!("Layers over Recents and settings repaint the whole screen OK");
+}
 pub fn check_frames(g: &mut Gpu, mut data: Data) {
     let (svc, jobs, replies) = Service::isolated();
     let cards: Vec<_> = (1..14)
@@ -17,6 +44,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         json!({"result":{"trending":[{"anime_id":"title-one","title":{"english":"Title"}}]}}),
     );
     data.insert("settings".into(), json!({}));
+    data.insert("update".into(), json!({"current":"2.6.10"}));
+    data.insert("media".into(), json!({"configured":true,"region":"NO"}));
     let apps: Vec<_> = (0..14)
         .map(|i| json!({"id":format!("app-{i}"),"title":format!("Card {i}")}))
         .collect();
@@ -38,6 +67,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         );
     }
     panel::check(g, &data);
+    check_layers(g, &data);
     let mut s = Shell::with_data(svc, data);
     intro::check(&mut s, g);
     let frame = |s: &mut Shell, g: &mut Gpu| {
@@ -302,6 +332,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert!(s.closing);
     s.go(Home);
     println!("Isolated picker sizes, HDMI availability, management, recents and close actions OK");
+    s.page_at -= Duration::from_secs(1); // the page has finished coming in
     s.data.insert("settings".into(),json!({"ccOrder":{"round":["input","picture"],"grid":["wifi","pictureCycle"]},"ccGridWidths":{"wifi":"full"},"ccApps":["app-3"],"picturePresets":[{"id":"night","name":"Night","mode":"cinema","backlight":35},{"id":"day","name":"Day","mode":"cinema","backlight":70}]}));
     frame(&mut s, g);
     let closed = crate::offscreen::drawer_pixels();
@@ -433,7 +464,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         });
         s.press(Key::Ok);
         frame(&mut s, g);
-        assert_eq!(s.context_menu.as_ref().unwrap().at, 1);
+        assert_eq!(s.menus.last().unwrap().kind, Options(Section::Pick("animeTab")));
+        assert_eq!(s.menus.last().unwrap().current().at, 1, "starts on the current choice");
         s.press(Key::Up);
         s.press(Key::Ok);
         let save = jobs.try_recv().unwrap();
@@ -798,37 +830,115 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.begin_ok(false);
     s.held.as_mut().unwrap().start -= HOLD;
     assert!(s.finish_ok(None));
-    // Native profile editor: no hand-off to Aurora.
-    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Person(1)));
+    // Native profile editor: Aurora's popup, keyboard, picture dialog and question. No hand-off to Aurora.
     assert!(jobs.try_recv().is_err(), "the profile editor is native");
-    let person = s.menus.last().unwrap().current();
+    let person = s.context_menu.as_ref().unwrap();
+    assert_eq!(person.title, "B");
     assert_eq!(person.items[0].title, "Change name");
     assert_eq!(person.items[2].title, "Delete profile", "B is not the active profile");
+    frame(&mut s, g);
     s.press(Key::Ok);
+    assert!(s.context_menu.is_none());
     assert_eq!(s.menus.last().unwrap().kind, Keyboard);
     assert_eq!(s.menus.last().unwrap().current().title, "Profile name");
     assert_eq!(s.menus.last().unwrap().current().items[39].title, "Done");
-    assert_eq!(get(&s.data, "name-draft"), "b");
-    for key in [38, 25, 4, 1, 17, 0, 36, 1, 4, 4] {
-        s.menus.last_mut().unwrap().groups[0].at = key;
-        s.press(Key::Ok);
-    }
+    assert_eq!(get(&s.data, "name-draft"), "B");
+    let type_keys = |s: &mut Shell, keys: &[usize]| {
+        for &key in keys {
+            s.menus.last_mut().unwrap().groups[0].at = key;
+            s.press(Key::Ok);
+        }
+    };
+    type_keys(&mut s, &[38, 39]);
+    assert_eq!(s.notice.as_ref().unwrap().0, "Type a name first");
+    type_keys(&mut s, &[25, 4, 1, 17, 0, 36, 1, 4, 4]);
+    assert_eq!(get(&s.data, "name-draft"), "Zebra Bee", "the field shows what is saved");
+    type_keys(&mut s, &[0; 12]);
+    assert_eq!(strv(get(&s.data, "name-draft")).len(), 16);
+    type_keys(&mut s, &[37; 7]);
     assert!(get(&s.data, "query").is_null(), "the search text is untouched");
-    s.menus.last_mut().unwrap().groups[0].at = 39;
-    s.press(Key::Ok);
-    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Person(1)));
+    type_keys(&mut s, &[39]);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Profiles));
     let renamed = confirm(&mut s, g);
     assert_eq!(renamed["profiles"]["list"][1]["name"], "Zebra Bee");
     assert_eq!(renamed["profiles"]["list"][1]["dock"], json!(["app-3", "deleted"]));
-    s.act(Show(Options(Section::PersonPicture(1))));
+    s.show(Options(Section::PersonPicture(1)));
     assert_eq!(s.menus.last().unwrap().current().items.len(), 15);
-    s.act(ProfileEdit("b".into(), "face", json!("🐼")));
+    frame(&mut s, g);
+    assert_eq!(s.hits.len(), 15, "only the dialog can be pressed");
+    let at = |s: &Shell| s.menus.last().unwrap().current().at;
+    for (key, want) in [
+        (Key::Left, 0),
+        (Key::Right, 1),
+        (Key::Right, 2),
+        (Key::Down, 10),
+        (Key::Up, 2),
+        (Key::Down, 10),
+        (Key::Left, 9),
+        (Key::Left, 9),
+        (Key::Up, 1),
+        (Key::Right, 2),
+        (Key::Right, 3),
+    ] {
+        s.press(key);
+        assert_eq!(at(&s), want);
+    }
+    s.menus.last_mut().unwrap().groups[0].at = 8;
+    s.press(Key::Right);
+    assert_eq!(at(&s), 8, "the end of the first row");
+    s.menus.last_mut().unwrap().groups[0].at = 3;
+    s.press(Key::Ok);
     assert_eq!(confirm(&mut s, g)["profiles"]["list"][1]["face"], "🐼");
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Profiles), "a pick closes the dialog");
+    frame(&mut s, g);
+    assert!(s.leaving.is_some());
+    s.show(Options(Section::PersonDelete(1)));
+    assert_eq!(at(&s), 0, "Cancel first");
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Profiles));
     s.act(DeleteProfile("a".into()));
     assert!(jobs.try_recv().is_err(), "the active profile is never deleted");
+    s.act(Type(json!({"for":"profile"})));
+    assert_eq!(s.menus.last().unwrap().current().title, "New profile name");
     s.back();
-    s.back();
+    // A search keyboard afterwards is a search keyboard.
+    s.show(Keyboard);
+    assert_eq!(s.menus.last().unwrap().current().title, "Search");
+    s.act(Type(json!({"for":"weather"})));
+    assert_eq!(s.menus.iter().filter(|m| m.kind == Keyboard).count(), 1);
+    type_keys(&mut s, &[14, 18, 11, 14, 36, 0, 39]);
+    let place = jobs.try_recv().unwrap();
+    assert_eq!(place.key, "place");
+    assert!(place.url.ends_with("&name=Oslo%20A"));
+    reply(
+        &mut s,
+        g,
+        "place",
+        json!({"results":[{"name":"Oslo","latitude":59.912731,"longitude":10.74609,"country":"Norway"}]}),
+    );
+    assert_eq!(
+        confirm(&mut s, g)["weather"],
+        json!({"city":"Oslo","lat":59.9127,"lon":10.7461})
+    );
+    while jobs.try_recv().is_ok() {}
+    s.wait.remove("weather");
+    s.data.get_mut("settings").unwrap().as_object_mut().unwrap().remove("weather");
+    s.weather = Default::default();
+    s.show(Options(Section::Ask("restart")));
+    s.press(Key::Right);
+    s.press(Key::Ok);
+    assert_eq!(jobs.try_recv().unwrap().url, "/reboot");
+    reply(&mut s, g, "cmd", json!({"ok":true}));
+    s.act(Save("scarletHome", json!(false)));
+    let swap = jobs.try_recv().unwrap();
+    assert_eq!((swap.url.as_str(), swap.body.unwrap()), ("/scarlet/home", json!({"on":false})));
+    s.act(Save("scarletHome", json!(false)));
+    assert!(jobs.try_recv().is_err(), "one switch at a time");
+    let kept = get(&s.data, "settings").clone();
+    reply(&mut s, g, "scarlet-home", json!({"ok":true,"settings":kept}));
+    assert!(!s.data.contains_key("home-switching"));
     assert_eq!(s.menus.last().unwrap().kind, Options(Section::Profiles));
+    s.menus.last_mut().unwrap().groups[0].at = 1;
     let dock = get(&s.data, "apps")["dock"].clone();
     s.press(Key::Ok);
     let change = confirm(&mut s, g);
@@ -1105,14 +1215,33 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         s.slide = 100.;
         s.closing = false;
         let start = episode_start(s.menus[0].current());
-        for _ in 0..=start {
-            s.press(Key::Down)
+        // Buttons left and right, then the first episode, then a row further.
+        assert!(matches!(s.menus[0].current().items[0].action, PlayTitle(_)));
+        s.press(Key::Right);
+        assert_eq!(s.menus[0].current().at, 1);
+        for _ in 0..9 {
+            s.press(Key::Right)
         }
+        assert_eq!(s.menus[0].current().at, start - 1);
+        s.press(Key::Down);
+        assert_eq!(s.menus[0].current().at, start);
+        s.press(Key::Down);
         assert_eq!(s.menus[0].current().at, start + cols);
         s.press(Key::Up);
         s.press(Key::Left);
         assert_eq!(s.menus[0].current().at, start);
         frame(&mut s, g);
+        s.press(Key::Up);
+        assert_eq!(s.menus[0].current().at, 0, "back to Play");
+        // The catalog's tabs sit above the buttons.
+        s.press(Key::Up);
+        assert!(s.menus[0].side && s.rows[0].at == 1, "the current tab");
+        s.press(Key::Right);
+        assert_eq!(s.rows[0].at, 2);
+        frame(&mut s, g);
+        s.press(Key::Down);
+        assert!(!s.menus[0].side && s.rows[0].at == 1);
+        assert_eq!(s.menus[0].current().at, 0);
     }
     s.data.insert(
         "list-tv".into(),
@@ -1209,7 +1338,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         &detail.key,
         json!({"result":{"episodes":episodes}}),
     );
-    s.press(Key::Down);
+    s.press(Key::Right);
     assert_eq!(
         s.menus[0].current().selected().unwrap().title,
         "Remove from My list"
@@ -1281,7 +1410,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
                 assert_eq!(j.body.unwrap()["kind"], "shows");
                 reply(&mut s, g, &j.key, json!({"result":{"results":[series]}}));
             }
-            "Netflix" => assert_eq!(s.rows[1].items[0].title, "Film"),
+            "Netflix" => {
+                assert_eq!(s.rows[1].key, "hero");
+                assert_eq!(s.rows[2].items[0].title, "Film")
+            }
             _ => assert!(s.rows.len() > 1),
         }
         frame(&mut s, g)
@@ -1345,8 +1477,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     let j = jobs.try_recv().unwrap();
     assert_eq!(j.body.unwrap()["season"], 2);
     reply(&mut s, g, &j.key, json!({"result":{"episodes":episodes}}));
-    s.press(Key::Down);
-    s.press(Key::Down);
+    s.press(Key::Right);
+    s.press(Key::Right);
     s.press(Key::Ok);
     assert!(s.menus[0]
         .current()
@@ -1530,7 +1662,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     frame(&mut s, g);
     assert!(s.hits.iter().any(|(q, _)| q[1] >= 919.));
     let first = episode_start(s.menus[0].current());
-    for _ in 0..first + 3 {
+    for _ in 0..4 {
         s.press(Key::Down)
     }
     for _ in 0..24 {

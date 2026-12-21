@@ -31,8 +31,9 @@ pub(super) fn picker(
     } else {
         (465., 480., if theme == "regular" { 16. } else { 34. })
     };
-    let x = 1892. - w + (1. - progress) * 64.;
+    let x = 1892. - w + (1. - progress) * 40.;
     let rect = [x, 28., w, h];
+    g.shadow(rect, r, 18., 48., 0.30);
     if manage && !g.liquid && cfg["glassTvSettings"] != true {
         g.rect(rect, r, [0.114, 0.114, 0.114, 1.]);
     } else {
@@ -46,7 +47,8 @@ pub(super) fn picker(
     let room = h - 28. - (top - 28.);
     let offset = ((row.at + 1) as f32 * pitch - 10. - room).max(0.);
     let mut y = top - offset;
-    g.clip(Some([x, top, w, room]));
+    // Room for Midnight's focus ring.
+    g.clip(Some([x, top - 8., w, room + 8.]));
     if row.items.len() <= usize::from(!manage) {
         let text = if waiting {
             "Looking for HDMI inputs…"
@@ -60,15 +62,12 @@ pub(super) fn picker(
         let q = [x + 25., y, w - 50., height];
         let active = row.at == i;
         let note = g.measure(&t.note, 16).min(q[2] * 0.52);
-        g.rect(
-            q,
-            if !manage && theme == "regular" {
-                9.
-            } else {
-                18.
-            },
-            if active { WHITE } else { SOFT },
-        );
+        let radius = if !manage && theme == "regular" { 9. } else { 18. };
+        if active {
+            g.focus(q, radius)
+        } else {
+            g.rect(q, radius, SOFT)
+        }
         g.text(
             &t.title,
             [q[0] + 20., y, q[2] - 56. - note, height],
@@ -152,7 +151,11 @@ pub(super) fn recent(
         return false;
     }
     let all = [1920. - header - 120., y + 30., 120., 38.];
-    g.rect(all, 19., if lane == 2 { WHITE } else { SOFT });
+    if lane == 2 {
+        g.focus(all, 19.)
+    } else {
+        g.rect(all, 19., SOFT)
+    }
     g.text(
         if waiting && lane == 2 {
             "Closing…"

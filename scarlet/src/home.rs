@@ -37,7 +37,7 @@ pub(super) fn header(
         let w = g.measure(&t.title, 20) + 2. * pad;
         let q = [x, 34. + gap, w, h - 2. * gap];
         if on {
-            g.rect(q, q[3] * 0.5, [1., 1., 1., 0.94])
+            g.focus(q, q[3] * 0.5)
         } else if selected {
             g.rect(q, q[3] * 0.5, [1., 1., 1., if glass { 0.20 } else { 0.18 }])
         }
@@ -103,7 +103,7 @@ pub(super) fn header(
         + if profile { 52. } else { 0. };
     let q = [right - qwidth, 34., qwidth, h];
     if glass && quick {
-        g.rect(q, h * 0.5, WHITE)
+        g.focus(q, h * 0.5)
     } else {
         surface(g, q, h * 0.5)
     }
@@ -192,7 +192,7 @@ pub(super) fn ports(
         ];
         let color = if active { INK } else { WHITE };
         if active {
-            g.rect(q, 31. * scale, [1., 1., 1., 0.94])
+            g.focus(q, 31. * scale)
         } else if cfg["hdmiStyle"] == "glass" {
             g.glass(q, 31.)
         } else {

@@ -2,15 +2,15 @@
 use super::*;
 const COLS: usize = 10;
 pub(crate) fn keyboard(data: &Data) -> Row {
-    let naming = data.contains_key("keyboard-for");
+    let naming = data.get("keyboard-for");
     let mut keys: Vec<_> = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
         .chars()
         .map(|c| Tile::new(&c.to_string(), TypeKey))
         .collect();
-    for label in ["Space", "Erase", "Clear", if naming { "Done" } else { "Search" }] {
+    for label in ["Space", "Erase", "Clear", if naming.is_some() { "Done" } else { "Search" }] {
         keys.push(Tile::new(label, TypeKey))
     }
-    Row::new(if naming { "Profile name" } else { "Search" }, keys)
+    Row::new(naming.map_or("Search", typing::title), keys)
 }
 pub(super) fn draw(
     g: &mut Gpu,
@@ -67,7 +67,7 @@ impl Shell {
             Key::Down if at + COLS < row.items.len() => row.at += COLS,
             Key::Up if at >= COLS => row.at -= COLS,
             Key::Back => self.back(),
-            Key::Ok if at == 39 && self.data.contains_key("keyboard-for") => self.profile_typed(),
+            Key::Ok if at == 39 && self.data.contains_key("keyboard-for") => self.typed(),
             Key::Ok if at == 39 => {
                 let q = strv(get(&self.data, "query")).trim().to_owned();
                 if q.is_empty() {
@@ -88,15 +88,17 @@ impl Shell {
                 self.browse("Search")
             }
             Key::Ok => {
-                let field = if self.data.contains_key("keyboard-for") { "name-draft" } else { "query" };
+                let naming = self.data.get("keyboard-for").map(typing::limit);
+                let field = if naming.is_some() { "name-draft" } else { "query" };
                 let mut q = strv(get(&self.data, field)).to_owned();
                 match at {
                     37 => {
                         q.pop();
                     }
                     38 => q.clear(),
-                    _ if q.chars().count() >= if field == "query" { 90 } else { 24 } => return,
+                    _ if q.chars().count() >= naming.unwrap_or(90) => return,
                     36 => q.push(' '),
+                    _ if naming.is_some() => typing::push(&mut q, &row.items[at].title),
                     _ => q.push_str(&row.items[at].title.to_lowercase()),
                 }
                 self.data.insert(field.into(), json!(q));

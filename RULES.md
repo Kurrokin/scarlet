@@ -41,9 +41,11 @@ Read this before doing anything in this project, together with [HANDOFF.md](HAND
 
 ## Reviews (the owner, 2026-12-21)
 
-15. Every change is reviewed by `coder` (code: efficiency and smoothness) and every visual change by `layouter` (streaming-app
-    layout, fluidity and smoothness). Both run on Opus 5.5 at extra-high effort (`.claude/agents/`). Nothing below 9.5 passes;
-    apply their fixes or better ideas and review again. Everything must run at 60 FPS or close to it.
+15. Every change is reviewed by `coder-2.0` (code: efficiency and smoothness) and every visual change by `layouter-2.0`
+    (streaming-app layout, fluidity and smoothness). Both run on Opus 5.6 at extra-high effort (`.claude/agents/`) and replace the
+    earlier `coder` and `layouter`. Nothing below 9.5 passes; apply their fixes or better ideas and review again. They also audit
+    all code and layout in the launcher and the PC, TV and Anime submenus, themes included. Everything must run at 60 FPS or close
+    to it.
 16. The TV is reachable: work in the background and never interrupt the picture. Ask the owner before taking full control of the
     TV for the final on-screen checks.
 

@@ -14,6 +14,12 @@ pub(super) struct State {
     chosen: String,
 }
 impl State {
+    /// Nothing the viewer asked for is on its way: at most the list behind the posters on screen is being read again.
+    fn idle(&self) -> bool {
+        self.pending.is_empty()
+            || self.pending.starts_with("pc-fresh-")
+            || self.pending.starts_with("pc-sections-")
+    }
     pub(super) fn cancel_choice(&mut self) {
         if self.pending.starts_with("pc-play-") || self.pending.starts_with("pc-episodes-") {
             self.cancel()
@@ -166,7 +172,14 @@ pub(crate) fn episodes(d: &Data) -> Row {
         })
         .collect();
     if v.is_empty() {
-        v.push(Tile::new("No episodes found", ClosePanel))
+        v.push(Tile::new(
+            if d.contains_key("pc-episodes") {
+                "No episodes found"
+            } else {
+                "Loading episodes…"
+            },
+            ClosePanel,
+        ))
     }
     Row::new(strv(get(d, "pc-title")), v)
 }
@@ -212,19 +225,21 @@ impl Shell {
         }
         match a {
             Library(k) => self.select_library(k, false),
-            MorePc if self.pc.pending.is_empty() => {
+            MorePc if self.pc.idle() => {
                 self.select_library(strv(get(&self.data, "pc-library")).into(), true)
             }
-            PcSettings => self.send("com.aurora.pcplayer", json!({"aurora":{"settings":true}})),
             PcSeries(k, title) => {
                 self.data.insert("pc-title".into(), json!(title));
+                self.data.remove("pc-episodes");
+                self.show(Options(Section::PcEpisodes));
                 let lib = encode(strv(get(&self.data, "pc-library")));
                 self.pc_get(
                     "episodes",
                     &format!("/plex/episodes?section={lib}&group={}", encode(&k)),
                 );
             }
-            PcTitle(key, show) if link(&key) && self.pc.pending.is_empty() => {
+            PcTitle(key, show) if link(&key) && self.pc.idle() => {
+                self.say("Opening…");
                 let open = if show { "&action=open" } else { "" };
                 self.pc_get("play", &format!("/plex/native?key={key}{open}"));
                 self.pc.chosen = key;
@@ -249,6 +264,14 @@ impl Shell {
             _ => {}
         }
     }
+    /// Closes an episode panel that will not get its list.
+    pub(super) fn drop_episodes(&mut self) {
+        if !self.data.contains_key("pc-episodes") {
+            self.menus
+                .retain(|m| m.kind != Options(Section::PcEpisodes));
+            self.hits.clear()
+        }
+    }
     pub(super) fn pc_reply(&mut self, k: &str, result: Result<Value, String>) -> bool {
         if self.page != Pc || self.pc.pending != k {
             return false;
@@ -260,6 +283,11 @@ impl Shell {
                 self.at = 1;
                 self.rows = crate::model::rows(&self.data, Pc);
             }
+            if k.starts_with("pc-episodes-") {
+                self.drop_episodes();
+                self.say("Could not load the episodes. Choose the show to retry.");
+                return true;
+            }
             self.say("Could not load the PC library. Choose the library to retry.");
             return true;
         };
@@ -270,12 +298,27 @@ impl Shell {
                 action: Library(k), ..
             }) = libs.iter().find(|t| t.checked).or_else(|| libs.first())
             {
-                self.select_library(k.clone(), false)
+                // Coming back to the same library: the posters stay, and fresh ones replace them when they arrive.
+                let shown = list(get(&self.data, "pc-items")).len();
+                if shown > 0 && get(&self.data, "pc-library") == k.as_str() {
+                    let url = format!(
+                        "/plex/items?section={}&start=0&size={}",
+                        encode(k),
+                        shown.clamp(48, 120)
+                    );
+                    self.rebuild();
+                    self.pc_get("fresh", &url)
+                } else {
+                    self.select_library(k.clone(), false)
+                }
             } else {
                 self.rows = crate::model::rows(&self.data, Pc);
                 self.at = 1;
             }
-        } else if k.starts_with("pc-items-") {
+        } else if k.starts_with("pc-items-") || k.starts_with("pc-fresh-") {
+            if k.starts_with("pc-fresh-") {
+                self.data.remove("pc-items");
+            }
             let items = v["items"].take();
             let more = items.as_array().is_some_and(|a| !a.is_empty());
             let mut all = self.data.remove("pc-items").unwrap_or(json!([]));
@@ -290,9 +333,16 @@ impl Shell {
             self.data.insert("pc-items".into(), all);
             self.rebuild();
         } else if k.starts_with("pc-episodes-") {
-            if self.menus.is_empty() {
+            // Quick Settings or the input picker may be open over the panel.
+            if self
+                .menus
+                .iter()
+                .any(|m| m.kind == Options(Section::PcEpisodes))
+            {
                 self.data.insert("pc-episodes".into(), v["items"].take());
-                self.show(Options(Section::PcEpisodes));
+                for m in &mut self.menus {
+                    m.refresh(&self.data)
+                }
             }
         } else if k.starts_with("pc-play-") {
             if v["plex"]["ratingKey"] != self.pc.chosen {
@@ -343,8 +393,44 @@ impl Shell {
             }
             Key::Up if self.at == 2 && cinema => self.at = 0,
             Key::Down if self.at == 0 && cinema && self.rows.len() > 2 => self.at = 2,
+            // The card straight above or below; the bar and the grid have different columns.
+            Key::Up | Key::Down => {
+                let next = step(
+                    self.at,
+                    if matches!(k, Key::Up) { -1 } else { 1 },
+                    self.rows.len(),
+                );
+                let Some(j) = self.nearest_hit(next).filter(|_| self.at != 0 && next != 0) else {
+                    return false;
+                };
+                if next == self.at {
+                    return false;
+                }
+                self.rows[next].at = j;
+                self.at = next
+            }
             _ => return false,
         }
         true
+    }
+    /// The visible item of a row whose centre is closest to the one under focus.
+    fn nearest_hit(&self, row: usize) -> Option<usize> {
+        let now = Focus::Body(self.at, self.rows[self.at].at);
+        let center = |q: &Rect| q[0] + q[2] / 2.;
+        let from = self
+            .hits
+            .iter()
+            .find(|(_, f)| *f == now)
+            .map(|(q, _)| center(q))?;
+        self.hits
+            .iter()
+            .filter_map(|(q, f)| match f {
+                Focus::Body(i, j) if *i == row && *j < self.rows[row].items.len() => {
+                    Some(((center(q) - from).abs(), *j))
+                }
+                _ => None,
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, j)| j)
     }
 }

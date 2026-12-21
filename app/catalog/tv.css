@@ -275,7 +275,10 @@ header nav button{font-size:1.15rem;padding:0 .92rem}
 .site header nav button.active,.site header button:focus{background:#fff;color:#16171d}
 .site header nav button.active:after{display:none}
 .site .siteHero{min-height:34.5rem;padding:7.4rem 5.2rem 4rem;align-items:center;overflow:hidden}
-.siteHero .wash{position:absolute;inset:0;z-index:-2;filter:blur(55px);opacity:.44;transform:scale(1.06)}
+/* A 64 x 36 picture stretched over the hero, like the title page: a live 55 px blur cost the GPU on every scrolled frame. */
+.siteHero .wash{position:absolute;inset:0;z-index:-2;overflow:hidden}
+.siteHero .wash canvas{position:absolute;inset:-4%;width:108%;height:108%;opacity:0;transition:opacity .6s ease-out}
+.siteHero .wash canvas.on{opacity:.44}
 .site .siteHero>.art{height:100%;width:77%;left:auto;right:0;object-position:50% 33%;mask-image:linear-gradient(90deg,transparent,#000 42%);-webkit-mask-image:linear-gradient(90deg,transparent,#000 42%)}
 .site .siteHero .shade{height:100%;background:linear-gradient(0deg,var(--bg),transparent 32%),linear-gradient(90deg,#03040894,transparent 78%)}
 .siteHero .copy{width:40rem}

@@ -309,7 +309,8 @@ function create(opts) {
     table: opts.tableFile || '/tmp/aurora-hosts', hosts: opts.hostsFile || '/etc/hosts',
     mountinfo: opts.mountinfo || '/proc/self/mountinfo', jails: opts.jailRoot || '/var/palm/jail',
     eulaInfo: '/var/palm/license/eulaInfoNetwork.json', acrBinary: opts.acrBinary || '/usr/sbin/acr2',
-    busDir: opts.busDir || '/usr/share/dbus-1/system-services'
+    // webOS keeps its on-demand services here, not in /usr/share/dbus-1
+    busDir: opts.busDir || '/usr/share/luna-service2/services.d'
   };
 
   function read(file) { try { return fs.readFileSync(file, 'utf8'); } catch (e) { return null; } }
@@ -801,7 +802,11 @@ function create(opts) {
 }
 
 module.exports = create;
-create.pure = { ADS: ADS, REGIONAL: REGIONAL, isClockName: isClockName, BEGIN: BEGIN, END: END, withPrefixes: withPrefixes, adsList: adsList, parseCustom: parseCustom,
+// Everything scarletd (Rust) needs as data; scarletd/tables.cjs writes it to scarletd/tables.json.
+const TABLES = { ads: ADS, regional: REGIONAL, extraAcr: EXTRA_ACR, regionPrefixes: REGION_PREFIXES, fallbackCountries: FALLBACK_COUNTRIES,
+  lgChannels: LG_CHANNELS, lgChannelsRegional: LG_CHANNELS_REGIONAL, removable: REMOVABLE, consent: CONSENT, consentLocked: Object.keys(CONSENT_LOCKED),
+  consentHidden: Object.keys(CONSENT_HIDDEN), consentByDocument: CONSENT_BY_DOCUMENT, groupNames: GROUP_NAMES, lgRows: LG_ROWS, begin: BEGIN };
+create.pure = { tables: TABLES, ADS: ADS, REGIONAL: REGIONAL, isClockName: isClockName, BEGIN: BEGIN, END: END, withPrefixes: withPrefixes, adsList: adsList, parseCustom: parseCustom,
   foreignLines: foreignLines, buildTable: buildTable, managed: managed, planConsent: planConsent, groupsFromEula: groupsFromEula,
   consentRows: consentRows, consentSettable: consentSettable, LG_ROWS: LG_ROWS, CONSENT: CONSENT, REMOVABLE: REMOVABLE, NEVER_REMOVE: NEVER_REMOVE,
   LG_CHANNELS: LG_CHANNELS };

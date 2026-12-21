@@ -101,6 +101,10 @@ impl Client {
                     65000 as c_long
                 } else if matches!(path, "/connection-features" | "/plex/refresh" | "/privacy") {
                     26000 as c_long
+                } else if path == "/scarlet/home" {
+                    30000 as c_long
+                } else if path == "/report" {
+                    40000 as c_long
                 } else if path == "/recent/close-all" {
                     17000 as c_long
                 } else {
@@ -173,6 +177,9 @@ struct Artwork {
 pub struct Service {
     stream: SyncSender<Job>,
     cancel: RefCell<Option<Arc<AtomicBool>>>,
+    detail: SyncSender<Job>,
+    detail_cancel: RefCell<Option<Arc<AtomicBool>>>,
+    browse_cancel: RefCell<Option<Arc<AtomicBool>>>,
     cmd: SyncSender<Job>,
     catalog: SyncSender<Job>,
     browse: SyncSender<Job>,
@@ -242,6 +249,9 @@ impl Service {
                 cmd: tx.clone(),
                 stream: tx.clone(),
                 cancel: RefCell::default(),
+                detail: tx.clone(),
+                detail_cancel: RefCell::default(),
+                browse_cancel: RefCell::default(),
                 catalog: tx.clone(),
                 browse: tx.clone(),
                 stills: tx.clone(),
@@ -282,6 +292,7 @@ impl Service {
         let cmd = requests(tx.clone(), 48);
         let stream = requests(tx.clone(), 2);
         let catalog = requests(tx.clone(), 3);
+        let detail = requests(tx.clone(), 4);
         let browse = requests(tx.clone(), 1);
         let stills = requests(tx.clone(), 1);
         let events = requests(tx.clone(), 1);
@@ -290,11 +301,14 @@ impl Service {
         let launch = requests(tx.clone(), 2);
         let (images, queue) = mpsc::sync_channel::<Artwork>(10);
         let (remote, downloads) = mpsc::sync_channel::<Artwork>(1);
-        let decode = images.clone();
-        let errors = tx.clone();
+        let downloads = Arc::new(std::sync::Mutex::new(downloads));
+        for _ in 0..3 {
+        let (downloads, decode, errors) = (downloads.clone(), images.clone(), tx.clone());
         thread::spawn(move || {
             let mut c = Client::new();
-            while let Ok(mut art) = downloads.recv() {
+            loop {
+                let next = downloads.lock().unwrap().recv();
+                let Ok(mut art) = next else { break };
                 match c.fetch(&art.path, None, None) {
                     Ok(bytes) => {
                         art.downloaded = Some(bytes);
@@ -311,6 +325,7 @@ impl Service {
                 }
             }
         });
+        }
         thread::spawn(move || {
             let mut pipe = Pipeline::new();
 
@@ -346,11 +361,19 @@ impl Service {
             catalog,
             stream,
             cancel: RefCell::default(),
+            detail,
+            detail_cancel: RefCell::default(),
+            browse_cancel: RefCell::default(),
             browse,
             stills,
             remote,
             images,
             rx,
+        }
+    }
+    pub fn cancel_browse(&self) {
+        if let Some(old) = self.browse_cancel.take() {
+            old.store(true, Ordering::Release)
         }
     }
     pub fn cancel_stream(&self) {
@@ -371,7 +394,7 @@ impl Service {
             &self.launch
         } else if matches!(url, "/picture" | "/sleep" | "/volume") {
             &self.controls
-        } else if key == "weather"
+        } else if matches!(key, "weather" | "place" | "update" | "media")
             || key == "saved-index"
             || matches!(
                 url,
@@ -379,9 +402,18 @@ impl Service {
             )
         {
             &self.background
-        } else if key.starts_with("stills-") {
+        } else if key.starts_with("detail-") {
+            // The viewer has moved on: stop the previous title's lookup instead of waiting behind it.
+            cancel = Some(Arc::new(AtomicBool::new(false)));
+            if let Some(old) = self.detail_cancel.replace(cancel.clone()) {
+                old.store(true, Ordering::Release)
+            }
+            &self.detail
+        } else if key.starts_with("stills-") || key == "report" || url == "/scarlet/home" {
             &self.stills
         } else if key.starts_with("browse-") {
+            cancel = Some(Arc::new(AtomicBool::new(false)));
+            self.browse_cancel.replace(cancel.clone());
             &self.browse
         } else if key.starts_with("pc-") || url.starts_with("/catalog/") {
             &self.catalog

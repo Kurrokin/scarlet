@@ -62,3 +62,6 @@ body.aurora .sideHome nav { height:auto; flex-direction:column; border-radius:30
   from { transform:translateZ(0) rotate(0deg); }
   to { transform:translateZ(0) rotate(360deg); }
 }
+/* One tinted fill instead of a live blur behind every row and button: a list had 24 or more of them while it scrolled. */
+body.glass:not(.aurora) :is(.btn,.round,.line,.setting):not(.primary):not(.selected),
+body.glass:not(.aurora) .copy{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(145deg,#e7f9ff24,#7dbaff09 48%,#f0f9ff13),#1a2940e0}

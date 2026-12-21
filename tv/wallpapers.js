@@ -206,8 +206,9 @@ module.exports = function createWallpapers(options) {
     if (!fs.existsSync(target)) {
       const data = await fetchBytes(imageUrl(item, 'UHD'));
       if (!is4K(data)) throw new Error('Bing returned a non-4K image');
-      fs.writeFileSync(target + '.tmp', data);
-      fs.renameSync(target + '.tmp', target);
+      // Several megabytes to flash: never in the way of BACK, which this process answers.
+      await fs.promises.writeFile(target + '.tmp', data);
+      await fs.promises.rename(target + '.tmp', target);
     }
     const nextMeta = { date: item.id, file: target, title: item.title, copyright: item.copyright, latest };
     write(metaFile, nextMeta);

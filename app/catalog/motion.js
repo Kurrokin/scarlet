@@ -111,7 +111,7 @@ function nearbyCard(el, horizontal, sign) {
 
 const washes = new Map();
 function paintWash() {
-  const box = app.querySelector('.wdWash'), canvas = box?.querySelector('canvas'), url = box?.dataset.src;
+  const box = app.querySelector('.wdWash,.siteHero .wash'), canvas = box?.querySelector('canvas'), url = box?.dataset.src;
   if (!canvas || !/^https:\/\//.test(url || '')) return;
   function show(tile) {
     if (!canvas.isConnected) return;

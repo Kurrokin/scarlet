@@ -110,6 +110,9 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
     #[cfg(feature = "frame-meter")]
     let mut meter = meter::Meter::new();
     let mut ev = Event::default();
+    let (mut warm, mut letters) = (false, 0);
+    // Read once here, not inside the first settings or drawer animation.
+    let _ = (settings::spec(), customize::spec());
     loop {
         #[cfg(feature = "frame-meter")]
         if visible && meter.report_pending() {
@@ -240,9 +243,14 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
         draw |= app.finish_ok(None);
         if draw || motion {
             let now = Instant::now();
-            let dt = (now - last).as_secs_f32().min(0.034);
+            // After idling the clock has run on: a new move starts with one ordinary frame, not with half the distance.
+            let dt = if motion {
+                (now - last).as_secs_f32().min(0.034)
+            } else {
+                1. / 60.
+            };
             last = now;
-            motion = app.frame(&mut gpu, dt);
+            motion = app.present(&mut gpu, dt, draw);
             #[cfg(feature = "frame-meter")]
             meter.overlay(&mut gpu);
             gpu.flush();
@@ -255,6 +263,8 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
                 let period = std::time::Duration::from_micros(16667);
                 std::thread::sleep(period.saturating_sub(now.elapsed()))
             }
+        } else if !panel && !warm {
+            warm = gpu.warm(&mut letters)
         }
     }
 }

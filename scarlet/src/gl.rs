@@ -1,4 +1,5 @@
 //! GLES2 renderer. One text atlas, batched quads, two small blur passes per wallpaper.
+use std::time::Instant;
 use crate::decode::Pixels;
 use fontdue::{Font, FontSettings, Metrics};
 use std::{
@@ -7,7 +8,7 @@ use std::{
     ptr,
 };
 type Id = u32;
-type Color = [f32; 4];
+pub type Color = [f32; 4];
 pub type Rect = [f32; 4];
 pub const WHITE: Color = [1., 1., 1., 1.];
 pub const INK: Color = [0.07, 0.07, 0.08, 1.];
@@ -150,12 +151,17 @@ struct Entry {
     w: u32,
     h: u32,
     used: u64,
+    born: Instant,
 }
 impl Entry {
     fn bytes(self) -> usize {
         (self.w * self.h * 4) as usize
     }
 }
+/// Glyph atlas size: room for two weights and the large headings without starting over.
+const ATLAS: [usize; 2] = [2048, 1024];
+/// Pictures fade in over this many seconds.
+const FADE: f32 = 0.18;
 pub struct Gpu {
     ui: Id,
     blur: Id,
@@ -171,6 +177,22 @@ pub struct Gpu {
     fonts: Vec<Font>,
     face: usize,
     dm_sans: usize,
+    /// The semibold faces of DM Sans and Outfit.
+    heavy: [usize; 2],
+    /// The atlas as the CPU sees it, and the rows that still have to go to the GPU. Uploading letter by letter made the
+    /// first frame of a page take most of a second: the driver copies a texture that is in use for every change.
+    letters: Vec<u8>,
+    /// How often the atlas filled up and started over.
+    pub restarts: u32,
+    #[cfg(feature = "diagnostics")]
+    pub drawn: (u32, f32),
+    dirty: Option<(usize, usize)>,
+    /// A picture is still fading in: another frame is needed.
+    pub fading: bool,
+    /// Moves everything drawn down by this many pixels (a page coming in).
+    pub lift: f32,
+    /// The previous wallpaper while the new one fades in over it.
+    wall_old: Option<(Entry, Instant)>,
     glyphs: HashMap<(char, u16, usize), (Metrics, Rect)>,
     pen: [usize; 3],
     images: HashMap<String, Entry>,
@@ -183,6 +205,37 @@ pub struct Gpu {
     pub shade: f32,
     pub tint: Color,
     pub alpha: f32,
+    /// Only collects the letters a frame needs; nothing is drawn (`Shell::present`).
+    pub dry: bool,
+}
+impl Pixels {
+    /// Aurora's page wash: a tiny picture blurred by about 4 px and darkened, to be stretched over a whole page.
+    fn wash(&mut self) {
+        const R: i32 = 3;
+        let (w, h) = (self.w as i32, self.h as i32);
+        for pass in 0..6 {
+            let from = self.rgba.clone();
+            let (dx, dy) = if pass % 2 == 0 { (1, 0) } else { (0, 1) };
+            for y in 0..h {
+                for x in 0..w {
+                    for c in 0..3 {
+                        let sum: u32 = (-R..=R)
+                            .map(|k| {
+                                let (x, y) = ((x + k * dx).clamp(0, w - 1), (y + k * dy).clamp(0, h - 1));
+                                from[((y * w + x) * 4 + c) as usize] as u32
+                            })
+                            .sum();
+                        self.rgba[((y * w + x) * 4 + c) as usize] = (sum / (2 * R as u32 + 1)) as u8
+                    }
+                }
+            }
+        }
+        for v in self.rgba.as_chunks_mut::<4>().0 {
+            for c in &mut v[..3] {
+                *c = (*c as f32 * 0.68) as u8
+            }
+        }
+    }
 }
 impl Gpu {
     pub fn new(display: [i32; 2]) -> Result<Self, String> {
@@ -229,12 +282,21 @@ impl Gpu {
                 }
             }
         }
+        // Titles, headings and buttons are semibold in both catalogs. The launcher's own face keeps its regular weight: a
+        // second copy of LG's 2.7 MB font would cost more memory than it is worth.
+        let heavy = [fonts.len(), fonts.len() + 1];
+        for data in [
+            include_bytes!("../assets/DMSans-SemiBold.ttf") as &[u8],
+            include_bytes!("../assets/Outfit-SemiBold.ttf") as &[u8],
+        ] {
+            fonts.push(Font::from_bytes(data, FontSettings::default()).map_err(|e| e.to_string())?)
+        }
         unsafe {
             glPixelStorei(0xcf5, 1);
             glActiveTexture(0x84c0);
             let blur = program(include_str!("blur.frag"))?;
             let ui = program(include_str!("ui.frag"))?;
-            let atlas = texture(1024, 1024, ALPHA, None);
+            let atlas = texture(ATLAS[0] as u32, ATLAS[1] as u32, ALPHA, None);
             let blur_tex = [texture(160, 90, RGBA, None), texture(160, 90, RGBA, None)];
             let mut fbo = 0;
             glGenFramebuffers(1, &mut fbo);
@@ -258,6 +320,15 @@ impl Gpu {
                 fonts,
                 face: 0,
                 dm_sans,
+                heavy,
+                letters: vec![0; ATLAS[0] * ATLAS[1]],
+                dirty: None,
+                restarts: 0,
+                #[cfg(feature = "diagnostics")]
+                drawn: (0, 0.),
+                fading: false,
+                lift: 0.,
+                wall_old: None,
                 glyphs: HashMap::new(),
                 pen: [1, 1, 0],
                 images: HashMap::new(),
@@ -270,14 +341,34 @@ impl Gpu {
                 shade: 0.5,
                 tint: [0.19, 0.19, 0.2, 1.],
                 alpha: 1.,
+                dry: false,
             };
             g.bake()?;
             Ok(g)
         }
     }
     pub fn flush(&mut self) {
+        if self.dry {
+            self.vertices.clear()
+        }
         if self.vertices.is_empty() {
             return;
+        }
+        if let Some((from, to)) = self.dirty.take() {
+            unsafe {
+                glBindTexture(TEX, self.atlas);
+                glTexSubImage2D(
+                    TEX,
+                    0,
+                    0,
+                    from as i32,
+                    ATLAS[0] as i32,
+                    (to - from) as i32,
+                    ALPHA,
+                    0x1401,
+                    self.letters[from * ATLAS[0]..].as_ptr().cast(),
+                )
+            }
         }
         unsafe {
             glBindTexture(TEX, self.selected);
@@ -299,7 +390,19 @@ impl Gpu {
         }
         self.vertices.clear()
     }
-    fn quad(&mut self, rect: Rect, uv: Rect, mut color: Color, params: Rect, tex: Id) {
+    fn quad(&mut self, rect: Rect, uv: Rect, color: Color, params: Rect, tex: Id) {
+        self.part(rect, rect, uv, color, params, tex)
+    }
+    /// Draws one part of a larger shape: `whole` is what the shader rounds and fades.
+    fn part(
+        &mut self,
+        [x, y, w, h]: Rect,
+        whole: Rect,
+        uv: Rect,
+        mut color: Color,
+        params: Rect,
+        tex: Id,
+    ) {
         if self.vertices.len() == BATCH * QUAD_FLOATS {
             self.flush();
         }
@@ -307,7 +410,9 @@ impl Gpu {
             self.flush();
             self.selected = tex
         }
-        let [x, y, w, h] = rect;
+        let half = [whole[2] * 0.5, whole[3] * 0.5];
+        let from = [x - whole[0] - half[0], y - whole[1] - half[1]];
+        let y = y + self.lift;
         color[3] *= self.alpha;
         for (a, b) in [(0., 0.), (1., 0.), (0., 1.), (1., 1.)] {
             self.vertices.extend_from_slice(&[
@@ -315,10 +420,10 @@ impl Gpu {
                 y + b * h,
                 uv[0] + a * uv[2],
                 uv[1] + b * uv[3],
-                (a - 0.5) * w,
-                (b - 0.5) * h,
-                w * 0.5,
-                h * 0.5,
+                from[0] + a * w,
+                from[1] + b * h,
+                half[0],
+                half[1],
             ]);
             self.vertices.extend_from_slice(&color);
             self.vertices.extend_from_slice(&params)
@@ -345,6 +450,37 @@ impl Gpu {
             0,
         );
     }
+    /// The same shadow without the part an opaque surface hides anyway. Under a settings card that is most of the screen.
+    fn shadow_around(&mut self, q: Rect, r: f32, offset: f32, blur: f32, opacity: f32) {
+        let [x, y, w, h] = q;
+        let whole = [
+            x - blur,
+            y + offset - blur,
+            w + 2. * blur,
+            h + 2. * blur,
+        ];
+        if w <= 2. * r || h <= 2. * r {
+            return self.shadow(q, r, offset, blur, opacity);
+        }
+        let (left, top) = (x + r, y + r);
+        let (right, bottom) = (x + w - r, y + h - r);
+        let (end, low) = (whole[0] + whole[2], whole[1] + whole[3]);
+        for part in [
+            [whole[0], whole[1], whole[2], top - whole[1]],
+            [whole[0], bottom, whole[2], low - bottom],
+            [whole[0], top, left - whole[0], bottom - top],
+            [right, top, end - right, bottom - top],
+        ] {
+            self.part(
+                part,
+                whole,
+                [0.; 4],
+                [0., 0., 0., opacity],
+                [r + blur, 10., blur, 0.],
+                0,
+            )
+        }
+    }
     pub fn glass(&mut self, q: Rect, r: f32) {
         if self.midnight {
             self.rect(q, r, [61. / 255., 62. / 255., 70. / 255., 1.]);
@@ -365,7 +501,63 @@ impl Gpu {
             0,
         )
     }
+    /// Aurora's full settings screens and Recents: the blurred wallpaper under a dark fill, with nothing of Home left.
+    pub fn veil(&mut self, tint: Color, shade: f32) {
+        self.quad(
+            [0., 0., 1920., 1080.],
+            [0., 0., 1., 1.],
+            tint,
+            [0., 3., 0., shade],
+            0,
+        )
+    }
+    /// A panel, dialog or popup: glass or Midnight's plate, else Classic's grey one, with Aurora's depth.
+    pub fn panel(&mut self, q: Rect, r: f32, glass: bool) {
+        if self.liquid || self.midnight || glass {
+            self.shadow_around(q, r, 18., 48., 0.30);
+            self.glass(q, r)
+        } else {
+            self.shadow_around(q, r, 24., 60., 0.45);
+            self.rect(q, r, [0.22, 0.22, 0.22, 1.]);
+            self.rect(
+                [q[0] + 1., q[1] + 1., q[2] - 2., q[3] - 2.],
+                r - 1.,
+                [0.114, 0.114, 0.114, 1.],
+            )
+        }
+    }
+    /// The surface under focus. Midnight has a dark gap and a cyan ring around it.
+    pub fn focus(&mut self, q: Rect, r: f32) {
+        self.ring(q, r);
+        self.rect(q, r, [1., 1., 1., 0.95])
+    }
+    pub fn ring(&mut self, [x, y, w, h]: Rect, r: f32) {
+        if self.midnight {
+            for (n, c) in [
+                (6., [0.584, 0.906, 0.922, 1.]),
+                (3., [0.047, 0.051, 0.075, 1.]),
+            ] {
+                self.rect([x - n, y - n, w + 2. * n, h + 2. * n], r + n, c)
+            }
+        }
+    }
+    /// A resting row or button.
+    pub fn soft(&self) -> Color {
+        [1., 1., 1., if self.midnight { 0.07 } else { 0.12 }]
+    }
+    /// Small capitals above a group: letters spaced out.
+    pub fn label(&mut self, text: &str, q: Rect, size: u16, color: Color, spacing: f32) {
+        let mut x = q[0];
+        let mut letter = [0u8; 4];
+        for c in text.chars().flat_map(char::to_uppercase) {
+            let w = self.glyph(c, size).0.advance_width;
+            self.text(c.encode_utf8(&mut letter), [x, q[1], w + 2., q[3]], size, color, false);
+            x += w + spacing
+        }
+    }
     pub fn clip(&mut self, area: Option<Rect>) {
+        let lift = self.lift;
+        let area = area.map(|[x, y, w, h]| [x, y + lift, w, h]);
         self.flush();
         unsafe {
             if let Some([x, y, w, h]) = area {
@@ -401,12 +593,17 @@ impl Gpu {
             self.quad(full, [0., 0., 1., 1.], WHITE, [0., 4., 0., 0.], 0)
         }
     }
-    pub fn shade_banner(&mut self, bounds: Rect, featured: bool) {
+    pub fn page_fade(&mut self, q: Rect, c: Color) {
+        self.quad(q, [0., 0., 1., 1.], c, [0., 9., 0., 2.], 0)
+    }
+    /// The Liquid Glass catalogs' own background instead of the wallpaper.
+    pub fn begin_field(&mut self) {
+        self.begin_opaque();
         self.quad(
-            bounds,
+            [0., 0., 1920., 1080.],
             [0., 0., 1., 1.],
-            [0.045, 0.045, 0.045, 1.],
-            [0., 9., 0., featured as u8 as f32],
+            WHITE,
+            [0., 15., 0., 0.],
             0,
         )
     }
@@ -446,6 +643,16 @@ impl Gpu {
             strip([0., 833., 1920., 247.], 1.)
         }
     }
+    /// Dark behind a header without pills (Aurora's header scrim).
+    pub fn top_shade(&mut self) {
+        self.quad(
+            [0., 0., 1920., 150.],
+            [0., 0., 1., 1.],
+            [0.035, 0.039, 0.063, 0.93],
+            [0., 12., 0., 0.],
+            0,
+        )
+    }
     pub fn video(&mut self) {
         self.flush();
         self.begin_opaque();
@@ -482,6 +689,11 @@ impl Gpu {
         self.alpha = 1.;
     }
     pub fn begin(&mut self) {
+        self.begin_page([0.; 4], 0.)
+    }
+    /// The page background; a scrim goes into the same pass instead of a second full-screen layer.
+    pub fn begin_page(&mut self, color: Color, amount: f32) {
+        let scrim = (color, amount);
         self.begin_opaque();
         if self.midnight {
             self.rect(
@@ -492,12 +704,25 @@ impl Gpu {
             return;
         }
         if let Some(wall) = self.wall {
-            self.image_mode(
-                wall,
-                [0., 0., 1920., 1080.],
-                true,
-                [0., 11., 0., if self.liquid { 1. } else { 0. }],
-            );
+            let screen = [0., 0., 1920., 1080.];
+            let options = [0., 11., scrim.1, if self.liquid { 1. } else { 0. }];
+            // A new wallpaper crosses over in 0.3 s.
+            let shown = self
+                .wall_old
+                .map_or(1., |(_, at)| at.elapsed().as_secs_f32() / 0.3);
+            if let Some((old, _)) = self.wall_old {
+                if shown < 1. {
+                    self.image_tinted(old, screen, scrim.0, options);
+                    self.alpha = shown;
+                    self.fading = true
+                } else {
+                    self.flush();
+                    self.wall_old = None;
+                    unsafe { glDeleteTextures(1, &old.tex) }
+                }
+            }
+            self.image_tinted(wall, screen, scrim.0, options);
+            self.alpha = 1.;
             return;
         }
         self.base();
@@ -508,6 +733,34 @@ impl Gpu {
             [0., if self.liquid { 6. } else { 5. }, 0., 0.],
             0,
         );
+        if amount > 0. {
+            self.rect(
+                [0., 0., 1920., 1080.],
+                0.,
+                [color[0], color[1], color[2], amount],
+            )
+        }
+    }
+    /// A full-screen picture whose shader options carry more than a tint.
+    fn image_tinted(&mut self, e: Entry, q: Rect, color: Color, options: Rect) {
+        let ratio = (e.w as f32 / e.h as f32) / (q[2] / q[3]);
+        let uv = if ratio > 1. {
+            [(1. - 1. / ratio) / 2., 0., 1. / ratio, 1.]
+        } else {
+            [0., (1. - ratio) / 2., 1., ratio]
+        };
+        self.quad(q, uv, [color[0], color[1], color[2], 1.], options, e.tex)
+    }
+    /// Hero art, melting into the page. True when it was ready.
+    pub fn hero(&mut self, key: &str, q: Rect, from_left: bool) -> bool {
+        let Some(e) = self.images.get_mut(key) else {
+            return false;
+        };
+        e.used = self.serial;
+        let e = *e;
+        let side = if from_left { 1. } else { 0. };
+        self.image_tinted(e, q, WHITE, [0., 16., 0., side]);
+        true
     }
     // The layer is exactly the drawer's area, not a full 1080p framebuffer.
     // Preserve absolute wallpaper UVs with a translated viewport.
@@ -541,7 +794,7 @@ impl Gpu {
             glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
         }
         self.drawer_pass = false;
-        self.drawer_valid = true;
+        self.drawer_valid = !self.dry;
     }
     pub fn draw_drawer(&mut self, x: f32, alpha: f32) {
         self.flush();
@@ -615,13 +868,20 @@ impl Gpu {
         }
     }
     pub fn clear_wall(&mut self) -> Result<(), String> {
+        if let Some((old, _)) = self.wall_old.take() {
+            self.flush();
+            unsafe { glDeleteTextures(1, &old.tex) }
+        }
         if let Some(old) = self.wall.take() {
             unsafe { glDeleteTextures(1, &old.tex) }
             self.bake()?
         }
         Ok(())
     }
-    pub fn upload(&mut self, key: String, p: Pixels, wall: bool) -> Result<(), String> {
+    pub fn upload(&mut self, key: String, mut p: Pixels, wall: bool) -> Result<(), String> {
+        if key.ends_with("#wash") {
+            p.wash()
+        }
         self.flush();
         self.drawer_valid = false;
         let e = Entry {
@@ -629,9 +889,11 @@ impl Gpu {
             w: p.w,
             h: p.h,
             used: self.serial,
+            born: Instant::now(),
         };
         if wall {
-            if let Some(old) = self.wall.replace(e) {
+            let last = self.wall.replace(e).map(|old| (old, Instant::now()));
+            if let Some((old, _)) = std::mem::replace(&mut self.wall_old, last) {
                 unsafe { glDeleteTextures(1, &old.tex) }
             }
             return self.bake();
@@ -681,7 +943,7 @@ impl Gpu {
     pub fn avatar(&mut self, face: &str, q: Rect, px: u16) {
         if face.chars().count() == 1 && crate::service::FACES.contains(face) {
             let size = px as f32 * 1.16;
-            if self.image(
+            self.image(
                 &format!("@face:{face}"),
                 [
                     q[0] + (q[2] - size) / 2.,
@@ -691,9 +953,9 @@ impl Gpu {
                 ],
                 0.,
                 false,
-            ) {
-                return;
-            }
+            );
+            // No bundled font has these; the disc stays empty for the moment the picture needs to load.
+            return;
         }
         self.text(face, q, px, WHITE, true);
     }
@@ -704,6 +966,15 @@ impl Gpu {
         if let Some(e) = self.images.get_mut(key) {
             e.used = self.serial;
             let tex = *e;
+            // Not into the cached drawer: it would keep a half-faded picture.
+            let shown = if self.drawer_pass {
+                1.
+            } else {
+                (tex.born.elapsed().as_secs_f32() / FADE).min(1.)
+            };
+            self.fading |= shown < 1.;
+            let alpha = self.alpha;
+            self.alpha *= shown;
             if key == "@youtube" {
                 let side = 1. / 1.18;
                 let inset = (1. - side) * 0.5;
@@ -717,10 +988,33 @@ impl Gpu {
             } else {
                 self.draw_image(tex, q, r, cover);
             }
+            self.alpha = alpha;
             true
         } else {
             false
         }
+    }
+    /// A title logo: as large as fits, on the left and bottom of its box (object-position: left bottom).
+    pub fn logo(&mut self, key: &str, q: Rect) -> bool {
+        let Some(e) = self.images.get(key) else {
+            return false;
+        };
+        let k = (q[2] / e.w as f32).min(q[3] / e.h as f32);
+        let (w, h) = (e.w as f32 * k, e.h as f32 * k);
+        self.image(key, [q[0], q[1] + q[3] - h, w, h], 0., true)
+    }
+    /// Text drawn and measured in semibold.
+    pub fn bold<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
+        let face = self.face;
+        if face == self.dm_sans || face == self.dm_sans + 1 {
+            self.face = self.heavy[face - self.dm_sans]
+        }
+        let result = draw(self);
+        self.face = face;
+        result
+    }
+    pub fn title(&mut self, text: &str, q: Rect, size: u16, col: Color, center: bool) {
+        self.bold(|g| g.text(text, q, size, col, center))
     }
     pub fn select_font(&mut self, name: &str) {
         let face = match name {
@@ -745,42 +1039,57 @@ impl Gpu {
                 .find(|f| f.has_glyph(c))
                 .unwrap_or(&self.fonts[0])
         };
+        #[cfg(feature = "diagnostics")]
+        let begun = Instant::now();
         let (m, b) = font.rasterize(c, size as f32);
-        if self.pen[0] + m.width + 2 > 1024 {
+        #[cfg(feature = "diagnostics")]
+        {
+            self.drawn.0 += 1;
+            self.drawn.1 += begun.elapsed().as_secs_f32() * 1000.;
+        }
+        if self.pen[0] + m.width + 2 > ATLAS[0] {
             self.pen = [1, self.pen[1] + self.pen[2] + 2, 0]
         }
-        if self.pen[1] + m.height + 2 > 1024 {
+        if self.pen[1] + m.height + 2 > ATLAS[1] {
             self.flush();
             self.glyphs.clear();
             self.pen = [1, 1, 0];
+            // Old letters must not show at the edges of new ones.
+            self.letters.fill(0);
+            self.dirty = Some((0, ATLAS[1]));
+            self.restarts += 1;
         }
         let [x, y, _] = self.pen;
         self.pen[0] += m.width + 2;
         self.pen[2] = self.pen[2].max(m.height);
+        for (row, line) in b.chunks_exact(m.width.max(1)).enumerate() {
+            let at = (y + row) * ATLAS[0] + x;
+            self.letters[at..at + m.width].copy_from_slice(line)
+        }
         if !b.is_empty() {
-            unsafe {
-                glBindTexture(TEX, self.atlas);
-                glTexSubImage2D(
-                    TEX,
-                    0,
-                    x as i32,
-                    y as i32,
-                    m.width as i32,
-                    m.height as i32,
-                    ALPHA,
-                    0x1401,
-                    b.as_ptr().cast(),
-                )
-            }
+            let (from, to) = self.dirty.unwrap_or((y, y));
+            self.dirty = Some((from.min(y), to.max(y + m.height)))
         }
         let uv = [
-            x as f32 / 1024.,
-            y as f32 / 1024.,
-            m.width as f32 / 1024.,
-            m.height as f32 / 1024.,
+            x as f32 / ATLAS[0] as f32,
+            y as f32 / ATLAS[1] as f32,
+            m.width as f32 / ATLAS[0] as f32,
+            m.height as f32 / ATLAS[1] as f32,
         ];
         self.glyphs.insert((c, size, self.face), (m, uv));
         (m, uv)
+    }
+    /// Prepares the launcher's usual letters a few at a time while idle, so the first settings page opens without drawing
+    /// them inside its animation. True when all are ready.
+    pub fn warm(&mut self, step: &mut usize) -> bool {
+        const SIZES: [u16; 10] = [15, 16, 17, 18, 20, 21, 22, 23, 24, 44];
+        let face = std::mem::replace(&mut self.face, 0);
+        for i in (*step..SIZES.len() * 95).take(24) {
+            self.glyph((32 + (i % 95) as u8) as char, SIZES[i / 95]);
+        }
+        *step += 24;
+        self.face = face;
+        *step >= SIZES.len() * 95
     }
     pub fn icon(&mut self, name: &str, q: Rect, color: Color) {
         let Ok(i) = crate::icons::ICONS.binary_search(&name) else {
@@ -840,7 +1149,8 @@ impl Gpu {
             .ceil()
     }
     pub fn text(&mut self, text: &str, q: Rect, size: u16, col: Color, center: bool) {
-        let mut x = q[0];
+        // Whole pixels for the line, so its letters keep their spacing while a rail moves.
+        let mut x = q[0].round();
         let mut len = 0.;
         let mut count = 0;
         let mut truncated = false;

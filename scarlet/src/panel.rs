@@ -102,7 +102,25 @@ impl Shell {
         }
         self.panel.as_mut().unwrap().needs_poll = true;
     }
+    /// The first frame of a panel or page uploads its text and pictures and can take 30 to 80 ms: its entrance starts after it.
+    fn start_entrances(&mut self) {
+        let now = Instant::now();
+        for m in &mut self.menus {
+            if !std::mem::replace(&mut m.shown, true) {
+                m.opened = now
+            }
+        }
+        if let Some(m) = &mut self.context_menu {
+            if !std::mem::replace(&mut m.shown, true) {
+                m.opened = now
+            }
+        }
+        if !std::mem::replace(&mut self.page_shown, true) {
+            self.page_at = now
+        }
+    }
     pub fn panel_swapped(&mut self) {
+        self.start_entrances();
         let Some(state) = self.panel.as_mut() else {
             return;
         };

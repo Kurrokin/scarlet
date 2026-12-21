@@ -113,7 +113,7 @@ pub fn menu(data: &Data) -> Row {
     items.push(
         Tile::new(
             "Add current picture as preset",
-            Open(json!({"open":"picturePanel","presetEditor":"add"})),
+            Type(json!({"for":"preset"})),
         )
         .note("+"),
     );

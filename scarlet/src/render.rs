@@ -1,5 +1,5 @@
 #[path = "catalog.rs"]
-mod catalog;
+pub(super) mod catalog;
 #[path = "pc_grid.rs"]
 mod pc_grid;
 #[path = "title_page.rs"]
@@ -12,19 +12,24 @@ mod home;
 #[path = "overlays.rs"]
 mod overlays;
 #[path = "preferences.rs"]
-mod preferences;
+pub(super) mod preferences;
 #[path = "quick.rs"]
 mod quick;
 // All layout units refer to Aurora's 1920 x 1080 canvas.
 fn paint_theme(g: &mut Gpu, cfg: &Value) {
-    // Compose the two CSS layers once. The shader only mixes their result with the blur.
     let glass = glass_layout(cfg);
-    let tint = strv(&cfg["glassTint"]);
-    let (base, opacity) = match (glass, tint) {
+    let (base, opacity) = match (glass, strv(&cfg["glassTint"])) {
         (false, _) => (26., 0.46),
         (true, "classic") => (49., 0.34),
         _ => (53., 0.50),
     };
+    (g.tint, g.shade) = material(cfg, base, opacity);
+    g.liquid = glass;
+}
+/// The two CSS layers of a glass surface (its tint over its own shade) as one colour and one amount. The shader only mixes
+/// the result with the blur.
+fn material(cfg: &Value, base: f32, opacity: f32) -> ([f32; 4], f32) {
+    let tint = strv(&cfg["glassTint"]);
     let keep = match strv(&cfg["glassClear"]) {
         "0" => 1.,
         "30" => 0.7,
@@ -53,65 +58,30 @@ fn paint_theme(g: &mut Gpu, cfg: &Value) {
     let [red, green, blue] = rgb
         .unwrap_or([0.; 3])
         .map(|v| (v * strength + base * under) / 255.);
-    g.tint = [red, green, blue, 1.];
-    g.shade = under + strength;
-    g.liquid = glass;
+    ([red, green, blue, 1.], under + strength)
 }
-fn grow([x, y, w, h]: Rect, n: f32) -> Rect {
+/// Layers that fill the screen: once they are in, nothing below them is drawn.
+fn covers(kind: Panel) -> bool {
+    matches!(
+        kind,
+        Launcher | Television | Recent | Episodes | Options(Section::Remote)
+    )
+}
+/// Fills the screen for a settings page, the remote page or Recents.
+/// Opaque, so nothing under it has to be drawn.
+fn veil(g: &mut Gpu, cfg: &Value, glass: bool) {
+    let screen = [0., 0., 1920., 1080.];
+    if g.midnight {
+        g.rect(screen, 0., [0.047, 0.051, 0.075, 1.])
+    } else if glass {
+        let (tint, shade) = material(cfg, 20., 0.56);
+        g.veil(tint, shade)
+    } else {
+        g.rect(screen, 0., [0.04, 0.04, 0.04, 1.])
+    }
+}
+pub(super) fn grow([x, y, w, h]: Rect, n: f32) -> Rect {
     [x - n, y - n, w + n * 2., h + n * 2.]
-}
-fn item(g: &mut Gpu, q: Rect, t: &Tile, focused: bool) {
-    if focused {
-        g.rect(q, 18., WHITE)
-    } else {
-        g.rect(q, 18., SOFT)
-    }
-    let [x, y, w, h] = q;
-    let n = if t.note.is_empty() {
-        0.
-    } else {
-        (w * 0.37).min(220.)
-    };
-    let icon = match &t.action {
-        Action::Show(Panel::Television) => "settings",
-        Action::Show(Panel::Launcher) => "aurora",
-        Action::Show(Panel::Recent) => "recent",
-        Action::Show(Panel::Inputs) => "input",
-        Action::Go(Page::Apps) => "apps",
-        Action::Go(Page::Walls) => "walls",
-        Action::Adjust("pictureMode") => "picture",
-        Action::Adjust("backlight") => "sun",
-        Action::Adjust("sleep") => "moon",
-        Action::Adjust("volume") => "volume",
-        Action::Command("soundbar") => "soundbar",
-        _ => "",
-    };
-    let inset = if icon.is_empty() {
-        22.
-    } else {
-        g.icon(
-            icon,
-            [x + 18., y + (h - 30.) / 2., 30., 30.],
-            if focused { INK } else { WHITE },
-        );
-        60.
-    };
-    g.text(
-        &t.title,
-        [x + inset, y, w - inset - 22. - n, h],
-        23,
-        if focused { INK } else { WHITE },
-        false,
-    );
-    if n > 0. {
-        g.text(
-            &t.note,
-            [x + w - n - 15., y, n, h],
-            20,
-            if focused { INK } else { SUB },
-            true,
-        )
-    }
 }
 struct Motion {
     progress: f32,
@@ -130,7 +100,7 @@ impl Images<'_> {
         // A new frame selects the next visible poster. Avoid an old rail
         // filling all eight slots when the viewer scrolls or returns Home.
         let network = |k: &str| k.starts_with("https://") || k.starts_with("/plex/img?");
-        if network(key) && self.waiting.iter().filter(|k| network(k)).nth(1).is_some() {
+        if network(key) && self.waiting.iter().filter(|k| network(k)).nth(3).is_some() {
             return;
         }
         if self
@@ -150,7 +120,11 @@ impl Images<'_> {
     fn card(&mut self, g: &mut Gpu, q: Rect, t: &Tile, on: bool, cover: bool, radius: f32) {
         if on {
             g.shadow(q, radius, 12., 28., 0.5);
-            g.rect(grow(q, 4.), radius + 4., [1., 1., 1., 0.95])
+            if g.midnight && !cover {
+                g.ring(q, radius)
+            } else {
+                g.rect(grow(q, 4.), radius + 4., [1., 1., 1., 0.95])
+            }
         }
         if !on && !cover {
             g.shadow(q, radius, 5., 14., 0.35);
@@ -167,6 +141,17 @@ impl Images<'_> {
     }
 }
 impl Shell {
+    /// Draws a frame. After a key or a reply the letters it needs are collected first and sent to the GPU in one piece:
+    /// sending some between two batches of the same frame makes the driver wait for the first batch each time.
+    pub fn present(&mut self, g: &mut Gpu, dt: f32, fresh: bool) -> bool {
+        if fresh {
+            g.dry = true;
+            self.frame(g, 0.);
+            g.flush();
+            g.dry = false
+        }
+        self.frame(g, dt)
+    }
     pub fn frame(&mut self, g: &mut Gpu, dt: f32) -> bool {
         if self.panel.as_ref().is_some_and(|p| p.exit) {
             g.video();
@@ -206,7 +191,8 @@ impl Shell {
                 }
             }
             self.player.draw(g);
-            return motion;
+            // The Up Next picture fades in too.
+            return motion | std::mem::take(&mut g.fading);
         }
         let mut moving = false;
         paint_theme(g, get(&self.data, "settings"));
@@ -217,7 +203,13 @@ impl Shell {
         g.select_font(if self.page == Tv {
             prefs["font"].as_str().unwrap_or("DM Sans")
         } else if self.page == Anime {
-            "Outfit"
+            if self.menus.iter().any(|m| m.kind == Episodes) {
+                "DM Sans"
+            } else if dark || liquid_catalog {
+                "Outfit"
+            } else {
+                ""
+            }
         } else {
             ""
         });
@@ -253,16 +245,62 @@ impl Shell {
         let spotlight = catalog && !browse && layout == "Spotlight";
         let grid = browse || gallery;
         let watched = catalog && self.rows.get(1).is_some_and(|r| r.key == "featured");
-        let providers = watched && self.rows.get(2).is_some_and(|r| r.key == "services");
 
         let cfg = get(&self.data, "settings");
         let glass = glass_layout(cfg);
-        let title_page = catalog
-            && matches!(
-                episode_layout(&self.data, self.page),
-                "Watched" | "Title page"
-            )
-            && self.menus.last().is_some_and(|m| m.kind == Episodes);
+        let title_page = catalog && self.menus.last().is_some_and(|m| m.kind == Episodes);
+        // Progress in the catalog's own accent.
+        let site = self.page == Tv && matches!(layout, "Watched" | "");
+        let accent = match layout {
+            _ if liquid_catalog => [0.514, 0.925, 1., 1.],
+            _ if !dark => WHITE,
+            "Netflix" => [1., 0.212, 0.278, 1.],
+            "Prime Video" => [0.412, 0.792, 1., 1.],
+            _ if site => [0.847, 0.984, 1., 1.],
+            _ if self.page == Tv => [0.584, 0.906, 0.922, 1.],
+            _ => [1., 0.333, 0.431, 1.],
+        };
+        let theme = catalog::Theme {
+            layout: if browse { "" } else { layout },
+            aurora: !dark && !liquid_catalog,
+            plain: (dark || liquid_catalog) && !site,
+            over_art: !grid && !spotlight,
+            tabs_only: false,
+            accent,
+        };
+        let title_theme = catalog::Theme {
+            layout: "",
+            over_art: true,
+            tabs_only: true,
+            ..theme
+        };
+        // Every face while the profile pages are open, so the picker never shows an empty disc for long; otherwise only
+        // those in use.
+        let picking = self
+            .menus
+            .iter()
+            .any(|m| matches!(m.kind, Options(Section::Profiles | Section::PersonPicture(_))));
+        if picking || (cfg["profilesOff"] != true && !self.player.active()) {
+            for c in crate::service::FACES.chars() {
+                if !picking
+                    && !list(&cfg["profiles"]["list"])
+                        .iter()
+                        .any(|p| strv(&p["face"]).starts_with(c))
+                {
+                    continue;
+                }
+                let key = format!("@face:{c}");
+                if !g.cached(&key) {
+                    images.want(&key, 64, 64)
+                }
+            }
+        }
+        // The page below a layer that covers the screen is not drawn at all.
+        let covered = self
+            .menus
+            .iter()
+            .enumerate()
+            .any(|(i, m)| covers(m.kind) && (i == 0 || entered(m.opened) >= 1.));
         if self.panel.is_some() {
             g.video();
             let strength = match strv(&cfg["screenGlass"]) {
@@ -282,30 +320,22 @@ impl Shell {
             }
         } else if self.player.active() {
             self.player.draw(g)
-        } else if title_page && self.slide >= 100. && !self.closing {
+        } else if covered && self.slide >= 100. && !self.closing {
             g.begin_opaque()
         } else {
-            g.begin();
-            if cfg["profilesOff"] != true {
-                for p in list(&cfg["profiles"]["list"]) {
-                    let face = strv(&p["face"]);
-                    if face.chars().count() == 1 && crate::service::FACES.contains(face) {
-                        let key = format!("@face:{face}");
-                        if !g.cached(&key) {
-                            images.want(&key, 64, 64)
-                        }
-                    }
-                }
-            }
+            let page_scrim = !liquid_catalog && !home && !dark;
             if liquid_catalog {
-                g.rect([0., 0., 1920., 1080.], 0., [0.043, 0.063, 0.125, 0.9]);
-            } else if !home && !dark {
+                g.begin_field()
+            } else if !page_scrim {
+                g.begin()
+            }
+            if page_scrim {
                 let (v, a) = if glass {
                     (11. / 255., 0.74)
                 } else {
                     (9. / 255., 0.78)
                 };
-                g.rect([0., 0., 1920., 1080.], 0., [v, v, v, a]);
+                g.begin_page([v, v, v, 1.], a);
             }
             if catalog {
                 if grid {
@@ -318,43 +348,52 @@ impl Shell {
                     } else {
                         strv(&get(&self.data, "browse")["section"])
                     };
-                    g.text(title, [88.32, 115., 340., 60.], 42, WHITE, false);
+                    g.title(title, [88.32, 115., 350., 60.], 50, WHITE, false);
                     let view = get(&self.data, "browse");
                     let text = if title == "Schedule" {
                         strv(&view["result"]["date"])
                     } else {
                         strv(&view["summary"])
                     };
-                    g.text(text, [425., 118., 1400., 55.], 23, SUB, false);
+                    g.text(text, [455., 118., 1370., 55.], 23, SUB, false);
                 } else if watched {
-                    if self.vertical < 662. {
-                        catalog::watched(
+                    // The hero leaves as the page scrolls; nothing of it passes behind the header.
+                    g.alpha = (1. - self.vertical / 420.).clamp(0., 1.);
+                    if g.alpha > 0. {
+                        moving |= catalog::watched(
                             g,
                             &mut images,
+                            &mut self.hero,
                             &self.rows[1],
                             self.at == 1,
                             -self.vertical,
                             &self.data,
+                            dt,
                             &mut self.hits,
                         )
                     }
+                    g.alpha = 1.
                 } else if let Some(row) = self.rows.get(self.at.max(1)) {
-                    if spotlight {
-                        catalog::preview(g, &mut images, row)
+                    moving |= if spotlight {
+                        catalog::preview(g, &mut images, &mut self.hero, row, dt)
                     } else {
                         catalog::featured(
                             g,
                             &mut images,
-                            row,
-                            if side { 296. } else { 0. },
-                            if prime { 38. } else { 0. },
-                        );
+                            &mut self.hero,
+                            &self.rows,
+                            self.at,
+                            theme,
+                            &self.data,
+                            dt,
+                            &mut self.hits,
+                        )
                     }
                 }
                 if side {
                     catalog::side(g, &self.rows[0], self.at == 0, &mut self.hits)
                 } else {
-                    catalog::header(g, &self.rows[0], self.at == 0, &mut self.hits);
+                    catalog::header(g, &self.rows[0], self.at == 0, theme, &mut self.hits);
                 }
             } else {
                 home::header(
@@ -368,6 +407,16 @@ impl Shell {
                 );
                 if self.page == Walls {
                     gallery::header(g, &self.data, self.wall_control, &mut self.hits);
+                }
+            }
+            // A launcher page comes in over 0.2 s, 12 px up (Aurora .view.enter).
+            if !catalog {
+                let t = (self.page_at.elapsed().as_secs_f32() / 0.2).min(1.);
+                if t < 1. {
+                    let e = 1. - (1. - t).powi(3);
+                    g.alpha = e;
+                    g.lift = 12. * (1. - e);
+                    moving = true
                 }
             }
             if self.page == Pc {
@@ -439,8 +488,8 @@ impl Shell {
                 } else if catalog {
                     (
                         if side { 384. } else { 88.32 },
-                        if prime { 521. } else { 484. },
-                        if prime { 559. } else { 596. },
+                        if prime { 594. } else { 556. },
+                        if prime { 486. } else { 524. },
                         14.,
                     )
                 } else if self.page == Walls {
@@ -457,17 +506,24 @@ impl Shell {
                 // frame when a held arrow changes direction, even on a short final row.
                 // The final grid row is a compact toolbar, not a poster shelf.
                 let footer = browse && self.rows.len() > 1;
-                let offset = |i: usize| -> f32 {
-                    if !watched || i <= 1 {
-                        return i.saturating_sub(1) as f32 * stride;
+                let rails = catalog && !grid && !spotlight;
+                // Where each row starts. Shelves are as tall as their own cards.
+                self.tops.clear();
+                self.tops.push(0.);
+                let mut next = 0.;
+                for row in &self.rows[1..] {
+                    self.tops.push(next);
+                    next += match row.key {
+                        "featured" => 558.,
+                        "hero" => 0.,
+                        key if rails => rail(key, layout)[4],
+                        _ => stride,
                     }
-                    if providers && i == 2 {
-                        return 558.;
-                    }
-                    558. + if providers { 134. } else { 0. }
-                        + i.saturating_sub(if providers { 3 } else { 2 }) as f32 * stride
-                };
-                let content = if watched {
+                }
+                self.tops.push(next);
+                let tops = &self.tops;
+                let offset = |i: usize| tops[i.min(tops.len() - 1)];
+                let content = if rails {
                     offset(self.rows.len()) + padding + 20.
                 } else {
                     self.rows.len().saturating_sub(1) as f32 * stride
@@ -484,7 +540,7 @@ impl Shell {
                     };
                 } else if spotlight {
                     self.scroll_goal = (top - 367.).max(0.);
-                } else if catalog && !grid {
+                } else if rails {
                     self.scroll_goal = top;
                 } else if self.at > 0 {
                     let bottom = top
@@ -505,7 +561,12 @@ impl Shell {
                     self.scroll_goal = 0.;
                 }
                 self.scroll_goal = self.scroll_goal.clamp(0., max);
-                moving |= ease(&mut self.vertical, self.scroll_goal, dt);
+                moving |= glide(
+                    &mut self.vertical,
+                    &mut self.vertical_speed,
+                    self.scroll_goal,
+                    dt,
+                );
                 if self.rows.len() == 1 {
                     let waiting = if browse {
                         self.next_grid.is_some()
@@ -545,39 +606,36 @@ impl Shell {
                         moving = true
                     }
                 }
-                g.clip(Some([
-                    left - 24.,
-                    top_edge,
-                    if spotlight {
-                        1090.
-                    } else if side {
-                        1496.
-                    } else {
-                        1968. - left * 2.
-                    },
-                    clip_h,
-                ]));
+                // Shelves run to the edges of the screen.
+                let (edge, end) = if rails {
+                    (if side { 326. } else { 0. }, 1920.)
+                } else if spotlight {
+                    (left - 24., left + 1066.)
+                } else {
+                    (left - 24., 1944. - left)
+                };
+                g.clip(Some([edge, top_edge, end - edge, clip_h]));
                 // Skip whole rows outside the scissor region on long lists.
-                let first = if watched {
-                    1
+                let first = if rails {
+                    0
                 } else {
                     ((self.vertical - padding) / stride).floor().max(0.) as usize
                 };
                 for (i, r) in self.rows.iter_mut().enumerate().skip(1 + first) {
-                    let y = top_edge + padding + offset(i) - self.vertical;
-                    if y + stride < top_edge {
+                    if matches!(r.key, "hero" | "featured") {
+                        continue;
+                    }
+                    let y = (top_edge + padding + offset(i) - self.vertical).round();
+                    if y + offset(i + 1) - offset(i) < top_edge {
                         continue;
                     }
                     if r.key == "services" {
                         let max = (r.items.len() as f32 * 219. - 1740.).max(0.);
-                        moving |= ease(
-                            &mut r.scroll,
-                            (r.at as f32 * 219. - 715.).clamp(0., max),
-                            dt,
-                        );
+                        r.target = (r.at as f32 * 219. - 715.).clamp(0., max);
+                        moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
                         for (j, t) in r.items.iter().enumerate() {
-                            let x = left + j as f32 * 219. - r.scroll;
-                            if x + 204. < left || x > 1825. {
+                            let x = (left + j as f32 * 219. - r.scroll).round();
+                            if x + 204. < edge || x > end {
                                 continue;
                             }
                             let q = [x, y, 204., 98.];
@@ -638,18 +696,29 @@ impl Shell {
                             let color = if on { INK } else { WHITE };
                             g.text(
                                 &t.title,
-                                [left + pitch, y + 15., 738., 52.],
+                                [left + pitch, y + 15., 700., 52.],
                                 28,
                                 color,
                                 false,
                             );
+                            // The episode a card leads to, else its genres.
+                            let note = match &t.action {
+                                Detail(d) if d["targetEpisode"].is_number() => {
+                                    format!("Episode {}", d["targetEpisode"])
+                                }
+                                Detail(d) if !strv(&d["genres"]).is_empty() => {
+                                    strv(&d["genres"]).to_owned()
+                                }
+                                _ => t.note.clone(),
+                            };
                             g.text(
-                                &t.note,
-                                [left + pitch, y + 70., 738., 37.],
+                                &note,
+                                [left + pitch, y + 70., 700., 37.],
                                 20,
                                 color,
                                 false,
                             );
+                            g.icon("media-next", [left + 946., y + 50., 28., 28.], color);
                             let a = y.max(top_edge);
                             let b = (y + 128.).min(top_edge + clip_h);
                             if b > a {
@@ -658,55 +727,51 @@ impl Shell {
                         }
                         continue;
                     }
-                    let ranked = catalog && !grid && r.key == "ranked";
-                    let (w, h, pitch, inset) = if ranked {
-                        (207.36, 289.92, 351., 120.)
-                    } else if catalog && !grid && r.key == "wide" {
-                        if layout == "Prime Video" {
-                            (422.4, 238.08, 445.056, 0.)
-                        } else if side {
-                            (460.8, 218.496, 483.456, 0.)
-                        } else {
-                            (388.8, 218.496, 411.456, 0.)
-                        }
+                    let ranked = rails && r.key == "ranked";
+                    let [w, h, pitch, inset, _] = if rails {
+                        rail(r.key, layout)
                     } else {
-                        (w, h, pitch, 0.)
+                        [w, h, pitch, 0., 0.]
                     };
-                    if catalog && !grid {
-                        g.text(&r.title, [left, y, 1460., 42.], 34, WHITE, false);
+                    if rails {
+                        g.title(&r.title, [left, y, 1460., 42.], 34, WHITE, false);
                         if !watched && !ranked {
                             let count = r.items.len();
-                            g.text(
-                                &format!(
-                                    "{} {}",
-                                    count,
-                                    if count == 1 { "title" } else { "titles" }
-                                ),
-                                [1630., y, 185., 42.],
-                                19,
-                                SUB,
-                                true,
+                            let text = format!(
+                                "{} {}",
+                                count,
+                                if count == 1 { "title" } else { "titles" }
                             );
+                            // Ends where the page does.
+                            let w = g.measure(&text, 21);
+                            let right = if side { 1862.4 } else { 1831.7 };
+                            g.text(&text, [right - w, y, w + 1., 42.], 21, SUB, false);
                         }
                         top += 55.;
-                        let target = (r.at as f32 * pitch - 710.).clamp(
+                        r.target = (r.at as f32 * pitch - 710.).clamp(
                             0.,
                             (r.items.len() as f32 * pitch - if side { 1482. } else { 1778. })
                                 .max(0.),
                         );
-                        moving |= ease(&mut r.scroll, target, dt);
+                        moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
                     }
                     r.prepare_zoom();
-                    let first_card = ((40. + r.scroll - left - w) / pitch).ceil().max(0.) as usize;
+                    let first_card = ((edge + r.scroll - left - inset - w) / pitch)
+                        .ceil()
+                        .max(0.) as usize;
                     for (j, t) in r.items.iter().enumerate().skip(first_card) {
-                        let x = left + inset + j as f32 * pitch - r.scroll;
-                        if x > 1880. {
+                        let x = (left + inset + j as f32 * pitch - r.scroll).round();
+                        if x - inset > end {
                             break;
                         }
                         let active = i == self.at && r.at == j;
                         if matches!(t.action, HiddenApps) {
                             let button = [x, top + h * 0.5 - 25., w, 50.];
-                            g.rect(button, 23., if active { WHITE } else { SOFT });
+                            if active {
+                                g.focus(button, 23.)
+                            } else {
+                                g.rect(button, 23., SOFT)
+                            }
                             g.text(
                                 "Hidden apps",
                                 button,
@@ -736,13 +801,27 @@ impl Shell {
                             ]
                         };
                         if ranked {
-                            g.text(
-                                &(j + 1).to_string(),
-                                [x - inset, top + 60., inset, 220.],
-                                if j == 9 { 99 } else { 176 },
-                                SUB,
-                                true,
-                            );
+                            // Dark numerals with a light outline, tucked behind the poster.
+                            let number = (j + 1).to_string();
+                            let (size, dy) = if j == 9 { (150, 123.) } else { (240, 92.) };
+                            g.bold(|g| {
+                                for (ox, oy) in [(-3., 0.), (3., 0.), (0., -3.), (0., 3.)] {
+                                    g.text(
+                                        &number,
+                                        [x - inset + ox, top + dy + oy, 320., 220.],
+                                        size,
+                                        [0.694, 0.706, 0.745, 1.],
+                                        false,
+                                    )
+                                }
+                                g.text(
+                                    &number,
+                                    [x - inset, top + dy, 320., 220.],
+                                    size,
+                                    [0.035, 0.039, 0.063, 1.],
+                                    false,
+                                )
+                            });
                         }
                         images.card(
                             g,
@@ -750,10 +829,18 @@ impl Shell {
                             t,
                             active,
                             self.page != Apps,
-                            if catalog {
+                            if watched && r.key != "wide" {
+                                12.5
+                            } else if catalog && (dark || liquid_catalog) {
+                                16.
+                            } else if catalog {
                                 24.
                             } else if self.page == Walls {
-                                18.
+                                if glass {
+                                    24.
+                                } else {
+                                    18.
+                                }
                             } else if glass {
                                 24.
                             } else {
@@ -771,7 +858,7 @@ impl Shell {
                                 g.rect(
                                     [cx + 8., cy + ch - 14., (cw - 16.) * t.progress, 6.],
                                     3.,
-                                    [1., 0.14, 0.2, 1.],
+                                    accent,
                                 )
                             }
                             if let Detail(d) = &t.action {
@@ -779,18 +866,21 @@ impl Shell {
                                     .as_u64()
                                     .filter(|_| self.page != Tv || d["format"] != "Movie")
                                 {
-                                    let badge = [x + 11., top + 10., 96., 34.];
-                                    g.rect(badge, 12., [0., 0., 0., 0.78]);
                                     let text = if self.page == Tv {
                                         format!("S{} E{n}", d["season"].as_u64().unwrap_or(1))
                                     } else {
                                         format!("EP {n}")
                                     };
+                                    // At the bottom left, above the progress bar.
+                                    let up = if t.progress > 0. { 56. } else { 42. };
+                                    let w = g.measure(&text, 18) + 22.;
+                                    let badge = [q[0] + 11.5, q[1] + q[3] - up, w, 31.];
+                                    g.rect(badge, 8., [0.035, 0.039, 0.063, 0.88]);
                                     g.text(&text, badge, 18, WHITE, true)
                                 }
                             }
                             if !ranked {
-                                g.text(
+                                g.title(
                                     &t.title,
                                     [x + 2.5, top + h + 12.5, w - 5., 29.],
                                     23,
@@ -805,8 +895,8 @@ impl Shell {
                                     false,
                                 );
                             }
-                            let l = q[0].max(left - 24.);
-                            let right = (q[0] + q[2]).min(if side { 1856. } else { 1944. - left });
+                            let l = q[0].max(edge);
+                            let right = (q[0] + q[2]).min(end);
                             let y = q[1].max(top_edge);
                             let bottom = (q[1] + q[3]).min(top_edge + clip_h);
                             if right > l && bottom > y {
@@ -849,6 +939,8 @@ impl Shell {
                 g.text(hint, q, 18, WHITE, true);
             }
         }
+        g.alpha = 1.;
+        g.lift = 0.;
         let dest = if self.menus.is_empty() || self.closing {
             0.
         } else {
@@ -859,16 +951,103 @@ impl Shell {
             self.menus.clear();
             self.closing = false
         }
+        // Aurora's layers: a settings screen stays under its panels and dialogs, and a panel stays under the one that opens
+        // over it until it is covered.
+        let mut enter = 1.;
+        let count = self.menus.len();
+        if count > 1 {
+            let (under, top) = self.menus.split_at_mut(count - 1);
+            enter = entered(top[0].opened);
+            moving |= enter < 1.;
+            let slide = self.slide / 100.;
+            g.alpha = slide;
+            self.idle_hits.clear();
+            // A page that covers the screen only needs what is below it while it comes in.
+            let from = under.iter().rposition(|m| covers(m.kind)).unwrap_or(0);
+            if !covers(top[0].kind) || enter < 1. {
+                for m in &mut under[from..] {
+                    g.alpha = slide;
+                    match m.kind {
+                        Launcher | Television => {
+                            preferences::draw(g, &self.data, m, &mut self.idle_hits, slide, dt);
+                        }
+                        Options(Section::Remote) => {
+                            veil(g, cfg, glass);
+                            remote::draw(g, m.current(), &self.data, &mut self.idle_hits)
+                        }
+                        Recent => {
+                            veil(g, cfg, glass);
+                            moving |= overlays::recent(
+                                g,
+                                &mut images,
+                                m,
+                                self.recent_lane,
+                                self.wait.contains("recent"),
+                                Motion {
+                                    progress: slide,
+                                    dt,
+                                },
+                                &mut self.idle_hits,
+                            );
+                        }
+                        // Over a playing video the video itself is what lies below.
+                        Episodes if !self.player.active() => {
+                            moving |= title_page::TitlePage {
+                                menu: m,
+                                data: &self.data,
+                                layout: episode_layout(&self.data, self.page),
+                                accent,
+                                hero: &mut self.title_hero,
+                                loading: self.wait.contains(&format!("detail-{}", self.serial)),
+                                scroll: &mut self.episode_scroll,
+                                speed: &mut self.episode_speed,
+                                motion: Motion {
+                                    progress: slide,
+                                    dt,
+                                },
+                                header: (!side).then_some((&self.rows[0], title_theme)),
+                            }
+                            .draw(g, &mut images, &mut self.idle_hits);
+                        }
+                        Quick => {
+                            quick::draw(
+                                g,
+                                &mut images,
+                                &mut self.drawer,
+                                &self.clock,
+                                slide,
+                                0.,
+                                &mut self.idle_hits,
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            g.alpha = slide;
+            let below = &mut under[count - 2];
+            if (enter < 1. || dialog::is(top[0].kind) || top[0].kind == Keyboard)
+                && matches!(below.kind, Options(s) if s != Section::Remote)
+                && !dialog::is(below.kind)
+            {
+                below.wrap(g, &self.data);
+                preferences::options(
+                    g,
+                    below,
+                    &self.wheel,
+                    &self.data,
+                    &mut self.idle_hits,
+                    slide,
+                    dt,
+                );
+            }
+        }
         if let Some(m) = self.menus.last_mut() {
             self.hits.clear();
-            let progress = self.slide / 100.;
+            let progress = self.slide / 100. * enter;
             g.alpha = progress;
-            if m.kind == Recent {
-                g.rect(
-                    [0., 0., 1920., 1080.],
-                    0.,
-                    [0.039, 0.039, 0.039, if glass { 0.53 } else { 0.965 }],
-                );
+            if matches!(m.kind, Recent | Options(Section::Remote)) {
+                veil(g, cfg, glass)
             }
             if m.kind == Article {
                 let r = &m.groups[0];
@@ -900,12 +1079,19 @@ impl Shell {
                 }
                 g.clip(None);
             } else if m.kind == Keyboard {
+                if self.data.contains_key("keyboard-for") {
+                    dialog::backdrop(g)
+                }
                 search::draw(
                     g,
                     m.current(),
                     strv(get(
                         &self.data,
-                        if self.data.contains_key("keyboard-for") { "name-draft" } else { "query" },
+                        if self.data.contains_key("keyboard-for") {
+                            "name-draft"
+                        } else {
+                            "query"
+                        },
                     )),
                     &mut self.hits,
                     progress,
@@ -914,118 +1100,20 @@ impl Shell {
                 moving |= title_page::TitlePage {
                     menu: m,
                     data: &self.data,
+                    layout: episode_layout(&self.data, self.page),
+                    accent,
+                    hero: &mut self.title_hero,
                     loading: self.wait.contains(&format!("detail-{}", self.serial)),
                     scroll: &mut self.episode_scroll,
+                    speed: &mut self.episode_speed,
                     motion: Motion { progress, dt },
+                    header: (!side).then_some((&self.rows[0], title_theme)),
                 }
                 .draw(g, &mut images, &mut self.hits);
-            } else if m.kind == Episodes {
-                let r = m.current();
-                let y = 95. + 52. * (1. - progress);
-                g.glass([195., y, 1530., 890.], 40.);
-                g.text(&r.title, [250., y + 40., 1390., 80.], 42, WHITE, false);
-                let d = get(&self.data, "selection");
-                let cover = strv(&d["cover"]).replace("/t/p/original/", "/t/p/w342/");
-                let poster = [250., y + 152., 403., 606.];
-                if !g.image(&cover, poster, 24., true) {
-                    images.want(&cover, 410, 620)
-                }
-                if self.wait.contains(&format!("detail-{}", self.serial)) {
-                    g.text(
-                        "Loading episodes…",
-                        [250., y + 767., 450., 65.],
-                        23,
-                        SUB,
-                        false,
-                    )
-                }
-                let layout = episode_layout(&self.data, self.page);
-                let start = episode_start(r);
-                for (j, t) in r.items.iter().enumerate().take(start) {
-                    let q = [706., y + 148. + j as f32 * 78., 951., 68.];
-                    item(g, q, t, r.at == j);
-                    self.hits.push((q, Focus::Option(0, j)));
-                }
-                let cols = episode_columns(layout);
-                let thumbs = matches!(layout, "Title page" | "Watched" | "Thumbnails");
-                let pitch = if thumbs {
-                    if cols == 4 {
-                        204.
-                    } else {
-                        163.
-                    }
-                } else if cols == 6 {
-                    118.
-                } else {
-                    78.
-                };
-                let top = y + 148. + start as f32 * 78.;
-                let height = y + 850. - top;
-                let count = r.items.len().saturating_sub(start).div_ceil(cols);
-                let line = r.at.saturating_sub(start) / cols;
-                let target = ((line as f32 + 0.5) * pitch - height * 0.5)
-                    .clamp(0., (count as f32 * pitch - height).max(0.));
-                moving |= ease(&mut self.episode_scroll, target, dt);
-                let width = 964. / cols as f32;
-                let first = (self.episode_scroll / pitch) as usize;
-                g.clip(Some([700., top, 972., height]));
-                for (j, t) in r
-                    .items
-                    .iter()
-                    .enumerate()
-                    .skip(start + first * cols)
-                    .take(((height / pitch).ceil() as usize + 1) * cols)
-                {
-                    let i = j - start;
-                    let x = 706. + (i % cols) as f32 * width;
-                    let py = top + (i / cols) as f32 * pitch - self.episode_scroll;
-                    let w = width - 13.;
-                    let h = pitch - 10.;
-                    let q = [x, py, w, h];
-                    let on = j == r.at;
-                    if cols <= 2 {
-                        item(g, q, t, on)
-                    } else {
-                        let ink = if on { INK } else { WHITE };
-                        g.rect(q, 14., if on { WHITE } else { SOFT });
-                        if thumbs {
-                            let art = if t.icon.is_empty() {
-                                strv(&d["banner"])
-                            } else {
-                                &t.icon
-                            };
-                            if !art.is_empty()
-                                && !g.image(art, [x + 6., py + 6., w - 12., h - 72.], 9., true)
-                            {
-                                images.want(art, 340, 195)
-                            }
-                        } else if let Action::Open(route) = &t.action {
-                            g.text(
-                                &route["episode"].to_string(),
-                                [x, py + 3., w, 44.],
-                                31,
-                                ink,
-                                true,
-                            )
-                        }
-                        let label = t
-                            .title
-                            .split_once("    ")
-                            .filter(|_| !thumbs)
-                            .map_or(t.title.as_str(), |(_, v)| v);
-                        g.text(label, [x + 7., py + h - 63., w - 14., 32.], 18, ink, true);
-                        g.text(&t.note, [x + 7., py + h - 31., w - 14., 25.], 16, ink, true)
-                    }
-                    let a = py.max(top);
-                    let b = (py + h).min(top + height);
-                    if b > a {
-                        self.hits.push(([x, a, w, b - a], Focus::Option(0, j)))
-                    }
-                }
-                g.clip(None);
             } else if m.kind == Options(Section::Remote) {
                 remote::draw(g, m.current(), &self.data, &mut self.hits);
             } else if let Options(_) = m.kind {
+                m.wrap(g, &self.data);
                 moving |= preferences::options(
                     g,
                     m,
@@ -1069,13 +1157,60 @@ impl Shell {
             }
             g.alpha = 1.
         }
+        // On the way out: quicker, back along the same path (Aurora .leaving).
+        if let Some((m, since)) = &mut self.leaving {
+            let t = since.elapsed().as_secs_f32() / LEAVE;
+            if t < 1. && !self.closing && !self.menus.is_empty() {
+                g.alpha = 1. - t;
+                self.idle_hits.clear();
+                if matches!(m.kind, Inputs | ManageInputs) {
+                    overlays::picker(g, cfg, m, 1. - 0.7 * t, false, &mut self.idle_hits)
+                } else {
+                    preferences::options(
+                        g,
+                        m,
+                        &self.wheel,
+                        &self.data,
+                        &mut self.idle_hits,
+                        1. - 0.7 * t,
+                        dt,
+                    );
+                }
+                g.alpha = 1.;
+                moving = true
+            } else {
+                self.leaving = None
+            }
+        }
+        if let Some((menu, since)) = &self.context_out {
+            let t = since.elapsed().as_secs_f32() / LEAVE;
+            if t < 1. && self.context_menu.is_none() {
+                gallery::context(g, menu, &mut self.idle_hits, 1. - t);
+                moving = true
+            } else {
+                self.context_out = None
+            }
+        }
         if let Some(menu) = &self.context_menu {
-            gallery::context(g, menu, &mut self.hits);
+            let shown = entered(menu.opened);
+            moving |= shown < 1.;
+            gallery::context(g, menu, &mut self.hits, shown);
         }
-        if let Some((msg, _)) = &self.notice {
-            g.rect([442., 957., 1036., 74.], 32., [0.04, 0.04, 0.055, 0.94]);
-            g.text(msg, [473., 957., 974., 74.], 23, WHITE, true)
+        if let Some((msg, end)) = &self.notice {
+            // Aurora's toast: near the top, as wide as its text, in and out over 0.25 s.
+            let left = end
+                .saturating_duration_since(Instant::now())
+                .as_secs_f32();
+            let shown = ((3. - left) / 0.25).min(left / 0.25).clamp(0., 1.);
+            moving |= shown < 1.;
+            g.alpha = shown;
+            let w = (g.measure(msg, 20) + 52.).min(1500.);
+            let top = if catalog && !home { 986. } else { 108. };
+            let q = [960. - w / 2., top + 8. * (1. - shown), w, 48.];
+            g.rect(q, 24., [0.09, 0.09, 0.09, 0.94]);
+            g.text(msg, [q[0] + 26., q[1], w - 50., 48.], 20, WHITE, true);
+            g.alpha = 1.
         }
-        moving | self.intro.draw(g)
+        moving | self.intro.draw(g) | std::mem::take(&mut g.fading)
     }
 }

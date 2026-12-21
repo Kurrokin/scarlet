@@ -16,6 +16,12 @@ extern "C" {
     fn glReadPixels(x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, p: *mut u8);
 }
 pub unsafe fn check(data: crate::model::Data) {
+    let shots = std::env::var("SCARLET_SHOTS").ok();
+    let size = if shots.is_some() {
+        [1920, 1080]
+    } else {
+        [192, 108]
+    };
     let null = ptr::null_mut();
     let display = eglGetDisplay(null);
     if display.is_null() || eglInitialize(display, ptr::null_mut(), ptr::null_mut()) == 0 {
@@ -33,10 +39,18 @@ pub unsafe fn check(data: crate::model::Data) {
         eglTerminate(display);
         return;
     }
-    let p = eglCreatePbufferSurface(display, cfg, [0x3057, 192, 0x3056, 108, 0x3038].as_ptr());
+    let p = eglCreatePbufferSurface(
+        display,
+        cfg,
+        [0x3057, size[0], 0x3056, size[1], 0x3038].as_ptr(),
+    );
     let c = eglCreateContext(display, cfg, null, [0x3098, 2, 0x3038].as_ptr());
     if !p.is_null() && !c.is_null() && eglMakeCurrent(display, p, p, c) != 0 {
-        let mut g = crate::gl::Gpu::new([192, 108]).expect("GLES2 startup");
+        let mut g = crate::gl::Gpu::new(size).expect("GLES2 startup");
+        if let Some(dir) = shots {
+            crate::shell::shots(&mut g, dir);
+            return;
+        }
         g.begin();
         g.glass([60., 60., 1800., 960.], 36.);
         g.text(

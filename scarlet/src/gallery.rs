@@ -1,7 +1,14 @@
 use super::*;
 
-pub(super) fn context(g: &mut Gpu, menu: &controls::Context, hits: &mut Vec<(Rect, Focus)>) {
+/// The popup; `shown` runs from 0 to 1 as it opens (Aurora's #menu: fade and 10 px up).
+pub(super) fn context(
+    g: &mut Gpu,
+    menu: &controls::Context,
+    hits: &mut Vec<(Rect, Focus)>,
+    shown: f32,
+) {
     hits.clear();
+    g.alpha = shown;
     let mut w = (g.measure(&menu.title, 15) + 56.).max(260.);
     let first = menu
         .at
@@ -20,10 +27,11 @@ pub(super) fn context(g: &mut Gpu, menu: &controls::Context, hits: &mut Vec<(Rec
     } else {
         (ty + ah + 12.).min(1056. - h)
     }
-    .round();
+    .round()
+        + 10. * (1. - shown);
     let q = [x, y, w, h];
-    g.rect([x - 8., y + 10., w + 16., h + 8.], 26., [0., 0., 0., 0.22]);
-    if g.liquid {
+    g.shadow(q, 20., 20., 48., 0.5);
+    if g.liquid || g.midnight {
         g.glass(q, 20.)
     } else {
         g.rect(q, 20., [0.098, 0.098, 0.098, 0.95]);
@@ -49,6 +57,7 @@ pub(super) fn context(g: &mut Gpu, menu: &controls::Context, hits: &mut Vec<(Rec
         }
         hits.push((q, Focus::Context(first + j)));
     }
+    g.alpha = 1.;
 }
 
 pub(super) fn header(
@@ -83,17 +92,19 @@ pub(super) fn header(
         }
         let q = [x, 116., w, 43.];
         let active = selected == Some(i);
-        g.rect(
-            q,
-            21.5,
-            if active {
-                WHITE
-            } else if on {
-                [0.259, 0.412, 0.671, 1.]
-            } else {
-                [1., 1., 1., 0.15]
-            },
-        );
+        if active {
+            g.focus(q, 21.5)
+        } else {
+            g.rect(
+                q,
+                21.5,
+                if on {
+                    [0.259, 0.412, 0.671, 1.]
+                } else {
+                    [1., 1., 1., 0.15]
+                },
+            )
+        }
         if !active && !on {
             g.rect(grow(q, -1.), 20.5, [0.09, 0.09, 0.09, 0.7]);
         }

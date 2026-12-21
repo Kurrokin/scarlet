@@ -112,6 +112,11 @@
       "LG's own settings app drawn as glass.",
       "glassSettings"
     ],
+    "Use Launcher navigation in TV settings": [
+      "TV settings",
+      "Launcher's own TV settings pages instead of LG's.",
+      "settings"
+    ],
     "Weather location": [
       "Weather",
       "The place the weather and temperature are for.",

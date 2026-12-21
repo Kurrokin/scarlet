@@ -165,7 +165,7 @@ pub(crate) fn page(data: &Data, page: &'static str) -> Row {
             );
         }
         "lockdown" => {
-            v.push(Tile::new("Cancel", open("main")));
+            v.push(Tile::new("Cancel", ClosePanel));
             v.push(Tile::new("Switch off", change(json!({"action":"lockdown"}))));
         }
         _ => {
@@ -204,7 +204,7 @@ pub(crate) fn page(data: &Data, page: &'static str) -> Row {
                     if lmt.is_boolean() {
                         change(json!({"action":"limitAdTracking","on":lmt != true}))
                     } else {
-                        change(json!({"action":"none","say":"This TV has no such setting"}))
+                        Say("This TV has no such setting".into())
                     },
                 )
                 .note(if lmt.is_boolean() {
@@ -384,7 +384,6 @@ impl Shell {
     pub(super) fn privacy(&mut self, body: Value) {
         match strv(&body["action"]) {
             "refresh" => return self.privacy_status(),
-            "none" => return self.say(strv(&body["say"])),
             _ => {}
         }
         if !state(&self.data).is_object() || state(&self.data)["failed"] == true {
@@ -400,7 +399,13 @@ impl Shell {
         }
         if lockdown {
             // Back to the main privacy page; the counts change when the TV answers.
-            self.act(Show(Options(Section::Privacy("main"))));
+            while self
+                .menus
+                .last()
+                .is_some_and(|m| m.kind == Options(Section::Privacy("lockdown")))
+            {
+                self.back()
+            }
             self.say("Switching off everything that tracks you…");
         }
         // The TV makes one change at a time: later presses are drawn now and sent in order.

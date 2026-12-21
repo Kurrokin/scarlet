@@ -1,12 +1,14 @@
 use super::*;
 use crate::settings::{design, spec};
 
+/// Glass and Midnight pages sit on plates; the Classic look has none.
 fn card(g: &mut Gpu, q: Rect, liquid: bool) {
-    if liquid {
-        g.glass(q, 38.)
-    } else {
-        g.rect(q, 38., [0.12, 0.12, 0.12, 0.985]);
+    if liquid || g.midnight {
+        g.panel(q, 38., true)
     }
+}
+fn switched(t: &Tile) -> bool {
+    matches!(t.action, Save(..)) && t.note.is_empty()
 }
 fn symbol(group: &str, row: &Row) -> &'static str {
     if row.key == "power" {
@@ -17,13 +19,19 @@ fn symbol(group: &str, row: &Row) -> &'static str {
         s => s,
     }
 }
-fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, tiles: bool, classic: bool) {
+fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, classic: bool) {
     let [x, y, w, h] = q;
     let c = if on { INK } else { WHITE };
     let sub = if on { [0.12, 0.12, 0.12, 0.76] } else { SUB };
     let meta = &spec()["meta"][&t.title];
-    let toggle = matches!(t.action, Save(..)) && t.note.is_empty();
-    g.rect(q, 20., if on { [1., 1., 1., 0.95] } else { SOFT });
+    let toggle = switched(t);
+    let radius = if tiles { 28. } else { 20. };
+    if on {
+        g.focus(q, radius)
+    } else {
+        let soft = g.soft();
+        g.rect(q, radius, soft)
+    }
     let icon = match strv(&meta[2]) {
         "" => "sliders",
         "dnd" => "moon",
@@ -35,64 +43,67 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, tiles: bool, classic: bool)
     } else if classic {
         (w - 270., x + 22., y + (h - 30.) * 0.5)
     } else {
-        g.icon(icon, [x + 22., y + (h - 30.) / 2., 30., 30.], c);
-        (w - 312., x + 72., y + 11.)
+        let alone = strv(&meta[1]).is_empty();
+        (w - 270., x + 28., y + if alone { (h - 30.) / 2. } else { 13. })
     };
     g.text(
         &t.title,
         [left, top, width, 30.],
-        if tiles { 23 } else { 21 },
+        if classic { 21 } else { 24 },
         c,
         false,
     );
     if !classic {
         g.text(
             strv(&meta[1]),
-            [left, top + 32., width, 23.],
-            15,
+            [left, top + 34., width, 25.],
+            if tiles { 17 } else { 18 },
             sub,
             false,
         );
     }
-    let cx = if tiles { x + 21. } else { x + w - 86. };
-    let cy = if tiles {
-        y + h - 52.
-    } else {
-        y + (h - 34.) / 2.
+    if toggle && !classic {
+        // Aurora's switch: 68 x 40 with a 32 px knob that slides.
+        let q = if tiles {
+            [x + 21., y + h - 55., 68., 40.]
+        } else {
+            [x + w - 96., y + (h - 40.) / 2., 68., 40.]
+        };
+        let plate = match (t.checked, on) {
+            (true, false) => [0.204, 0.78, 0.349, 1.],
+            (true, true) => [0.184, 0.694, 0.31, 1.],
+            (false, false) => [1., 1., 1., 0.22],
+            (false, true) => [0., 0., 0., 0.4],
+        };
+        g.rect(q, 20., plate);
+        g.rect([q[0] + 4. + 28. * knob, q[1] + 4., 32., 32.], 16., WHITE);
+        return;
+    }
+    let value = match (toggle, t.checked) {
+        (true, true) => "On",
+        (true, false) => "Off",
+        _ => t.note.as_str(),
     };
-    if toggle {
-        g.rect(
-            [cx, cy, 62., 34.],
-            17.,
-            if t.checked {
-                [0.553, 0.42, 1., 1.]
-            } else if on {
-                [0.14, 0.14, 0.14, 0.4]
-            } else {
-                [1., 1., 1., 0.22]
-            },
-        );
-        g.rect(
-            [cx + if t.checked { 31. } else { 3. }, cy + 3., 28., 28.],
-            14.,
-            WHITE,
-        )
+    // A chevron for rows that open something, else the value.
+    let (size, faint) = if value == "›" && !classic {
+        (32, 0.55)
     } else {
-        let limit = if tiles { w - 42. } else { 210. };
-        let measured = g.measure(&t.note, 19).min(limit);
-        g.text(
-            &t.note,
-            [
-                if tiles { left } else { x + w - 24. - measured },
-                cy,
-                measured + 1.,
-                34.,
-            ],
-            19,
-            sub,
-            false,
-        );
-    }
+        (20, 0.76)
+    };
+    let limit = if tiles { w - 42. } else { 230. };
+    let measured = g.measure(value, size).min(limit);
+    g.text(
+        value,
+        [
+            if tiles { left } else { x + w - 28. - measured },
+            if tiles { y + h - 52. } else { y + (h - 34.) / 2. },
+            measured + 1.,
+            34.,
+        ],
+        size,
+        [c[0], c[1], c[2], faint],
+        false,
+    );
 }
 
 pub(super) fn draw(
@@ -112,36 +123,48 @@ pub(super) fn draw(
     let heading = if tv { "TV settings" } else { "Aurora settings" };
     let glass = g.liquid || get(data, "settings")["glassTvSettings"] == true;
     let dy = 32. * (1. - progress);
-    g.rect(
-        [0., 0., 1920., 1080.],
-        0.,
-        [0.04, 0.04, 0.04, if glass { 0.56 } else { 0.965 }],
-    );
+    veil(g, get(data, "settings"), glass);
+    // A page or category that just changed fades in, 10 px up, over 0.16 s.
+    let shown = entered(m.turned);
+    let alpha = g.alpha;
+    let r = &mut m.groups[m.group];
+    if r.zoom.len() != r.items.len() {
+        r.zoom = r
+            .items
+            .iter()
+            .map(|t| if t.checked { 100. } else { 0. })
+            .collect()
+    }
+    let mut moving = shown < 1.;
+    for (knob, t) in r.zoom.iter_mut().zip(&r.items) {
+        if switched(t) {
+            moving |= ease(knob, if t.checked { 100. } else { 0. }, dt)
+        }
+    }
     if side || m.side {
         let n = m.groups.len();
         let (x, y, w, cols, pitch, top) = if side {
-            (84., 60. + dy, 420., 1, 63., 76.)
+            (96., 54. + dy, 420., 1, 62., 76.)
         } else {
             (330., 76. + dy, 1260., 2, 86., 128.)
         };
         let height = if side {
-            960.
+            972.
         } else {
             n.div_ceil(2) as f32 * pitch + 212.
         };
         card(g, [x, y, w, height], glass);
-        g.text(
-            heading,
-            [
-                x + if side { 24. } else { 56. },
-                y + if side { 16. } else { 40. },
-                w - 60.,
-                56.,
-            ],
-            if side { 27 } else { 44 },
-            WHITE,
-            false,
-        );
+        if side {
+            g.label(
+                heading,
+                [x + 34., y + 34., w - 60., 30.],
+                17,
+                [1., 1., 1., 0.58],
+                2.4,
+            )
+        } else {
+            g.text(heading, [x + 56., y + 40., w - 60., 56.], 44, WHITE, false)
+        }
         for (i, row) in m.groups.iter().enumerate() {
             let q = if side {
                 [x + 16., y + top + i as f32 * pitch, 388., 58.]
@@ -158,17 +181,14 @@ pub(super) fn draw(
             if active && m.reordering {
                 g.rect(grow(q, 4.), 22., [0.5, 0.7, 1., 1.]);
             }
-            g.rect(
-                q,
-                18.,
-                if active {
-                    WHITE
-                } else if m.group == i && side {
-                    [1., 1., 1., 0.2]
-                } else {
-                    SOFT
-                },
-            );
+            if active {
+                g.focus(q, 18.)
+            } else if m.group == i && side {
+                g.rect(q, 18., [1., 1., 1., 0.2])
+            } else if !side {
+                let soft = g.soft();
+                g.rect(q, 18., soft)
+            }
             g.icon(
                 symbol(group, row),
                 [q[0] + 19., q[1] + q[3] / 2. - 14., 28., 28.],
@@ -177,7 +197,7 @@ pub(super) fn draw(
             g.text(
                 &row.title,
                 [q[0] + 63., q[1], q[2] - 108., q[3]],
-                21,
+                22,
                 color,
                 false,
             );
@@ -199,16 +219,19 @@ pub(super) fn draw(
             true,
         );
         if !side {
-            return false;
+            return moving;
         }
     }
-    let row = m.current();
+    m.wrap(g, data);
+    let row = &m.groups[m.group];
     let summary = strv(&spec()["summary"][row.key]);
     let (x, y, w, h, pitch, columns) = if side {
-        card(g, [538., 60. + dy, 1298., 960.], glass);
-        g.text(&row.title, [584., 100. + dy, 1200., 60.], 46, WHITE, false);
-        g.text(summary, [584., 166. + dy, 1200., 32.], 21, SUB, false);
-        (584., 224. + dy, 1206., 744., 92., 1)
+        card(g, [548., 54. + dy, 1276., 972.], glass);
+        g.alpha = alpha * shown;
+        g.lift = 10. * (1. - shown);
+        g.text(&row.title, [594., 90. + dy, 1180., 52.], 44, WHITE, false);
+        g.text(summary, [594., 146. + dy, 1180., 30.], 21, SUB, false);
+        (594., 200. + dy, 1184., 800., 96., 1)
     } else if tiles || classic {
         let width = if tiles { 1580. } else { 1100. };
         let left = (1920. - width) / 2.;
@@ -231,9 +254,15 @@ pub(super) fn draw(
     } else {
         card(g, [84., 60. + dy, 500., 960.], glass);
         card(g, [618., 60. + dy, 1218., 960.], glass);
-        g.icon(symbol(group, row), [132., 124. + dy, 80., 80.], WHITE);
-        g.text(&row.title, [132., 238. + dy, 408., 74.], 48, WHITE, false);
-        g.text(summary, [132., 322. + dy, 408., 60.], 20, SUB, false);
+        g.alpha = alpha * shown;
+        g.lift = 10. * (1. - shown);
+        g.rect([133., 125. + dy, 132., 132.], 36., [1., 1., 1., 0.12]);
+        g.icon(symbol(group, row), [161., 153. + dy, 76., 76.], WHITE);
+        g.text(&row.title, [132., 286. + dy, 408., 70.], 54, WHITE, false);
+        for (i, line) in m.wrapped.help.iter().enumerate() {
+            let top = 372. + dy + 34. * i as f32;
+            g.text(line, [132., top, 408., 34.], 24, SUB, false);
+        }
         (658., 94. + dy, 1138., 892., 96., 1)
     };
     let split = look == "split";
@@ -254,21 +283,22 @@ pub(super) fn draw(
         }
     }
     let goal = (target + pitch - h).clamp(0., (pos - h).max(0.));
-    let moving = ease(&mut m.scroll, goal, dt);
+    moving |= ease(&mut m.scroll, goal, dt);
     let row = m.current();
-    g.clip(Some([x - 8., y, w + 16., h]));
+    // Room for the focus ring at the sides.
+    g.clip(Some([x - 12., y - 8., w + 24., h + 16.]));
     let mut top = y - m.scroll;
     let mut prev = "";
     let width = (w + 18.) / columns as f32 - 18.;
     for (i, item) in row.items.iter().enumerate() {
         let label = strv(&spec()["meta"][&item.title][0]);
         if split && (i == 0 || prev != label) {
-            g.text(
+            g.label(
                 if label.is_empty() { &row.title } else { label },
                 [x + 4., top, w, 42.],
-                18,
-                SUB,
-                false,
+                16,
+                [1., 1., 1., 0.58],
+                2.2,
             );
             top += 48.;
             prev = label;
@@ -277,12 +307,13 @@ pub(super) fn draw(
             x + (i % columns) as f32 * (width + 18.),
             top,
             width,
-            pitch - if tiles { 18. } else { 12. },
+            pitch - if tiles { 18. } else { 10. },
         ];
         let start = top.max(y);
         let end = (top + q[3]).min(y + h);
         if end > start {
-            control(g, item, q, !m.side && row.at == i, tiles, classic);
+            let knob = row.zoom.get(i).copied().unwrap_or(0.) / 100.;
+            control(g, item, q, !m.side && row.at == i, knob, tiles, classic);
             hits.push(([q[0], start, width, end - start], Focus::Option(m.group, i)));
         }
         if (i + 1) % columns == 0 {
@@ -290,6 +321,8 @@ pub(super) fn draw(
         }
     }
     g.clip(None);
+    g.alpha = alpha;
+    g.lift = 0.;
     moving
 }
 
@@ -305,54 +338,38 @@ pub(super) fn options(
     let Options(section) = m.kind else {
         return false;
     };
+    if dialog::is(m.kind) {
+        dialog::draw(g, m, hits, progress);
+        return false;
+    }
     // Privacy (Glasshouse) labels are long: those pages are 680 px wide and end with Aurora's help note.
     let privacy = matches!(section, Section::Privacy(_));
     let pw = if privacy { 680. } else { 440. };
     let x = 1892. - pw + 40. * (1. - progress);
     let row = &m.groups[0];
     let profiles = section == Section::Profiles;
-    let picture = matches!(section, Section::PersonPicture(_));
-    let help = if let Section::Privacy(p) = section {
-        crate::shell::privacy::help(data, p)
+    let reserve = if m.wrapped.help.is_empty() {
+        0.
     } else {
-        String::new()
+        14. + 20. * m.wrapped.help.len() as f32
     };
-    let lines = wrap_help(g, &help, 16, pw - 46.);
-    let reserve = if lines.is_empty() { 0. } else { 18. + 22. * lines.len() as f32 };
     let pc = section == Section::PcEpisodes;
-    let h = if profiles || pc || picture {
+    let h = if profiles || pc {
         780.
     } else if privacy {
         // Ends above the toast line (y 957).
         (91. + 70. * row.items.len() as f32 + reserve).clamp(780., 900.)
     } else {
-        (91. + 70. * row.items.len() as f32).clamp(780., 1024.)
+        (91. + 70. * row.items.len() as f32 + reserve).clamp(780., 1024.)
     };
     let panel = [x, 28., pw, h];
-    if g.liquid {
-        g.glass(panel, 34.)
-    } else {
-        g.rect(panel, 34., [0.22, 0.22, 0.22, 1.]);
-        g.rect([x + 1., 29., pw - 2., h - 2.], 33., [0.114, 0.114, 0.114, 1.]);
+    let glassy = get(data, "settings")["glassTvSettings"] == true;
+    g.panel(panel, 34., glassy);
+    let titles = m.wrapped.title.len().clamp(1, 2);
+    for (i, line) in m.wrapped.title.iter().take(2).enumerate() {
+        g.text(line, [x + 23., 55. + 30. * i as f32, pw - 46., 30.], 24, WHITE, false);
     }
-    g.text(&row.title, [x + 23., 55., pw - 46., 30.], 24, WHITE, false);
-    if picture {
-        // Faces and colours as they will look: five round avatars a row, the current ones ticked.
-        for (i, t) in row.items.iter().enumerate() {
-            let cx = x + 62. + (i % 5) as f32 * 79.;
-            let top = 112. + (i / 5) as f32 * 122.;
-            let on = row.at == i;
-            if on {
-                g.rect([cx - 36., top - 4., 72., 72.], 36., WHITE)
-            }
-            g.rect([cx - 32., top, 64., 64.], 32., t.background);
-            g.avatar(&t.note, [cx - 32., top, 64., 64.], 28);
-            let name = if t.checked { format!("{} ✓", t.title) } else { t.title.clone() };
-            g.text(&name, [cx - 40., top + 72., 80., 20.], 14, if on { WHITE } else { SUB }, true);
-            hits.push(([cx - 40., top - 4., 80., 100.], Focus::Option(0, i)));
-        }
-        return false;
-    }
+    let lower = 30. * (titles - 1) as f32;
     if section == Section::Volume {
         if let Some(v) = get(data, "volume")["volume"].as_u64() {
             let q = [x + 17., 112., 406., 72.];
@@ -425,7 +442,12 @@ pub(super) fn options(
             let t = &row.items[i];
             let on = row.at == i;
             let c = if on { INK } else { WHITE };
-            g.rect(q, 18., if on { WHITE } else { SOFT });
+            if on {
+                g.focus(q, 18.)
+            } else {
+                let soft = g.soft();
+                g.rect(q, 18., soft)
+            }
             let w = g.measure(&t.note, 16);
             g.text(&t.title, [x + 43., q[1], 338. - w, 60.], 20, c, false);
             g.text(&t.note, [x + 396. - w, q[1], w + 1., 60.], 16, c, false);
@@ -452,19 +474,22 @@ pub(super) fn options(
             let cx = x + 86. + (i % 3) as f32 * 134.;
             let top = 110. + (i / 3) as f32 * 158.;
             let on = row.at == i;
+            // Aurora: scale(1.1) and a 4 px white ring.
+            let r = if on { 55. } else { 50. };
+            let face = [cx - r, top + 50. - r, 2. * r, 2. * r];
             if on {
-                g.rect([cx - 56., top - 6., 112., 112.], 56., WHITE)
+                g.rect(grow(face, 4.), r + 4., WHITE)
             }
             g.rect(
-                [cx - 50., top, 100., 100.],
-                50.,
-                if matches!(t.action, Open(_)) {
+                face,
+                r,
+                if matches!(t.action, Type(_)) {
                     SOFT
                 } else {
                     t.background
                 },
             );
-            g.avatar(&t.note, [cx - 50., top, 100., 100.], 44);
+            g.avatar(&t.note, face, if on { 48 } else { 44 });
             let name = if t.checked {
                 format!("{} ✓", t.title)
             } else {
@@ -492,7 +517,7 @@ pub(super) fn options(
     let (start, step, height) = if pc {
         (113., 68., 634.)
     } else {
-        (101., 70., h - 102. - reserve)
+        (101. + lower, 70., h - 102. - reserve - lower)
     };
     let end = start + height;
     let goal = (row.at as f32 * step - height * 0.5 + 30.).clamp(
@@ -500,7 +525,7 @@ pub(super) fn options(
         (row.items.len() as f32 * step - (step - 60.) - height).max(0.),
     );
     let moving = ease(&mut m.scroll, goal, dt);
-    g.clip(Some([x + 23., start, pw - 46., height]));
+    g.clip(Some([x + 15., start - 8., pw - 30., height + 16.]));
     for (i, t) in row
         .items
         .iter()
@@ -513,7 +538,13 @@ pub(super) fn options(
         }
         let on = i == row.at;
         let color = if on { INK } else { WHITE };
-        g.rect([x + 23., y, pw - 46., 60.], 18., if on { WHITE } else { SOFT });
+        let q = [x + 23., y, pw - 46., 60.];
+        if on {
+            g.focus(q, 18.)
+        } else {
+            let soft = g.soft();
+            g.rect(q, 18., soft)
+        }
         let w = g.measure(&t.note, 16);
         g.text(
             &t.title,
@@ -549,26 +580,31 @@ pub(super) fn options(
         )
     }
     g.clip(None);
-    if !lines.is_empty() {
-        let mut ty = start + (row.items.len() as f32 * step - 10.).min(height) + 18.;
-        for l in &lines {
-            g.text(l, [x + 23., ty, pw - 46., 22.], 16, SUB, false);
-            ty += 22.;
-        }
+    let mut ty = start + (row.items.len() as f32 * step - 10.).min(height) + 14.;
+    for line in &m.wrapped.help {
+        g.text(line, [x + 23., ty, pw - 46., 20.], 15, [1., 1., 1., 0.65], true);
+        ty += 20.;
     }
     moving
 }
 
-/// Splits a help note into lines that fit the panel.
-fn wrap_help(g: &mut Gpu, text: &str, size: u16, width: f32) -> Vec<String> {
+/// Splits text into lines that fit. Word widths are added up, so each word is measured once.
+pub(in crate::shell) fn wrap(g: &mut Gpu, text: &str, size: u16, width: f32) -> Vec<String> {
+    let space = g.measure(" ", size);
     let mut out: Vec<String> = vec![];
+    let mut used = 0.;
     for word in text.split_whitespace() {
+        let w = g.measure(word, size);
         match out.last_mut() {
-            Some(l) if g.measure(&format!("{l} {word}"), size) <= width => {
-                l.push(' ');
-                l.push_str(word)
+            Some(line) if used + space + w <= width => {
+                line.push(' ');
+                line.push_str(word);
+                used += space + w
             }
-            _ => out.push(word.into()),
+            _ => {
+                out.push(word.into());
+                used = w
+            }
         }
     }
     out

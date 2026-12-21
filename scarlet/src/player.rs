@@ -5,6 +5,7 @@ use crate::ums::{Control, Event, Session};
 
 const HIDE: Duration = Duration::from_secs(4);
 const HOLD_GREEN: Duration = Duration::from_millis(650);
+const SEEK_SETTLE: Duration = Duration::from_millis(180);
 #[derive(Default)]
 pub(super) struct Player {
     seq: u64,
@@ -14,6 +15,8 @@ pub(super) struct Player {
     controls: Option<usize>,
     hover: Option<u64>,
     seek_to: Option<(u64, Instant)>,
+    seek_due: Option<(u64, Instant)>,
+    reread: bool,
     auto_next: bool,
     next: Option<Value>,
     season_request: Option<(String, u64)>,
@@ -300,10 +303,17 @@ impl Player {
         } else {
             t
         };
+        // A held arrow repeats far faster than the pipeline can seek: the first press goes out at once, repeats only where they stop.
+        let quick = self
+            .seek_to
+            .is_some_and(|(_, at)| at.elapsed() < Duration::from_millis(250));
+        self.seek_due = quick.then(|| (t, Instant::now() + SEEK_SETTLE));
+        if !quick {
+            self.send(Control::Seek(t));
+        }
         self.seek_to = Some((t, Instant::now()));
         self.subtitle_sample = None;
         self.subtitle_ms = t;
-        self.send(Control::Seek(t));
         self.reveal()
     }
     fn accept_time(&mut self, t: u64) -> bool {
@@ -314,7 +324,12 @@ impl Player {
         {
             return false;
         }
-        if self.seek_to.is_some() && t.abs_diff(aim) < 8000 {
+        let off = t.abs_diff(aim);
+        if self.seek_to.is_some()
+            && self.seek_due.is_none()
+            && off < 8000
+            && off <= t.abs_diff(self.last_real)
+        {
             self.last_real = t;
             self.seek_to = None
         } else if t.abs_diff(self.last_real) < 4000 || (self.last_real == 0 && t < 30000) {
@@ -401,6 +416,9 @@ impl Player {
         if let Some(pressed) = self.green {
             max = max.min(HOLD_GREEN.saturating_sub(pressed.elapsed()).as_millis() as i32 + 1);
         }
+        if let Some((_, at)) = self.seek_due {
+            max = max.min(at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1);
+        }
         if self.playing && self.subtitle_sample.is_some() && self.seek_to.is_none() {
             if let Some(next) = self.captions.next_boundary(self.subtitle_ms) {
                 if next <= self.clock.saturating_add(1500) {
@@ -411,6 +429,10 @@ impl Player {
         max
     }
     fn tick(&mut self) -> bool {
+        if let Some((t, _)) = self.seek_due.take_if(|(_, at)| Instant::now() >= *at) {
+            self.seek_to = Some((t, Instant::now()));
+            self.send(Control::Seek(t));
+        }
         let display = self.caption_position();
         let changed = self.captions.changed(self.subtitle_ms, display);
         self.subtitle_ms = display;
@@ -757,12 +779,16 @@ impl Shell {
             || route["initialId"] != get(&self.data, "selection")["initialId"]
             || get(&self.data, "list-tv")["ready"] != true
             || !get(&self.data, "list-tv")["recent"].is_array()
-            || self.wait.contains("list-tv")
         {
             self.aurora(route);
             return;
         }
         if self.player.active() {
+            return;
+        }
+        // The last checkpoint is still being written: wait for it (update_video), never fall back to the web player.
+        if self.wait.contains("list-tv") {
+            self.player.transition = Some((Instant::now(), false, route));
             return;
         }
         let seq = self.player.seq + 1;
@@ -802,8 +828,8 @@ impl Shell {
             .into_iter()
             .map(strv)
             .find(|url| url.starts_with("https://"))
-            .unwrap_or("")
-            .to_owned();
+            .map(|url| format!("{url}#hero"))
+            .unwrap_or_default();
         let aurora_theme = !midnight(get(&self.data, "settings"))
             && prefs["theme"] != "Midnight"
             && prefs["theme"] != "Liquid Glass";
@@ -926,6 +952,16 @@ impl Shell {
         self.player.sources = sources;
         self.player.selected = selected;
         self.start_source();
+        if let Some(label) = self.caption_keep.take().filter(|_| self.player.session.is_some()) {
+            self.player.seq += 1;
+            let key = format!("captions-{}", self.player.seq);
+            if let Some(url) = self.player.captions.pick(&label, key.clone()) {
+                self.request(&key, &url, None);
+                if !self.wait.contains(&key) {
+                    self.player.captions.receive(&key, None);
+                }
+            }
+        }
     }
     fn start_source(&mut self) {
         let p = &mut self.player;
@@ -960,7 +996,11 @@ impl Shell {
         } else {
             None
         };
+        let keep = (!shared)
+            .then(|| self.player.captions.chosen().or_else(|| self.caption_keep.take()))
+            .flatten();
         self.stop_video();
+        self.caption_keep = keep;
         if let Some(detail) = detail {
             self.data.insert("detail".into(), detail);
             self.data
@@ -1013,12 +1053,20 @@ impl Shell {
         self.writing_progress = self.wait.contains("list-tv");
         self.player.last_save = Some(Instant::now());
     }
+    // A refused write means our revision is old. Read the list once so the next checkpoint can succeed.
+    pub(super) fn reread_list(&mut self) {
+        if !std::mem::replace(&mut self.player.reread, true) {
+            self.request("list-tv", "/catalog-list/tv", None);
+            self.writing_progress = self.wait.contains("list-tv");
+        }
+    }
     pub(super) fn progress_reply(&mut self, result: Option<&Value>) {
         self.writing_progress = false;
         let Some(saved) = result.filter(|v| v["recent"].is_array()) else {
             self.final_position = None;
             return;
         };
+        self.player.reread = false;
         self.data.insert("list-tv".into(), saved.clone());
         let entry = |id: &Value| list(&saved["recent"]).iter().find(|v| v["key"] == *id);
         if let Some(card) = entry(&self.player.route["initialId"]) {
@@ -1067,6 +1115,7 @@ impl Shell {
     }
     pub(super) fn stop_video(&mut self) {
         self.svc.cancel_stream();
+        self.caption_keep = None;
         self.record_video();
         self.player = Player {
             seq: self.player.seq,

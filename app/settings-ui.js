@@ -648,6 +648,7 @@
       'Screen glass': ['Liquid Glass', 'Over HDMI: a blurred picture of the screen behind Quick Settings and the picker.', 'picture'],
       'Tint strength': ['Liquid Glass', 'How strong the tint is.', 'sun'],
       'Liquid Glass TV settings': ['Liquid Glass', 'LG\'s own settings app drawn as glass.', 'glassSettings'],
+      'Use Launcher navigation in TV settings': ['TV settings', 'Launcher\'s own TV settings pages instead of LG\'s.', 'settings'],
       'Weather location': ['Weather', 'The place the weather and temperature are for.', 'sun'],
       'Header tabs': ['Header', 'Which tabs the header shows.', 'apps'],
       'Second clock': ['Clock', 'A second time zone beside the clock.', 'recent'],

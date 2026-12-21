@@ -13,6 +13,7 @@ void main(){
  if(r==0. && options.z==0.){
   if(mode==0.0){gl_FragColor=color;return;}
   if(mode==1.0){gl_FragColor=color*texture2D(picture,tex);return;}
+  if(mode==3.0){gl_FragColor=vec4(texture2D(glass,vec2(screen.x,1.-screen.y)).rgb*(1.-options.w)+color.rgb,color.a);return;}
  }
  if(mode==14.0){
   vec2 p=tex*2.-1.;
@@ -35,13 +36,35 @@ void main(){
  if(mode==11.0){
   float dim=options.w==1.0 ? .22*max(0.,1.-screen.y/.20)+.34*max(0.,(screen.y-.62)/.38)
                             : .30*max(0.,1.-screen.y/.24)+.45*max(0.,(screen.y-.66)/.34);
-  gl_FragColor=vec4(texture2D(picture,tex).rgb*(1.-dim),1.);
+  // The page's own scrim in the same pass.
+  gl_FragColor=vec4(mix(texture2D(picture,tex).rgb*(1.-dim),color.rgb,options.z),color.a);
   return;
  }
+ if(mode==16.0){
+  // Hero art melts into the page: fades at the bottom, and from the left (Watched) or darker on the left.
+  vec2 p=shape.xy/shape.zw*.5+.5;
+  float a=1.-smoothstep(.42,1.,p.y);
+  vec3 c=texture2D(picture,tex).rgb;
+  if(options.w==1.)a*=smoothstep(0.,.55,p.x);else c*=.5+.5*p.x;
+  gl_FragColor=vec4(c,a*color.a);return;
+ }
+ if(mode==15.0){
+  // Aurora's Liquid Glass catalog field: purple at the top left, blue at the bottom right.
+  vec3 c=vec3(.043,.063,.125);
+  c=mix(c,vec3(.278,.161,.353),max(0.,1.-length((screen-vec2(.07,0.))/vec2(1.315,1.414))/.65));
+  c=mix(c,vec3(.09,.212,.349),max(0.,1.-length((screen-vec2(.91,.8))/vec2(1.287,1.131))/.65));
+  gl_FragColor=vec4(c,1.);return;
+ }
  if(mode==9.0){
+  if(options.w==2.){
+   // Title page: shade from the left, and the picture fades out before the episodes.
+   float l=.78*(1.-smoothstep(0.,.82,tex.x));
+   float b=max(.16,smoothstep(.44,.94,tex.y));
+   gl_FragColor=vec4(color.rgb,(1.-(1.-l)*(1.-b))*color.a);return;
+  }
   // Keep the leading edge of the inset Watched artwork under solid color.
   float left=options.w==1. ? 1.-smoothstep(.23,.73,tex.x) : .5*(1.-tex.x);
-  gl_FragColor=vec4(color.rgb,max(left,smoothstep(.45,1.,tex.y)));return;
+  gl_FragColor=vec4(color.rgb,max(left,smoothstep(.45,1.,tex.y))*color.a);return;
  }
  if(mode==8.0){
   float f=length(tex*2.-1.);

@@ -6,6 +6,20 @@ pub(super) struct Context {
     pub anchor: Rect,
     pub items: Vec<Tile>,
     pub at: usize,
+    pub opened: Instant,
+    pub shown: bool,
+}
+impl Context {
+    pub fn new(title: &str, anchor: Rect, items: Vec<Tile>) -> Self {
+        Self {
+            title: title.into(),
+            anchor,
+            items,
+            at: 0,
+            opened: Instant::now(),
+            shown: false,
+        }
+    }
 }
 pub(super) fn choice(label: &str, glyph: &'static str, action: Action) -> Tile {
     let mut tile = Tile::new(label, action);
@@ -111,12 +125,7 @@ impl Shell {
             _ => return,
         }
         if !items.is_empty() {
-            self.context_menu = Some(Context {
-                title,
-                anchor: self.anchor(),
-                items,
-                at: 0,
-            });
+            self.context_menu = Some(Context::new(&title, self.anchor(), items));
         }
     }
     pub(super) fn context_key(&mut self, k: Key) {
@@ -127,12 +136,25 @@ impl Shell {
             Key::Down => menu.at = (menu.at + 1) % n,
             Key::Ok => {
                 let action = menu.items[menu.at].action.clone();
-                self.context_menu = None;
+                self.close_context();
                 self.act(action)
             }
-            Key::Left | Key::Right | Key::Back => self.context_menu = None,
+            Key::Left | Key::Right | Key::Back => self.close_context(),
             _ => {}
         }
+    }
+    /// Closes the popup with Aurora's fade; a new one replaces it at once.
+    pub(super) fn close_context(&mut self) {
+        self.context_out = self.context_menu.take().map(|m| (m, Instant::now()));
+        self.hits.clear()
+    }
+    /// Where the focused option was drawn, for a popup beside it.
+    pub(super) fn option_anchor(&self, fallback: Rect) -> Rect {
+        let at = self.menus.last().map_or(0, |m| m.current().at);
+        self.hits
+            .iter()
+            .find(|(_, f)| *f == Focus::Option(0, at))
+            .map_or(fallback, |(q, _)| *q)
     }
     pub(super) fn set_hidden(&mut self, id: String, hidden: bool) {
         let mut ids = list(&get(&self.data, "settings")["hiddenLauncherApps"]).to_vec();
@@ -199,7 +221,8 @@ impl Shell {
             Key::Down if self.rows.len() > 1 => {
                 self.wall_control = None;
                 self.at = 1;
-                self.rows[1].at = i.min(self.rows[1].items.len() - 1);
+                // The picture under the button, not the one with the same number.
+                self.rows[1].at = [0, 0, 1, 1, 1, 1, 3, 3][i.min(7)].min(self.rows[1].items.len() - 1);
             }
             Key::Up => {
                 self.wall_control = None;
@@ -276,36 +299,21 @@ impl Shell {
         let Some(t) = m.current().selected() else {
             return;
         };
-        let anchor = self
-            .hits
-            .iter()
-            .find_map(|(q, f)| (*f == Focus::Option(m.group, m.current().at)).then_some(*q))
-            .unwrap_or([770., 400., 750., 80.]);
-        let items: Vec<_> = crate::settings::choices(k, get(&self.data, "settings"))
-            .into_iter()
-            .map(|(value, label)| {
-                let v = if matches!(k, "idleSeconds" | "pausedIdleSeconds") {
-                    json!(value.parse::<u32>().unwrap())
-                } else {
-                    json!(value)
-                };
-                let mut item = choice(label, "", Save(k, v));
-                item.checked = label == t.note;
-                item
-            })
-            .collect();
-        if items.is_empty() {
-            return;
-        }
-        let at = items.iter().position(|t| t.checked).unwrap_or(0);
-        self.context_menu = Some(controls::Context {
-            title: t.title.clone(),
-            anchor,
-            items,
-            at,
-        });
+        let pick = json!({"title":t.title,"value":t.note});
+        self.data.insert("pick".into(), pick);
+        self.show(Options(Section::Pick(k)))
     }
     pub(super) fn settings_key(&mut self, k: Key) {
+        let page = |m: &Menu| (m.side, m.group);
+        let before = self.menus.last().map(page);
+        self.settings_press(k);
+        if let Some(m) = self.menus.last_mut() {
+            if before != Some(page(m)) {
+                m.turned = Instant::now()
+            }
+        }
+    }
+    fn settings_press(&mut self, k: Key) {
         let look = crate::settings::design(&self.data);
         let m = self.menus.last_mut().unwrap();
         let side = look == "sidebar";

@@ -87,7 +87,9 @@ pub enum Action {
     ApplyFilters(bool),
     Remap(Value),
     PrivacyChange(Value),
-    ProfileName(Option<String>),
+    Type(Value),
+    Say(String),
+    Confirm(&'static str),
     ProfileEdit(String, &'static str, Value),
     DeleteProfile(String),
     Go(Page),
@@ -171,6 +173,7 @@ pub struct Row {
     pub scroll: f32,
     pub target: f32,
     pub zoom: Vec<f32>,
+    pub speed: f32,
 }
 impl Row {
     pub fn new(title: &str, items: Vec<Tile>) -> Self {
@@ -178,6 +181,7 @@ impl Row {
             title: title.into(),
             key: "",
             zoom: Vec::new(),
+            speed: 0.,
             target: 0.,
             items,
             at: 0,
@@ -193,7 +197,8 @@ impl Row {
         if self.items.len() == old.zoom.len() {
             self.zoom.clone_from(&old.zoom)
         }
-        self.scroll = old.scroll
+        self.scroll = old.scroll;
+        self.speed = old.speed
     }
     pub fn selected(&self) -> Option<&Tile> {
         self.items.get(self.at)
@@ -452,6 +457,17 @@ fn catalog_header(prefs: &Value, page: Page, section: &str, tab: usize, provider
     header.items[header.at].checked = true;
     header
 }
+/// "2026-03-14" as "Mar 14, 2026", as on Aurora's title page.
+pub fn short_date(text: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut parts = text.get(..10).unwrap_or("").split('-').map(|p| p.parse::<usize>().ok());
+    match (parts.next().flatten(), parts.next().flatten(), parts.next().flatten()) {
+        (Some(y), Some(m @ 1..=12), Some(d @ 1..=31)) => format!("{} {d}, {y}", MONTHS[m - 1]),
+        _ => text.into(),
+    }
+}
 pub fn synopsis(text: &str) -> String {
     let mut tag = false;
     let mut space = false;
@@ -527,9 +543,11 @@ fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, va
                 if page==Anime {if let Some(n)=v["subbed"].as_u64().filter(|n|*n>0){meta=vec![format!("E{n} available")]}}
             }
             let description=synopsis(strv(&v["description"]));
+            let genres=list(&v["genres"]).iter().take(3).map(strv).filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" / ");
+            let tag=if page==Tv{strv(&v["language"]).to_uppercase()}else if v["dubbed"]==true||v["dubbed"].as_u64().is_some_and(|n|n>0){"DUB".into()}else{String::new()};
             let mut tile=Tile::new(
                     name,
-                    Detail(json!({"catalog":page.kind(),"initialId":id,"title":name,"cover":art,"number":episode,"targetEpisode":if page==Tv && title=="Schedule"{v["n"].clone()}else if page==Anime{v["episode"]["episode_number"].clone()}else{v["firstEp"].clone()},"season":v["season"],"format":format,"year":v["season_year"],"anime":v["anime"],"banner":banner.replace("/t/p/original/","/t/p/w1280/"),"description":description})),
+                    Detail(json!({"catalog":page.kind(),"initialId":id,"title":name,"cover":art,"number":episode,"targetEpisode":if page==Tv && title=="Schedule"{v["n"].clone()}else if page==Anime{v["episode"]["episode_number"].clone()}else{v["firstEp"].clone()},"season":v["season"],"format":format,"year":v["season_year"],"anime":v["anime"],"banner":banner.replace("/t/p/original/","/t/p/w1280/"),"description":description,"score":v["average_score"],"genres":genres,"tag":tag})),
                 )
                 .note(&meta.join("  ·  ")).art(&picture.replace("/t/p/original/", if wide{"/t/p/w780/"}else{"/t/p/w342/"}));
             if let (Some(time),Some(duration))=(v["time"].as_f64(),v["durationSec"].as_f64()){if duration>0.{tile.progress=(time/duration).clamp(0.,1.) as f32;}}
@@ -556,6 +574,54 @@ pub const FILTERS: [(&str, &str); 6] = [
     ("others", "Others"),
     ("favorites", "★"),
 ];
+/// A shelf's card width and height, distance between cards, space before a card (rank numerals) and height of the row.
+pub fn rail(key: &str, layout: &str) -> [f32; 5] {
+    match (key, layout) {
+        ("ranked", _) => [207.36, 289.92, 351., 120., 385.],
+        ("wide", "Prime Video") => [422.4, 238.08, 445.056, 0., 403.],
+        ("wide", "Apple TV") => [460.8, 259.2, 483.456, 0., 424.],
+        ("wide", _) => [388.8, 218.496, 411.456, 0., 384.],
+        ("services", _) => [204., 98., 219., 0., 134.],
+        _ => [230.4, 337.92, 253.056, 0., 503.],
+    }
+}
+/// The hero of a catalog's first page: Watched's own ("featured"), or the one above the shelves of Cinema, Netflix, Prime
+/// Video and Apple TV ("hero"). Play, My list, Details, then one mark per title.
+pub fn featured(data: &Data, page: Page) -> Option<Row> {
+    let prefs = catalog_prefs(data, page);
+    let watched = page == Tv && matches!(strv(&prefs["layout"]), "Watched" | "");
+    let trending = list(&get(data, page.kind())["result"]["trending"]);
+    let mut found = Vec::new();
+    catalog_slice(prefs, &mut found, page, "Featured", trending);
+    let mut picks = found.pop()?;
+    picks.items.truncate(if watched { 12 } else { 5 });
+    let index = get(data, "featured-index").as_u64().unwrap_or_default() as usize % picks.items.len();
+    let mut play = picks.items.swap_remove(index);
+    if let (true, Detail(item)) = (watched, &mut play.action) {
+        item["logo"] = trending
+            .iter()
+            .find(|v| v["key"] == item["initialId"])
+            .map(|v| v["logo"].clone())
+            .unwrap_or_default();
+    }
+    let mut buttons = vec![
+        play,
+        Tile::new("My list", Featured(1)),
+        Tile::new("Details", Featured(2)),
+        Tile::new("Rotation", Featured(3)),
+    ];
+    if !watched {
+        buttons.pop();
+    }
+    for n in 0..=picks.items.len() {
+        let mut pip = Tile::new("Featured title", Featured(4 + n));
+        pip.checked = n == index;
+        buttons.push(pip);
+    }
+    let mut row = Row::new("Featured", buttons);
+    row.key = if watched { "featured" } else { "hero" };
+    Some(row)
+}
 pub fn rows(data: &Data, page: Page) -> Vec<Row> {
     let cfg = get(data, "settings");
     let apps = get(data, "apps");
@@ -750,36 +816,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
             let tv = page == Tv;
             let saved = get(data, &format!("list-{}", page.kind()));
             if tv && matches!(layout, "Watched" | "") {
-                let trending = list(&d["trending"]);
-                let mut candidates = Vec::new();
-                catalog_slice(prefs, &mut candidates, page, "Featured", trending);
-                if let Some(mut picks) = candidates.pop() {
-                    picks.items.truncate(12);
-                    let index = get(data, "featured-index").as_u64().unwrap_or_default() as usize
-                        % picks.items.len();
-                    let mut play = picks.items.remove(index);
-                    if let Detail(item) = &mut play.action {
-                        item["logo"] = trending
-                            .iter()
-                            .find(|v| v["key"] == item["initialId"])
-                            .map(|v| v["logo"].clone())
-                            .unwrap_or_default();
-                    }
-                    let mut buttons = vec![
-                        play,
-                        Tile::new("My list", Featured(1)),
-                        Tile::new("Details", Featured(2)),
-                        Tile::new("Rotation", Featured(3)),
-                    ];
-                    for n in 0..=picks.items.len() {
-                        let mut pip = Tile::new("Featured title", Featured(4 + n));
-                        pip.checked = n == index;
-                        buttons.push(pip);
-                    }
-                    let mut row = Row::new("Featured", buttons);
-                    row.key = "featured";
-                    out.push(row);
-                }
+                out.extend(featured(data, page));
                 let providers = list(&d["providers"])
                     .iter()
                     .filter(|v| {
@@ -800,6 +837,9 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
             }
             let mut up_next = false;
             if !matches!(layout, "Gallery" | "Spotlight") {
+                if !(tv && matches!(layout, "Watched" | "")) {
+                    out.extend(featured(data, page))
+                }
                 let continuing = list(&saved["recent"])
                     .iter()
                     .filter(|x| x["hideContinue"] != true)
@@ -1066,22 +1106,14 @@ pub fn episode_columns(layout: &str) -> usize {
         _ => 1,
     }
 }
+/// The buttons under the title come first, then the episodes.
 pub fn episode_start(r: &Row) -> usize {
-    1 + r
-        .items
+    r.items
         .iter()
-        .skip(1)
-        .take_while(|t| {
-            matches!(
-                t.action,
-                ToggleList
-                    | RemoveRecent
-                    | PlayTitle(_)
-                    | Adjust("season")
-                    | Show(Options(crate::customize::Section::Rate(_)))
-            )
+        .position(|t| {
+            matches!(&t.action, Open(v) if v["episode"].is_u64() && v["detailsOnly"] != true)
         })
-        .count()
+        .unwrap_or(r.items.len())
 }
 pub fn rating_key(d: &Data, n: Option<u64>) -> String {
     let id = strv(&get(d, "selection")["initialId"]);
@@ -1113,7 +1145,11 @@ fn episode_menu(d: &Data) -> Vec<Row> {
             season.clone()
         }
     }
-    let mut options = vec![Tile::new("Full details & library", Open(full))];
+    let mut options = vec![];
+    if details.is_null() {
+        // Holds Play's place until the details arrive; pressed early, it plays as soon as they do.
+        options.push(Tile::new("Play", PlayTitle(Value::Null)))
+    }
     let saved = get(d, &format!("list-{}", strv(&item["catalog"])));
     if saved["ready"] == true {
         let on = list(&saved["items"])
@@ -1166,7 +1202,10 @@ fn episode_menu(d: &Data) -> Vec<Row> {
             && (season.is_null() || x["season"].is_null() || x["season"] == *season)
     });
     route["season"] = season.clone();
+    options.push(Tile::new("Full details & library", Open(full)));
     let controls = options.len();
+    let layout = episode_layout(d, if item["catalog"] == "anime" { Anime } else { Tv });
+    let stills = !matches!(layout, "Classic" | "List" | "Grid");
     for e in list(&details["episodes"]).iter().take(5000) {
         let Some(n) = e["n"].as_u64() else { continue };
         if n == 0 || e["play"] == false {
@@ -1178,6 +1217,10 @@ fn episode_menu(d: &Data) -> Vec<Row> {
         } else {
             format!("{n}    {}", strv(&e["t"]))
         };
+        let when = strv(&e["date"]);
+        let minutes = e["runtime"].as_u64().unwrap_or(0);
+        let length = format!("{minutes} min");
+        let short = if stills { short_date(when) } else { String::new() };
         let note = if item["catalog"] == "anime" {
             let dub =
                 e["d"] == true && (catalog_prefs(d, Anime)["lang"] != "sub" || e["s"] != true);
@@ -1187,20 +1230,32 @@ fn episode_menu(d: &Data) -> Vec<Row> {
                 (true, _, _) => "Filler",
                 (_, true, _) => "Dub",
                 (_, false, true) => "Sub",
-                _ => strv(&e["date"]),
+                _ if stills => "",
+                _ => when,
             }
+        } else if stills {
+            ""
+        } else if minutes > 0 {
+            // Aurora's plain rows show the length, and the date only when it is unknown.
+            length.as_str()
         } else {
-            strv(&e["date"])
+            when
         };
+        let note = [short.as_str(), note]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("  ·  ");
         let mut tile = Tile::new(&title, Open(route.clone()))
             .art(&strv(&e["still"]).replace("/t/p/original/", "/t/p/w342/"))
-            .note(note);
+            .note(&note);
         if saved["ratings"].is_object() {
             let key = rating_key(d, Some(n));
             if let Some(score) = saved["ratings"][&key].as_u64() {
                 tile = tile.note(&format!("★ {score}/10  {note}"));
             }
         }
+        tile.checked = saved["watchedTitles"][strv(&item["initialId"])].is_number();
         if let Some(p) = progress.filter(|v| v["n"] == n) {
             let duration = p["durationSec"].as_f64().unwrap_or(0.);
             if duration > 0. {
@@ -1209,15 +1264,7 @@ fn episode_menu(d: &Data) -> Vec<Row> {
         }
         options.push(tile)
     }
-    let layout = episode_layout(
-        d,
-        if item["catalog"] == "anime" {
-            Anime
-        } else {
-            Tv
-        },
-    );
-    if matches!(layout, "Title page" | "Watched") && options.len() > controls {
+    if options.len() > controls {
         let resume = progress.and_then(|p| p["n"].as_u64());
         let saved = options[controls..]
             .iter()
@@ -1235,7 +1282,7 @@ fn episode_menu(d: &Data) -> Vec<Row> {
                 format!("Episode {}", route["episode"])
             };
             options.insert(
-                controls,
+                0,
                 Tile::new(label, PlayTitle(route.clone())).note(&note),
             );
         }

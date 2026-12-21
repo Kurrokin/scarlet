@@ -1,6 +1,8 @@
 // Compare the shared UI with an unmodified Aurora 2.6.10 export.
 // Hash complete assets. For scripts with intentional logic changes, check the
 // literal HTML fragments separately. This does not measure rendered pixels.
+// 2026-12-21: the reference includes three deliberate speed changes over 2.6.10: the TV hero wash (tv.js, tv.css) and
+// the Liquid Glass catalog fills (glass.css) no longer use live blurs.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');

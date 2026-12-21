@@ -450,6 +450,8 @@ function focus(el,scroll=true){
   }
   if(scroll)focusScroll(el);
 }
+// The same title can be on several shelves: remember which card had the focus.
+const focusId=el=>el?.dataset.action&&el.dataset.action+(el.dataset.titleIndex==null?'':'#'+el.dataset.titleIndex);
 function render(target){
   stillObserver?.disconnect();
   titleItems.length=0;
@@ -463,11 +465,21 @@ function render(target){
     const nav=$('header'),episodes=$('.episodes');
     detail.addEventListener('scroll',()=>nav.classList.toggle('solid',episodes.getBoundingClientRect().top<=nav.offsetHeight+1),{passive:true});
   }
-  const sel=target&&Array.from(app.querySelectorAll('button')).find(b=>b.dataset.action===target);
+  const [act,nth]=String(target||'').split('#');
+  const same=act?Array.from(app.querySelectorAll('button')).filter(b=>b.dataset.action===act):[];
+  const off=b=>Math.abs(b.dataset.titleIndex-nth);
+  const sel=nth?same.reduce((a,b)=>off(b)<off(a)?b:a,same[0]):same[0];
   instantGlide=true;
   try{focus(sel||app.querySelector('main .primary,main button,.split button,main input')||app.querySelector('button'),!!sel)}finally{instantGlide=false}
 }
+let homeText='';
 function acceptCatalog(data){
+  const text=JSON.stringify(data);
+  if(homeData&&text===homeText){
+    updatesList=[];lastSync=Date.now();save('lastSync',lastSync);save('newTitles',updatesList);
+    return false;
+  }
+  homeText=text;
   const prior=homeData||load('catalog',null);
   updatesList=[];
   if(prior){
@@ -478,10 +490,11 @@ function acceptCatalog(data){
   }
   homeData=data;lastSync=Date.now();
   save('catalog',data);save('lastSync',lastSync);save('newTitles',updatesList);
+  return true;
 }
 function rerenderPreservingFocus(){
   if(watch||hold||overlay.innerHTML||!state.ready||document.activeElement?.tagName==='INPUT')return;
-  const main=$('main'),top=main?.scrollTop||0,active=document.activeElement?.dataset.action;
+  const main=$('main'),top=main?.scrollTop||0,active=focusId(document.activeElement);
   render(active);
   if(!active&&$('main'))$('main').scrollTop=top;
 }
@@ -519,16 +532,16 @@ async function refreshCatalog(manual=false){
     try{
       const data=await read({kind:'home'});
       if(at!==serial&&state.page==='Home'&&state!==before)return;
-      acceptCatalog(data);
+      let changed=acceptCatalog(data);
       const scan=scanLibrary();
       if(before===state){
         const p=state.page;
         const q=p==='Detail'?{kind:'detail',id:state.id,lang:cfg.lang}:p==='Discover'?{kind:'search',...state.filters,offset:state.offset||0}:['Schedule','Community','News'].includes(p)?{kind:p.toLowerCase()}:null;
         if(q){
           const live=await read(q);
-          if(state===before)state.data=live;
+          if(state===before){changed=JSON.stringify(live)!==JSON.stringify(state.data);state.data=live}
         }
-        if(before===state)rerenderPreservingFocus();
+        if(before===state&&changed)rerenderPreservingFocus();
       }
       await scan;
       if(manual||updatesList.length)notify(updatesList.length?updatesList.length+' new or updated in Library':'Catalog and episodes refreshed');
@@ -553,7 +566,7 @@ function loading(){
 }
 async function navigate(page,extra={},mode='push'){
   closeSheet();
-  if(mode==='push'&&state.ready){state.focus=document.activeElement?.dataset.action;stack.push(state);if(stack.length>15)stack.shift()}
+  if(mode==='push'&&state.ready){state.focus=focusId(document.activeElement);stack.push(state);if(stack.length>15)stack.shift()}
   if(mode==='root')stack=[];
   const id=++serial;
   state={page,...extra};
@@ -657,7 +670,7 @@ function endPlayer(){
   disposePlayer();
   if(state.page==='Detail'&&state.ready){
     const index=state.data.episodes.findIndex(e=>e.n===number);
-    state.start=Math.max(0,Math.floor(index/24)*24);
+    state.start=Math.max(0,Math.floor(index/chunkSize())*chunkSize());
     render('episode:'+number);
     app.classList.add('returned');setTimeout(()=>app.classList.remove('returned'),320);
   }
@@ -942,6 +955,7 @@ function drawTime(seconds){
   bar.setAttribute('aria-valuenow',Math.floor(seconds));
   bar.setAttribute('aria-valuetext',stamp(seconds)+' of '+stamp(total));
 }
+let heldKey=false;
 function jump(target){
   if(!watch?.durationSec||!Number.isFinite(target)||watch.reloading)return;
   const seconds=Math.min(watch.durationSec-.1,Math.max(0,target));
@@ -951,7 +965,11 @@ function jump(target){
   }
   watch.lastStatus='';watch.ended=false;watch.countdownEnd=0;watch.seek=0;
   watch.time=seconds;
-  send('seek',seconds);
+  const w=watch;
+  w.seekTo=seconds;w.seekUntil=Date.now()+2500;
+  clearTimeout(w.seekTimer);
+  if(heldKey)w.seekTimer=setTimeout(()=>{if(w===watch&&!w.reloading)send('seek',seconds)},180);
+  else send('seek',seconds);
   drawTime(seconds);
   showControls();
 }
@@ -1236,7 +1254,10 @@ addEventListener('message',ev=>{
     if(d.playerStatus==='Playing'){send('mute');send('pause')}
     return;
   }
-  if(!w.reloading&&Number.isFinite(d.currentTime)&&d.currentTime>=0){
+  // Until the player reports the new place, its old clock must not become the base of the next press.
+  const stale=w.seekTo!=null&&Date.now()<w.seekUntil&&Math.abs(d.currentTime-w.seekTo)>8;
+  if(!w.reloading&&!stale&&Number.isFinite(d.currentTime)&&d.currentTime>=0){
+    w.seekTo=null;
     if(Number.isFinite(d.duration)&&d.duration>0)w.durationSec=d.duration;
     if(w.durationSec>0){
       w.time=Math.min(w.durationSec,d.currentTime);
@@ -1421,7 +1442,7 @@ document.addEventListener('focusin',e=>{
   }
 });
 document.addEventListener('keydown',ev=>{
-  const k=ev.keyCode;
+  const k=ev.keyCode;heldKey=!!ev.repeat;
   // webOS announces cursor appearance and disappearance as synthetic key events.
   if(k===1536||k===1537||remoteColor(ev))return;
   if((k>=37&&k<=40)||[8,13,19,27,32,412,413,415,417,461,10252].includes(k))remotePointer.resume();

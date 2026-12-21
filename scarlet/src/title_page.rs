@@ -1,23 +1,42 @@
-//! Watched and Anime's title page share the 72vh hero and a six-column shelf.
+//! Every episode view shares the 72vh hero; the layouts differ in the episodes below it.
 use super::*;
+use crate::gl::Color;
 pub(super) struct TitlePage<'a> {
     pub menu: &'a mut Menu,
     pub data: &'a Data,
+    pub layout: &'a str,
+    pub accent: Color,
+    pub hero: &'a mut catalog::Hero,
     pub loading: bool,
     pub scroll: &'a mut f32,
+    pub speed: &'a mut f32,
     pub motion: Motion,
+    /// The catalog's header; none in the layout with a side bar.
+    pub header: Option<(&'a Row, catalog::Theme<'a>)>,
 }
 impl TitlePage<'_> {
     pub fn draw(self, g: &mut Gpu, images: &mut Images<'_>, hits: &mut Vec<(Rect, Focus)>) -> bool {
         let current = self.menu.group;
+        // While the header has the focus nothing on the page shows it.
+        let focus = if self.menu.side { usize::MAX } else { current };
         let (r, extra) = self.menu.groups.split_first_mut().unwrap();
         let start = episode_start(r);
-        let rows = r.items.len().saturating_sub(start).div_ceil(6);
-        let line = r.at.saturating_sub(start) / 6;
+        // Distance between columns, card, and distance between rows.
+        let (pitch, [w, h], step) = match self.layout {
+            "Thumbnails" => (435., [415., 233.], 332.),
+            "Classic" => (868., [852., 66.], 78.),
+            "List" => (1720., [1720., 66.], 78.),
+            "Grid" => (289.66, [271.66, 104.], 118.),
+            _ => (289.66, [271.66, 153.], 252.),
+        };
+        let stills = !matches!(self.layout, "Classic" | "List" | "Grid");
+        let cols = episode_columns(self.layout);
+        let rows = r.items.len().saturating_sub(start).div_ceil(cols);
+        let line = r.at.saturating_sub(start) / cols;
         let shelves = if rows == 0 {
             820.
         } else {
-            931. + rows as f32 * 252.
+            931. + rows as f32 * step
         };
         let target = if current > 0 {
             shelves
@@ -29,9 +48,9 @@ impl TitlePage<'_> {
         } else if r.at < start {
             0.
         } else {
-            (530. + line as f32 * 252.).min((925. + rows as f32 * 252. - 1030.).max(0.))
+            (530. + line as f32 * step).min((925. + rows as f32 * step - 1030.).max(0.))
         };
-        let mut moving = ease(self.scroll, target, self.motion.dt);
+        let mut moving = glide(self.scroll, self.speed, target, self.motion.dt);
         let y = 40. * (1. - self.motion.progress) - *self.scroll;
         let d = get(self.data, "selection");
         let result = &get(self.data, "detail")["result"];
@@ -43,7 +62,11 @@ impl TitlePage<'_> {
         let artwork = |kind: &str| {
             list(&meta["artworks"])
                 .iter()
-                .find(|w| w["image_type"] == kind && strv(&w["url"]).starts_with("https://"))
+                .find(|w| {
+                    w["image_type"] == kind
+                        && strv(&w["url"]).starts_with("https://")
+                        && (kind != "clearart" || w["source"] == "tmdb")
+                })
                 .map(|w| &w["url"])
                 .unwrap_or(&Value::Null)
         };
@@ -58,39 +81,68 @@ impl TitlePage<'_> {
         .into_iter()
         .map(strv)
         .find(|s| !s.is_empty())
-        .unwrap_or("");
+        .unwrap_or("")
+        // The size the shelves use: an original can be a 4K file.
+        .replace("/t/p/original/", "/t/p/w1280/");
+        let banner = banner.as_str();
         g.rect([0., 0., 1920., 1080.], 0., [0.02, 0.02, 0.032, 1.]);
-        if y + 778. > 0. {
-            let hero = [0., y, 1920., 778.];
-            if !banner.is_empty() && !g.image(banner, hero, 0., true) {
-                images.want(banner, 1280, 720)
+        // The title's own colours behind the whole page (Aurora .wdWash); the plain lists have none.
+        if stills && !banner.is_empty() {
+            let wash = format!("{banner}#wash");
+            let alpha = g.alpha;
+            g.alpha = alpha * 0.78;
+            if !g.image(&wash, [-77., -43., 2074., 1166.], 0., true) {
+                images.want(&wash, 64, 36)
             }
-            g.rect(hero, 0., [0.02, 0.02, 0.035, 0.56]);
-            g.text(
-                if d["catalog"] == "anime" {
-                    "Anime"
-                } else {
-                    "TV"
-                },
-                [100., y + 70., 800., 44.],
-                27,
-                SUB,
-                false,
-            );
+            g.alpha = alpha
+        }
+        // The hero leaves as the page scrolls, so its text and buttons never cross the header.
+        let alpha = g.alpha;
+        g.alpha = alpha * (1. - *self.scroll / 300.).clamp(0., 1.);
+        if g.alpha > 0. {
+            let hero = [0., y, 1920., 778.];
+            moving |= self
+                .hero
+                .draw(
+                    g,
+                    images,
+                    banner,
+                    [1280, 720],
+                    hero,
+                    if stills {
+                        catalog::Look::Bottom
+                    } else {
+                        catalog::Look::Plain(0.)
+                    },
+                    self.motion.dt,
+                );
+            // At full strength, so the picture's lower edge never shows while it leaves.
+            // Over the wash the picture itself thins out instead.
+            if !stills {
+                let leaving = std::mem::replace(&mut g.alpha, alpha);
+                g.page_fade(hero, [0.02, 0.02, 0.032, 1.]);
+                g.alpha = leaving
+            }
+            if self.header.is_none() {
+                let kind = if d["catalog"] == "anime" { "Anime" } else { "TV" };
+                g.text(kind, [100., y + 70., 800., 44.], 27, SUB, false)
+            }
             let logo = if meta["logo"].is_string() {
                 strv(&meta["logo"])
             } else {
                 strv(artwork("clearart"))
             };
-            if !logo.is_empty() && !g.image(logo, [100., y + 102., 550., 155.], 0., false) {
-                images.want(logo, 550, 155)
+            // The logo is the title; the text stands in only when there is none.
+            if logo.is_empty() || images.failed.contains_key(logo) {
+                let size = if g.bold(|g| g.measure(&r.title, 94)) > 1130. {
+                    58
+                } else {
+                    94
+                };
+                g.title(&r.title, [100., y + 245., 1130., 117.], size, WHITE, false);
+            } else if !g.logo(logo, [100., y + 182., 550., 170.]) {
+                images.want(logo, 550, 170)
             }
-            let size = if g.measure(&r.title, 94) > 1130. {
-                58
-            } else {
-                94
-            };
-            g.text(&r.title, [100., y + 245., 1130., 117.], size, WHITE, false);
             g.text(
                 strv(&d["format"]),
                 [102., y + 364., 480., 36.],
@@ -98,10 +150,11 @@ impl TitlePage<'_> {
                 WHITE,
                 false,
             );
+            let kind = g.measure(strv(&d["format"]), 24);
             if let Some(year) = year(&meta["season_year"]).or_else(|| year(&d["year"])) {
                 g.text(
                     &year.to_string(),
-                    [308., y + 364., 270., 36.],
+                    [102. + kind + 34., y + 364., 270., 36.],
                     24,
                     SUB,
                     false,
@@ -137,7 +190,9 @@ impl TitlePage<'_> {
             let count = facts.iter().filter(|(_, v)| !v.is_empty()).count() as f32;
             if count > 0. {
                 let mut fy = y + 717. - count * 67.;
-                g.glass([1306., fy - 14., 514., count * 67. + 28.], 25.);
+                let q = [1306., fy - 14., 514., count * 67. + 28.];
+                g.rect(q, 25., [1., 1., 1., 0.12]);
+                g.rect(grow(q, -1.), 24., [0.055, 0.06, 0.085, 0.9]);
                 for (label, text) in facts.iter().filter(|(_, v)| !v.is_empty()) {
                     g.text(label, [1330., fy, 120., 66.], 20, SUB, false);
                     g.text(text, [1452., fy, 344., 66.], 21, WHITE, false);
@@ -149,36 +204,7 @@ impl TitlePage<'_> {
             } else {
                 strv(&meta["description"])
             };
-            let mut words = description.split_whitespace().peekable();
-            for i in 0..4 {
-                let mut line = String::new();
-                let mut width = 0.;
-                while let Some(word) = words.peek() {
-                    let n = g.measure(word, 25) + 7.;
-                    if !line.is_empty() && width + n > 985. {
-                        break;
-                    }
-                    if !line.is_empty() {
-                        line.push(' ')
-                    }
-                    line.push_str(word);
-                    width += n;
-                    words.next();
-                }
-                if line.is_empty() {
-                    break;
-                }
-                if i == 3 && words.peek().is_some() {
-                    line.push('…')
-                }
-                g.text(
-                    &line,
-                    [102., y + 417. + i as f32 * 36., 1000., 36.],
-                    25,
-                    WHITE,
-                    false,
-                );
-            }
+            catalog::paragraph(g, description, [102., y + 417., 1000., 36.], 25, WHITE, 4);
             let mut left = 100.;
             for (index, tile) in r.items.iter().take(start).enumerate() {
                 let (glyph, label) = match &tile.action {
@@ -196,23 +222,29 @@ impl TitlePage<'_> {
                     label.to_owned()
                 };
                 let remaining = (start - index) as f32;
-                let limit = ((1290. - left) / remaining - 10.).clamp(90., 265.);
-                let w = (g.measure(&note, 22) + 90.).min(limit);
+                // Play says which episode; the others share what is left before the facts.
+                let limit = if index == 0 {
+                    340.
+                } else {
+                    ((1290. - left) / remaining - 10.).clamp(90., 265.)
+                };
+                let w = (g.bold(|g| g.measure(&note, 22)) + 90.).min(limit);
                 let q = [left, y + 589., w, 74.];
-                let on = current == 0 && index == r.at;
+                let on = focus == 0 && index == r.at;
                 g.rect(q, 37., if on { WHITE } else { [0.08, 0.08, 0.11, 0.86] });
                 let ink = if on { INK } else { WHITE };
                 g.icon(glyph, [left + 18., y + 612., 28., 28.], ink);
-                g.text(&note, [left + 53., y + 589., w - 65., 74.], 22, ink, false);
+                g.title(&note, [left + 53., y + 589., w - 65., 74.], 22, ink, false);
                 left += w + 10.;
-                if on {
+                if on && !tile.title.starts_with(label) {
                     g.text(&tile.title, [102., y + 682., 1060., 47.], 22, SUB, false)
                 }
-                if q[1] >= 0. {
+                if q[1] >= 200. {
                     hits.push((q, Focus::Option(0, index)))
                 }
             }
         }
+        g.alpha = alpha;
         let title = if self.loading {
             "Loading episodes…"
         } else if rows == 0 {
@@ -221,49 +253,122 @@ impl TitlePage<'_> {
             "Episodes"
         };
         if rows > 0 || extra.is_empty() {
-            g.text(title, [100., y + 824., 1250., 62.], 36, WHITE, false);
+            // Gone before it reaches the header.
+            let alpha = g.alpha;
+            g.alpha = alpha * ((y + 824. - 100.) / 60.).clamp(0., 1.);
+            g.title(title, [100., y + 824., 1250., 62.], 36, WHITE, false);
+            g.alpha = alpha
         }
         let top = y + 919.;
-        let first = ((-top / 252.).floor().max(0.) as usize) * 6;
-        for (j, t) in r.items.iter().enumerate().skip(start + first).take(36) {
+        let first = ((-top / step).floor().max(0.) as usize) * cols;
+        r.prepare_zoom();
+        // Classic and List: every title starts after the widest number.
+        let digits = r.items.last().map_or(1, |t| t.title.split(' ').next().unwrap_or("").len());
+        let numbers = g
+            .measure(&"0".repeat(digits.min(4)), 23)
+            .max(if cols == 1 { 61. } else { 0. });
+        for (j, t) in r
+            .items
+            .iter()
+            .enumerate()
+            .skip(start + first)
+            .take(((1080. / step) as usize + 2) * cols)
+        {
             let i = j - start;
-            let x = 100. + i.rem_euclid(6) as f32 * 289.66;
-            let py = top + (i / 6) as f32 * 252.;
+            let x = 100. + (i % cols) as f32 * pitch;
+            let py = top + (i / cols) as f32 * step;
             if py > 1080. {
                 break;
             }
-            let on = current == 0 && j == r.at;
-            let rect = [x, py, 271.66, 153.];
+            let on = focus == 0 && j == r.at;
+            if !stills {
+                let q = [x, py, w, h];
+                let (number, label) = t
+                    .title
+                    .split_once("    ")
+                    .unwrap_or((t.title.as_str(), ""));
+                let ink = if on { INK } else { WHITE };
+                if cols < 6 {
+                    // Number, name, date and the play mark, as Aurora's .line.
+                    g.rect(q, 18., if on { WHITE } else { SOFT });
+                    let n = g.measure(&t.note, 21).min(w * 0.4);
+                    let (from, to) = if label.is_empty() {
+                        (x + 26., x + w - 104. - n)
+                    } else {
+                        (x + 51. + numbers, x + w - 104. - n)
+                    };
+                    if label.is_empty() {
+                        g.text(number, [from, py, to - from, h], 23, ink, false)
+                    } else {
+                        let c = if on || cols > 1 { ink } else { self.accent };
+                        g.text(number, [x + 26., py, numbers + 2., h], 23, c, false);
+                        g.text(label, [from, py, to - from, h], 23, ink, false)
+                    }
+                    let sub = if on { INK } else { SUB };
+                    g.text(&t.note, [x + w - 79. - n, py, n + 1., h], 21, sub, false);
+                    g.icon("media-play", [x + w - 52., py + (h - 26.) / 2., 26., 26.], ink)
+                } else {
+                    g.rect(q, 14., if on { WHITE } else { SOFT });
+                    g.title(number, [x, py + 6., w, 42.], 30, ink, true);
+                    g.text(label, [x + 12., py + 45., w - 24., 27.], 18, ink, true);
+                    g.text(&t.note, [x + 12., py + 71., w - 24., 24.], 16, ink, true);
+                }
+                let (a, b) = (py.max(0.), (py + h).min(1080.));
+                if b > a {
+                    hits.push(([x, a, w, b - a], Focus::Option(0, j)))
+                }
+                continue;
+            }
+            // Focus lifts the still a little (scale 1.045, 3.8 px up).
+            moving |= ease(
+                &mut r.zoom[j],
+                if on { 100. } else { 0. },
+                self.motion.dt,
+            );
+            let lift = r.zoom[j] / 100.;
+            let rect = grow([x, py - 3.8 * lift, w, h], 0.0225 * h * lift);
             if on {
                 g.rect(grow(rect, 5.), 18., WHITE)
             }
             g.rect(rect, 13., [0.12, 0.12, 0.16, 1.]);
             let art = if t.icon.is_empty() { banner } else { &t.icon };
             if !art.is_empty() && !g.image(art, rect, 13., true) {
-                images.want(art, 340, 195)
+                images.want(art, w as u32 + 68, h as u32 + 42)
+            }
+            if t.checked {
+                // A watched title: dimmed stills with a check at the top right (Aurora .wdEp.seen).
+                g.rect(rect, 13., [0.02, 0.02, 0.032, 0.45]);
+                let disc = [rect[0] + rect[2] - 34., rect[1] + 10., 24., 24.];
+                g.rect(disc, 12., [0.957, 0.933, 0.941, 0.95]);
+                g.icon("media-check", grow(disc, -5.), INK)
             }
             if let Open(route) = &t.action {
-                let badge = [x + 10., py + 10., 98., 32.];
-                g.rect(badge, 12., [0., 0., 0., 0.78]);
-                g.text(&format!("EP {}", route["episode"]), badge, 18, WHITE, true)
+                let text = format!("EP {}", route["episode"]);
+                let badge = [rect[0] + 10., rect[1] + 10., g.measure(&text, 18) + 22., 31.];
+                g.rect(badge, 8., [0.035, 0.039, 0.063, 0.88]);
+                g.text(&text, badge, 18, WHITE, true)
             }
             if t.progress > 0. {
+                // Inside the rounded corners, and moving with the still.
+                let bar = [rect[0] + 8., rect[1] + rect[3] - 14., rect[2] - 16., 6.];
+                g.rect(bar, 3., [0., 0., 0., 0.75]);
                 g.rect(
-                    [x, py + 146., 271.66 * t.progress, 6.],
+                    [bar[0], bar[1], bar[2] * t.progress, 6.],
                     3.,
-                    [1., 0.12, 0.17, 1.],
+                    [1., 1., 1., 0.92],
                 )
             }
             let label = t
                 .title
                 .split_once("    ")
                 .map_or(t.title.as_str(), |(_, s)| s);
-            g.text(label, [x, py + 162., 271., 34.], 21, WHITE, false);
-            g.text(&t.note, [x, py + 198., 271., 26.], 17, SUB, false);
+            let name = [1., 1., 1., if t.checked && !on { 0.62 } else { 1. }];
+            g.title(label, [x, py + h + 9., w, 34.], 21, name, false);
+            g.text(&t.note, [x, py + h + 45., w, 26.], 18, SUB, false);
             let a = py.max(0.);
-            let b = (py + 224.).min(1080.);
+            let b = (py + h + 71.).min(1080.);
             if b > a {
-                hits.push(([x, a, 271.66, b - a], Focus::Option(0, j)))
+                hits.push(([x, a, w, b - a], Focus::Option(0, j)))
             }
         }
         let mut top = y + shelves;
@@ -274,10 +379,10 @@ impl TitlePage<'_> {
                 break;
             }
             if top + height > 0. {
-                g.text(&row.title, [100., top, 1420., 64.], 36, WHITE, false);
+                g.title(&row.title, [100., top, 1420., 64.], 36, WHITE, false);
                 let max = (row.items.len() as f32 * pitch - 1720.).max(0.);
                 row.target = (row.at as f32 * pitch - 1100.).clamp(0., max);
-                moving |= ease(&mut row.scroll, row.target, self.motion.dt);
+                moving |= glide(&mut row.scroll, &mut row.speed, row.target, self.motion.dt);
                 let edge = if cast { 178. } else { 222. };
                 for (j, tile) in row
                     .items
@@ -292,7 +397,7 @@ impl TitlePage<'_> {
                         break;
                     }
                     let radius = if cast { edge * 0.5 } else { 15. };
-                    if current == i + 1 && j == row.at {
+                    if focus == i + 1 && j == row.at {
                         g.rect(grow(q, 5.), radius + 5., WHITE)
                     }
                     g.rect(q, radius, [0.15, 0.15, 0.19, 1.]);
@@ -323,6 +428,20 @@ impl TitlePage<'_> {
                 }
             }
             top += height;
+        }
+        if let Some((row, theme)) = self.header {
+            // Solid before the heading of the episodes reaches it.
+            let solid = ((127. + 60. - (y + 824.)) / 60.).clamp(0., 1.);
+            if solid > 0. && stills {
+                // A shade, not a black band across the title's colours.
+                let alpha = g.alpha;
+                g.alpha = alpha * solid;
+                g.top_shade();
+                g.alpha = alpha
+            } else if solid > 0. {
+                g.rect([0., 0., 1920., 127.], 0., [0.02, 0.02, 0.032, solid])
+            }
+            catalog::header(g, row, self.menu.side, theme, hits)
         }
         moving
     }

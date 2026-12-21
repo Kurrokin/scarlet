@@ -184,6 +184,19 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
             "system",
         ]
     };
+    let version = get(data, "update")["current"].as_str().unwrap_or("Checking…");
+    let place = cfg["weather"]["city"]
+        .as_str()
+        .or(get(data, "config")["weather"]["city"].as_str())
+        .unwrap_or("");
+    let media = get(data, "media");
+    let tmdb = if media["configured"] == true {
+        format!("TMDB key found · {}", strv(&media["region"]))
+    } else if media.is_object() {
+        "TMDB key not set".into()
+    } else {
+        String::new()
+    };
     let order = list(&cfg[order_key(p)]);
     ids.sort_by_key(|id| order.iter().position(|v| v == id).unwrap_or(usize::MAX));
     ids.push("power");
@@ -199,13 +212,13 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
         let inputs=||Tile::new("Inputs",Show(Inputs)).note("›");
         let items=match id{
             "appearance"=>{
-                let mut items=vec![pick("overallTheme","Overall theme","aurora"),pick("glassTint","Liquid Glass tint","none")];
+                let mut items=vec![pick("overallTheme","Overall theme","aurora"),pick("settingsDesign","Settings pages","split"),options("Restore default appearance",Section::Ask("appearance"))];
+                if cfg["overallTheme"]!="glass" && !(cfg["overallTheme"]=="mylook"&&cfg["mylookBase"]=="glass"){items.push(pick("theme","Home layout","glass"));}
+                items.push(pick("glassTint","Liquid Glass tint","none"));
                 if !matches!(strv(&cfg["glassTint"]),""|"none"|"classic"){items.push(pick("glassTintStrength","Tint strength","medium"));}
                 items.extend([pick("glassClear","Glass transparency","10"),pick("screenGlass","Screen glass","30"),
-                    toggle("tvSettingsLayout","Use Launcher navigation in TV settings",true),toggle("glassTvSettings","Liquid Glass TV settings",false),
-                    pick("settingsDesign","Settings pages","split"),advanced("Restore default appearance")]);
-                if cfg["overallTheme"]!="glass" && !(cfg["overallTheme"]=="mylook"&&cfg["mylookBase"]=="glass"){items.push(pick("theme","Home layout","glass"));}
-                items.push(advanced("Weather location"));items
+                    toggle("glassTvSettings","Liquid Glass TV settings",false),toggle("tvSettingsLayout","Use Launcher navigation in TV settings",true)]);
+                items.push(Tile::new("Weather location",Type(json!({"for":"weather"}))).note(place));items
             }
             "home"=>vec![options("Header tabs",Section::Tabs),pick("clockZone","Second clock",""),toggle("clockTemp","Temperature beside the clock",false),
                 pick("hdmiStyle","HDMI shortcuts","dark"),toggle("intro","“hello” greeting at start",false)],
@@ -214,8 +227,8 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
             "inputs"=>vec![pick("inputPickerTheme","Input picker theme","overall"),pick("inputPickerSize","Liquid Glass picker size","medium"),
                 Tile::new("Preview input picker",Show(Inputs)).note("›"),Tile::new("Manage picker inputs",Show(ManageInputs)).note("›")],
             "remote"=>vec![options("Remote buttons", Section::Remote)],
-            "streaming"=>vec![pick("tvTab","TV tab","integrated"),pick("animeTab","Anime tab","integrated"),toggle("scarletTvGrid","Native TV preview",false),toggle("scarletAnimeGrid","Native Anime preview",false),advanced("Search & Cinema Mode")],
-            "pc"=>vec![pick("pcAppearance","PC appearance","native"),advanced("PC player settings"),advanced("Open PC player")],
+            "streaming"=>vec![pick("tvTab","TV tab","integrated"),pick("animeTab","Anime tab","integrated"),toggle("scarletTvGrid","Native TV preview",false),toggle("scarletAnimeGrid","Native Anime preview",false),Tile::new("Search & Cinema Mode",Say("Save your TMDB key as tv/tmdb.key, then deploy".into())).note(&tmdb)],
+            "pc"=>vec![pick("pcAppearance","PC appearance","native"),Tile::new("PC player settings",PcSettings).note("›"),lg("Open PC player","com.aurora.pcplayer")],
             "apps"=>vec![options("Hidden apps",Section::Hidden)],
             "screensaver"=>vec![pick("idleSeconds","Screensaver starts after","15"),pick("pausedIdleSeconds","After a title is paused","15"),options("Fireworks",Section::Saver)],
             "profiles"=>{let mut v=vec![toggle("profilesOff","Profiles",false)];if cfg["profilesOff"]!=true{
@@ -223,8 +236,8 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
                 v.push(options("Profile",Section::Profiles).note(name))
             }v}
             "system"=>vec![toggle("startOnLauncher","Start on Aurora at power-on",true),
-                Tile::new("Home launcher",Save("scarletHome",json!(cfg["scarletHome"]!=true))).note(if cfg["scarletHome"]==true{"Scarlet"}else{"Aurora"}),
-                Tile::new("TV settings",Show(Television)).note("›"),advanced("Update launcher"),advanced("Send a report to GitHub"),advanced("Aurora version").note("2.6.8")],
+                Tile::new("Home launcher",Save("scarletHome",json!(cfg["scarletHome"]!=true))).note(if data.contains_key("home-switching"){"Switching…"}else if cfg["scarletHome"]==true{"Scarlet"}else{"Aurora"}),
+                Tile::new("TV settings",Show(Television)).note("›"),advanced("Update launcher"),options("Send a report to GitHub",Section::Ask("report")),Tile::new("Aurora version",Say(format!("Aurora {version}"))).note(version)],
             "picture"=>vec![options("Picture presets",Section::Picture),lg("Picture settings","com.webos.app.picturesettings")],
             "sound"=>vec![lg("Sound settings","com.webos.app.soundsettings")],
             "network"=>vec![hook("Wi-Fi","wifi"),stock()],
@@ -232,7 +245,7 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
             "general"=>vec![stock(),lg("TV options","com.webos.app.tvsettings"),options("Screensaver",Section::Saver)],
             "privacy" if p==Television=>vec![options("Privacy controls",Section::Privacy("main")),stock()],
             "privacy"=>vec![options("Privacy & ads",Section::Privacy("main"))],
-            "power"=>vec![advanced("Restart the TV"),options("Turn off the TV",Section::Power)],
+            "power"=>vec![options("Restart the TV",Section::Ask("restart")),options("Turn off the TV",Section::Ask("off"))],
             _=>unreachable!()
         };
         let mut row=Row::new(title,items);row.key=id;row

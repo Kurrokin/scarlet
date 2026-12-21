@@ -849,7 +849,9 @@ function waitForScarlet(res, homeOnly, saver, recents) {
     if (homeOnly && key && key !== 'home') return false;
     clear();
     if (res.destroyed || res.writableEnded) return false;
-    send(res, 200, payload ? { key, ...payload } : { key });
+    // The wallpaper on screen rides along, so Scarlet's Home follows a rotation without polling for it.
+    const wallpaper = typeof wallpapers === 'undefined' ? '' : wallpapers.current().id;
+    send(res, 200, { key, ...payload, wallpaper });
     return true;
   }
   res.once('close', clear);
