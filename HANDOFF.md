@@ -2,7 +2,32 @@
 
 _Current C4 installation · Aurora 2.6.10_
 
-## Stop point · 2026-12-21 · branch Crimson
+## Stop point · 2026-12-21 · round 4 re-score (about 23:42 local) · branch Crimson
+
+Version on the TV: Aurora reports 2.6.10, and its content is this tree (deployed 23:33, HDMI 3 in front). Scarlet 0.2.0 is installed and has not been opened. The code has not changed since commit 5913db7 and no round 4 finding is fixed. Work stopped at 97 % of the owner's 5-hour limit. Coder 2.0 was stopped before giving scores; no file is half-edited. Gate 9.5 is NOT passed. Layouter 2.0 final: title pages 9.0, TV 9.3, Anime 9.3, PC 9.4, launcher 9.4.
+
+Stopped at the Home switch. Live on the TV: if the TV refuses to open Scarlet during a Home switch, Aurora opens but `scarletHome` stays true and the 15 s watch is never armed (`tv/aurorad.js` `swapHome` / `launchHome`, lines 882-888 and 1688-1693). Every Home press then tries Scarlet first (up to 1.8 s), and the switch in Launcher settings can turn it back.
+
+Continue in this order, so finished work is not redone:
+1. Home switch, `tv/aurorad.js`, test first. `swapHome` launches Scarlet directly (5000 ms); on refusal set `scarletHome:false` and answer ok:false, else call `watchScarletStart()`. `launchHome` must take no first parameter (`openHome` calls `ready.then(launchHome)`). Then the rest of the Coder list: one miss writes `scarletHome:false` for good (:876); resume from standby, `confirmFront` and the power guard use `launchHome` (:2738, :2758, :1392); a cold boot from the persisted activity does not (:2797); `Date.now()` at :842 and :871 should be `performance.now()` (a clock step after wake gives a false alarm); after `await closeApp` (:877-878, up to 4 s) recheck the foreground, not only `!isLauncher`; the kit is read and hashed on every GET (:2624-2628), so cache it.
+2. Two high title-page findings, `scarlet/src/title_page.rs`. (a) The whole hero fades by scroll/300 (:101), but the scroll stops early on short lists (:51): a 23-episode Grid stops at 367 px, the hero is gone and 363 px of black sit between the header and "Episodes" (title-grid-episodes.png); one row of stills stops at 147 px with hero, title and buttons at 51 %. Aurora scrolls the hero and never fades it whole (`tv.css` `.wdTrack`, `.wdPage.moved:after`). (b) Page and Thumbnails lost the left shade: the wash at :112-116 uses `Look::Bottom` (:113; `ui.frag:43-49`, 50 % at the left edge). Aurora `.wdHeroBg:after` is .78 at 0, .34 at 48 %, .06 at 82 %, plus .48 at the top, and `.wdWash:after` (.34 radial at 0 / 34 %) is missing. Classic and Grid still use .78 (`ui.frag:58-65`).
+3. The rest, from layouter.md:
+   - medium: facts panel. Native Type/Genres/"star 8.4"/Runtime/Cast/Status sit on 90 % black (`title_page.rs:193-196`, buttons :234); Aurora has frosted glass with "8.4 / 10" (`tv.js:326-328`, `tv.css` `.wdPanel`). Meta line lacks rating, date and genre (`tv.js:324-325`).
+   - to check: six 74 px labelled pills (`title_page.rs:254-285`) against Aurora's one Play pill and icon capsule (`tv.css` `.wdPlay` / `.wdIcons`).
+   - medium: Midnight catalog hero keeps the 30 px card inset on icon, title, text and buttons (x 118; shelves x 88): `catalog.rs:479-482`, `:520`, `:527`, `:539`; tv-netflix-midnight.png. Aurora's inset not checked.
+   - low: Grid, Classic and List show ISO dates (2026-03-14); `model.rs:1223` uses short_date only for stills.
+   - unconfirmed: PC tab not marked current on pc-cinema and pc-showcase (`pc_grid.rs:196-211`). `model.rs:221-225` makes the PC tab Launch/Open unless pcAppearance is "previous", and `home.rs:36` never marks it. The capture may show only the diagnostics setup.
+   - seen, Aurora not checked: quick-glass last icon row cut by the panel's lower edge; dock focus ring still shown behind the open panel.
+   - TV/Anime: `gl.rs:882` `p.wash()` runs in `Gpu::upload` on the render thread (estimate 3-5 ms on ARMv7); move it to the decode worker. `shots.rs` "cpu" is wall time before glFinish, not CPU time.
+   - scarletd: 0 unit tests in the six files; `main.rs` `compare` asks only /settings and /privacy, never /services. Transport (`http.rs`, `luna.rs`) has no defect after round 3.
+   - Fixes confirmed in the pictures: PC names are whole (Films, Series); "Episodes" clears the header.
+4. All checks: diagnostics build with `SCARLET_PBUFFER=1` and `SCARLET_SHOTS`, then both critics again on the new tree.
+5. Deploy in the background with HDMI 3 in front, only after 1 to 4 pass.
+6. With the owner on screen: try the Home switch both ways.
+
+Verified: 48 pictures drawn on the C4 from this source, and the diagnostics run ended with exit code 0 (before any fix). Not verified: any fix; the Home switch on screen; the critic re-run; scarletd unit tests.
+
+### Earlier stop point (23:33 deploy)
 
 On 2026-12-21 (23:33 local), branch Crimson, the owner asked for a deploy of this tree. It was deployed with HDMI 3 in front, and HDMI 3 stayed in front. The critic gate was NOT passed (last scores 9.1 to 9.5). Aurora still reports version 2.6.10, but its content is now this tree. Scarlet 0.2.0 is installed on the TV in the background and has not been opened. `GET /scarlet/home` reports installed true, latest true, scarletHome false; Aurora is still Home.
 

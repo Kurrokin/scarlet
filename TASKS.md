@@ -1,28 +1,38 @@
 # Tasks
 
-## Now (2026-12-21, branch Crimson, Scarlet 0.2.0 deployed, critic gate not passed)
+## Now (2026-12-21, branch Crimson, round 4 re-score, Scarlet 0.2.0 on the TV, gate 9.5 NOT passed)
 
-Stop state: deployed 2026-12-21 23:33 with HDMI 3 in front; critic gate 9.5 NOT passed. Details in [HANDOFF.md](HANDOFF.md).
+Stop state: round 4 re-score about 23:42; code unchanged since 5913db7; no round 4 finding is fixed. Aurora 2.6.10 (this tree) and Scarlet 0.2.0 are on the TV, deployed 23:33 with HDMI 3 in front. Details in [HANDOFF.md](HANDOFF.md).
 
-- [ ] Try the Home switch both ways on the TV screen with the owner present (`app/settings-ui.js`, `/scarlet/home` in `tv/aurorad.js`). Not yet tried.
+- [ ] 1. Home switch, live on the TV: if Scarlet refuses, `swapHome` / `launchHome` fall through to Aurora and `scarletHome` stays true (`tv/aurorad.js:882-888`, `:1688-1693`). Fix first, with a test: launch Scarlet directly (5000 ms); on refusal `scarletHome:false` and ok:false; else `watchScarletStart()`. `launchHome` takes no first parameter.
+- [ ] 2. Home switch: one miss writes `scarletHome:false` for good (`tv/aurorad.js:876`); resume, `confirmFront` and the power guard go through `launchHome` (`:2738`, `:2758`, `:1392`); the persisted cold-boot path does not (`:2797`).
+- [ ] 3. Home switch, minor: `Date.now()` at `:842` and `:871` to `performance.now()`; recheck the foreground after `await closeApp` (`:877-878`); cache the kit hash read on every GET (`:2624-2628`).
+- [ ] 4. Title pages, high: the whole hero fades on short lists (`scarlet/src/title_page.rs:101`) while the scroll stops early (`:51`); 23-episode Grid leaves 363 px of black (title-grid-episodes.png).
+- [ ] 5. Title pages, high: Page and Thumbnails lost the left shade (`title_page.rs:112-116`, `:113`; `ui.frag:43-49`); Aurora `.wdHeroBg:after` and `.wdWash:after` (`tv.css`).
+- [ ] 6. Title pages, medium: facts panel on 90 % black (`title_page.rs:193-196`, buttons `:234`) against Aurora glass (`tv.js:324-328`). To check: six 74 px pills (`title_page.rs:254-285`).
+- [ ] 7. Midnight catalog hero keeps the 30 px card inset (`scarlet/src/catalog.rs:479-482`, `:520`, `:527`, `:539`; tv-netflix-midnight.png), medium.
+- [ ] 8. Grid, Classic and List show ISO dates (`scarlet/src/model.rs:1223`), low.
+- [ ] 9. Unconfirmed: PC tab not marked current on pc-cinema and pc-showcase (`scarlet/src/pc_grid.rs:196-211`); `model.rs:221-225` and `home.rs:36`.
+- [ ] 10. Seen, Aurora not checked: quick-glass last icon row cut by the panel edge; dock focus ring behind the open panel.
+- [ ] 11. TV/Anime: `scarlet/src/gl.rs:882` runs the wash on the render thread (est. 3-5 ms on ARMv7); move it to the decode worker. `shots.rs` "cpu" is wall time, not CPU time.
+- [ ] 12. scarletd (`scarletd/`): 0 unit tests in six files; `main.rs` `compare` asks only /settings and /privacy, never /services.
+- [ ] 13. Re-run both critics on the new tree with `SCARLET_SHOTS` pictures (Coder 2.0 gave no scores; Layouter final: title pages 9.0, TV 9.3, Anime 9.3, PC 9.4, launcher 9.4). 48 pictures were drawn on the C4 from 5913db7; diagnostics exit 0.
+- [ ] 14. Deploy only after 1 to 13 pass, with HDMI 3 in front.
+- [ ] 15. Try the Home switch both ways on the TV screen with the owner present (`app/settings-ui.js`, `/scarlet/home` in `tv/aurorad.js`). Not yet tried.
 - [x] Deploy Scarlet 0.2.0 in background with HDMI 3 in front. Installed files match the checkout by SHA-256; /privacy answers and acr2 does not start; LG Sports process not running. Aurora's version number is still 2.6.10.
-- [ ] Review the Home swap and `watchScarletStart` (`tv/aurorad.js`) with the critics; not reviewed yet.
 - [ ] Bug report on the TV was not filed: label `crash-report` does not exist in the repository.
-- [ ] Re-run both critics (Coder and Layouter) on the final tree, with pictures from `SCARLET_SHOTS` in the diagnostics build. Covers `scarlet/src/gl.rs` (title wash), `scarlet/src/pc_grid.rs` (pill width, not yet drawn), `scarlet/src/title_page.rs` ("Episodes" fade, not yet drawn), `scarletd/`.
 - [ ] Slow first title-page frame (23 to 595 ms CPU, cause unknown): time the dry pass in `Shell::present` in `scarlet/src/render.rs`; draw title-classic before title-page.
 - [ ] 60 FPS over HDMI: not shown (30 to 40 ms per frame with HDMI 3 in front). Run the `--frame-meter` build over HDMI only with the owner's OK.
 - [x] Deploy in background: `node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`; read-only checks done for /privacy and /scarlet/home. The LG Sports stubs are mounted (14 entries in mountinfo) and sportsalarm is not running.
-- [ ] scarletd (`scarletd/`): add unit tests; make `compare` check more than the number of blocked names before it may replace aurorad. Score 8.6 on the last Coder pass.
 - [x] Bug in `tv/privacy.js` (on-demand services folder; /privacy started acr2): fixed with a test and live on the TV since the 2026-12-21 deploy.
 - [x] Round 2 Layouter and Coder patches applied (title tabs, batched letter uploads in `Shell::present`, picker close rule).
-- [x] Round 3 patches applied: title wash, scarletd threads and timeouts, PC pill width, "Episodes" fade. Not re-scored.
+- [x] Round 3 patches applied: title wash, scarletd threads and timeouts, PC pill width, "Episodes" fade. Re-scored in round 4 (above).
 - [x] 29 of 29 native checks and 212 of 212 JS tests on the C4 (JS run just before the last two Rust edits).
 - [ ] Player fades (`scarlet/src/player.rs`): bar, wheel and leave card .16/.32 s; Up Next fade .3 s.
 - [ ] Tiles settings: wrap long titles and descriptions; row height by tallest tile.
 - [ ] Recents: tile and × scale ease; fireworks fade in and out 0.4 s.
 - [ ] Coder ideas not done: release textures after 20 s hidden; subscribe to HDMI status in aurorad; fewer idle luna-send polls; faster glyph hash; prefetch next hero; upload heroes in strips. Web TV player loses the subtitle choice on auto next.
 - [ ] Remaining web hand-offs: Update launcher, Wi-Fi, app removal confirm, AdvancedPicture, full catalog views, hosted playback, Plex view.
-- [ ] On-screen checks with the owner (needs full TV control): subtitle swap, Home swap both ways, profiles.
 
 ## Scarlet plan (Rust · 64-bit · GPU)
 
