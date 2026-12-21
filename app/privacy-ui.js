@@ -15,8 +15,16 @@
     r.appendChild(el('span', 'rValue', value || ''));
     return r;
   }
-  function load() { return A.api('/privacy').then(function (s) { st = s; return s; }); }
-  function post(body) { return A.api('/privacy', body); }
+  // The TV answers privacy questions with several LG services; on a busy set that can take a while, so allow 25 s.
+  var WAIT = 25000;
+  function load() { return A.api('/privacy', undefined, WAIT).then(function (s) { st = s; return s; }); }
+  function post(body) { return A.api('/privacy', body, WAIT); }
+  // Only a backend that does not answer at all is "needs the backend"; a slow or refused change says so.
+  function failed(e) {
+    if (e && /timed out/.test(e.message || '')) A.toast('The TV is busy. Try again in a moment.');
+    else if (e && e.status && e.status !== 503) A.toast('The TV could not make this change (' + e.status + ')');
+    else A.needBackend();
+  }
   function onOff(v) { return v ? 'On' : 'Off'; }
   function count(list, fn) { var n = 0; for (var i = 0; i < list.length; i++) if (fn(list[i])) n++; return n; }
 
@@ -69,12 +77,12 @@
       }).then(function () {
         if (A.topLayer() === L) draw(index);
         if (mainScreen && mainScreen.draw !== draw) mainScreen.repaint();   // the main list underneath shows the new counts
-      }).catch(function () { A.needBackend(); if (A.topLayer() === L) draw(index); });
+      }).catch(function (e) { failed(e); if (A.topLayer() === L) draw(index); });
     }
     L = A.pushLayer({ el: box });
     // the main screen always asks the TV again; the screens opened from it use what it just got
-    (fresh || !st ? load() : Promise.resolve(st)).then(function () { draw(0); }).catch(function () {
-      if (A.topLayer() === L) { A.popLayer(L); A.needBackend(); }
+    (fresh || !st ? load() : Promise.resolve(st)).then(function () { draw(0); }).catch(function (e) {
+      if (A.topLayer() === L) { A.popLayer(L); failed(e); }
     });
     return { draw: draw, repaint: repaint, change: change };
   }
@@ -182,7 +190,7 @@
                 var steps = (r && r.steps) || [], bad = steps.filter(function (x) { return !x.ok; }).length;
                 A.toast(steps.length + ' changes' + (bad ? ', ' + bad + ' could not be made' : ' made'));
                 return load();
-              }).then(function () { if (A.topLayer()) draw(8); }).catch(A.needBackend);
+              }).then(function () { if (A.topLayer()) draw(8); }).catch(failed);
             });
         }]
       ];

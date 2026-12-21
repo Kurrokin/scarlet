@@ -31,6 +31,10 @@ pub enum Section {
     Power,
     Saver,
     Zones(&'static str),
+    Privacy(&'static str),
+    Person(usize),
+    PersonPicture(usize),
+    PersonDelete(usize),
 }
 use Section::*;
 pub fn shown(cfg: &Value, grid: bool) -> Vec<Value> {
@@ -100,6 +104,10 @@ pub fn options(data: &Data, section: Section) -> Row {
     let mut v = Vec::new();
     let heading = match section {
         Feed(kind) => return crate::shell::catalog_settings::feed(data, kind),
+        Privacy(page) => return crate::shell::privacy::page(data, page),
+        Person(i) => return crate::shell::profiles::menu(data, i),
+        PersonPicture(i) => return crate::shell::profiles::picture(data, i),
+        PersonDelete(i) => return crate::shell::profiles::delete(data, i),
         Rate(number) => {
             let key = crate::model::rating_key(data, number);
             let saved = get(
@@ -268,10 +276,7 @@ pub fn options(data: &Data, section: Section) -> Row {
             }
             if v.len() < 6 {
                 v.push(
-                    Tile::new(
-                        "Add profile",
-                        Open(json!({"open":"profile","profileEditor":"add"})),
-                    )
+                    Tile::new("Add profile", ProfileName(None))
                     .note("+"),
                 )
             }

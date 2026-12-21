@@ -1,15 +1,16 @@
 //! The keyboard belongs to the GLES surface. No system keyboard or separate app.
 use super::*;
 const COLS: usize = 10;
-pub(crate) fn keyboard() -> Row {
+pub(crate) fn keyboard(data: &Data) -> Row {
+    let naming = data.contains_key("keyboard-for");
     let mut keys: Vec<_> = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
         .chars()
         .map(|c| Tile::new(&c.to_string(), TypeKey))
         .collect();
-    for label in ["Space", "Erase", "Clear", "Search"] {
+    for label in ["Space", "Erase", "Clear", if naming { "Done" } else { "Search" }] {
         keys.push(Tile::new(label, TypeKey))
     }
-    Row::new("Search", keys)
+    Row::new(if naming { "Profile name" } else { "Search" }, keys)
 }
 pub(super) fn draw(
     g: &mut Gpu,
@@ -20,7 +21,7 @@ pub(super) fn draw(
 ) {
     let y = 232. + (1. - progress) * 48.;
     g.glass([238., y, 1444., 616.], 38.);
-    g.text("Search", [295., y + 28., 1300., 66.], 40, WHITE, false);
+    g.text(&r.title, [295., y + 28., 1300., 66.], 40, WHITE, false);
     g.rect([295., y + 110., 1330., 78.], 24., SOFT);
     let mut tail = query;
     while !tail.is_empty() && g.measure(tail, 31) > 1250. {
@@ -28,7 +29,7 @@ pub(super) fn draw(
     }
     g.text(
         if query.is_empty() {
-            "Enter a title"
+            if r.title == "Search" { "Enter a title" } else { "Enter a name" }
         } else {
             tail
         },
@@ -66,6 +67,7 @@ impl Shell {
             Key::Down if at + COLS < row.items.len() => row.at += COLS,
             Key::Up if at >= COLS => row.at -= COLS,
             Key::Back => self.back(),
+            Key::Ok if at == 39 && self.data.contains_key("keyboard-for") => self.profile_typed(),
             Key::Ok if at == 39 => {
                 let q = strv(get(&self.data, "query")).trim().to_owned();
                 if q.is_empty() {
@@ -86,17 +88,18 @@ impl Shell {
                 self.browse("Search")
             }
             Key::Ok => {
-                let mut q = strv(get(&self.data, "query")).to_owned();
+                let field = if self.data.contains_key("keyboard-for") { "name-draft" } else { "query" };
+                let mut q = strv(get(&self.data, field)).to_owned();
                 match at {
                     37 => {
                         q.pop();
                     }
                     38 => q.clear(),
-                    _ if q.chars().count() >= 90 => return,
+                    _ if q.chars().count() >= if field == "query" { 90 } else { 24 } => return,
                     36 => q.push(' '),
                     _ => q.push_str(&row.items[at].title.to_lowercase()),
                 }
-                self.data.insert("query".into(), json!(q));
+                self.data.insert(field.into(), json!(q));
             }
             _ => {}
         }

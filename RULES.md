@@ -32,8 +32,24 @@ Read this before doing anything in this project, together with [HANDOFF.md](HAND
 
 ## Records and GitHub
 
-13. After each round, update TASKS.md (status per item), HANDOFF.md ("Where things stand") and the documentation (README.md,
-    docs/ARCHITECTURE.md) so they match what is on the TV. Use the `documenter` agent for this records pass. It edits records only:
-    it never commits, pushes, merges or opens a PR unless the owner asks for a GitHub upload in chat.
-14. Pull from and push to GitHub only when the owner asks. Use the `git-sync` agent (Haiku, low effort) for it. Never force-push,
-    rebase or merge branches without asking. Run the pull before the documenter pass, so the records are not written over a dirty tree.
+13. After each round, update TASKS.md (status per item, a "Now" block with what is being worked on), HANDOFF.md (the exact stop
+    point and where to continue) and the documentation (README.md, docs/ARCHITECTURE.md) so they match what is on the TV. Use the
+    `doco` agent (Haiku, low effort, `.claude/agents/doco.md`) for this records pass. It edits records only and never uses git.
+14. Push to and pull from GitHub with the `git-pusher` agent (Haiku, low effort, `.claude/agents/git-pusher.md`). Always on the
+    branch **Crimson** of Kurrokin/scarlet (the owner, 2026-12-21). Never force-push, rebase or merge branches without asking.
+    Work locally; push when a session stops (the owner: at 95 % of the 5-hour limit, after the doco pass).
+
+## Reviews (the owner, 2026-12-21)
+
+15. Every change is reviewed by `coder` (code: efficiency and smoothness) and every visual change by `layouter` (streaming-app
+    layout, fluidity and smoothness). Both run on Opus 5.5 at extra-high effort (`.claude/agents/`). Nothing below 9.5 passes;
+    apply their fixes or better ideas and review again. Everything must run at 60 FPS or close to it.
+16. The TV is reachable: work in the background and never interrupt the picture. Ask the owner before taking full control of the
+    TV for the final on-screen checks.
+
+## Architecture (the owner, 2026-12-21)
+
+17. For Scarlet, build everything that can be Rust in Rust. Run it 64-bit (AArch64, static musl) unless it needs the C4's 32-bit
+    SDL, GLES or luna libraries. Draw UI, animation, scrolling and glass with OpenGL ES on the GPU. Keep webOS for system
+    controls and app management. Use Chromium only where a hosted provider page must run. See
+    [docs/scarlet-architecture.md](docs/scarlet-architecture.md). Aurora (the web launcher) stays as it is.

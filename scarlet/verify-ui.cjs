@@ -7,7 +7,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const reference = path.join(__dirname, 'aurora-ui.json');
 const changes = new Set(['app/main.js', 'app/features.js', 'app/settings-ui.js',
-  'app/catalog.js', 'app/catalog/tv.js', 'app/catalog/anime.js', 'app/catalog/motion.js']);
+  'app/catalog.js', 'app/catalog/tv.js', 'app/catalog/anime.js', 'app/catalog/motion.js',
+  // Scarlet 2026-12-21: longer waits and accurate errors on the privacy screen (Glasshouse backend), same markup.
+  'app/privacy-ui.js']);
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
 
 function fingerprint(root) {

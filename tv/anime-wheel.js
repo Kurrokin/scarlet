@@ -36,7 +36,12 @@ async function controls(path,group,index,expected) {
         // Selecting the row itself replaces all captions. Never use the additive + control.
         if(subs&&pick===0&&selected>0)art.auroraLastCaption=label(choices[selected]);
         art.setting.check(item);
-        row.tooltip=await row.onSelect.call(art,item,item.$item,{target:null});
+        // The player marks the choice synchronously; its promise then waits for a host probe and the whole caption
+        // download. Large ASS tracks (Title C S2E6) ran past the DevTools timeout, so the swap was reported
+        // as failed. The reply reads the choice itself, so answer now and let the tooltip follow when the track has loaded.
+        row.tooltip=subs?(pick===0?'Off':label(item).replace(/\s*[([].*$/,'')||label(item)):label(item);
+        Promise.resolve(row.onSelect.call(art,item,item.$item,{target:null}))
+          .then(v=>{if(typeof v==='string'||typeof v==='number')row.tooltip=v},()=>{});
         selected=pick;
       }
     }

@@ -41,6 +41,27 @@ function memfs(initial) {
 const path = require('path').posix;
 
 /* ---------------- pure functions ---------------- */
+test('LG ads and tips are held off by default once, and showing one again is respected', async function () {
+  const t = setup({ opts: { defaultHolds: ['homePromotion', 'aiSettingsNudge', 'notARow'] } });
+  assert.deepStrictEqual(t.p.seedHolds(), ['homePromotion', 'aiSettingsNudge']);
+  assert.deepStrictEqual(JSON.parse(t.fs.readFileSync('/data/privacy-holds.json', 'utf8')), { homePromotion: true, aiSettingsNudge: true });
+  assert.deepStrictEqual(t.p.seedHolds(), [], 'seeded once');
+  assert.deepStrictEqual((await t.p.setLgSetting('homePromotion', true)).ok, true);
+  assert.deepStrictEqual(t.p.seedHolds(), [], 'a later "show" is not overruled');
+  assert.deepStrictEqual(JSON.parse(t.fs.readFileSync('/data/privacy-holds.json', 'utf8')), { aiSettingsNudge: true });
+});
+test('status asks the TV its questions together and answers as before', async function () {
+  const t = setup();
+  let inFlight = 0, most = 0;
+  const luna = t.tv.luna;
+  const slow = setup({ opts: { luna: async function (uri, params) { inFlight++; most = Math.max(most, inFlight); await new Promise(r => setTimeout(r, 5)); try { return await luna(uri, params); } finally { inFlight--; } } } });
+  const st = await slow.p.status();
+  assert.ok(most >= 3, 'several LG questions in flight at once (' + most + ')');
+  assert.strictEqual(st.lgSettings.find(r => r.id === 'homePromotion').on, true);
+  assert.strictEqual(st.limitTracking, false);
+  assert.ok(Array.isArray(st.removable));
+});
+
 test('block list: names, regional variants, no duplicates', function () {
   const l = P.adsList('');
   ['alphonso.tv', 'acr.alphonso.tv', 'tkacrs.alphonso.tv', 'prov-lg.alphonso.tv', 'lgsmartad.com', 'rone-tv-eic.lge.com',
@@ -177,9 +198,9 @@ function setup(extra) {
   }, (extra && extra.files) || {}));
   fs.mkdirSync('/data'); fs.mkdirSync('/var/palm/jail');
   const runs = [];
-  const p = createPrivacy({ fs: fs, path: path, base: '/data', luna: tv.luna, log: function () {}, hostsFile: '/etc/hosts', tableFile: '/tmp/aurora-hosts',
+  const p = createPrivacy(Object.assign({ fs: fs, path: path, base: '/data', luna: tv.luna, log: function () {}, hostsFile: '/etc/hosts', tableFile: '/tmp/aurora-hosts',
     mountinfo: '/proc/self/mountinfo', jailRoot: '/var/palm/jail', busDir: '/dbus',
-    run: async function (cmd, args) { runs.push([cmd].concat(args)); return { err: null, stdout: (extra && extra.ps) || '' }; } });
+    run: async function (cmd, args) { runs.push([cmd].concat(args)); return { err: null, stdout: (extra && extra.ps) || '' }; } }, (extra && extra.opts) || {}));
   return { p: p, fs: fs, tv: tv, runs: runs };
 }
 

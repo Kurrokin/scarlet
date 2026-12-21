@@ -262,6 +262,11 @@
       "Aurora comes up when the TV turns on.",
       "home"
     ],
+    "Home launcher": [
+      "Start-up",
+      "What the Home button opens.",
+      "home"
+    ],
     "TV settings": [
       "TV",
       "LG's own settings app.",

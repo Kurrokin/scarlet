@@ -194,6 +194,13 @@ const instance = home();
 fs.writeFileSync(base + '/home-app/appinfo.json', JSON.stringify(instance.manifest(), null, 2) + '\n');
 NODE
 fi
+# Scarlet is kept, not installed: Launcher settings > System > Home launcher installs it when the viewer chooses it.
+mkdir -p "$BASE/kits"
+for KIT in "$SRC"/dist/optional/com.aurora.scarlet_*_arm.ipk; do
+  [ -f "$KIT" ] || continue
+  rm -f "$BASE"/kits/com.aurora.scarlet_*_arm.ipk
+  cp "$KIT" "$BASE/kits/" && echo "Kept $(basename "$KIT") for the Home launcher switch."
+done
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
   FRONT=$(foreground_app)

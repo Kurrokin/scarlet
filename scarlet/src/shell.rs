@@ -10,6 +10,10 @@ pub(crate) mod pc;
 mod player;
 #[path = "remote.rs"]
 pub(crate) mod remote;
+#[path = "privacy.rs"]
+pub(crate) mod privacy;
+#[path = "profiles.rs"]
+pub(crate) mod profiles;
 #[path = "timer.rs"]
 mod timer;
 use crate::customize::{self, Section};
@@ -852,6 +856,17 @@ impl Shell {
             self.menus.truncate(i + 1);
             return;
         }
+        // The keyboard types a profile name only when a profile action opened it; otherwise it is search.
+        if p == Keyboard {
+            match self.data.remove("keyboard-next") {
+                Some(purpose) => {
+                    self.data.insert("keyboard-for".into(), purpose);
+                }
+                None => {
+                    self.data.remove("keyboard-for");
+                }
+            }
+        }
         if p == Options(Section::Filters) {
             let filters = get(&self.data, "browse")["filters"].clone();
             self.data.insert("filter-draft".into(), filters);
@@ -873,6 +888,13 @@ impl Shell {
         self.menus.push(Menu::new(&self.data, p));
         if p == Options(Section::Remote) {
             self.request("remote", "/remote", None)
+        }
+        // The main privacy page always asks the TV again; the pages opened from it use what it just got.
+        if let Options(Section::Privacy(page)) = p {
+            let st = get(&self.data, "privacy");
+            if page == "main" || !st.is_object() || st["failed"] == true {
+                self.privacy_status()
+            }
         }
         if p == Options(Section::Picture) {
             self.request("picture", "/picture", None)
@@ -1132,6 +1154,10 @@ impl Shell {
         match a {
             Library(_) | MorePc | PcSettings | PcTitle(..) | PcSeries(..) => self.pc_action(a),
             Remap(body) => self.remap(body),
+            PrivacyChange(body) => self.privacy(body),
+            ProfileName(id) => self.profile_name(id),
+            ProfileEdit(id, field, value) => self.profile_edit(&id, field, value),
+            DeleteProfile(id) => self.profile_delete(&id),
             SetFilter(k, v) => {
                 if let Some(draft) = self
                     .data
@@ -1315,6 +1341,14 @@ impl Shell {
             Adjust(k) => self.change(k, 1),
             Choice(k @ ("clockZone" | "ccClockZone")) => self.show(Options(Section::Zones(k))),
             Choice(k) => self.setting_choices(k),
+            // The Home launcher switch goes through the backend, which also opens the chosen launcher.
+            Save("scarletHome", v) => {
+                if self.wait.contains("scarlet-home") {
+                    return self.say("Switching…");
+                }
+                self.say(if v == true { "Switching to Scarlet…" } else { "Switching to Aurora…" });
+                self.request("scarlet-home", "/scarlet/home", Some(json!({"on":v == true})))
+            }
             Save(k, v) => self.save_settings(json!({(k):v})),
             SetZone(k, v) => {
                 self.back();
@@ -1589,8 +1623,12 @@ impl Shell {
                 .last()
                 .is_some_and(|m| m.kind == Options(Section::Profiles))
             {
+                // Hold OK on a profile: its native menu (name, picture, delete).
                 if let Some((id, _)) = self.home_target() {
-                    self.aurora(json!({"open":"profile","profileEditor":"edit","person":id}));
+                    let list = customize::profiles(get(&self.data, "settings"));
+                    if let Some(i) = list["list"].as_array().and_then(|l| l.iter().position(|p| p["id"] == id)) {
+                        self.show(Options(Section::Person(i)))
+                    }
                 }
             } else if let Some(m) = self
                 .menus
@@ -2239,6 +2277,43 @@ impl Shell {
                         self.panel.as_mut().unwrap().exit = true;
                     }
                     if k == "media-active" {
+                        continue;
+                    }
+                    if k == "scarlet-home" {
+                        match result {
+                            Ok(v) if v["settings"].is_object() => {
+                                self.data.insert("settings".into(), v["settings"].clone());
+                                for menu in &mut self.menus {
+                                    menu.refresh(&self.data)
+                                }
+                            }
+                            Ok(_) => self.request("settings", "/settings", None),
+                            Err(_) => self.say("Could not switch the Home launcher"),
+                        }
+                        dirty = true;
+                        continue;
+                    }
+                    if k == "privacy-act" {
+                        self.privacy_reply(result);
+                        dirty = true;
+                        continue;
+                    }
+                    // A read that started before a pending change is older than the drawn prediction.
+                    if k == "privacy" && result.is_ok() && self.wait.contains("privacy-act") {
+                        continue;
+                    }
+                    if k == "privacy" && result.is_err() {
+                        let busy = result.as_ref().err().is_some_and(|e| e.ends_with("/28)"));
+                        if get(&self.data, "privacy")["adblock"].is_object() {
+                            // Keep the page and its focus; say what happened.
+                            self.say(if busy { "The TV is busy. Try again in a moment." } else { "This needs the Aurora backend" });
+                        } else {
+                            self.data.insert(k, json!({"failed":true,"busy":busy}));
+                            for menu in &mut self.menus {
+                                menu.refresh(&self.data)
+                            }
+                        }
+                        dirty = true;
                         continue;
                     }
                     if k.starts_with("sequel-") {

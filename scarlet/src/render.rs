@@ -903,7 +903,10 @@ impl Shell {
                 search::draw(
                     g,
                     m.current(),
-                    strv(get(&self.data, "query")),
+                    strv(get(
+                        &self.data,
+                        if self.data.contains_key("keyboard-for") { "name-draft" } else { "query" },
+                    )),
                     &mut self.hits,
                     progress,
                 )

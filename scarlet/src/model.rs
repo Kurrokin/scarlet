@@ -86,6 +86,10 @@ pub enum Action {
     SetFilter(&'static str, String),
     ApplyFilters(bool),
     Remap(Value),
+    PrivacyChange(Value),
+    ProfileName(Option<String>),
+    ProfileEdit(String, &'static str, Value),
+    DeleteProfile(String),
     Go(Page),
     Show(Panel),
     Open(Value),
@@ -968,7 +972,7 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
     match p {
         Options(section) => vec![crate::customize::options(data, section)],
         Episodes => episode_menu(data),
-        Keyboard => vec![crate::shell::search::keyboard()],
+        Keyboard => vec![crate::shell::search::keyboard(data)],
         Article => vec![crate::shell::catalog_settings::article(data)],
         Recent => {
             let apps = list(&get(data, "apps")["apps"]);

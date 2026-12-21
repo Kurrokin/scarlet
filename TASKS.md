@@ -1,5 +1,49 @@
 # Tasks
 
+## Now (2026-12-21, branch Crimson)
+
+Stop state (2026-12-21, about 17:00, stopped at 90 % of the 5-hour limit). Nothing deployed. Everything in this pass is pushed to Crimson by git-pusher after the records pass. Items 1 to 5 are done in code and in review, not yet 9.5.
+
+- [ ] Coder re-check of items 1 to 5 (first review 7.0 HOLD, all findings applied, re-check not run): `tv/services.js`, `tv/privacy.js`, `scarlet/src/privacy.rs`, `scarlet/src/profiles.rs`, `tv/aurorad.js`. Run first next session.
+- [ ] Layouter open finding 1 (7.0 HOLD): picture grid cannot be navigated; add a PersonPicture key handler in Options key handling (2 rows: 9 faces, 6 colours; OK picks and closes) in `scarlet/src/shell.rs`.
+- [ ] Layouter open finding 2: faces nobody uses show empty; request all eight `@face:` textures while Profiles/PersonPicture is open (`scarlet/src/render.rs` ~289); in `gl.rs` skip the text fallback for FACES in `avatar()`.
+- [ ] Layouter open finding 3: picture page as Aurora's centred 1100 px dialog (one row of 9 faces, one row of 6 colours, 80 px swatches, focus ring and 1.14 scale, no labels or ticks); replace the `picture` branch in `scarlet/src/preferences.rs`.
+- [ ] Layouter open finding 4: profile menu as the native popup (controls::Context like drawer.rs preset_menu) instead of Section::Person; retire Person (`scarlet/src/preferences.rs`, `scarlet/src/drawer.rs`).
+- [ ] Layouter open finding 5: wrap long panel titles to 2 lines (delete confirmation, Power, privacy lockdown) in `scarlet/src/preferences.rs`.
+- [ ] Layouter open finding 6: name typing: prefill exact name; capitalise as typed; NAME_MAX 16 (Aurora); title "New profile name" when adding; "Type a name first"; drop the "Profile: X" toast; clear keyboard-next when show(Keyboard) returns early (profile name typing; file not named in the review, likely `scarlet/src/profiles.rs` and `scarlet/src/shell.rs`).
+- [ ] Layouter open finding 7: "Aurora version" row shows 2.6.8; read `/update current` in `scarlet/src/settings.rs`.
+- [ ] Layouter open finding 8: Scarlet Home launcher row note "Switching…" while running; `/scarlet/home` curl timeout 200 s in `scarlet/src/service.rs`.
+- [ ] Layouter open finding 9: privacy help notes centred, 15 px (`scarlet/src/privacy.rs`).
+- [ ] Layouter open finding 10: cache privacy help text and wrapped lines, no per-frame measuring (`scarlet/src/privacy.rs`).
+- [ ] Layouter open finding 11: entry and exit motion for nested panels and popups (0.16 s opacity + 10 px translate) (`scarlet/src/preferences.rs`, `scarlet/src/drawer.rs`; file not named in the review).
+- [ ] Layouter and coder: re-review both to 9.5 after findings 1 to 11 are fixed.
+
+## Scarlet plan (Rust · 64-bit · GPU)
+
+Direction: [docs/scarlet-architecture.md](docs/scarlet-architecture.md). Migration order:
+
+- [ ] Rust AArch64 backend daemon (scarletd) beside aurorad: port these Node modules first — tv/privacy.js (Glasshouse status/actions, LG ads and tips holds), tv/services.js (incl. the LG Sports stub hold-down), the LG Sports foreground guard and /scarlet/home swap in tv/aurorad.js, tv/anime-wheel.js.
+- [ ] scarletd takes the read-heavy endpoints one at a time behind the same paths (`/settings`, `/apps`, `/inputs`, `/status`, `/privacy`), then the writes. aurorad keeps BACK, the input hook and the overlay until each replacement is verified (RULES.md 7).
+- [ ] Catalog processing in Rust: page parsing, the 1,400-title index, search and schedule.
+- [ ] Native playback paths for hosted TV and Anime where a direct stream exists; the provider page stays only as a fallback.
+- [ ] Native HDMI overlay once its transparency and compositor behaviour are verified on the C4.
+- [ ] Retire the web launcher and overlay from the Scarlet kit when every screen is native and measured at 60 FPS.
+- [ ] Remaining web hand-offs in native screens (plan audit 2026-12-21): the `advanced(...)` rows Restore default appearance, Weather location, Search and Cinema Mode, PC player settings, Open PC player, Update launcher, Send a report and Restart the TV.
+- [ ] Wi-Fi screen still hands off to the web.
+- [ ] Picture preset Rename and Add still hand off to the web in `scarlet/src/drawer.rs:492` and `scarlet/src/picture.rs:116`.
+- [ ] Drawer restartTv still hands off to the web (`scarlet/src/drawer.rs`).
+- [ ] The Plex view still hands off to the web.
+
+## Done 2026-12-21
+
+Done in code and offscreen-checked on the C4 (212 of 212 JavaScript tests, `scarlet-check` with `SCARLET_PBUFFER=1`). Not yet deployed.
+
+- [ ] 1. (done in code, in review, not yet 9.5) Subtitle swap in Title C S2E6: the Anime wheel answers at once and updates the tooltip when the track loads; a pick during a background read is queued (`tv/anime-wheel.js`, `app/catalog/anime.js`). Coder 8.6, fixes applied.
+- [ ] 2. (done in code, in review, not yet 9.5) LG Sports blocked: on-demand services held down with stubs (`tv/services.js`), and the LG Sports apps closed if they come to the front (`tv/aurorad.js`, `blockLgSports`, default on).
+- [ ] 3. (done in code, in review, not yet 9.5) Glasshouse on Scarlet: every privacy option native in `scarlet/src/privacy.rs`; status asked in parallel (3.3–5.4 s before), LG ads and tips held off by default, "The TV is busy" and Retry instead of "needs the backend" (`tv/privacy.js`, `app/privacy-ui.js`).
+- [ ] 4. (done in code, in review, not yet 9.5) Home launcher swap: `/scarlet/home` in `tv/aurorad.js` installs Scarlet from `kits/` on demand; Launcher settings → System → Home launcher switches both ways (`build.sh`, `tv/install.sh`, `app/settings-ui.js`).
+- [ ] 5. (done in code, in review, not yet 9.5) Native profiles: add, rename (own keyboard), picture, colour and confirmed delete; never the active or only profile; six at most (`scarlet/src/profiles.rs`).
+
 ## 2.6.10 checkpoint
 
 - [x] Reviewed both submenus with the critic, fixed source recovery, added wheel editing and tested in isolation.

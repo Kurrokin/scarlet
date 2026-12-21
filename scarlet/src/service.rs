@@ -99,7 +99,7 @@ impl Client {
                     25000 as c_long
                 } else if path.starts_with("/catalog/") {
                     65000 as c_long
-                } else if matches!(path, "/connection-features" | "/plex/refresh") {
+                } else if matches!(path, "/connection-features" | "/plex/refresh" | "/privacy") {
                     26000 as c_long
                 } else if path == "/recent/close-all" {
                     17000 as c_long
@@ -207,6 +207,9 @@ fn requests(tx: Sender<Reply>, size: usize) -> SyncSender<Job> {
                     serde_json::from_slice::<Value>(&b).map_err(|_| "Invalid reply".to_string())
                 })
                 .and_then(|v| {
+                    if j.key == "privacy-act" && v["steps"].is_array() {
+                        return Ok(v);
+                    }
                     if v["returnValue"] == false || v["ok"] == false || v["error"].is_string() {
                         Err(v["error"]
                             .as_str()
@@ -372,7 +375,7 @@ impl Service {
             || key == "saved-index"
             || matches!(
                 url,
-                "/connection-features" | "/pixel-cleaning" | "/status" | "/plex/refresh"
+                "/connection-features" | "/pixel-cleaning" | "/status" | "/plex/refresh" | "/privacy"
             )
         {
             &self.background

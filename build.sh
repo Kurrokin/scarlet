@@ -95,3 +95,16 @@ cat > "$DIR/appinfo.json" <<JSON
 JSON
 build $ID "Aurora TV Player"
 rm -rf "$W"
+
+# Scarlet (2026-12-21): the native launcher is not installed by a deploy. Its package rides along in dist/optional and
+# install.sh keeps it in kits/, where Launcher settings > System > Home launcher installs it when the viewer chooses Scarlet.
+rm -rf dist/optional
+NATIVE=scarlet/dist/com.aurora.scarlet_$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' scarlet/appinfo.json)_arm.ipk
+if [ -f "$NATIVE" ]; then
+  if [ -n "$(find scarlet/src scarlet/Cargo.toml scarlet/appinfo.json scarlet/assets -newer "$NATIVE" -print -quit)" ]; then
+    echo "$NATIVE is older than scarlet/src: run node scarlet/build.cjs first" >&2; exit 1
+  fi
+  mkdir -p dist/optional
+  cp "$NATIVE" dist/optional/
+  echo "kept $(basename "$NATIVE") for the Home launcher switch"
+fi

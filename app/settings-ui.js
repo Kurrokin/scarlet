@@ -2,6 +2,7 @@
 (function (A) {
   'use strict';
   var S = A.S, cfg = A.cfg, hooks = A.hooks, el = A.el, button = A.button;
+  var swapping = false;   // one Home launcher switch at a time
   var { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, SCREEN_GLASS, save, applyTheme, applyTint, setTheme, overallBase,
     chooseMyLook, rememberInProfile, setGlassSettings, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
@@ -441,16 +442,22 @@
         ['Start on Aurora at power-on', onOff(cfg.startOnLauncher !== false), function () {
           save({ startOnLauncher: cfg.startOnLauncher === false });
         }],
+        // Swap Home between Aurora and Scarlet. The backend installs Scarlet from its kit the first time, makes it Home and opens it.
+        ['Home launcher', swapping ? 'Switching…' : cfg.scarletHome ? 'Scarlet' : 'Aurora', function () {
+          if (swapping) return A.toast('Switching…');
+          var on = !cfg.scarletHome;
+          swapping = true;
+          A.toast(on ? 'Switching to Scarlet…' : 'Switching to Aurora…');
+          draw('Home launcher');
+          A.api('/scarlet/home', { on: on }, 200000).then(function (r) {
+            cfg.scarletHome = !!(r && r.scarletHome);
+          }).catch(function (e) {
+            A.toast(e && e.status === 409 ? 'Scarlet could not be installed' : 'Could not switch the Home launcher');
+          }).then(function () { swapping = false; draw('Home launcher'); });
+        }],
         ['TV settings', '›', function () {
           if (cfg.tvSettingsLayout === false) return A.launchFirst(['com.palm.app.settings'], 'Settings');
           settingsScreen(true);
-        }],
-        (cfg.scarletHome || (A.S.apps && A.S.apps['com.aurora.scarlet'])) && ['Use Scarlet for Home', onOff(cfg.scarletHome), function () {
-          if (cfg.scarletHome) return save({ scarletHome: false });
-          A.api('/apps').then(function (r) {
-            if (!(r.apps || []).some(function (a) { return a.id === 'com.aurora.scarlet'; })) return A.toast('Install Scarlet first');
-            save({ scarletHome: true }); draw('Use Scarlet for Home');
-          }).catch(function () { A.toast('Could not check installed apps'); });
         }],
         ['Update launcher', '›', launcherUpdate],
         ['Send a report to GitHub', '›', sendReport],
@@ -671,6 +678,7 @@
       'Profile': ['Profiles', 'Who is watching now.', 'user'],
       'Privacy & ads': ['Privacy', 'Blocklists, and LG\'s ad and tracking settings.', 'dnd'],
       'Start on Aurora at power-on': ['Start-up', 'Aurora comes up when the TV turns on.', 'home'],
+      'Home launcher': ['Start-up', 'What the Home button opens.', 'home'],
       'TV settings': ['TV', 'LG\'s own settings app.', 'settings'],
       'Update launcher': ['Updates', 'Looks for a newer Aurora on GitHub.', 'sync'],
       'Send a report to GitHub': ['Updates', 'Files a bug report with the logs.', 'spark'],

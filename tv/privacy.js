@@ -666,11 +666,11 @@ function create(opts) {
   /* ---------------- LG's ad and diagnostics settings ---------------- */
   async function readLgSettings() {
     const byCat = {}, out = [];
+    // Whole categories (an absent key can fail a keyed call), asked together: one after another they took most of a second each.
+    const cats = LG_ROWS.map(function (r) { return r.category; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
+    const answers = await Promise.all(cats.map(function (c) { return luna('luna://com.webos.settingsservice/getSystemSettings', { category: c }); }));
+    cats.forEach(function (c, i) { const r = answers[i]; byCat[c] = r && r.returnValue !== false && r.settings ? r.settings : null; });
     for (const row of LG_ROWS) {
-      if (!(row.category in byCat)) {
-        const r = await luna('luna://com.webos.settingsservice/getSystemSettings', { category: row.category });   // whole category: an absent key can fail a keyed call
-        byCat[row.category] = r && r.returnValue !== false && r.settings ? r.settings : null;
-      }
       const s = byCat[row.category];
       if (!s || !(row.key in s)) continue;   // the TV does not have this setting
       out.push({ id: row.id, section: row.section, title: row.title, desc: row.desc, on: String(s[row.key]) === String(row.on) });
@@ -700,21 +700,24 @@ function create(opts) {
   }
 
   /* ---------------- everything at once ---------------- */
+  /* The questions are independent, so they are asked together (2026-12-21: one after another they took 3.3 to 5.4 s on a
+     busy C4, and the screen gave up with "needs the backend"). Answers are the same as before. */
   async function status() {
-    const cmds = await psCommands();
     const groups = loadGroups();
-    const flags = await readFlags();
+    const cmdsP = psCommands();
+    const acrP = cmdsP.then(function (cmds) { return askIfRunning('com.webos.service.acr', cmds, 'luna://com.webos.service.acr/getACRSolutionStatus'); });
+    const parts = await Promise.all([cmdsP, readFlags(), readLivePlus(), acrP, readLmt(), readLgSettings(), removableList()]);
+    const cmds = parts[0], flags = parts[1], acr = parts[3];
     const out = { adblock: adblockInfo(), consent: { available: !!flags, rows: consentRows(flags, groups), groups: GROUP_NAMES } };
     const acrRunning = !!(cmds['/usr/sbin/acr2'] || cmds.acr2);
-    out.acr = { livePlus: await readLivePlus(), running: acrRunning, keys: acrConsentKeys() };
+    out.acr = { livePlus: parts[2], running: acrRunning, keys: acrConsentKeys() };
     out.acr.consentOn = acrConsentKeys().some(function (k) { return flags && flags[k] === true; });
-    const acr = await askIfRunning('com.webos.service.acr', cmds, 'luna://com.webos.service.acr/getACRSolutionStatus');
     out.acr.active = !!(acr && acr.ACRSolutionStatus);
     out.acr.on = out.acr.livePlus === true || out.acr.consentOn || out.acr.active;
-    out.limitTracking = await readLmt();
-    out.lgSettings = await readLgSettings();
+    out.limitTracking = parts[4];
+    out.lgSettings = parts[5];
     out.services = services ? services.list() : [];
-    out.removable = await removableList();
+    out.removable = parts[6];
     out.lgChannelsBlocked = !!extras().lgChannels;
     return out;
   }
@@ -762,7 +765,24 @@ function create(opts) {
   }
 
   // aurorad: put the table back right away, keep app sandboxes in step, and keep the upload settings off
+  /* LG ads and tips are held off by default (the owner, 2026-12-21: "block that as well"). Each id is seeded once, so
+     showing one again later is respected; privacy-defaults.json remembers what was seeded. */
+  function seedHolds() {
+    const ids = (opts.defaultHolds || []).filter(function (id) { return LG_ROWS.some(function (r) { return r.id === id; }); });
+    if (!ids.length) return [];
+    const markFile = path.join(base, 'privacy-defaults.json'), done = readJSON(markFile, []);
+    const seeded = Array.isArray(done) ? done : [];
+    const todo = ids.filter(function (id) { return seeded.indexOf(id) < 0; });
+    if (!todo.length) return [];
+    const holds = readJSON(F.holds, {});
+    todo.forEach(function (id) { holds[id] = true; });
+    writeJSON(F.holds, holds);
+    writeJSON(markFile, seeded.concat(todo));
+    log('held off by default:', todo.join(', '));
+    return todo;
+  }
   function start() {
+    if (seedHolds().length) setTimeout(function () { reapplyHolds().catch(function () {}); }, 20000);
     applyHosts().then(function (r) { log('ad & telemetry blocker:', JSON.stringify(r)); });
     startJailSync();
     learnCountry().catch(function () {});
@@ -771,7 +791,10 @@ function create(opts) {
     if (t.unref) t.unref();
   }
 
-  return { start: start, stopJailSync: stopJailSync, status: status, act: act, lockdown: lockdown, applyHosts: applyHosts, setAdBlock: setAdBlock,
+  // One change at a time, in the order they arrive (a second lockdown waits for the first instead of repeating it at once).
+  let acting = Promise.resolve();
+  function actInOrder(b) { const next = acting.then(function () { return act(b); }); acting = next.catch(function () {}); return next; }
+  return { start: start, seedHolds: seedHolds, stopJailSync: stopJailSync, status: status, act: actInOrder, lockdown: lockdown, applyHosts: applyHosts, setAdBlock: setAdBlock,
     adblockInfo: adblockInfo, tableText: tableText, setConsent: setConsent, setAcr: setAcr, setLimitTracking: setLimitTracking,
     setLgSetting: setLgSetting, readLgSettings: readLgSettings, resetAdId: resetAdId, syncJails: syncJails, learnCountry: learnCountry,
     setAppRemoved: setAppRemoved, removeGroup: removeGroup, removableList: removableList, setLgChannelsBlocked: setLgChannelsBlocked };

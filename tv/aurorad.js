@@ -47,7 +47,12 @@ const DEFAULTS = {
   // Apps in which the screensaver never starts (besides "media is playing")
   idleIgnoreApps: [],
   // Not shown in Aurora's app lists. LG's "Sports" settings tile cannot be removed with LG's block list (it has a fixed tile)
-  hiddenApps: ['com.webos.app.sportsteamsettings']
+  hiddenApps: ['com.webos.app.sportsteamsettings'],
+  // LG Sports is blocked (the owner, 2026-12-21): its alert services are held down (services.js) and its apps are closed
+  // if anything brings them in front. false lets LG Sports work again.
+  blockLgSports: true,
+  // LG ads and tips on screen stay off: switched off once, then put back off at each start if LG turns them on again.
+  blockLgPromotions: true
 };
 
 function readJSON(file, fallback) {
@@ -137,6 +142,7 @@ function swapFreeMB() { return memorySample().swap; }
    A single /proc/meminfo sample every 2 s, or 0.5 s under pressure or in the browser. */
 const BROWSER = 'com.webos.app.browser';
 const TV_PLAYER = 'com.aurora.tvplayer';
+const LG_SPORTS = ['com.webos.app.sportsteamsettings', 'com.webos.app.sportsalarm', 'com.webos.tas.sportsalarm'];
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
   'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
 let siteTrip = null, memoryGuardAt = -Infinity, memoryBusy = false;
@@ -1308,6 +1314,8 @@ function updateForeground(m) {
   actualForeground = m.appId;
   // Every change of the app in front, for the crash audit (a black screen, a jump to Home): what came in front, when.
   log('front:', (previousWindow || '-') + ' -> ' + (actualForeground || '-'));
+  // LG Sports is blocked: a tile, a notification or a deep link that opens it is closed at once and webOS shows the app below.
+  if (cfg.blockLgSports !== false && LG_SPORTS.includes(actualForeground) && (!services || services.held('sportsalarm'))) closeApp(actualForeground, 'LG Sports is blocked').catch(() => {});
   siteTripForeground(previousWindow, actualForeground);
   if (actualForeground === TV_PLAYER) tvGuard.start();
   /* 2.5.3: the PC player quits by itself when a film Aurora started ends (native/pc-return.patch). webOS then shows
@@ -1596,6 +1604,74 @@ async function readApps() {
     })
     .sort(function (a, b) { return a.title.localeCompare(b.title); });
 }
+/* Home launcher swap (Scarlet, 2026-12-21: "the ability to swap to Scarlet in launcher settings"). Scarlet is installed on
+   demand from the kit install.sh keeps in kits/ (never as part of a deploy), then made Home and opened, because the viewer
+   chose it from the launcher in front. Back to Aurora opens Aurora. One swap at a time. */
+const SCARLET_KITS = path.join(BASE, 'kits');
+let scarletSwap = null;
+async function scarletInstalled() {
+  const r = await luna('luna://com.webos.applicationManager/getAppInfo', { id: SCARLET }, 4000);
+  return !!(r && r.returnValue !== false && r.appInfo && r.appInfo.id === SCARLET);
+}
+function scarletKit() {
+  let names = [];
+  try { names = fs.readdirSync(SCARLET_KITS); } catch (e) { return null; }
+  const kit = names.filter(n => /^com\.aurora\.scarlet_[\d.]+_arm\.ipk$/.test(n)).sort().pop();
+  return kit ? path.join(SCARLET_KITS, kit) : null;
+}
+const SCARLET_MARK = path.join(SCARLET_KITS, 'installed.json');
+function kitDigest(file) { try { return require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch (e) { return ''; } }
+/* The same recipe as install.sh: a copy in /tmp and a subscribed install that is read until "installed" or an error. */
+function installScarlet() {
+  const kit = scarletKit();
+  if (!kit) return Promise.resolve({ ok: false, error: 'The Scarlet package is not on this TV. Deploy Aurora with the native kit first.' });
+  const tmp = '/tmp/aurora-scarlet.ipk';
+  try { fs.copyFileSync(kit, tmp); } catch (e) { return Promise.resolve({ ok: false, error: 'Could not prepare the Scarlet package' }); }
+  log('installing Scarlet from', path.basename(kit));
+  return new Promise(resolve => {
+    let out = '', done = false;
+    const child = require('child_process').spawn('luna-send', ['-i', 'luna://com.webos.appInstallService/dev/install',
+      JSON.stringify({ id: SCARLET, ipkUrl: tmp, subscribe: true })], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const finish = result => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      try { child.kill(); } catch (e) { /* gone */ }
+      fs.unlink(tmp, () => {});
+      if (result.ok) { appListRevision++; appsCache = null; appsRead = null; writeJSON(SCARLET_MARK, { sha256: kitDigest(kit) }); }
+      log('Scarlet install:', result.ok ? 'installed' : result.error);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, error: 'Scarlet did not finish installing' }), 150000);
+    child.stdout.on('data', chunk => {
+      out = (out + chunk).slice(-8192);
+      if (/"installed"/.test(out)) finish({ ok: true, installed: true });
+      else { const m = out.match(/"errorText"\s*:\s*"([^"]{1,160})"/) || (/failed/.test(out) ? [0, 'The TV refused the Scarlet package'] : null); if (m) finish({ ok: false, error: m[1] }); }
+    });
+    child.on('error', () => finish({ ok: false, error: 'Could not start the installer' }));
+    child.on('close', () => finish({ ok: false, error: 'The installer stopped before Scarlet was installed' }));
+  });
+}
+function swapHome(on) {
+  if (scarletSwap) return scarletSwap;
+  scarletSwap = (async () => {
+    let installed = false;
+    // A kit that changed since the last install replaces the installed Scarlet (never while Scarlet is in front).
+    const kit = on ? scarletKit() : null;
+    const stale = !!kit && readJSON(SCARLET_MARK, {}).sha256 !== kitDigest(kit) && actualForeground !== SCARLET;
+    if (on && (stale || !(await scarletInstalled()))) {
+      const r = await installScarlet();
+      if (!r.ok) return r;
+      installed = true;
+    }
+    saveSettings({ scarletHome: !!on });
+    log('Home launcher:', on ? 'Scarlet' : 'Aurora');
+    const opened = await launchHome().catch(() => null);
+    // Back on Aurora: Scarlet's GL process and textures are released once Aurora is in front.
+    if (!on) setTimeout(() => { if (actualForeground !== SCARLET) closeApp(SCARLET, 'Aurora is Home again').catch(() => {}); }, 3000);
+    return { ok: true, scarletHome: !!on, installed, opened: !!(opened && opened.returnValue !== false), settings: settingsResponse() };
+  })().finally(() => { scarletSwap = null; });
+  return scarletSwap;
+}
 const removingApps = new Set();
 async function uninstallApp(id) {
   if (removingApps.has(id)) return [409, { error: 'Uninstall already in progress' }];
@@ -1846,8 +1922,10 @@ const updater = require('./updater')({ base: BASE, version: readJSON(path.join(B
  * Ported from Glasshouse (MIT), see THIRD_PARTY_NOTICES.md. A failure here must never stop the launcher backend. */
 let services = null, privacy = null;
 try {
-  services = require('./services')({ base: BASE, log: log });
-  privacy = require('./privacy')({ base: BASE, log: log, luna: luna, services: services });
+  services = require('./services')({ base: BASE, log: log, defaultHeld: cfg.blockLgSports === false ? [] : ['sportsalarm', 'sportsalert'] });
+  // LG ads and tips are held off by default (blockLgPromotions: false leaves them to LG).
+  privacy = require('./privacy')({ base: BASE, log: log, luna: luna, services: services,
+    defaultHolds: cfg.blockLgPromotions === false ? [] : ['screenSaverAd', 'homePromotion', 'contentRecommendation', 'livePromotion', 'aiNudge', 'aiSettingsNudge'] });
   services.start();
   privacy.start();
 } catch (e) { log('privacy module failed to start:', e && e.message); }
@@ -2520,6 +2598,15 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/scarlet/panel' && req.method === 'GET' && !req.headers.origin) {
       if (!nativePanel) return send(res,200,{key:'exit'});
       return nativePanel.poll(res,u.searchParams.get('session'),Number(u.searchParams.get('version')));
+    }
+    if (u.pathname === '/scarlet/home' && req.method === 'GET') {
+      return send(res, 200, { scarletHome: settings.scarletHome === true, installed: await scarletInstalled(), kit: !!scarletKit() });
+    }
+    if (u.pathname === '/scarlet/home' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || typeof b.on !== 'boolean') return send(res, 400, { error: 'expected { on: true | false }' });
+      const r = await swapHome(b.on);
+      return send(res, r.ok ? 200 : 409, r);
     }
     if (u.pathname === '/scarlet/playing' && req.method === 'GET' && !req.headers.origin) {
       return send(res, 200, { active: scarletPlayback() });

@@ -789,42 +789,52 @@ function wheelGroup(i){
   sheet(row.title,row.options.map((name,j)=>setting('pick:'+i+':'+j,name,row.selected===j?'Selected':'')).join('')+
     setting('wheel:return','Back'),'pick:'+i+':'+Math.max(0,row.selected));
 }
-async function refreshWheel(group=-1,index=-1,quiet=false){
+async function refreshWheel(group=-1,index=-1,quiet=false,picked=null){
   const w=watch,source=w?.source;
   if(!source?.url||document.hidden)return;
+  // The labels shown when the viewer chose, so a menu refreshed in between cannot shift the pick onto another track.
+  const expected=group>=0?picked||[w.menu?.[group]?.title,w.menu?.[group]?.options?.[index]]:null;
   if(w.wheelBusy){
     if(group===-2)w.toggleQueued=!w.toggleQueued;
+    // A pick made while a background read is running used to be dropped. Keep the latest one.
+    else if(group>=0){w.pickQueued=[group,index,expected];w.toggleQueued=false}
     return;
   }
   const frame=player.querySelector('iframe');
   const active=()=>w===watch&&source===w.source&&frame===player.querySelector('iframe');
   w.wheelBusy=true;
   try{
-    const result=await read({kind:'wheel',path:new URL(source.url).pathname,group,index,expected:group>=0?[w.menu?.[group]?.title,w.menu?.[group]?.options?.[index]]:null});
+    const result=await read({kind:'wheel',path:new URL(source.url).pathname,group,index,expected});
     if(!active()||document.hidden)return;
     if(result.unavailable&&group===-2){
       send('shortcut','captions');
       return;
     }
     if(!result.menu?.length)throw Error();
+    // A pick queued behind this read makes its menu stale.
+    if(w.pickQueued)return;
     // Pin the displayed indices until the viewer closes the track list.
     if(overlay.innerHTML&&overlay.querySelector('[data-action^="pick:"]'))return;
-    w.menu=result.menu;w.menuError=false;
+    w.menu=result.menu;w.menuError=false;w.pickUndo=null;
     if(group===-2)notify('Subtitles · '+(w.menu.find(r=>r.title==='Subtitles')?.value||'Unavailable'));
   }catch{
     if(!active())return;
+    const u=w.pickUndo;
+    if(group>=0&&u&&u[0]===group&&w.menu?.[group]){w.menu[group].selected=u[1];w.menu[group].value=u[2];w.pickUndo=null}
     w.menuError=true;
     if(!quiet)notify('Player options unavailable. Try again after playback starts.');
   }finally{
     if(!active())return;
     w.wheelBusy=false;
-    if(w.toggleQueued){w.toggleQueued=false;refreshWheel(-2)}
+    const queued=w.pickQueued;w.pickQueued=null;
+    if(queued)refreshWheel(queued[0],queued[1],false,queued[2]);
+    else if(w.toggleQueued){w.toggleQueued=false;refreshWheel(-2)}
     else if(quiet&&w.menuError&&!w.retriedWheel){
       w.retriedWheel=true;
       setTimeout(()=>{if(active()&&w.menuError)refreshWheel(-1,-1,true)},1200);
     }
     if(overlay.innerHTML&&!w.editRows&&!overlay.querySelector('[data-action^="pick:"]')){
-      playerWheel(group>=0?'group:'+group:document.activeElement?.dataset.action);
+      playerWheel(document.activeElement?.dataset.action||(group>=0?'group:'+group:undefined));
     }
   }
 }
@@ -837,7 +847,9 @@ function wheelAction(a,v,j){
   }
   if(a==='group')return wheelGroup(+v);
   if(a==='pick'){
-    if(watch.wheelBusy)return;
+    // Show the choice at once; the labels stay as they were, so the page still checks the same track.
+    const row=watch.menu?.[+v];
+    if(row?.options?.[+j]!=null){watch.pickUndo=[+v,row.selected,row.value];row.selected=+j;row.value=row.options[+j]}
     playerWheel('group:'+v);
     return refreshWheel(+v,+j);
   }
@@ -1112,7 +1124,7 @@ function loadRendition(time,play){
   if(!old)return;
   const fresh=old.cloneNode(false);
   fresh.src=streamURL(watch.source,play&&!document.hidden);
-  watch.menu=null;watch.wheelBusy=false;watch.toggleQueued=false;watch.retriedWheel=false;watch.menuError=false;watch.normalized=false;watch.ended=false;watch.lastStatus='';
+  watch.menu=null;watch.wheelBusy=false;watch.toggleQueued=false;watch.pickQueued=null;watch.retriedWheel=false;watch.menuError=false;watch.normalized=false;watch.ended=false;watch.lastStatus='';
   watch.seek=time;
   watch.seekSent=false;watch.pauseAfterSeek=!play;
   watch.playing=false;

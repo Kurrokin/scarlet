@@ -798,10 +798,37 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.begin_ok(false);
     s.held.as_mut().unwrap().start -= HOLD;
     assert!(s.finish_ok(None));
-    let editor = jobs.try_recv().unwrap();
-    assert_eq!(editor.url, "/launch");
-    assert_eq!(editor.body.unwrap()["params"]["person"], "b");
-    reply(&mut s, g, "launch", json!({"returnValue":true}));
+    // Native profile editor: no hand-off to Aurora.
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Person(1)));
+    assert!(jobs.try_recv().is_err(), "the profile editor is native");
+    let person = s.menus.last().unwrap().current();
+    assert_eq!(person.items[0].title, "Change name");
+    assert_eq!(person.items[2].title, "Delete profile", "B is not the active profile");
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().kind, Keyboard);
+    assert_eq!(s.menus.last().unwrap().current().title, "Profile name");
+    assert_eq!(s.menus.last().unwrap().current().items[39].title, "Done");
+    assert_eq!(get(&s.data, "name-draft"), "b");
+    for key in [38, 25, 4, 1, 17, 0, 36, 1, 4, 4] {
+        s.menus.last_mut().unwrap().groups[0].at = key;
+        s.press(Key::Ok);
+    }
+    assert!(get(&s.data, "query").is_null(), "the search text is untouched");
+    s.menus.last_mut().unwrap().groups[0].at = 39;
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Person(1)));
+    let renamed = confirm(&mut s, g);
+    assert_eq!(renamed["profiles"]["list"][1]["name"], "Zebra Bee");
+    assert_eq!(renamed["profiles"]["list"][1]["dock"], json!(["app-3", "deleted"]));
+    s.act(Show(Options(Section::PersonPicture(1))));
+    assert_eq!(s.menus.last().unwrap().current().items.len(), 15);
+    s.act(ProfileEdit("b".into(), "face", json!("🐼")));
+    assert_eq!(confirm(&mut s, g)["profiles"]["list"][1]["face"], "🐼");
+    s.act(DeleteProfile("a".into()));
+    assert!(jobs.try_recv().is_err(), "the active profile is never deleted");
+    s.back();
+    s.back();
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Profiles));
     let dock = get(&s.data, "apps")["dock"].clone();
     s.press(Key::Ok);
     let change = confirm(&mut s, g);
@@ -816,6 +843,70 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     println!(
         "Header tabs, Quick Settings visibility, app shortcuts and per-profile dock and theme OK"
     );
+    // Native privacy (Glasshouse): status on opening, an instant change confirmed by the TV, one change at a time,
+    // sub pages without another status read, and a failed read that offers Retry.
+    while jobs.try_recv().is_ok() {}
+    s.show(Options(Section::Privacy("main")));
+    assert_eq!(jobs.try_recv().unwrap().url, "/privacy");
+    assert_eq!(s.menus.last().unwrap().current().items[0].title, "Loading…");
+    reply(
+        &mut s,
+        g,
+        "privacy",
+        json!({"adblock":{"mode":"ads","names":120},"acr":{"on":false},"limitTracking":true,
+            "lgSettings":[{"id":"homePromotion","section":"promotions","title":"Sponsored tiles on Home","on":true}],
+            "consent":{"rows":[]},"services":[{"id":"sportsalarm","title":"LG Sports alerts","present":true,"disabled":false}],
+            "removable":[],"lgChannelsBlocked":false}),
+    );
+    let main = s.menus.last().unwrap().current();
+    assert_eq!(main.items[0].note, "On · 120 servers");
+    assert_eq!(main.items[3].note, "1 of 1 showing");
+    assert_eq!(main.items[6].note, "0 of 1 held down");
+    s.act(Show(Options(Section::Privacy("promotions"))));
+    assert!(jobs.try_recv().is_err(), "a sub page uses the status it just got");
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().current().items[0].note, "Hidden");
+    let change = jobs.try_recv().unwrap();
+    assert_eq!(change.url, "/privacy");
+    assert_eq!(
+        change.body.unwrap(),
+        json!({"action":"lgSetting","id":"homePromotion","on":false})
+    );
+    s.press(Key::Ok);
+    assert!(jobs.try_recv().is_err(), "a second change waits for the first");
+    assert_eq!(s.menus.last().unwrap().current().items[0].note, "Showing", "and is drawn at once");
+    reply(&mut s, g, "privacy-act", json!({"ok":true}));
+    assert_eq!(jobs.try_recv().unwrap().body.unwrap()["on"], true);
+    reply(&mut s, g, "privacy-act", json!({"ok":true}));
+    assert_eq!(jobs.try_recv().unwrap().url, "/privacy");
+    replies
+        .send(Reply::Data("privacy".into(), Err("Service unavailable (0/28)".into())))
+        .unwrap();
+    s.update(g).unwrap();
+    assert_eq!(
+        s.menus.last().unwrap().current().items[0].title,
+        "Sponsored tiles on Home",
+        "a failed read keeps the loaded page"
+    );
+    s.data.remove("privacy");
+    s.privacy_status();
+    assert_eq!(jobs.try_recv().unwrap().url, "/privacy");
+    replies
+        .send(Reply::Data("privacy".into(), Err("Service unavailable (0/7)".into())))
+        .unwrap();
+    s.update(g).unwrap();
+    assert_eq!(
+        s.menus.last().unwrap().current().items[0].title,
+        "Privacy needs the Aurora backend"
+    );
+    s.press(Key::Ok);
+    assert_eq!(jobs.try_recv().unwrap().url, "/privacy");
+    reply(&mut s, g, "privacy", json!({"adblock":{"mode":"off"},"acr":{"on":false}}));
+    assert_eq!(s.menus.last().unwrap().current().items[0].title, "This TV has none of these settings");
+    frame(&mut s, g);
+    s.go(Home);
+    assert!(s.wait.is_empty());
+    println!("Native privacy pages, instant changes and Retry OK");
     clock::check();
     assert_eq!(
         crate::settings::choices("ccClockZone", &Value::Null).len(),

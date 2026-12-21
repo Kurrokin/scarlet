@@ -222,15 +222,16 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
                 let a=list(&cfg["profiles"]["list"]);let name=a.iter().find(|p|p["id"]==cfg["activeProfile"]).or_else(||a.first()).and_then(|p|p["name"].as_str()).unwrap_or("Me");
                 v.push(options("Profile",Section::Profiles).note(name))
             }v}
-            "system"=>vec![toggle("startOnLauncher","Start on Aurora at power-on",true),Tile::new("TV settings",Show(Television)).note("›"),
-                toggle("scarletHome","Use Scarlet for Home",false),advanced("Update launcher"),advanced("Send a report to GitHub"),advanced("Aurora version").note("2.6.8")],
+            "system"=>vec![toggle("startOnLauncher","Start on Aurora at power-on",true),
+                Tile::new("Home launcher",Save("scarletHome",json!(cfg["scarletHome"]!=true))).note(if cfg["scarletHome"]==true{"Scarlet"}else{"Aurora"}),
+                Tile::new("TV settings",Show(Television)).note("›"),advanced("Update launcher"),advanced("Send a report to GitHub"),advanced("Aurora version").note("2.6.8")],
             "picture"=>vec![options("Picture presets",Section::Picture),lg("Picture settings","com.webos.app.picturesettings")],
             "sound"=>vec![lg("Sound settings","com.webos.app.soundsettings")],
             "network"=>vec![hook("Wi-Fi","wifi"),stock()],
             "sources"=>vec![inputs(),Tile::new("Manage inputs",Show(ManageInputs)).note("›")],
             "general"=>vec![stock(),lg("TV options","com.webos.app.tvsettings"),options("Screensaver",Section::Saver)],
-            "privacy" if p==Television=>vec![hook("Privacy controls","privacy"),stock()],
-            "privacy"=>vec![hook("Privacy & ads","privacy")],
+            "privacy" if p==Television=>vec![options("Privacy controls",Section::Privacy("main")),stock()],
+            "privacy"=>vec![options("Privacy & ads",Section::Privacy("main"))],
             "power"=>vec![advanced("Restart the TV"),options("Turn off the TV",Section::Power)],
             _=>unreachable!()
         };
