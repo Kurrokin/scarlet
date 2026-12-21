@@ -1,11 +1,11 @@
 # Tasks
 
-## Now (2026-12-21, branch Crimson, staged, not committed)
+## Now (2026-12-21, branch Crimson, round 3 of the 2.0 critics, pushed to GitHub)
 
 Stop state: round 3 of the 2.0 critics. Gate 9.5 NOT passed. Nothing deployed. Details in [HANDOFF.md](HANDOFF.md).
 
 - [ ] Re-run both critics (Coder and Layouter) on the final tree, with pictures from `SCARLET_SHOTS` in the diagnostics build. Covers `scarlet/src/gl.rs` (title wash), `scarlet/src/pc_grid.rs` (pill width, not yet drawn), `scarlet/src/title_page.rs` ("Episodes" fade, not yet drawn), `scarletd/`.
-- [ ] Slow first title-page frame (23 to 595 ms CPU, cause unknown): time the dry pass in `Shell::present` in `scarlet/src/shell.rs`; draw title-classic before title-page.
+- [ ] Slow first title-page frame (23 to 595 ms CPU, cause unknown): time the dry pass in `Shell::present` in `scarlet/src/render.rs`; draw title-classic before title-page.
 - [ ] 60 FPS over HDMI: not shown (30 to 40 ms per frame with HDMI 3 in front). Run the `--frame-meter` build over HDMI only with the owner's OK.
 - [ ] Deploy in background: `node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`; then read-only checks (mountinfo stubs, sportsalarm gone, /privacy does not start acr2, /scarlet/home).
 - [ ] scarletd (`scarletd/`): add unit tests; make `compare` check more than the number of blocked names before it may replace aurorad. Score 8.6 on the last Coder pass.
