@@ -46,18 +46,36 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
         let alone = strv(&meta[1]).is_empty();
         (w - 270., x + 28., y + if alone { (h - 30.) / 2. } else { 13. })
     };
-    g.text(
-        &t.title,
-        [left, top, width, 30.],
-        if classic { 21 } else { 24 },
-        c,
-        false,
-    );
-    if !classic {
+    if tiles {
+        // Three lines in all: a long title takes two of them, else the description does (Aurora wraps both).
+        let title = wrap(g, &t.title, 23, width);
+        let mut y = top;
+        for i in 0..title.len().min(2) {
+            let line = if i == 0 { title[0].clone() } else { title[1..].join(" ") };
+            g.text(&line, [left, y, width, 28.], 23, c, false);
+            y += 28.
+        }
+        let about = wrap(g, strv(&meta[1]), 17, width);
+        let lines = if title.len() > 1 { 1 } else { 2 };
+        for i in 0..about.len().min(lines) {
+            let line = if i + 1 == lines { about[i..].join(" ") } else { about[i].clone() };
+            g.text(&line, [left, y + 4., width, 23.], 17, sub, false);
+            y += 23.
+        }
+    } else {
+        g.text(
+            &t.title,
+            [left, top, width, 30.],
+            if classic { 21 } else { 24 },
+            c,
+            false,
+        );
+    }
+    if !classic && !tiles {
         g.text(
             strv(&meta[1]),
             [left, top + 34., width, 25.],
-            if tiles { 17 } else { 18 },
+            18,
             sub,
             false,
         );
@@ -248,7 +266,7 @@ pub(super) fn draw(
             204. + dy,
             width - 104.,
             754.,
-            if tiles { 224. } else { 86. },
+            if tiles { 244. } else { 86. },
             if tiles { 4 } else { 1 },
         )
     } else {

@@ -438,6 +438,23 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     }
     assert!(jobs.try_recv().is_err());
     s.go(Home);
+    // A closed panel gives the focus mark back without waiting for a key.
+    s.at = s.rows.len() - 1;
+    s.show(Quick);
+    for _ in 0..24 {
+        frame(&mut s, g);
+    }
+    s.press(Key::Back);
+    let mut frames = 0;
+    while s.frame(g, 1. / 60.) && frames < 120 {
+        frames += 1
+    }
+    let row = &s.rows[s.at];
+    assert!(s.menus.is_empty() && row.zoom[row.at] > 0.);
+    for job in jobs.try_iter().collect::<Vec<_>>() {
+        reply(&mut s, g, &job.key, json!({}))
+    }
+    s.go(Home);
     println!("Native drawer cache, custom buttons, layout editing, picture presets, rapid changes and reversal OK");
     for design in ["classic", "tiles", "split", "sidebar"] {
         s.data.insert("settings".into(),json!({"settingsDesign":design,"settingsOrder":["streaming","appearance"],"tvSettingsOrder":["network"],"animeTab":"app"}));

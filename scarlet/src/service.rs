@@ -346,6 +346,12 @@ impl Service {
                         .or_else(|| c.fetch(&path, None, None).ok())
                         .and_then(|b| pipe.load(&b, w, h))
                 };
+                let pic = pic.map(|mut p| {
+                    if path.ends_with("#wash") {
+                        p.wash()
+                    }
+                    p
+                });
                 if tx.send(Reply::Image(path, pic)).is_err() {
                     break;
                 }

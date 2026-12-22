@@ -10,7 +10,7 @@ const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 function shortcuts() {
   const code = source('tv/aurorad.js');
   const env = { actualForeground: 'com.aurora.scarlet', overlayVisible: false,
-    setTimeout, clearTimeout, send(res, status, data) { res.reply = data.key; } };
+    performance, setTimeout, clearTimeout, send(res, status, data) { res.reply = data.key; } };
   vm.runInNewContext(code.slice(code.indexOf('const SCARLET ='), code.indexOf('function openHome()')), env);
   return env;
 }
@@ -69,7 +69,7 @@ test('Home choice is opt-in and falls back when Scarlet is unavailable', async (
   const sourceCode = source('tv/aurorad.js');
   const calls = [];
   const env = { cfg:{}, homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
-    noteActivity() {}, log() {}, clearTimeout() {}, setTimeout: () => 0, Date, scarletTrial: null, isPictureOff: () => false, scarletKey: () => false,
+    noteActivity() {}, log() {}, setTimeout: () => 0, userActivity: 0, scarletSeen: -1, scarletTrial: null, scarletMisses: 0, isPictureOff: () => false, scarletKey: () => false,
     SCARLET: 'scarlet', launcherId: () => 'aurora', launch: async id => {
       calls.push(id);
       return { returnValue: id === 'aurora' };

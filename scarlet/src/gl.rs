@@ -176,6 +176,11 @@ pub struct Gpu {
     vertices: Vec<f32>,
     fonts: Vec<Font>,
     face: usize,
+    /// Letters drawn twice, a hair apart: the TV's own font has no semibold.
+    thick: bool,
+    /// Letters waiting for the end of the batch, and where their lines are.
+    words: Vec<f32>,
+    runs: Vec<Rect>,
     dm_sans: usize,
     /// The semibold faces of DM Sans and Outfit.
     heavy: [usize; 2],
@@ -186,6 +191,14 @@ pub struct Gpu {
     pub restarts: u32,
     #[cfg(feature = "diagnostics")]
     pub drawn: (u32, f32),
+    /// Screens' worth of pixels per kind of quad (diagnostics).
+    #[cfg(feature = "diagnostics")]
+    pub areas: std::collections::BTreeMap<(u8, bool), f32>,
+    /// Leaves out one kind of quad, to see what it costs; and the draw calls so far.
+    #[cfg(feature = "diagnostics")]
+    pub skip: Option<u8>,
+    #[cfg(feature = "diagnostics")]
+    pub calls: u32,
     dirty: Option<(usize, usize)>,
     /// A picture is still fading in: another frame is needed.
     pub fading: bool,
@@ -207,35 +220,6 @@ pub struct Gpu {
     pub alpha: f32,
     /// Only collects the letters a frame needs; nothing is drawn (`Shell::present`).
     pub dry: bool,
-}
-impl Pixels {
-    /// Aurora's page wash: a tiny picture blurred by about 4 px and darkened, to be stretched over a whole page.
-    fn wash(&mut self) {
-        const R: i32 = 3;
-        let (w, h) = (self.w as i32, self.h as i32);
-        for pass in 0..6 {
-            let from = self.rgba.clone();
-            let (dx, dy) = if pass % 2 == 0 { (1, 0) } else { (0, 1) };
-            for y in 0..h {
-                for x in 0..w {
-                    for c in 0..3 {
-                        let sum: u32 = (-R..=R)
-                            .map(|k| {
-                                let (x, y) = ((x + k * dx).clamp(0, w - 1), (y + k * dy).clamp(0, h - 1));
-                                from[((y * w + x) * 4 + c) as usize] as u32
-                            })
-                            .sum();
-                        self.rgba[((y * w + x) * 4 + c) as usize] = (sum / (2 * R as u32 + 1)) as u8
-                    }
-                }
-            }
-        }
-        for v in self.rgba.as_chunks_mut::<4>().0 {
-            for c in &mut v[..3] {
-                *c = (*c as f32 * 0.68) as u8
-            }
-        }
-    }
 }
 impl Gpu {
     pub fn new(display: [i32; 2]) -> Result<Self, String> {
@@ -319,6 +303,9 @@ impl Gpu {
                 vertices: Vec::with_capacity(QUAD_FLOATS * BATCH),
                 fonts,
                 face: 0,
+                thick: false,
+                words: vec![],
+                runs: vec![],
                 dm_sans,
                 heavy,
                 letters: vec![0; ATLAS[0] * ATLAS[1]],
@@ -326,6 +313,12 @@ impl Gpu {
                 restarts: 0,
                 #[cfg(feature = "diagnostics")]
                 drawn: (0, 0.),
+                #[cfg(feature = "diagnostics")]
+                areas: Default::default(),
+                #[cfg(feature = "diagnostics")]
+                skip: None,
+                #[cfg(feature = "diagnostics")]
+                calls: 0,
                 fading: false,
                 lift: 0.,
                 wall_old: None,
@@ -347,7 +340,21 @@ impl Gpu {
             Ok(g)
         }
     }
+    /// Draws everything collected so far.
     pub fn flush(&mut self) {
+        self.flush_quads();
+        self.runs.clear();
+        if self.words.is_empty() {
+            return;
+        }
+        // The same path with the letters in place of the shapes.
+        let texture = std::mem::replace(&mut self.selected, self.atlas);
+        std::mem::swap(&mut self.vertices, &mut self.words);
+        self.flush_quads();
+        std::mem::swap(&mut self.vertices, &mut self.words);
+        self.selected = texture
+    }
+    fn flush_quads(&mut self) {
         if self.dry {
             self.vertices.clear()
         }
@@ -385,13 +392,40 @@ impl Gpu {
                     self.vertices.as_ptr().add(start).cast(),
                 )
             }
+            #[cfg(feature = "diagnostics")]
+            {
+                self.calls += 1
+            }
             let count = self.vertices.len() / QUAD_FLOATS * 6;
             glDrawElements(4, count as i32, 0x1403, INDICES.as_ptr().cast());
         }
         self.vertices.clear()
     }
+    /// A large rounded shape goes out in five pieces: only its edges need the rounding, which costs four times as much a pixel.
     fn quad(&mut self, rect: Rect, uv: Rect, color: Color, params: Rect, tex: Id) {
-        self.part(rect, rect, uv, color, params, tex)
+        let [x, y, w, h] = rect;
+        let [r, mode, rim, _] = params;
+        // The soft edge is 1 px wide, a hairline 2.5 px.
+        let k = if rim > 0. { 3. } else { 1. };
+        let r = r.max(k);
+        if params[0] == 0. || !matches!(mode as u8, 0 | 1 | 3) || w * h < 20000. || w < 2. * r + 16. || h < 2. * r + 16. {
+            return self.part(rect, rect, uv, color, params, tex);
+        }
+        let mut piece = |q: Rect, params: Rect| {
+            let part = [
+                uv[0] + (q[0] - x) / w * uv[2],
+                uv[1] + (q[1] - y) / h * uv[3],
+                q[2] / w * uv[2],
+                q[3] / h * uv[3],
+            ];
+            self.part(q, rect, part, color, params, tex)
+        };
+        let (top, low) = (y + r, y + h - r);
+        piece([x, y, w, r], params);
+        piece([x, top, k, low - top], params);
+        piece([x + k, top, w - 2. * k, low - top], [0., mode, 0., params[3]]);
+        piece([x + w - k, top, k, low - top], params);
+        piece([x, low, w, r], params)
     }
     /// Draws one part of a larger shape: `whole` is what the shader rounds and fades.
     fn part(
@@ -403,19 +437,53 @@ impl Gpu {
         params: Rect,
         tex: Id,
     ) {
-        if self.vertices.len() == BATCH * QUAD_FLOATS {
-            self.flush();
+        #[cfg(feature = "diagnostics")]
+        if self.skip == Some(params[1] as u8) {
+            return;
         }
-        if tex != 0 && self.selected != tex {
-            self.flush();
-            self.selected = tex
+        // Letters wait until the end of the batch, so a shelf does not change texture for every title. A shape that covers a
+        // waiting line sends it out first.
+        let letter = tex == self.atlas && params[1] == 2.;
+        let full = BATCH * QUAD_FLOATS;
+        if letter {
+            if self.words.len() == full {
+                self.flush()
+            }
+        } else {
+            let top = y + self.lift;
+            if self
+                .runs
+                .iter()
+                .any(|r| x < r[0] + r[2] && x + w > r[0] && top < r[1] + r[3] && top + h > r[1])
+            {
+                self.flush()
+            }
+            if self.vertices.len() == full || (tex != 0 && self.selected != tex) {
+                self.flush_quads()
+            }
+            if tex != 0 {
+                self.selected = tex
+            }
         }
         let half = [whole[2] * 0.5, whole[3] * 0.5];
         let from = [x - whole[0] - half[0], y - whole[1] - half[1]];
         let y = y + self.lift;
+        #[cfg(feature = "diagnostics")]
+        {
+            let seen = ((x + w).min(1920.) - x.max(0.)).max(0.) * ((y + h).min(1080.) - y.max(0.)).max(0.);
+            *self
+                .areas
+                .entry((params[1] as u8, params[0] != 0. || params[2] != 0.))
+                .or_default() += seen / 2073600.
+        }
         color[3] *= self.alpha;
+        let batch = if letter {
+            &mut self.words
+        } else {
+            &mut self.vertices
+        };
         for (a, b) in [(0., 0.), (1., 0.), (0., 1.), (1., 1.)] {
-            self.vertices.extend_from_slice(&[
+            batch.extend_from_slice(&[
                 x + a * w,
                 y + b * h,
                 uv[0] + a * uv[2],
@@ -425,8 +493,39 @@ impl Gpu {
                 half[0],
                 half[1],
             ]);
-            self.vertices.extend_from_slice(&color);
-            self.vertices.extend_from_slice(&params)
+            batch.extend_from_slice(&color);
+            batch.extend_from_slice(&params)
+        }
+    }
+    /// Eight full layers of each kind of quad, to be timed.
+    #[cfg(feature = "diagnostics")]
+    pub fn kinds(&mut self, mut time: impl FnMut(&str, &mut dyn FnMut())) {
+        let full = [0., 0., 1920., 1080.];
+        let small = self.images.values().find(|e| e.w < 500 && e.w > 200).map(|e| e.tex);
+        let large = self.images.values().find(|e| e.w == 1280).map(|e| e.tex);
+        let (small, large) = (small.unwrap_or(0), large.unwrap_or(0));
+        for (name, params, tex) in [
+            ("flat", [0., 0., 0., 0.], 0),
+            ("flat rounded", [30., 0., 0., 0.], 0),
+            ("letters", [0., 2., 0., 0.], self.atlas),
+            ("picture small", [0., 1., 0., 0.], small),
+            ("picture small rounded", [30., 1., 0., 0.], small),
+            ("picture large", [0., 1., 0., 0.], large),
+            ("glass", [30., 3., 0.12, 0.3], 0),
+            ("shadow", [40., 10., 40., 0.], 0),
+            ("wallpaper 11", [0., 11., 0.5, 0.], large),
+            ("hero 16.0", [0., 16., 0., 0.], large),
+            ("hero 16.2", [0., 16., 0., 2.], large),
+            ("shade 12", [0., 12., 0., 0.], 0),
+            ("fade 9", [0., 9., 0., 2.], 0),
+        ] {
+            time(name, &mut || {
+                self.serial += 1;
+                for _ in 0..8 {
+                    self.quad(full, [0., 0., 1., 1.], [0.5, 0.5, 0.5, 0.5], params, tex)
+                }
+                self.flush()
+            })
         }
     }
     pub fn rect(&mut self, q: Rect, r: f32, c: Color) {
@@ -687,6 +786,10 @@ impl Gpu {
     pub fn begin_opaque(&mut self) {
         self.serial += 1;
         self.alpha = 1.;
+        // The whole screen is drawn anew: the GPU need not read the last picture back first.
+        if !self.dry {
+            unsafe { glClear(0x4000) }
+        }
     }
     pub fn begin(&mut self) {
         self.begin_page([0.; 4], 0.)
@@ -752,15 +855,35 @@ impl Gpu {
         self.quad(q, uv, [color[0], color[1], color[2], 1.], options, e.tex)
     }
     /// Hero art, melting into the page. True when it was ready.
-    pub fn hero(&mut self, key: &str, q: Rect, from_left: bool) -> bool {
+    /// `look`: 0 darker on the left, 1 fading out to the left, 2 a title page's shades.
+    pub fn hero(&mut self, key: &str, q: Rect, look: f32) -> bool {
         let Some(e) = self.images.get_mut(key) else {
             return false;
         };
         e.used = self.serial;
         let e = *e;
-        let side = if from_left { 1. } else { 0. };
-        self.image_tinted(e, q, WHITE, [0., 16., 0., side]);
+        self.image_tinted(e, q, WHITE, [0., 16., 0., look]);
         true
+    }
+    /// Frosted glass over a title page: the part of the page's wash that lies under it, already blurred, with a dark tint and
+    /// a hairline. Two small quads; no blur while the page moves.
+    pub fn frost(&mut self, key: &str, page: Rect, q: Rect, r: f32) {
+        self.rect(q, r, [1., 1., 1., 0.16]);
+        let q = [q[0] + 1., q[1] + 1., q[2] - 2., q[3] - 2.];
+        let r = r - 1.;
+        let Some(e) = self.images.get_mut(key) else {
+            return self.rect(q, r, [0.071, 0.078, 0.11, 0.9]);
+        };
+        e.used = self.serial;
+        let tex = e.tex;
+        let part = [
+            (q[0] - page[0]) / page[2],
+            (q[1] - page[1]) / page[3],
+            q[2] / page[2],
+            q[3] / page[3],
+        ];
+        self.quad(q, part, WHITE, [r, 1., 0., 0.], tex);
+        self.rect(q, r, [0.071, 0.078, 0.11, 0.5])
     }
     // The layer is exactly the drawer's area, not a full 1080p framebuffer.
     // Preserve absolute wallpaper UVs with a translated viewport.
@@ -878,10 +1001,7 @@ impl Gpu {
         }
         Ok(())
     }
-    pub fn upload(&mut self, key: String, mut p: Pixels, wall: bool) -> Result<(), String> {
-        if key.ends_with("#wash") {
-            p.wash()
-        }
+    pub fn upload(&mut self, key: String, p: Pixels, wall: bool) -> Result<(), String> {
         self.flush();
         self.drawer_valid = false;
         let e = Entry {
@@ -959,6 +1079,12 @@ impl Gpu {
         }
         self.text(face, q, px, WHITE, true);
     }
+    /// Loaded, and past its fade-in.
+    pub fn settled(&self, k: &str) -> bool {
+        self.images
+            .get(k)
+            .is_some_and(|e| e.born.elapsed().as_secs_f32() >= FADE)
+    }
     pub fn cached(&self, k: &str) -> bool {
         self.images.contains_key(k)
     }
@@ -1009,7 +1135,9 @@ impl Gpu {
         if face == self.dm_sans || face == self.dm_sans + 1 {
             self.face = self.heavy[face - self.dm_sans]
         }
+        let thick = std::mem::replace(&mut self.thick, face == 0);
         let result = draw(self);
+        self.thick = thick;
         self.face = face;
         result
     }
@@ -1180,23 +1308,28 @@ impl Gpu {
             x += ((q[2] - len) * 0.5).round()
         }
         let y = (q[1] + q[3] * 0.5 + size as f32 * 0.34).round();
+        let tall = size as f32;
+        let run = [x - 4., y + self.lift - 1.15 * tall, len + 0.1 * tall + 8., 1.6 * tall];
         for c in text.chars().take(count).chain(truncated.then_some('…')) {
             let (m, uv) = self.glyph(c, size);
             if m.width > 0 {
-                self.quad(
-                    [
-                        x.round() + m.xmin as f32,
-                        y - m.ymin as f32 - m.height as f32,
-                        m.width as f32,
-                        m.height as f32,
-                    ],
-                    uv,
-                    col,
-                    [0., 2., 0., 0.],
-                    self.atlas,
-                )
+                let q = [
+                    x.round() + m.xmin as f32,
+                    y - m.ymin as f32 - m.height as f32,
+                    m.width as f32,
+                    m.height as f32,
+                ];
+                self.quad(q, uv, col, [0., 2., 0., 0.], self.atlas);
+                if self.thick {
+                    let q = [q[0] + (size as f32 / 32.).max(0.6), q[1], q[2], q[3]];
+                    self.quad(q, uv, col, [0., 2., 0., 0.], self.atlas)
+                }
             }
             x += m.advance_width;
+        }
+        // Known only after its letters: a full batch in between has sent the earlier ones out.
+        if count > 0 || truncated {
+            self.runs.push(run)
         }
     }
 }

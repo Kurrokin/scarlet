@@ -110,7 +110,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
         }
         .into(),
         "bluetooth" => "TV settings".into(),
-        "dashboard" => format!("Game Optimizer {}", if game { "on" } else { "off" }),
+        "dashboard" => format!("Optimizer {}", if game { "on" } else { "off" }),
         "wallpaperCycle" => "OK to adjust".into(),
         "sleep" => match get(data, "sleep")["minutesLeft"].as_u64().unwrap_or(0) {
             0 => "Off".into(),
@@ -210,7 +210,8 @@ impl Drawer {
                 .unwrap_or(usize::MAX)
         };
         grid.sort_by_key(|id| order("grid", id));
-        let mut y = 99.;
+        // These sizes make the usual buttons fit exactly, with the line that names the one under focus.
+        let mut y = 95.;
         let mut half = false;
         for id in grid {
             let wide = match strv(&cfg["ccGridWidths"][id]) {
@@ -219,7 +220,7 @@ impl Drawer {
                 _ => matches!(id, "pictureCycle" | "pixelCleaningBig"),
             };
             if wide && half {
-                y += 98.;
+                y += 92.;
                 half = false;
             }
             let icon = match id {
@@ -239,23 +240,23 @@ impl Drawer {
                     if half { 226. } else { 23. },
                     y,
                     if wide { 394. } else { 191. },
-                    if wide { 96. } else { 86. },
+                    if wide { 88. } else { 80. },
                 ],
             ));
             if wide {
-                y += 108.;
+                y += 100.;
             } else {
                 if half {
-                    y += 98.;
+                    y += 92.;
                 }
                 half = !half;
             }
         }
         if half {
-            y += 98.;
+            y += 92.;
         }
-        v.push(button(data, "brightness", "sun", "", [23., y, 394., 70.]));
-        y += 86.;
+        v.push(button(data, "brightness", "sun", "", [23., y, 394., 64.]));
+        y += 80.;
         let mut round = vec![];
         let shown = shown(cfg, false);
         for pair in list(&src["buttons"]) {
@@ -277,13 +278,13 @@ impl Drawer {
                 "round",
                 [
                     45. + (i % 4) as f32 * 292. / 3.,
-                    y + (i / 4) as f32 * 70.,
+                    y + (i / 4) as f32 * 66.,
                     58.,
                     58.,
                 ],
             ));
         }
-        self.height = y + round.len().div_ceil(4) as f32 * 70. + 43.;
+        self.height = y + round.len().div_ceil(4) as f32 * 66. + 43.;
         self.at = v
             .iter()
             .position(|b| Some(&b.id) == prev.as_ref())
@@ -294,10 +295,12 @@ impl Drawer {
     pub fn reveal(&mut self) {
         self.dirty = true;
         let [_, y, _, h] = self.buttons[self.at].q;
+        // With more than fits, the line at the bottom stays in place and the buttons end above it.
+        let end = if self.height > 1024. { 969. } else { 1012. };
         if y < self.goal + 12. {
             self.goal = y - 12.
-        } else if y + h > self.goal + 1012. {
-            self.goal = y + h - 1012.
+        } else if y + h > self.goal + end {
+            self.goal = y + h - end
         }
         self.goal = self.goal.clamp(0., (self.height - 1024.).max(0.));
     }

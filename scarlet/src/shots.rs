@@ -6,6 +6,7 @@ use crate::decode::Pixels;
 extern "C" {
     fn glReadPixels(x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, p: *mut u8);
     fn glFinish();
+    fn glClear(mask: u32);
 }
 fn art(g: &mut Gpu, key: &str, w: u32, h: u32, seed: u32, wall: bool) {
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
@@ -21,7 +22,46 @@ fn art(g: &mut Gpu, key: &str, w: u32, h: u32, seed: u32, wall: bool) {
             rgba.push(255)
         }
     }
-    g.upload(key.into(), Pixels { w, h, rgba }, wall).unwrap()
+    let mut p = Pixels { w, h, rgba };
+    if key.ends_with("#wash") {
+        p.wash()
+    }
+    g.upload(key.into(), p, wall).unwrap()
+}
+/// CPU time of this thread in ms; a wait for the graphics driver does not count.
+fn worked() -> f32 {
+    extern "C" {
+        fn clock_gettime(clock: i32, time: *mut [i32; 2]) -> i32;
+    }
+    let mut t = [0; 2];
+    unsafe { clock_gettime(3, &mut t) };
+    t[0] as f32 * 1000. + t[1] as f32 / 1e6
+}
+/// Page reads from storage or swap, times this thread waited, and times another took its place.
+fn stalls() -> [i32; 3] {
+    extern "C" {
+        fn getrusage(who: i32, usage: *mut [i32; 18]) -> i32;
+    }
+    let mut u = [0; 18];
+    unsafe { getrusage(1, &mut u) };
+    [u[9], u[16], u[17]]
+}
+/// The GPU's own counters: time busy and time idle since the TV started (Mali's debug file, read only).
+fn gpu() -> [f64; 2] {
+    let text = std::fs::read_to_string("/sys/kernel/debug/mali0/dvfs_utilization").unwrap_or_default();
+    let mut n = text.split_whitespace().filter_map(|w| w.parse::<f64>().ok());
+    [n.next().unwrap_or(0.), n.next().unwrap_or(0.)]
+}
+/// Per cent of the time since `from` that the GPU was busy.
+fn busy(from: [f64; 2]) -> f64 {
+    let [b, i] = gpu();
+    // The counter starts again from nothing now and then.
+    (100. * (b - from[0]) / (b - from[0] + i - from[1]).max(1.)).clamp(0., 100.)
+}
+/// A new frame starts from nothing, as after a swap on the real screen. Without this the GPU first reads the last picture back
+/// from memory, which takes longer than drawing.
+fn fresh() {
+    unsafe { glClear(0x4500) }
 }
 struct Camera {
     dir: String,
@@ -40,13 +80,22 @@ impl Camera {
         unsafe { glFinish() };
         g.drawn = (0, 0.);
         let start = Instant::now();
-        s.present(g, 1. / 60., true);
-        let draw = start.elapsed().as_secs_f32() * 1000.;
+        let before = worked();
+        let held = stalls();
+        g.dry = true;
+        s.frame(g, 0.);
         g.flush();
-        let cpu = start.elapsed().as_secs_f32() * 1000.;
+        g.dry = false;
+        let dry = start.elapsed().as_secs_f32() * 1000.;
+        let now = stalls();
+        let [read, waited, pushed] = [now[0] - held[0], now[1] - held[1], now[2] - held[2]];
+        s.frame(g, 1. / 60.);
+        g.flush();
+        let cpu = worked() - before;
+        let sent = start.elapsed().as_secs_f32() * 1000.;
         unsafe { glFinish() };
         println!(
-            "frame first {name}: {:.1} ms (cpu {cpu:.1}, before the last batch {draw:.1}); {} letters in {:.1} ms, atlas restarts {}",
+            "frame first {name}: {:.1} ms (cpu {cpu:.1}, letters pass {dry:.1} with {read} page reads, {waited} waits, {pushed} times pushed aside, handed over {sent:.1}); {} letters in {:.1} ms, atlas restarts {}",
             start.elapsed().as_secs_f32() * 1000.,
             g.drawn.0,
             g.drawn.1,
@@ -63,22 +112,62 @@ impl Camera {
     /// Time to draw a frame completely, GPU included, while keys arrive every eighth frame.
     fn time(&self, s: &mut Shell, g: &mut Gpu, name: &str, keys: &[Key]) {
         let mut ms = vec![];
+        let from = gpu();
         for i in 0..160 {
             if i % 8 == 0 {
                 s.press(keys[i / 8 % keys.len()])
             }
-            let start = Instant::now();
+            let (start, before) = (Instant::now(), worked());
+            fresh();
             s.frame(g, 1. / 60.);
             g.flush();
-            let cpu = start.elapsed().as_secs_f32() * 1000.;
+            let cpu = worked() - before;
             unsafe { glFinish() };
-            ms.push((start.elapsed().as_secs_f32() * 1000., cpu))
+            ms.push((start.elapsed().as_secs_f32() * 1000., cpu));
         }
+        let single = busy(from);
+        g.areas = Default::default();
+        s.frame(g, 1. / 60.);
+        g.flush();
+        let mut areas: Vec<_> = g.areas.iter().collect();
+        areas.sort_by(|a, b| b.1.total_cmp(a.1));
+        let areas: Vec<_> = areas
+            .iter()
+            .filter(|a| *a.1 > 0.03)
+            .map(|((mode, round), layers)| format!("{mode}{} {layers:.2}", if *round { "r" } else { "" }))
+            .collect();
+        // The same page at rest, whole and without each kind of quad.
+        self.settle(s, g);
+        let mut rest = |skip: Option<u8>| {
+            g.skip = skip;
+            g.calls = 0;
+            let mut took = vec![];
+            for _ in 0..24 {
+                let start = Instant::now();
+                fresh();
+                s.frame(g, 1. / 60.);
+                g.flush();
+                unsafe { glFinish() };
+                took.push(start.elapsed().as_secs_f32() * 1000.)
+            }
+            took.sort_by(f32::total_cmp);
+            g.skip = None;
+            (took[12], g.calls / 24)
+        };
+        let (whole, calls) = rest(None);
+        let less: Vec<_> = [0, 1, 2, 3, 10, 11, 12, 16]
+            .into_iter()
+            .map(|m| (m, whole - rest(Some(m)).0))
+            .filter(|v| v.1 > 0.3)
+            .map(|(m, d)| format!("{m}: {d:.1}"))
+            .collect();
+        println!("rest {name}: {whole:.1} ms in {calls} calls; without kind {}", less.join(", "));
+        println!("layers {name}: {}", areas.join(", "));
         ms.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mean = ms.iter().map(|v| v.0).sum::<f32>() / ms.len() as f32;
         let cpu = ms.iter().map(|v| v.1).sum::<f32>() / ms.len() as f32;
         println!(
-            "frame {name}: mean {mean:.1} ms (cpu {cpu:.1}), 95 % {:.1}, slowest {:.1}",
+            "frame {name}: mean {mean:.1} ms, 95 % {:.1}, slowest {:.1} (cpu {cpu:.1}, GPU busy {single:.0} %)",
             ms[ms.len() * 95 / 100].0,
             ms[ms.len() - 1].0
         )
@@ -142,7 +231,7 @@ pub fn shots(g: &mut Gpu, dir: String) {
     );
     let settings = |theme: &str, overall: &str, more: Value| {
         let mut cfg = json!({"theme":theme,"overallTheme":overall,"glassTint":"none","scarletTvGrid":true,"scarletAnimeGrid":true,
-            "tvTab":"integrated","animeTab":"integrated","activeProfile":"a","clockTemp":true,
+            "tvTab":"integrated","animeTab":"integrated","pcAppearance":"previous","activeProfile":"a","clockTemp":true,
             "profiles":{"list":[{"id":"a","name":"Alex","color":"#4a7dff","face":"🦊"},{"id":"b","name":"Robin","color":"#ff8a3d","face":""},{"id":"c","name":"Sam","color":"#2bb7a3","face":"🐼"}]}});
         for (k, v) in more.as_object().unwrap() {
             cfg[k] = v.clone()
@@ -181,9 +270,19 @@ pub fn shots(g: &mut Gpu, dir: String) {
         for i in 0..8 {
             art(g, &format!("https://art/c{i}"), 276, 405, i + 7, false);
         }
-        for i in 0..4 {
+        for i in [0, 1, 3] {
             art(g, &format!("https://art/b{i}#hero"), 1280, 720, i, false);
             art(g, &format!("https://art/b{i}#wash"), 64, 36, i, false);
+        }
+        // All of them have to stay in the picture cache, or a page is drawn and timed without its art.
+        for i in 0..6 {
+            assert!(g.cached(&format!("https://art/b{i}")))
+        }
+        for i in 0..8 {
+            assert!(g.cached(&format!("https://art/c{i}")))
+        }
+        for i in [0, 1, 3] {
+            assert!(g.cached(&format!("https://art/b{i}#hero")))
         }
     };
     art(g, "wall", 960, 540, 3, true);
@@ -275,6 +374,11 @@ pub fn shots(g: &mut Gpu, dir: String) {
         s.go(Home);
         s.go(Tv);
         cam.shot(&mut s, g, name);
+        if layout == "Watched" {
+            s.press(Key::Right);
+            cam.shot(&mut s, g, "tv-watched-duo");
+            s.press(Key::Left)
+        }
         if matches!(layout, "Watched" | "Netflix") {
             s.press(Key::Down);
             s.press(Key::Down);
@@ -289,7 +393,7 @@ pub fn shots(g: &mut Gpu, dir: String) {
         .iter()
         .map(|n| json!({"name":n,"role":"Lead"}))
         .collect();
-    let detail = json!({"result":{"title":{"season":1,"genres":["Drama","Mystery"],"runtime":48,"average_score":84,"status":"Returning","cast":["Ida Berg","Tom Vale"],
+    let detail = json!({"result":{"title":{"season":1,"genres":["Drama","Mystery"],"released":"2020-03-14","runtime":48,"average_score":84,"status":"Returning","cast":["Ida Berg","Tom Vale"],
         "banner":"https://art/b1","description":title(0, "")["description"],"people":people,"relations":items(2, 9, "Series")},
         "seasons":[{"n":1},{"n":2}],"episodes":episodes}});
     for (layout, name) in [
@@ -332,6 +436,48 @@ pub fn shots(g: &mut Gpu, dir: String) {
     s.press(Key::Down);
     s.press(Key::Down);
     cam.shot(&mut s, g, "title-seen-midnight");
+    // An icon under focus, a film, a title too long for one line, and the shelves below the episodes.
+    s.data.insert("settings".into(), settings("glass", "aurora", json!({"scarletTvPrefs":{"layout":"Watched","episodeLayout":"Watched"},"scarletAnimePrefs":{"layout":"Cinema"}})));
+    let open = |s: &mut Shell, format: &str, name: &str, detail: &Value| {
+        s.go(Home);
+        s.go(Tv);
+        s.data.insert("selection".into(), json!({"catalog":"tv","initialId":"tv-5","title":name,"format":format,"year":2020,"banner":"https://art/b1"}));
+        s.data.insert("detail".into(), detail.clone());
+        s.show(Episodes);
+    };
+    open(&mut s, "Series", "The Cartographer's Daughter and the Lighthouse at the End of the World", &detail);
+    s.press(Key::Right);
+    s.press(Key::Right);
+    s.press(Key::Right);
+    cam.shot(&mut s, g, "title-long-icon");
+    for _ in 0..5 {
+        s.press(Key::Down)
+    }
+    cam.shot(&mut s, g, "title-shelves");
+    let mut film = detail.clone();
+    film["result"]["title"]["format"] = json!("Movie");
+    film["result"]["title"]["cast"] = json!(["Alexandra Bergström", "Christopher Valentine", "Maria Quistgaard"]);
+    film["result"]["seasons"] = json!([]);
+    film["result"]["episodes"] = json!([{"n":1,"t":"Northbound"}]);
+    open(&mut s, "Movie", "Northbound", &film);
+    cam.shot(&mut s, g, "title-movie");
+    let mut long = s.data["anime"].clone();
+    for list in ["trending", "latest_aired"] {
+        long["result"][list][0]["title"]["english"] = json!("The Apothecary Who Was Reborn as a Lighthouse Keeper in Another World")
+    }
+    let usual = s.data.insert("anime".into(), long).unwrap();
+    s.go(Anime);
+    s.press(Key::Down);
+    cam.shot(&mut s, g, "anime-long");
+    s.data.insert("anime".into(), usual);
+    s.data.insert("selection".into(), json!({"catalog":"anime","initialId":"title-4","title":"Paper Moons","format":"TV","year":2019,"banner":"https://art/b3"}));
+    s.data.insert("detail".into(), json!({"result":{"anime":{"format":"TV","status":"Finished","start_date":{"year":2019,"month":4,"day":6},"season_year":2019,"average_score":71,
+        "genres":["Drama","Mystery","Sci-Fi"],"studios":[{"name":"Studio Lantern","is_main":true},{"name":"Harbour Committee","is_main":false}],"subbed":true,"dubbed":true,
+        "banner_image":"https://art/b3","description":title(0, "")["description"],"relations":items(2, 9, "Series")},
+        "episodes":(1..=12).map(|n| json!({"n":n,"t":format!("Chapter {n}"),"s":true,"d":n < 7})).collect::<Vec<_>>()}}));
+    s.show(Episodes);
+    cam.shot(&mut s, g, "title-anime");
+    s.go(Home);
     s.go(Anime);
     s.press(Key::Down);
     cam.shot(&mut s, g, "anime-cinema");
@@ -355,6 +501,11 @@ pub fn shots(g: &mut Gpu, dir: String) {
         s.rebuild();
         s.at = usize::from(overall != "midnight");
         cam.shot(&mut s, g, name);
+        if theme == "showcase" {
+            s.press(Key::Down);
+            s.press(Key::Right);
+            cam.shot(&mut s, g, "pc-poster")
+        }
     }
     s.data.insert("settings".into(), settings("midnight", "midnight", json!({})));
     s.go(Home);
@@ -364,7 +515,64 @@ pub fn shots(g: &mut Gpu, dir: String) {
     s.go(Home);
     s.show(Inputs);
     cam.shot(&mut s, g, "inputs-midnight");
-    // Frame times at full size, with the GPU's work included.
+    // Frame times at full size, with the GPU's work included. First nothing at all: what waiting for the GPU alone takes.
+    let mut wait = 0.;
+    for _ in 0..60 {
+        let start = Instant::now();
+        g.begin_opaque();
+        g.rect([0., 0., 8., 8.], 0., WHITE);
+        g.flush();
+        unsafe { glFinish() };
+        wait += start.elapsed().as_secs_f32() * 1000. / 60.
+    }
+    println!("frame Nothing: one at a time {wait:.1} ms");
+    g.kinds(|name, draw| {
+        let mut took = vec![];
+        for _ in 0..20 {
+            let start = Instant::now();
+            fresh();
+            draw();
+            unsafe { glFinish() };
+            took.push(start.elapsed().as_secs_f32() * 1000. / 8.)
+        }
+        took.sort_by(f32::total_cmp);
+        println!("kind {name}: {:.2} ms a layer", took[10])
+    });
+    // A tile that did not change is not written back to memory, so a page at rest looks cheaper than the same page moving.
+    // This difference belongs to the TV's memory and its state (screen off, an input in front), not to the page.
+    for moving in [false, true] {
+        let mut took = vec![];
+        for i in 0..30 {
+            let start = Instant::now();
+            fresh();
+            let c = if moving { i as f32 / 30. } else { 0.5 };
+            g.begin_opaque();
+            g.rect([0., 0., 1920., 1080.], 0., [c, 1. - c, 0.3, 1.]);
+            g.flush();
+            unsafe { glFinish() };
+            took.push(start.elapsed().as_secs_f32() * 1000.)
+        }
+        took.sort_by(f32::total_cmp);
+        println!("frame one layer, {}: {:.1} ms", if moving { "a new colour each time" } else { "the same" }, took[15])
+    }
+    // A known amount of work: see-through layers over the whole screen. The difference between two counts is the GPU's real
+    // speed right now, which changes with what the TV is showing.
+    for layers in [1, 4, 16, 64] {
+        let mut took = vec![];
+        for _ in 0..30 {
+            let start = Instant::now();
+            fresh();
+            g.begin_opaque();
+            for _ in 0..layers {
+                g.rect([0., 0., 1920., 1080.], 0., [0.5, 0.4, 0.3, 0.1])
+            }
+            g.flush();
+            unsafe { glFinish() };
+            took.push(start.elapsed().as_secs_f32() * 1000.)
+        }
+        took.sort_by(f32::total_cmp);
+        println!("frame {layers} full layers: {:.1} ms (fastest {:.1})", took[15], took[0]);
+    }
     pictures(g);
     s.data.insert("settings".into(), settings("glass", "aurora", json!({})));
     s.go(Home);
@@ -384,10 +592,18 @@ pub fn shots(g: &mut Gpu, dir: String) {
     s.go(Tv);
     cam.settle(&mut s, g);
     cam.time(&mut s, g, "TV Watched", &[Key::Down, Key::Right, Key::Right, Key::Down, Key::Up]);
+    s.data.insert("selection".into(), json!({"catalog":"tv","initialId":"tv-5","title":"Northbound","format":"Series","year":2020,"banner":"https://art/b1"}));
+    s.data.insert("detail".into(), detail.clone());
     s.show(Episodes);
     cam.settle(&mut s, g);
     cam.time(&mut s, g, "Title page", &[Key::Down, Key::Down, Key::Right, Key::Up]);
     s.go(Anime);
     cam.settle(&mut s, g);
     cam.time(&mut s, g, "Anime Cinema", &[Key::Down, Key::Right, Key::Right, Key::Down, Key::Up]);
+    s.go(Pc);
+    s.data.insert("pc-library".into(), json!("1"));
+    s.data.insert("pc-items".into(), json!(films));
+    s.rebuild();
+    cam.settle(&mut s, g);
+    cam.time(&mut s, g, "PC", &[Key::Down, Key::Right, Key::Down, Key::Up]);
 }

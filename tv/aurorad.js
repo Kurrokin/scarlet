@@ -826,7 +826,7 @@ let homeRequest = null, tvPower = '';
 // Scarlet owns no global keys. A waiting foreground window may take the
 // next shortcut. Otherwise the established overlay and BACK routes apply.
 const SCARLET = 'com.aurora.scarlet';
-let scarletWaiter, scarletSeen = 0, scarletTrial = null;
+let scarletWaiter, scarletSeen = -1, scarletTrial = null, scarletMisses = 0;
 function scarletKey(key, payload) {
   if (actualForeground !== SCARLET || overlayVisible || !scarletWaiter) return false;
   return scarletWaiter(key, payload);
@@ -837,7 +837,7 @@ function scarletPlayback() {
   return active;
 }
 function waitForScarlet(res, homeOnly, saver, recents) {
-  scarletSeen = Date.now();
+  scarletSeen = performance.now(); scarletMisses = 0;
   if (scarletWaiter) scarletWaiter('');
   const timer = setTimeout(() => finish(''), 9000);
   function clear() {
@@ -864,19 +864,32 @@ function waitForScarlet(res, homeOnly, saver, recents) {
 function primaryHomeId() { return settings.scarletHome === true ? SCARLET : launcherId(); }
 function isHome(id) { return id === SCARLET || isLauncher(id); }
 /* Scarlet proves that it runs by asking for its keys, which it does all the time while it is in front (9 s per question).
-   When it has not asked 15 s after it was opened as Home, it crashed or hangs: Aurora becomes Home again and opens, so a Scarlet
-   that does not start never keeps the viewer from the launcher. Another app or input in front is left alone. */
-function watchScarletStart() {
-  clearTimeout(scarletTrial);
-  const since = Date.now();
-  scarletTrial = setTimeout(async () => {
-    if (settings.scarletHome !== true || scarletSeen >= since || poweringOff || tvPower !== 'Active') return;
-    if (actualForeground && !isHome(actualForeground)) return;
-    log('Scarlet did not start: Aurora is Home again');
-    saveSettings({ scarletHome: false });
+   When it has not asked 15 s after it was opened as Home, it crashed or hangs: Aurora opens instead, so a Scarlet that does not
+   start never keeps the viewer from the launcher. Right after the switch, or the second time in a row, Aurora also becomes Home
+   again; one slow start (the TV waking up, for example) does not undo the viewer's choice. Another app or input the viewer has
+   opened since is left alone. */
+function watchScarletStart(chosen) {
+  // Home pressed again on a screen that stays black is still the same start.
+  if (scarletTrial && scarletSeen < scarletTrial.since) {
+    scarletTrial.activity = userActivity;
+    scarletTrial.chosen = scarletTrial.chosen || chosen === true;
+    return;
+  }
+  const trial = scarletTrial = { since: performance.now(), activity: userActivity, chosen: chosen === true };
+  // When an app quits, webOS can show the input under it: without a key press the viewer did not choose that.
+  const elsewhere = () => !!actualForeground && !isHome(actualForeground) && userActivity !== trial.activity;
+  setTimeout(async () => {
+    if (scarletTrial !== trial) return;
+    scarletTrial = null;
+    if (settings.scarletHome !== true || scarletSeen >= trial.since || poweringOff || tvPower !== 'Active' || elsewhere()) return;
+    const undo = trial.chosen || ++scarletMisses >= 2;
+    log('Scarlet did not start: Aurora ' + (undo ? 'is Home again' : 'opens this time'));
+    if (undo) { scarletMisses = 0; saveSettings({ scarletHome: false }); }
     await closeApp(SCARLET, 'it did not start').catch(() => {});
+    // Closing can take seconds: the viewer may have opened something else by now.
+    if (elsewhere()) return;
     if (!isLauncher(actualForeground)) await launch(launcherId(), { home: true }, 1800).catch(() => {});
-    toast('Scarlet did not start. Aurora is Home again', true);
+    toast('Scarlet did not start. Aurora ' + (undo ? 'is Home again' : 'opened instead'), true);
   }, 15000);
 }
 async function launchHome() {
@@ -1639,7 +1652,15 @@ function scarletKit() {
   return kit ? path.join(SCARLET_KITS, kit) : null;
 }
 const SCARLET_MARK = path.join(SCARLET_KITS, 'installed.json');
-function kitDigest(file) { try { return require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch (e) { return ''; } }
+// The kit is read once; it only changes with a deploy.
+let kitKnown = { id: '', digest: '' };
+function kitDigest(file) {
+  try {
+    const st = fs.statSync(file), id = file + '|' + st.size + '|' + st.mtimeMs;
+    if (kitKnown.id !== id) kitKnown = { id, digest: require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex') };
+    return kitKnown.digest;
+  } catch (e) { return ''; }
+}
 /* The same recipe as install.sh: a copy in /tmp and a subscribed install that is read until "installed" or an error. */
 function installScarlet() {
   const kit = scarletKit();
@@ -1685,9 +1706,20 @@ function swapHome(on) {
       if (!r.ok) return r;
       installed = true;
     }
+    if (!on) scarletTrial = null;
     saveSettings({ scarletHome: !!on });
     log('Home launcher:', on ? 'Scarlet' : 'Aurora');
-    const opened = await launchHome().catch(() => null);
+    let opened;
+    if (on) {
+      // Opened here and not through launchHome, which would answer with Aurora when the TV refuses Scarlet.
+      opened = await launch(SCARLET, {}, 5000).catch(() => null);
+      if (!opened || opened.returnValue !== true) {
+        saveSettings({ scarletHome: false });
+        log('Scarlet could not be opened: Aurora stays Home');
+        return { ok: false, error: 'Scarlet could not be opened', scarletHome: false, installed, settings: settingsResponse() };
+      }
+      watchScarletStart(true);
+    } else opened = await launchHome().catch(() => null);
     // Back on Aurora: Scarlet's GL process and textures are released once Aurora is in front.
     if (!on) setTimeout(() => { if (actualForeground !== SCARLET) closeApp(SCARLET, 'Aurora is Home again').catch(() => {}); }, 3000);
     return { ok: true, scarletHome: !!on, installed, opened: !!(opened && opened.returnValue !== false), settings: settingsResponse() };

@@ -315,6 +315,8 @@ pub struct Shell {
     reconnect: Option<Instant>,
     start: Instant,
 }
+#[cfg(feature = "frame-meter")]
+const METERED: [Page; 6] = [Home, Tv, Anime, Pc, Home, Tv];
 impl Shell {
     pub fn new(panel: bool) -> Self {
         let mut s = Self::with_data(Service::start(), Data::new());
@@ -682,16 +684,22 @@ impl Shell {
     #[cfg(feature = "frame-meter")]
     pub fn sample_ready(&self, phase: usize) -> bool {
         !self.sleeping()
-            && self.page == [Home, Tv, Anime][phase]
-            && (phase == 0
-                || self
-                    .rows
-                    .iter()
-                    .skip(1)
-                    .any(|row| row.items.iter().any(|t| matches!(t.action, Detail(_)))))
+            && self.page == METERED[phase]
+            && match phase {
+                0 => true,
+                4 => self.menus.last().is_some_and(|m| m.kind == Launcher),
+                5 => self.menus.last().is_some_and(|m| m.kind == Episodes),
+                _ => self.rows.iter().skip(1).any(|row| {
+                    row.items
+                        .iter()
+                        .any(|t| matches!(t.action, Detail(_) | PcTitle(..) | PcSeries(..)))
+                }),
+            }
     }
+    /// Opens the page a phase of the meter measures. It only looks: nothing is played and no setting changes.
     #[cfg(feature = "frame-meter")]
-    pub fn measure_page(&mut self, p: Page) -> bool {
+    pub fn measure_page(&mut self, phase: usize) -> bool {
+        let p = METERED[phase];
         if p.catalog() {
             let mode = strv(&get(&self.data, "settings")[format!("{}Tab", p.kind())]);
             if !matches!(mode, "" | "integrated") {
@@ -699,7 +707,21 @@ impl Shell {
             }
             self.experimental_menus = true;
         }
+        if p == Pc && get(&self.data, "settings")["pcAppearance"] != "previous" {
+            return false;
+        }
         self.go(p);
+        if phase == 4 {
+            self.show(Launcher)
+        }
+        if phase == 5 {
+            let title = self.rows.iter().skip(2).flat_map(|r| &r.items).find_map(|t| match &t.action {
+                Detail(item) => Some(Detail(item.clone())),
+                _ => None,
+            });
+            let Some(title) = title else { return false };
+            self.act(title)
+        }
         true
     }
     fn go(&mut self, p: Page) {

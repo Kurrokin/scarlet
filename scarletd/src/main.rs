@@ -104,16 +104,22 @@ fn theirs(path: &str, folder: &str) -> Value {
     if path == "/settings" {
         return http::get(7777, path).unwrap_or(Value::Null);
     }
-    std::process::Command::new("node")
-        .args([&format!("{folder}/privacy.js"), "status"])
-        .output()
+    let node = |args: &[&str]| std::process::Command::new("node").args(args).output();
+    if path == "/services" {
+        let list = "console.log(JSON.stringify(require(process.argv[1])({}).list()))";
+        return node(&["-e", list, &format!("{folder}/services.js")])
+            .ok()
+            .and_then(|o| serde_json::from_slice(&o.stdout).ok())
+            .unwrap_or(Value::Null);
+    }
+    node(&[&format!("{folder}/privacy.js"), "status"])
         .ok()
         .and_then(|o| serde_json::from_slice(&o.stdout).ok())
         .unwrap_or(Value::Null)
 }
 fn compare(folder: &str) -> i32 {
     let mut failed = 0;
-    for path in ["/settings", "/privacy"] {
+    for path in ["/settings", "/privacy", "/services"] {
         let start = Instant::now();
         let theirs = theirs(path, folder);
         let node = start.elapsed().as_millis();
@@ -160,4 +166,62 @@ fn main() {
         }
     };
     std::process::exit(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    #[test]
+    fn writes_and_unknown_paths_are_refused() {
+        let ask = |method: &str, path: &str, body: Value| {
+            handle(&Request {
+                method: method.into(),
+                path: path.into(),
+                body,
+            })
+            .0
+        };
+        assert_eq!(ask("POST", "/settings", json!({"a":1})), 405);
+        assert_eq!(ask("GET", "/settings", json!({"a":1})), 405);
+        assert_eq!(ask("GET", "/nothing", Value::Null), 404);
+        assert_eq!(ask("GET", "/health?x=1", Value::Null), 200);
+    }
+    #[test]
+    fn differences_name_the_exact_field() {
+        let mut out = vec![];
+        differences("", &json!({"a":[1,{"b":2}],"c":1}), &json!({"a":[1,{"b":3}],"d":1}), &mut out);
+        let paths: Vec<_> = out.iter().map(|l| l.split(':').next().unwrap()).collect();
+        assert_eq!(paths, [".a[1].b", ".c", ".d"]);
+        out.clear();
+        differences("", &json!({"a":1,"b":2}), &json!({"b":2,"a":1}), &mut out);
+        assert!(out.is_empty());
+    }
+    /// One connection carries several requests; a broken or oversized one ends it without an answer.
+    #[test]
+    fn the_server_keeps_connections_and_drops_nonsense() {
+        const PORT: u16 = 17790;
+        std::thread::spawn(|| http::serve(PORT, handle));
+        let connect = || {
+            (0..100)
+                .find_map(|_| {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    std::net::TcpStream::connect(("127.0.0.1", PORT)).ok()
+                })
+                .unwrap()
+        };
+        let talk = |text: &str| {
+            let mut s = connect();
+            s.write_all(text.as_bytes()).unwrap();
+            let mut reply = String::new();
+            let _ = s.read_to_string(&mut reply);
+            reply
+        };
+        let two = talk("GET /health HTTP/1.1\r\n\r\nGET /nothing HTTP/1.1\r\nConnection: close\r\n\r\n");
+        assert!(two.starts_with("HTTP/1.1 200 OK") && two.contains("HTTP/1.1 404 Not Found"));
+        assert!(talk("POST /settings HTTP/1.0\r\nContent-Length: 2\r\n\r\n{}").contains("405"));
+        assert_eq!(talk("GET / HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n"), "");
+        assert_eq!(talk("nonsense\r\n\r\n"), "");
+        assert_eq!(http::get(PORT, "/health").unwrap()["ok"], true);
+    }
 }

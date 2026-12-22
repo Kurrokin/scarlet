@@ -1,5 +1,5 @@
 //! Dedicated non-packaged C4 benchmark. No media launches or settings writes.
-use super::{gl, model::Page, Instant, Key, Shell};
+use super::{gl, Instant, Key, Shell};
 pub struct Meter {
     start: Instant,
     prev: Option<Instant>,
@@ -53,22 +53,20 @@ impl Meter {
             }
             self.lines.push(format!(
                 "{}  {}",
-                ["Home + drawer", "TV", "Anime"][self.phase],
+                ["Home + drawer", "TV", "Anime", "PC", "Settings", "Title page"][self.phase],
                 self.report
             ));
-            if self.phase < 2 {
+            // A page this TV does not use is left out.
+            while self.phase < 5 {
                 self.phase += 1;
-                if app.measure_page(if self.phase == 1 {
-                    Page::Tv
-                } else {
-                    Page::Anime
-                }) {
+                if app.measure_page(self.phase) {
                     self.invalid = false;
                     self.prev = None;
                     self.samples.clear();
                     self.step = 0;
                     self.report.clear();
                     self.start = Instant::now();
+                    break;
                 }
             }
         } else if t >= 5000 {
@@ -76,6 +74,11 @@ impl Meter {
             let step = (t - 5000) / 250 + 1;
             if step != self.step {
                 self.step = step;
+                if self.phase == 4 {
+                    // Up and down only: left and right could change a setting.
+                    app.press(if (step - 1) % 12 < 6 { Key::Down } else { Key::Up });
+                    return true;
+                }
                 if self.phase > 0 {
                     app.press(match (step - 1) % 24 {
                         0..=3 | 12..=15 => Key::Down,
@@ -107,12 +110,12 @@ impl Meter {
     }
     pub fn overlay(&self, g: &mut gl::Gpu) {
         if !self.report.is_empty() {
-            let q = [60., 360., 1800., 320.];
+            let q = [60., 230., 1800., 620.];
             g.rect(q, 22., [0., 0., 0., 1.]);
             for (i, line) in self.lines.iter().enumerate() {
                 g.text(
                     line,
-                    [60., 375. + i as f32 * 95., 1800., 90.],
+                    [60., 255. + i as f32 * 95., 1800., 90.],
                     32,
                     gl::WHITE,
                     true,

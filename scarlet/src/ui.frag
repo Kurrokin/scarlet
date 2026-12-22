@@ -9,10 +9,11 @@ varying vec4 options;
 void main(){
  float r=options.x;
  float mode=options.y;
- // Square fills, images and the full-screen scrim need no rounded edge.
+ // Letters, square fills, images and the full-screen scrim need no rounded edge.
  if(r==0. && options.z==0.){
   if(mode==0.0){gl_FragColor=color;return;}
   if(mode==1.0){gl_FragColor=color*texture2D(picture,tex);return;}
+  if(mode==2.0){gl_FragColor=vec4(color.rgb,color.a*texture2D(picture,tex).a);return;}
   if(mode==3.0){gl_FragColor=vec4(texture2D(glass,vec2(screen.x,1.-screen.y)).rgb*(1.-options.w)+color.rgb,color.a);return;}
  }
  if(mode==14.0){
@@ -45,7 +46,13 @@ void main(){
   vec2 p=shape.xy/shape.zw*.5+.5;
   float a=1.-smoothstep(.42,1.,p.y);
   vec3 c=texture2D(picture,tex).rgb;
-  if(options.w==1.)a*=smoothstep(0.,.55,p.x);else c*=.5+.5*p.x;
+  if(options.w==2.){
+   // Title page (Aurora .wdHeroBg): shaded from the left and at the top and bottom edges, over the page's own colours.
+   float l=max(.78-.917*p.x,max(.06,.735-.8235*p.x));
+   float t=max(.48-.842*p.y,max(.115+.1176*p.y,.857*p.y-.417));
+   a=clamp(min(1.513-1.167*p.y,2.604-2.77*p.y),0.,1.);
+   c*=(1.-l)*(1.-t);
+  }else if(options.w==1.)a*=smoothstep(0.,.55,p.x);else c*=.5+.5*p.x;
   gl_FragColor=vec4(c,a*color.a);return;
  }
  if(mode==15.0){
@@ -73,7 +80,6 @@ void main(){
   gl_FragColor=vec4(mix(color.rgb,vec3(1.),hot*.84),a*color.a);return;
  }
  if(mode==7.0){gl_FragColor=texture2D(picture,tex)*color.a;return;}
- if(mode==2.0){gl_FragColor=vec4(color.rgb,color.a*texture2D(picture,tex).a);return;}
  vec2 q=abs(shape.xy)-shape.zw+r;
  float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;
  if(mode==10.0){

@@ -1217,10 +1217,11 @@ fn episode_menu(d: &Data) -> Vec<Row> {
         } else {
             format!("{n}    {}", strv(&e["t"]))
         };
-        let when = strv(&e["date"]);
+        let when = short_date(strv(&e["date"]));
+        let when = when.as_str();
         let minutes = e["runtime"].as_u64().unwrap_or(0);
         let length = format!("{minutes} min");
-        let short = if stills { short_date(when) } else { String::new() };
+        let short = if stills { when } else { "" };
         let note = if item["catalog"] == "anime" {
             let dub =
                 e["d"] == true && (catalog_prefs(d, Anime)["lang"] != "sub" || e["s"] != true);
@@ -1241,7 +1242,7 @@ fn episode_menu(d: &Data) -> Vec<Row> {
         } else {
             when
         };
-        let note = [short.as_str(), note]
+        let note = [short, note]
             .into_iter()
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
@@ -1276,8 +1277,11 @@ fn episode_menu(d: &Data) -> Vec<Row> {
             } else {
                 "Play"
             };
-            let note = if details["title"]["format"] == "Movie" {
-                "Movie".to_owned()
+            let movie = details["title"]["format"] == "Movie";
+            let note = if movie {
+                String::new()
+            } else if let Some(season) = season.as_u64().filter(|_| item["catalog"] == "tv") {
+                format!("S{season} E{}", route["episode"])
             } else {
                 format!("Episode {}", route["episode"])
             };
@@ -1285,16 +1289,20 @@ fn episode_menu(d: &Data) -> Vec<Row> {
                 0,
                 Tile::new(label, PlayTitle(route.clone())).note(&note),
             );
+            if movie {
+                // Play is the film; a list with one card would only repeat it.
+                options.truncate(controls + 1)
+            }
         }
     }
     let mut rows = vec![Row::new(strv(&item["title"]), options)];
-    if matches!(layout, "Watched" | "Title page") {
-        let anime = item["catalog"] == "anime";
-        let meta = if anime {
-            &details["anime"]
-        } else {
-            &details["title"]
-        };
+    let anime = item["catalog"] == "anime";
+    let meta = if anime {
+        &details["anime"]
+    } else {
+        &details["title"]
+    };
+    if matches!(layout, "Watched" | "Title page") || meta["format"] == "Movie" {
         let cast = list(&meta["people"])
             .iter()
             .take(24)
@@ -1318,18 +1326,18 @@ fn episode_menu(d: &Data) -> Vec<Row> {
             row.key = "cast";
             rows.push(row);
         }
-        let page = if anime { Anime } else { Tv };
-        catalog_slice(
-            catalog_prefs(d, page),
-            &mut rows,
-            page,
-            if anime {
-                "Related titles"
-            } else {
-                "More like this"
-            },
-            list(&meta["relations"]),
-        );
     }
+    let page = if anime { Anime } else { Tv };
+    catalog_slice(
+        catalog_prefs(d, page),
+        &mut rows,
+        page,
+        if anime {
+            "Related titles"
+        } else {
+            "More like this"
+        },
+        list(&meta["relations"]),
+    );
     rows
 }

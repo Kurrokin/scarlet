@@ -36,6 +36,65 @@ pub struct Pixels {
     pub h: u32,
     pub rgba: Vec<u8>,
 }
+#[allow(dead_code)]
+impl Pixels {
+    /// Aurora's page wash: a tiny picture blurred by about 4 px and shaded, to be stretched over a whole page.
+    pub fn wash(&mut self) {
+        const R: usize = 3;
+        // Stretched to the page's shape, as Aurora's canvas does, and never see-through.
+        const SIZE: (usize, usize) = (64, 36);
+        let (w, h) = (self.w as usize, self.h as usize);
+        let rgba = (0..SIZE.0 * SIZE.1)
+            .flat_map(|i| {
+                let at = ((i / SIZE.0) * h / SIZE.1 * w + (i % SIZE.0) * w / SIZE.0) * 4;
+                [self.rgba[at], self.rgba[at + 1], self.rgba[at + 2], 255]
+            })
+            .collect();
+        *self = Self {
+            w: SIZE.0 as u32,
+            h: SIZE.1 as u32,
+            rgba,
+        };
+        let (w, h) = SIZE;
+        for pass in 0..6 {
+            let from = self.rgba.clone();
+            // Along a row, then along a column.
+            let (lines, length, step, next) = if pass % 2 == 0 {
+                (h, w, 4, w * 4)
+            } else {
+                (w, h, w * 4, 4)
+            };
+            for line in 0..lines {
+                for c in 0..3 {
+                    let at = |i: usize| from[line * next + i.min(length - 1) * step + c] as u32;
+                    let mut sum = at(0) * (R as u32 + 1) + (1..=R).map(at).sum::<u32>();
+                    for i in 0..length {
+                        self.rgba[line * next + i * step + c] = (sum / (2 * R as u32 + 1)) as u8;
+                        sum += at(i + R + 1);
+                        sum -= at(i.saturating_sub(R));
+                    }
+                }
+            }
+        }
+        // Aurora darkens it, and once more towards the bottom, behind the text on the left and at the right edge (.wdWash:after).
+        for (i, v) in self.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let x = (i % w) as f32 / w as f32;
+            let y = (i / w) as f32 / h as f32;
+            let down = if y < 0.56 {
+                0.03 + 0.09 * y
+            } else {
+                0.08 + 0.27 * (y - 0.56)
+            };
+            let left = (1. - (x / 1.414).hypot((y - 0.34) / 0.933) / 0.52).max(0.);
+            let right = (1. - ((1. - x) / 1.414).hypot((y - 0.18) / 1.16) / 0.46).max(0.);
+            let k = 0.68 * (1. - down) * (1. - 0.34 * left) * (1. - 0.12 * right);
+            // At 78 % over the page's own near-black, so it is the whole background in one opaque layer.
+            for (c, page) in v[..3].iter_mut().zip([5.1, 5.1, 8.2]) {
+                *c = (*c as f32 * k * 0.78 + page * 0.22) as u8
+            }
+        }
+    }
+}
 pub fn valid(w: u32, h: u32) -> bool {
     w > 0 && h > 0 && w <= 1920 && h <= 1080
 }

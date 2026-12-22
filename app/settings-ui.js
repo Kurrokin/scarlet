@@ -452,7 +452,7 @@
           A.api('/scarlet/home', { on: on }, 200000).then(function (r) {
             cfg.scarletHome = !!(r && r.scarletHome);
           }).catch(function (e) {
-            A.toast(e && e.status === 409 ? 'Scarlet could not be installed' : 'Could not switch the Home launcher');
+            A.toast(e && e.status === 409 ? 'Scarlet could not be installed or opened. Aurora stays Home' : 'Could not switch the Home launcher');
           }).then(function () { swapping = false; draw('Home launcher'); });
         }],
         ['TV settings', '›', function () {

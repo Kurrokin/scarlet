@@ -4,7 +4,8 @@ use crate::shell::drawer::Drawer;
 fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Clock, x: f32) {
     let height = d.height.min(1024.);
     g.glass([x, 28., 440., height], 34.);
-    g.clip(Some([x, 29., 440., height - 2.]));
+    let pinned = if d.height > 1024. { 44. } else { 0. };
+    g.clip(Some([x, 29., 440., height - 2. - pinned]));
     let y = 28. - d.offset;
     if y + 81. > 28. {
         let cw = g.measure(&clock.time, 40);
@@ -103,8 +104,8 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                 g.ring(q, 22.)
             }
             g.rect(q, 22., bg);
-            g.icon("sun", [q[0] + 27., q[1] + 23., 24., 24.], c);
-            let track = [q[0] + 74., q[1] + 29., 248., 12.];
+            g.icon("sun", [q[0] + 27., q[1] + (h - 24.) / 2., 24., 24.], c);
+            let track = [q[0] + 74., q[1] + (h - 12.) / 2., 248., 12.];
             g.rect(
                 track,
                 6.,
@@ -122,7 +123,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                     if on { [0.184, 0.486, 0.94, 1.] } else { WHITE },
                 );
             }
-            g.text(&b.note, [q[0] + 336., q[1], 40., 70.], 18, c, true);
+            g.text(&b.note, [q[0] + 336., q[1], 40., h], 18, c, true);
         } else {
             let wide = w > 200.;
             let face = if on {
@@ -152,18 +153,18 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             let two = b.id == "pixelCleaningBig";
             let arrows = wide && (picture || (b.id == "wallpaperCycle" && d.adjusting));
             let width = w - 76. - if arrows { 58. } else { 0. };
-            let line = q[1] + h * 0.5 - if two { 28. } else { 20. };
+            let line = q[1] + h * 0.5 - if two { 32. } else { 22. };
             g.text(&b.title, [x, line, width, 23.], 18, c, false);
             for (j, note) in b.note.lines().enumerate() {
                 g.text(
                     note,
                     [
                         x,
-                        line + 24. + j as f32 * 16.,
+                        line + 24. + j as f32 * 19.,
                         width,
-                        if picture { 24. } else { 16. },
+                        if picture { 24. } else { 20. },
                     ],
-                    if picture { 19 } else { 13 },
+                    if picture { 19 } else { 16 },
                     if on { INK } else { SUB },
                     false,
                 );
@@ -180,14 +181,14 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
     } else {
         &d.buttons[d.at].hint
     };
+    g.clip(None);
     g.text(
         hint,
-        [x + 22., y + d.height - 43., 396., 21.],
-        15,
-        SUB,
+        [x + 22., 28. + height - 41., 396., 24.],
+        17,
+        [1., 1., 1., 0.85],
         true,
     );
-    g.clip(None);
 }
 
 pub(super) fn draw(
@@ -218,7 +219,8 @@ pub(super) fn draw(
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;
         let top = 28. + t - d.offset;
-        let end = (top + h).min(28. + d.height.min(1024.));
+        let pinned = if d.height > 1024. { 44. } else { 0. };
+        let end = (top + h).min(28. + d.height.min(1024.) - pinned);
         if end > top.max(28.) {
             hits.push((
                 [x + l, top.max(28.), w, end - top.max(28.)],

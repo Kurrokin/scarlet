@@ -2,31 +2,22 @@
 
 _Current C4 installation · Aurora 2.6.10_
 
-## Stop point · 2026-12-21 · round 4 re-score (about 23:42 local) · branch Crimson
+## Stop point · 2026-12-22 · rounds 5 to 7 of the critics · branch Crimson
 
-Version on the TV: Aurora reports 2.6.10, and its content is this tree (deployed 23:33, HDMI 3 in front). Scarlet 0.2.0 is installed and has not been opened. The code has not changed since commit 5913db7 and no round 4 finding is fixed. Work stopped at 97 % of the owner's 5-hour limit. Coder 2.0 was stopped before giving scores; no file is half-edited. Gate 9.5 is NOT passed. Layouter 2.0 final: title pages 9.0, TV 9.3, Anime 9.3, PC 9.4, launcher 9.4.
+Version on the TV: Aurora 2.6.10 is Home and runs commit 5913db7. Scarlet 0.2.0 is installed and has not been opened. Nothing in this tree is deployed. Gate 9.5 is NOT passed.
 
-Stopped at the Home switch. Live on the TV: if the TV refuses to open Scarlet during a Home switch, Aurora opens but `scarletHome` stays true and the 15 s watch is never armed (`tv/aurorad.js` `swapHome` / `launchHome`, lines 882-888 and 1688-1693). Every Home press then tries Scarlet first (up to 1.8 s), and the switch in Launcher settings can turn it back.
+Scores, round 7. Layouter 2.0 (layout alone): TV, Anime, PC and launcher 9.5, title pages 9.4. Coder 2.0 (code alone): launcher and PC 9.5, scarletd 9.5 (pass), TV, Anime and this change 9.3. The defects that held the lower scores were fixed after scoring and have NOT been scored again. Both critics say on-screen smoothness is still unproven.
+
+Where work stopped: all round 4 items 1 to 12 are fixed in the tree (Home switch in `tv/aurorad.js` `swapHome` / `launchHome`; title pages in `scarlet/src/title_page.rs`; drawing in `scarlet/src/gl.rs` and `ui.frag`; scarletd tests). Nothing is half-done. Offscreen timings cannot show 60 FPS on the C4 (one 1080p pbuffer write takes about 26 ms), so only the on-screen meter counts. One long first title page (up to 199 ms wall, 13 ms CPU) has not come back in the last runs; cause unknown.
 
 Continue in this order, so finished work is not redone:
-1. Home switch, `tv/aurorad.js`, test first. `swapHome` launches Scarlet directly (5000 ms); on refusal set `scarletHome:false` and answer ok:false, else call `watchScarletStart()`. `launchHome` must take no first parameter (`openHome` calls `ready.then(launchHome)`). Then the rest of the Coder list: one miss writes `scarletHome:false` for good (:876); resume from standby, `confirmFront` and the power guard use `launchHome` (:2738, :2758, :1392); a cold boot from the persisted activity does not (:2797); `Date.now()` at :842 and :871 should be `performance.now()` (a clock step after wake gives a false alarm); after `await closeApp` (:877-878, up to 4 s) recheck the foreground, not only `!isLauncher`; the kit is read and hashed on every GET (:2624-2628), so cache it.
-2. Two high title-page findings, `scarlet/src/title_page.rs`. (a) The whole hero fades by scroll/300 (:101), but the scroll stops early on short lists (:51): a 23-episode Grid stops at 367 px, the hero is gone and 363 px of black sit between the header and "Episodes" (title-grid-episodes.png); one row of stills stops at 147 px with hero, title and buttons at 51 %. Aurora scrolls the hero and never fades it whole (`tv.css` `.wdTrack`, `.wdPage.moved:after`). (b) Page and Thumbnails lost the left shade: the wash at :112-116 uses `Look::Bottom` (:113; `ui.frag:43-49`, 50 % at the left edge). Aurora `.wdHeroBg:after` is .78 at 0, .34 at 48 %, .06 at 82 %, plus .48 at the top, and `.wdWash:after` (.34 radial at 0 / 34 %) is missing. Classic and Grid still use .78 (`ui.frag:58-65`).
-3. The rest, from layouter.md:
-   - medium: facts panel. Native Type/Genres/"star 8.4"/Runtime/Cast/Status sit on 90 % black (`title_page.rs:193-196`, buttons :234); Aurora has frosted glass with "8.4 / 10" (`tv.js:326-328`, `tv.css` `.wdPanel`). Meta line lacks rating, date and genre (`tv.js:324-325`).
-   - to check: six 74 px labelled pills (`title_page.rs:254-285`) against Aurora's one Play pill and icon capsule (`tv.css` `.wdPlay` / `.wdIcons`).
-   - medium: Midnight catalog hero keeps the 30 px card inset on icon, title, text and buttons (x 118; shelves x 88): `catalog.rs:479-482`, `:520`, `:527`, `:539`; tv-netflix-midnight.png. Aurora's inset not checked.
-   - low: Grid, Classic and List show ISO dates (2026-03-14); `model.rs:1223` uses short_date only for stills.
-   - unconfirmed: PC tab not marked current on pc-cinema and pc-showcase (`pc_grid.rs:196-211`). `model.rs:221-225` makes the PC tab Launch/Open unless pcAppearance is "previous", and `home.rs:36` never marks it. The capture may show only the diagnostics setup.
-   - seen, Aurora not checked: quick-glass last icon row cut by the panel's lower edge; dock focus ring still shown behind the open panel.
-   - TV/Anime: `gl.rs:882` `p.wash()` runs in `Gpu::upload` on the render thread (estimate 3-5 ms on ARMv7); move it to the decode worker. `shots.rs` "cpu" is wall time before glFinish, not CPU time.
-   - scarletd: 0 unit tests in the six files; `main.rs` `compare` asks only /settings and /privacy, never /services. Transport (`http.rs`, `luna.rs`) has no defect after round 3.
-   - Fixes confirmed in the pictures: PC names are whole (Films, Series); "Episodes" clears the header.
-4. All checks: diagnostics build with `SCARLET_PBUFFER=1` and `SCARLET_SHOTS`, then both critics again on the new tree.
-5. Deploy in the background with HDMI 3 in front, only after 1 to 4 pass.
-6. With the owner on screen: try the Home switch both ways.
-7. Then the owner's new tasks (2026-12-22). They follow the round 4 fixes above; the owner gave no other order. Nothing in them is started. See [TASKS.md](TASKS.md), section "New from the owner (2026-12-22), not started".
+1. With the owner's OK and the owner on the TV screen: `node scarlet/build.cjs --frame-meter` (`scarlet/src/meter.rs`, about 4 minutes, covers Home, TV, Anime, PC, Settings and a title page). It has not been run.
+2. Same session: Home switch both ways (Aurora to Scarlet and back, Launcher settings → System → Home launcher). Not yet tried on screen.
+3. Both critics once more, with the meter and Home results added.
+4. Deploy in the background with HDMI 3 in front, only after 1 to 3 pass.
+5. The owner's new tasks A to G (see [TASKS.md](TASKS.md), "New from the owner (2026-12-22), not started"). Nothing in them is started.
 
-Verified: 48 pictures drawn on the C4 from this source, and the diagnostics run ended with exit code 0 (before any fix). Not verified: any fix; the Home switch on screen; the critic re-run; scarletd unit tests.
+Verified on the C4, from this tree: 225 of 225 JavaScript tests; 29 of 29 native checks; 7 of 7 scarletd tests (`sh scarletd/build.sh --test`); `compare` with Node gives 0 differences for /settings, /privacy and /services; 55 pictures drawn. Not verified: smoothness on screen; the frame meter; the Home switch on screen; the critics' scores after the last fixes; the deployed build (none yet).
 
 ### Earlier stop point (23:33 deploy)
 

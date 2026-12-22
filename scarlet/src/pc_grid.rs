@@ -114,15 +114,15 @@ pub(super) fn draw(
     let height = 1050. - top;
     let w = (width - 52. + gap) / cols - gap;
     let h = w * 1.5;
-    let stride = h + 48. + space;
+    let stride = h + 66. + space;
     let radius = if g.liquid { 24. } else { 18. };
     let max = (rows.len().saturating_sub(2) as f32 * stride + 62. - space - height).max(0.);
     if at >= 2 {
         let y = 22. + (at - 2) as f32 * stride;
         if y < state.goal + 24. {
             state.goal = y - 24.
-        } else if y + h + 72. > state.goal + height {
-            state.goal = y + h + 72. - height;
+        } else if y + h + 90. > state.goal + height {
+            state.goal = y + h + 90. - height;
         }
     }
     state.goal = state.goal.clamp(0., max);
@@ -182,15 +182,14 @@ pub(super) fn draw(
             } else if g.liquid {
                 g.rect(grow(q, 1.), radius + 1., [1., 1., 1., 0.15]);
             }
-            g.rect(
-                q,
-                radius,
-                if g.liquid {
+            if !g.settled(&t.icon) {
+                let plate = if g.liquid {
                     [1., 1., 1., 0.10]
                 } else {
                     [0.13, 0.13, 0.13, 1.]
-                },
-            );
+                };
+                g.rect(q, radius, plate)
+            }
             if !g.image(&t.icon, q, radius, true) {
                 images.want(&t.icon, (w * 1.1) as u32, (h * 1.1) as u32);
                 if let Some(c) = t.title.chars().next() {
@@ -206,19 +205,19 @@ pub(super) fn draw(
             }
             g.text(
                 &t.title,
-                [x, y + h + 12., w, 19.],
-                16,
+                [x, y + h + 17., w, 24.],
+                20,
                 if on { WHITE } else { [1., 1., 1., 0.85] },
                 false,
             );
             g.text(
                 &t.note,
-                [x, y + h + 31., w, 17.],
-                13,
-                [1., 1., 1., 0.55],
+                [x, y + h + 42., w, 20.],
+                17,
+                [1., 1., 1., 0.7],
                 false,
             );
-            hit(hits, [x, y, w, h + 48.], top, 1050., Focus::Body(i, j));
+            hit(hits, [x, y, w, h + 66.], top, 1050., Focus::Body(i, j));
         }
     }
     g.clip(None);

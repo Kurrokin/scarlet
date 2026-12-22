@@ -42,10 +42,10 @@ fn with_prefixes(out: &mut HashSet<String>, names: &Value, prefixes: &[&str]) {
     }
 }
 /// Names from the viewer's own list, and how many lines were redirects or prose (parseCustom).
-fn custom() -> (Vec<String>, usize) {
+fn custom(text: &str) -> (Vec<String>, usize) {
     let (mut names, mut skipped) = (vec![], 0);
     let mut seen = HashSet::new();
-    for raw in text("hosts-custom.txt").lines() {
+    for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() || names.len() >= 10_000 {
             continue;
@@ -101,7 +101,7 @@ fn adblock() -> Value {
     } else {
         vec![&cc]
     };
-    let (own, skipped) = custom();
+    let (own, skipped) = custom(&text("hosts-custom.txt"));
     let mut names = HashSet::new();
     if !off {
         for n in strings(&t["ads"]).chain(strings(&t["extraAcr"])) {
@@ -252,30 +252,31 @@ fn commands() -> HashSet<String> {
     }
     found
 }
+/// Whether this service file starts `service` on demand and its program has no process now. None: another service's file.
+fn starts(text: &str, service: &str, running: &HashSet<String>) -> Option<bool> {
+    let field = |name: &str| {
+        text.lines().find_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            (k.trim() == name).then(|| v.trim())
+        })
+    };
+    let ours = field("Name").is_some_and(|n| n.split(';').any(|n| n.trim() == service));
+    if field("Type") != Some("dynamic") || !ours {
+        return None;
+    }
+    let program = field("Exec").and_then(|e| e.split_whitespace().next())?;
+    let name = program.rsplit('/').next().unwrap_or(program);
+    Some(!running.contains(program) && !running.contains(name))
+}
 /// True when asking this service would start it.
 fn would_start(service: &str, running: &HashSet<String>) -> bool {
-    let folder = fs::read_dir("/usr/share/luna-service2/services.d");
-    for f in folder.into_iter().flatten().flatten() {
-        if f.path().extension().is_none_or(|e| e != "service") {
-            continue;
-        }
-        let text = fs::read_to_string(f.path()).unwrap_or_default();
-        let field = |name: &str| {
-            text.lines().find_map(|l| {
-                let (k, v) = l.split_once('=')?;
-                (k.trim() == name).then(|| v.trim())
-            })
-        };
-        let ours = field("Name").is_some_and(|n| n.split(';').any(|n| n.trim() == service));
-        if field("Type") != Some("dynamic") || !ours {
-            continue;
-        }
-        if let Some(program) = field("Exec").and_then(|e| e.split_whitespace().next()) {
-            let name = program.rsplit('/').next().unwrap_or(program);
-            return !running.contains(program) && !running.contains(name);
-        }
-    }
-    false
+    fs::read_dir("/usr/share/luna-service2/services.d")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "service"))
+        .find_map(|f| starts(&fs::read_to_string(f.path()).unwrap_or_default(), service, running))
+        .unwrap_or(false)
 }
 pub fn status() -> Value {
     fn key(category: Option<&str>, key: &str) -> Value {
@@ -317,4 +318,37 @@ pub fn status() -> Value {
             "limitTracking":limit.join().unwrap_or_default(),"lgSettings":lg.join().unwrap_or_default(),"services":services::status(),
             "removable":removable.join().unwrap_or_default(),"lgChannelsBlocked":json("adblock-extras.json")["lgChannels"] == true})
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn own_list_takes_names_and_skips_redirects() {
+        let list = "# mine\n0.0.0.0 Ads.Example.com ads.example.com\n127.0.0.1 localhost\n10.0.0.1 bank.example\nplain.example # why\nnot a host line\n-bad.example\n::1 six.example";
+        assert_eq!(
+            custom(list),
+            (vec!["ads.example.com".into(), "plain.example".into(), "six.example".into()], 2)
+        );
+    }
+    #[test]
+    fn the_clock_is_never_blocked() {
+        assert!(clock_name("tv.wiselg.com") && clock_name("no.nextlgsdp.com"));
+        assert!(!clock_name("notnextlgsdp.com") && !clock_name("ad.lgsmartad.com"));
+    }
+    #[test]
+    fn an_on_demand_service_is_not_started_by_asking() {
+        let file = "[D-BUS Service]\nName=com.webos.acr2;com.webos.other\nExec=/usr/sbin/acr2 --quiet\nType=dynamic\n";
+        let none = HashSet::new();
+        assert_eq!(starts(file, "com.webos.acr2", &none), Some(true));
+        assert_eq!(starts(file, "com.webos.acr2", &HashSet::from(["/usr/sbin/acr2".into()])), Some(false));
+        assert_eq!(starts(file, "com.webos.acr", &none), None);
+        assert_eq!(starts(&file.replace("dynamic", "static"), "com.webos.acr2", &none), None);
+    }
+    #[test]
+    fn switches_read_as_javascript_does() {
+        assert_eq!(on(&json!("On")), json!(true));
+        assert_eq!(on(&json!("off")), json!(false));
+        assert_eq!(on(&Value::Null), Value::Null);
+    }
 }

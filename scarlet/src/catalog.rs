@@ -192,11 +192,12 @@ pub(super) fn side(g: &mut Gpu, row: &Row, focused: bool, hits: &mut Vec<(Rect, 
 /// The art behind a hero. It changes only when focus rests on a title for a moment and the new picture is ready, and then
 /// crosses over, so moving quickly along a shelf never blanks the screen or loads pictures nobody sees. The full-width
 /// decode has its own key: the same address is also a small card picture (curl never sends a fragment).
-/// Whole with rounded corners, melting into the page below, or below and to the left.
+/// Whole with rounded corners, melting into the page below, below and to the left, or with a title page's shades.
 pub(super) enum Look {
     Plain(f32),
     Bottom,
     Left,
+    Page,
 }
 #[derive(Default)]
 pub(in crate::shell) struct Hero {
@@ -207,6 +208,14 @@ pub(in crate::shell) struct Hero {
     fade: f32,
 }
 impl Hero {
+    /// The address of the picture shown until `url` is there; empty when there was none.
+    pub(super) fn before(&self, url: &str) -> &str {
+        [&self.shown, &self.old]
+            .into_iter()
+            .filter_map(|k| k.strip_suffix("#hero"))
+            .find(|k| *k != url)
+            .unwrap_or("")
+    }
     pub(super) fn draw(
         &mut self,
         g: &mut Gpu,
@@ -246,8 +255,9 @@ impl Hero {
         let alpha = g.alpha;
         let picture = |g: &mut Gpu, key: &str| match look {
             Look::Plain(radius) => g.image(key, q, radius, true),
-            Look::Left => g.hero(key, q, true),
-            Look::Bottom => g.hero(key, q, false),
+            Look::Left => g.hero(key, q, 1.),
+            Look::Bottom => g.hero(key, q, 0.),
+            Look::Page => g.hero(key, q, 2.),
         };
         if self.fade < 100. && !self.old.is_empty() {
             // With no picture to take its place it fades out.
@@ -396,6 +406,26 @@ fn fit(g: &mut Gpu, title: &str, sizes: [u16; 3], width: f32) -> u16 {
             .unwrap_or(sizes[2])
     })
 }
+/// A hero's title on one line, in the largest of its sizes that fits. A title too long for the smallest one takes two lines,
+/// in that size and with the tops given.
+pub(super) fn headline(
+    g: &mut Gpu,
+    title: &str,
+    q: Rect,
+    sizes: [u16; 3],
+    width: f32,
+    tops: [f32; 2],
+) {
+    let size = fit(g, title, sizes, width);
+    if size > sizes[2] || g.bold(|g| g.measure(title, size)) <= width {
+        return g.title(title, q, size, WHITE, false);
+    }
+    let lines = g.bold(|g| preferences::wrap(g, title, size, width));
+    let rest = lines[1..].join(" ");
+    for (line, top) in [&lines[0], &rest].into_iter().zip(tops) {
+        g.title(line, [q[0], top, q[2], size as f32 + 6.], size, WHITE, false)
+    }
+}
 /// A few lines of text, cut with an ellipsis.
 pub(super) fn paragraph(
     g: &mut Gpu,
@@ -452,7 +482,8 @@ pub(super) fn featured(
 ) -> bool {
     let layout = theme.layout;
     let (dx, dy) = (
-        if layout == "Apple TV" { 296. } else { 0. },
+        // Without the card its text starts where the shelves do.
+        if layout == "Apple TV" { 296. } else { 0. } - if g.midnight { 30. } else { 0. },
         if layout == "Prime Video" { 38. } else { 0. },
     );
     // The page's own title, until focus is on a shelf: then the title under focus.
@@ -505,13 +536,13 @@ pub(super) fn featured(
         "Apple TV" => 61,
         _ => 76,
     };
-    let size = fit(g, &name, [big, 54, 39], 700.);
-    g.title(
+    headline(
+        g,
         &name,
         [117. + dx, 211. + dy, 708., 74.],
-        size,
-        WHITE,
-        false,
+        [big, 54, 39],
+        700.,
+        [203. + dy, 245. + dy],
     );
     meta(
         g,
@@ -607,13 +638,13 @@ pub(super) fn watched(
     let x = 100. + dx;
     let logo = strv(&item["logo"]);
     if logo.is_empty() || images.failed.contains_key(logo) {
-        let size = fit(g, &title.title, [76, 54, 42], 690.);
-        g.title(
+        headline(
+            g,
             &title.title,
             [x, y + 178., 700., 110.],
-            size,
-            WHITE,
-            false,
+            [76, 54, 42],
+            690.,
+            [y + 184., y + 234.],
         );
     } else if !g.logo(logo, [x, y + 146., 518., 140.]) {
         images.want(logo, 520, 140);
@@ -635,13 +666,18 @@ pub(super) fn watched(
         3,
     );
     let saved = saved(data, item);
+    // My list and Details share a glass capsule (Aurora .duo).
+    let duo = [x + 195., y + 491., 137., 65.];
+    g.rect(duo, 32.5, [1., 1., 1., 0.2]);
+    g.rect(grow(duo, -1.), 31.5, [0.1, 0.105, 0.14, 0.72]);
+    g.rect([x + 263., y + 511., 1., 24.], 0., [1., 1., 1., 0.33]);
     let mut left = 1810. - (row.items.len() - 4) as f32 * 32. - 91.;
     for (j, t) in row.items.iter().enumerate() {
         let on = focused && row.at == j;
         let q = match j {
             0 => [x, y + 491., 175., 65.],
-            1 => [x + 195., y + 491., 65., 65.],
-            2 => [x + 265., y + 491., 65., 65.],
+            1 => [x + 195., y + 491., 68., 65.],
+            2 => [x + 264., y + 491., 68., 65.],
             _ => {
                 let w = if j == 3 {
                     47.
@@ -655,7 +691,8 @@ pub(super) fn watched(
                 q
             }
         };
-        if on {
+        let duo = matches!(j, 1 | 2);
+        if on && !duo {
             g.rect(grow(q, 5.), 36., WHITE);
             g.rect(grow(q, 2.), 34., INK);
         }
@@ -668,16 +705,13 @@ pub(super) fn watched(
                 _ if get(data, "featured-paused") == true => "media-play",
                 _ => "media-pause",
             };
-            let ink = if j == 0 { INK } else { WHITE };
-            g.rect(
-                q,
-                q[3] * 0.5,
-                if j == 0 {
-                    WHITE
-                } else {
-                    [0.15, 0.16, 0.2, 0.92]
-                },
-            );
+            let ink = if j == 0 || (duo && on) { INK } else { WHITE };
+            if !duo {
+                let fill = if j == 0 { WHITE } else { [0.15, 0.16, 0.2, 0.92] };
+                g.rect(q, q[3] * 0.5, fill)
+            } else if on {
+                g.rect([q[0] + 6.5, q[1] + 5., 55., 55.], 27.5, WHITE)
+            }
             g.icon(
                 glyph,
                 [

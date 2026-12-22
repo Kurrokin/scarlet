@@ -209,17 +209,17 @@ pub(super) fn ports(
             g.icon(t.glyph, grow(icon, -1.), color);
             images.want(&t.icon, 72, 72);
         }
-        g.text(&t.title, [x + 67., y + 11., w - 88., 23.], 18, color, false);
+        g.text(&t.title, [x + 67., y + 8., w - 88., 23.], 18, color, false);
         g.text(
             &t.note,
-            [x + 67., y + 34., w - 88., 16.],
-            12,
-            [color[0], color[1], color[2], 0.65],
+            [x + 67., y + 32., w - 88., 20.],
+            15,
+            [color[0], color[1], color[2], 0.8],
             false,
         );
         if let Some(dot) = t.dot {
-            let dx = g.measure(&t.note, 12);
-            g.rect([x + 73. + dx, y + 39., 7., 7.], 3.5, dot)
+            let dx = g.measure(&t.note, 15);
+            g.rect([x + 73. + dx, y + 38.5, 7., 7.], 3.5, dot)
         }
         hits.push((q, Focus::Body(i, j)));
         x += w + 16.
@@ -261,7 +261,7 @@ pub(super) fn dock(
             .clamp(0., (total - width).max(0.))
     }
     let mut moving = ease(&mut r.scroll, r.target, dt);
-    g.clip(Some([x + 1., 889., width - 2., h - 2.]));
+    g.clip(Some([x + 4., 889., width - 8., h - 2.]));
     r.prepare_zoom();
     for (j, t) in r.items.iter().enumerate() {
         let l = x + pad + 1. + j as f32 * pitch - r.scroll + (width - total).max(0.) * 0.5;

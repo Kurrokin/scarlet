@@ -1,24 +1,28 @@
 # Tasks
 
-## Now (2026-12-21, branch Crimson, round 4 re-score, Scarlet 0.2.0 on the TV, gate 9.5 NOT passed)
+## Now (2026-12-22, branch Crimson, rounds 5 to 7 of the critics, Scarlet 0.2.0 on the TV, gate 9.5 NOT passed)
 
-Stop state: round 4 re-score about 23:42; code unchanged since 5913db7; no round 4 finding is fixed. Aurora 2.6.10 (this tree) and Scarlet 0.2.0 are on the TV, deployed 23:33 with HDMI 3 in front. Details in [HANDOFF.md](HANDOFF.md).
+Stop state: round 4 items 1 to 12 are fixed in the tree, not deployed. The TV still runs 5913db7. Round 7 scores are in [HANDOFF.md](HANDOFF.md). Late fixes are not re-scored.
 
-- [ ] 1. Home switch, live on the TV: if Scarlet refuses, `swapHome` / `launchHome` fall through to Aurora and `scarletHome` stays true (`tv/aurorad.js:882-888`, `:1688-1693`). Fix first, with a test: launch Scarlet directly (5000 ms); on refusal `scarletHome:false` and ok:false; else `watchScarletStart()`. `launchHome` takes no first parameter.
-- [ ] 2. Home switch: one miss writes `scarletHome:false` for good (`tv/aurorad.js:876`); resume, `confirmFront` and the power guard go through `launchHome` (`:2738`, `:2758`, `:1392`); the persisted cold-boot path does not (`:2797`).
-- [ ] 3. Home switch, minor: `Date.now()` at `:842` and `:871` to `performance.now()`; recheck the foreground after `await closeApp` (`:877-878`); cache the kit hash read on every GET (`:2624-2628`).
-- [ ] 4. Title pages, high: the whole hero fades on short lists (`scarlet/src/title_page.rs:101`) while the scroll stops early (`:51`); 23-episode Grid leaves 363 px of black (title-grid-episodes.png).
-- [ ] 5. Title pages, high: Page and Thumbnails lost the left shade (`title_page.rs:112-116`, `:113`; `ui.frag:43-49`); Aurora `.wdHeroBg:after` and `.wdWash:after` (`tv.css`).
-- [ ] 6. Title pages, medium: facts panel on 90 % black (`title_page.rs:193-196`, buttons `:234`) against Aurora glass (`tv.js:324-328`). To check: six 74 px pills (`title_page.rs:254-285`).
-- [ ] 7. Midnight catalog hero keeps the 30 px card inset (`scarlet/src/catalog.rs:479-482`, `:520`, `:527`, `:539`; tv-netflix-midnight.png), medium.
-- [ ] 8. Grid, Classic and List show ISO dates (`scarlet/src/model.rs:1223`), low.
-- [ ] 9. Unconfirmed: PC tab not marked current on pc-cinema and pc-showcase (`scarlet/src/pc_grid.rs:196-211`); `model.rs:221-225` and `home.rs:36`.
-- [ ] 10. Seen, Aurora not checked: quick-glass last icon row cut by the panel edge; dock focus ring behind the open panel.
-- [ ] 11. TV/Anime: `scarlet/src/gl.rs:882` runs the wash on the render thread (est. 3-5 ms on ARMv7); move it to the decode worker. `shots.rs` "cpu" is wall time, not CPU time.
-- [ ] 12. scarletd (`scarletd/`): 0 unit tests in six files; `main.rs` `compare` asks only /settings and /privacy, never /services.
-- [ ] 13. Re-run both critics on the new tree with `SCARLET_SHOTS` pictures (Coder 2.0 gave no scores; Layouter final: title pages 9.0, TV 9.3, Anime 9.3, PC 9.4, launcher 9.4). 48 pictures were drawn on the C4 from 5913db7; diagnostics exit 0.
-- [ ] 14. Deploy only after 1 to 13 pass, with HDMI 3 in front.
-- [ ] 15. Try the Home switch both ways on the TV screen with the owner present (`app/settings-ui.js`, `/scarlet/home` in `tv/aurorad.js`). Not yet tried.
+- [x] 1. Home switch (`tv/aurorad.js` `swapHome` / `launchHome`): direct launch with a 5 s wait; refusal keeps Aurora Home and answers ok:false; otherwise `watchScarletStart()` with 15 s. Tests in `test/scarlet-home.test.js`.
+- [x] 2. Home switch: one miss no longer sets `scarletHome:false` for good; resume, `confirmFront` and the power guard use `launchHome`.
+- [x] 3. Home switch, minor: `performance.now()` for the timers; foreground rechecked after `closeApp`; kit hash cached.
+- [x] 4. Title pages, high: the hero follows Aurora's scroll and shades; short lists no longer leave black space (`scarlet/src/title_page.rs`).
+- [x] 5. Title pages, high: the left shade is back on Page and Thumbnails (`title_page.rs`, `ui.frag`).
+- [x] 6. Title pages, medium: frosted facts panel, one Play pill with icon capsule, season chip, films without an episode list, cast as portraits, long titles on two lines.
+- [x] 7. Midnight catalog hero: card inset removed (`scarlet/src/catalog.rs`).
+- [x] 8. Grid, Classic and List show readable dates (`scarlet/src/model.rs`).
+- [x] 9. PC tab marked current (`scarlet/src/pc_grid.rs`, `home.rs`).
+- [x] 10. Quick Settings: last icon row inside the panel; dock focus ring hidden behind the open panel.
+- [x] 11. Wash moved off the render thread; large rounded shapes in five pieces, letters batched (`scarlet/src/gl.rs`, `ui.frag`); about half the draw calls.
+- [x] 12. scarletd: unit tests added (7 of 7); `compare` now also checks /services.
+- [x] 13. Critics re-run, rounds 5 to 7. Round 7: Layouter 2.0 TV, Anime, PC, launcher 9.5, title pages 9.4; Coder 2.0 launcher and PC 9.5, scarletd 9.5, TV, Anime and this change 9.3. Gate 9.5 not passed.
+- [x] Checks on the final tree on the C4: 225 of 225 JavaScript tests, 29 of 29 native checks, 7 of 7 scarletd tests, `compare` 0 differences (/settings, /privacy, /services), 55 pictures drawn.
+- [ ] 14. Frame meter on the TV: `node scarlet/build.cjs --frame-meter` (`scarlet/src/meter.rs`; Home, TV, Anime, PC, Settings, a title page; about 4 min). Not run. Needs the owner's OK and the screen on.
+- [ ] 15. Home switch on the TV screen, both ways, with the owner present (`app/settings-ui.js`, `/scarlet/home` in `tv/aurorad.js`). Not yet tried.
+- [ ] 16. Both critics once more, with the meter and Home results. Gate 9.5 is not passed until they score 9.5 on smoothness.
+- [ ] 17. Open: the first long title page (up to 199 ms wall, 13 ms CPU) has not come back in the last runs; cause unknown. Watch it during 14.
+- [ ] 18. Deploy only after 14 to 17 pass, with HDMI 3 in front. The TV still runs 5913db7.
 
 ### New from the owner (2026-12-22), not started
 

@@ -129,7 +129,10 @@ impl Images<'_> {
         if !on && !cover {
             g.shadow(q, radius, 5., 14., 0.35);
         }
-        g.rect(q, radius, t.background);
+        // A cover hides its plate once it is in.
+        if !cover || !g.settled(&t.icon) {
+            g.rect(q, radius, t.background)
+        }
         if !g.image(&t.icon, q, radius, cover || t.icon == "@youtube") {
             self.want(&t.icon, (q[2] * 1.2) as u32, (q[3] * 1.2) as u32);
             if cover {
@@ -248,6 +251,7 @@ impl Shell {
 
         let cfg = get(&self.data, "settings");
         let glass = glass_layout(cfg);
+        let panel_open = !self.menus.is_empty() && !self.closing;
         let title_page = catalog && self.menus.last().is_some_and(|m| m.kind == Episodes);
         // Progress in the catalog's own accent.
         let site = self.page == Tv && matches!(layout, "Watched" | "");
@@ -396,13 +400,14 @@ impl Shell {
                     catalog::header(g, &self.rows[0], self.at == 0, theme, &mut self.hits);
                 }
             } else {
+                // Under an open panel nothing on Home looks focused.
                 home::header(
                     g,
                     &self.rows[0],
                     cfg,
                     &self.clock,
                     self.page,
-                    self.at == 0 && self.wall_control.is_none(),
+                    self.at == 0 && self.wall_control.is_none() && !panel_open,
                     &mut self.hits,
                 );
                 if self.page == Walls {
@@ -439,7 +444,7 @@ impl Shell {
                             g,
                             &mut images,
                             r,
-                            (i, i == self.at),
+                            (i, i == self.at && !panel_open),
                             cfg,
                             &mut self.hits,
                             dt,
@@ -451,7 +456,7 @@ impl Shell {
                             r,
                             i,
                             home::DockFocus {
-                                focused: i == self.at,
+                                focused: i == self.at && !panel_open,
                                 editing: self.moving_dock,
                             },
                             &mut self.hits,
