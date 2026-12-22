@@ -82,7 +82,7 @@ pub fn choices(key: &str, cfg: &Value) -> Vec<(&'static str, &'static str)> {
             ("sidebar", "Sidebar"),
             ("classic", "Classic"),
         ],
-        "uiLight" => vec![("100", "100%"), ("50", "50%"), ("30", "30%")],
+        "uiLight" => vec![("100", "100%"), ("30", "30%")],
         "youtubeThumbs" => vec![
             ("tiny", "Very small"),
             ("small", "Small"),
@@ -233,7 +233,7 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
             "home"=>vec![options("Header tabs",Section::Tabs),pick("clockZone","Second clock",""),toggle("clockTemp","Temperature beside the clock",false),
                 pick("hdmiStyle","HDMI shortcuts","dark"),toggle("intro","“hello” greeting at start",false)],
             "quick"=>vec![pick("ccClockZone","Second clock in Quick Settings",""),toggle("ccTemp","Temperature in Quick Settings",true),
-                options("Quick settings buttons",Section::Buttons),options("Large quick settings shortcuts",Section::Grid),toggle("notifications","Notification banners",true),toggle("dnd","Do Not Disturb",false),pick("uiLight","Menu brightness","100"),toggle("greenHold","Hold GREEN for menu brightness",true)],
+                options("Quick settings buttons",Section::Buttons),options("Large quick settings shortcuts",Section::Grid),toggle("notifications","Notification banners",true),toggle("dnd","Do Not Disturb",false),pick("uiLight","Menu brightness","100")],
             "inputs"=>vec![pick("inputPickerTheme","Input picker theme","overall"),pick("inputPickerSize","Liquid Glass picker size","medium"),
                 Tile::new("Preview input picker",Show(Inputs)).note("›"),Tile::new("Manage picker inputs",Show(ManageInputs)).note("›")],
             "remote"=>vec![options("Remote buttons", Section::Remote)],

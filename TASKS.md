@@ -1,6 +1,6 @@
 # Tasks
 
-## Now (2026-12-22 evening, Aurora 2.7.0 and Scarlet on `main`)
+## Now (2026-12-23, Aurora 2.7.1 and Scarlet on `main`)
 
 Stop state: all owner tasks A to M are built, checked offline and deployed. The panels over HDMI, tints, Blue Crimson panels, menu brightness and Bluetooth were seen on the TV; Scarlet's own pages, the frame meter, YouTube and the visible TV settings not yet. Details in [HANDOFF.md](HANDOFF.md).
 
@@ -8,7 +8,9 @@ Stop state: all owner tasks A to M are built, checked offline and deployed. The 
 - Re-score of the two small changes not done yet: `tv/bluetooth.js` (sound routing) and the Recents clock fade (file not named in the round notes).
 - F2 visible and audible TV settings: `tv/tv-settings.js`, `scarlet/src/tv_settings.rs`. Ask the owner first; then F3 restore from the backup.
 - Bluetooth with a real device (owner's OK): `tv/bluetooth.js`.
-- GREEN hold and YouTube sizes on the TV: `tv/aurorad.js` `greenKey`, `tv/youtube.js`, `tv/youtube-page.js`.
+- YouTube sizes on the TV: `tv/youtube.js`, `tv/youtube-page.js`.
+- [x] N. (owner, 2026-12-23) Menu brightness only 100 or 30 %, on the Guide button (left of 0) instead of GREEN held.
+- [x] O. (owner, 2026-12-23) The remote's pointer did not work on Scarlet's Home: `SDL_ShowCursor(0)` removed (`scarlet/src/lib.rs`). The owner clicked with it on Home on 2026-12-23.
 
 Earlier items of this block (deployed round, history):
 

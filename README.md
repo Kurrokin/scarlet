@@ -42,9 +42,9 @@ Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **La
 
 This C4 also blocks repeated starts of LG's legacy DVB tuner service. This optional block can prevent guide updates and TV recordings. Run `node /media/developer/aurora/broadcast.js unblock` on the TV to remove it. The Live TV app has a separate setting.
 
-**Scarlet, 2026-12-22** (Aurora 2.7.0) adds a Magic Remote control, Blue Crimson
+**Scarlet, 2026-12-22** (Aurora 2.7.1) adds a Magic Remote control, Blue Crimson
 screens (setting `crimson`), tints in both launchers, native TV settings, a Bluetooth list in Quick Settings, menu brightness
-(30, 50, 100 %) with a held GREEN, and a YouTube logo and thumbnail size option. Details: [HANDOFF.md](HANDOFF.md) and
+(100 or 30 %, on the remote's Guide button), and a YouTube logo and thumbnail size option. Details: [HANDOFF.md](HANDOFF.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 **Aurora 2.4.1** also lets the Input button open the picker over whatever Aurora shows (no more jump to Home), brings
@@ -152,7 +152,8 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
 | Input | 241 | Aurora's HDMI picker over whatever is on screen (`inputs`) |
 | BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
-| LIST / Channel List | 362 / 787 | switched off (`ignore`): LIST, left of 0 on the owner's remote, sends 362 (checked 2026-12-12) |
+| Guide (LIST) | 362 | menu brightness 30 %, again 100 % (2.7.1; it is left of 0 and prints LIST on the owner's remote) |
+| Channel List | 787 | switched off (`ignore`) |
 | Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
 | Red | 398 | Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
 

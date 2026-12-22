@@ -315,7 +315,7 @@ header nav button{font-size:1.15rem;padding:0 .92rem}
 .site .controls .track:focus{outline:none}
 
 .provider img{filter:grayscale(1) brightness(0) invert(1);opacity:.92}
-.provider:focus{background:#ebeff8}
+.provider:focus{background:#ebeff8;color:#0b0c12}
 .provider:focus img{filter:grayscale(1) brightness(0);opacity:1}
 .siteHero .wordArt{filter:drop-shadow(0 .2rem .55rem #0009) drop-shadow(0 0 .4rem #ffffff3a)}
 .siteHero .pips button:focus{border-radius:1rem}

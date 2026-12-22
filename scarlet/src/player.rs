@@ -161,7 +161,8 @@ fn relay(source: &Value) -> Option<&str> {
 }
 impl Player {
     pub(super) fn lock_pointer(&self) -> bool {
-        self.active() && (self.green.is_some() || self.hidden)
+        // Up next stays on screen when the bar fades by itself, and its buttons need the pointer.
+        self.active() && (self.green.is_some() || (self.hidden && self.countdown().is_none()))
     }
     pub(super) fn active(&self) -> bool {
         self.switching.is_some()
@@ -1340,16 +1341,7 @@ impl Shell {
     }
     pub fn green(&mut self, down: bool) {
         if !self.video_front() {
-            if get(&self.data, "settings")["greenHold"] == false {
-                if down {
-                    self.press(Key::Green)
-                }
-                return;
-            }
-            // Held, it changes how bright the menus are (aurorad); only a short press is the green button.
             if down {
-                self.green_at = Some(Instant::now())
-            } else if self.green_at.take().is_some_and(|at| at.elapsed() < Duration::from_millis(600)) {
                 self.press(Key::Green)
             }
             return;
@@ -1846,6 +1838,11 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     assert!(s.player.tick());
     assert_eq!(s.player.countdown(), Some(15));
     assert!(s.player.animate_next());
+    // The bar has faded, the card has not: the pointer reaches its buttons.
+    assert!(s.player.hidden && !s.pointer_locked());
+    s.video_pointer(1760., 700., false);
+    assert_eq!(s.player.next_cancel_focus, Some(true));
+    s.player.next_cancel_focus = None;
     s.press(Key::Right);
     assert_eq!(s.player.controls, Some(1));
     s.press(Key::Up);

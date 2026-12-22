@@ -680,7 +680,7 @@ impl Shell {
             "dnd" => self.act(Save("dnd", json!(get(&self.data, "settings")["dnd"] != true))),
             "uiDim" => {
                 let dimmed = crate::model::ui_light(get(&self.data, "settings")) < 100;
-                self.act(Save("uiLight", json!(if dimmed { 100 } else { 50 })))
+                self.act(Save("uiLight", json!(if dimmed { 100 } else { 30 })))
             }
             _ if id.starts_with("app:") => {
                 self.closing = self.panel.is_none();

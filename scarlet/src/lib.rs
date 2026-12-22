@@ -44,7 +44,6 @@ extern "C" {
     fn SDL_WaitEventTimeout(evt: *mut Event, ms: i32) -> i32;
     fn SDL_PushEvent(evt: *mut Event) -> i32;
     fn SDL_PollEvent(evt: *mut Event) -> i32;
-    fn SDL_ShowCursor(visible: i32) -> i32;
 }
 // SDL_Event is a 56-byte union on webOS. Keep extra space and pointer alignment.
 #[repr(C, align(8))]
@@ -111,6 +110,19 @@ fn key(v: &[i32; 16]) -> Option<Key> {
         },
     })
 }
+/// Puts the pointer away; the next shake of the remote brings it back. Not SDL_ShowCursor(0): on webOS that takes the
+/// pointer's picture away for good, and every later shake shows it for 60 ms only (seen on the C4). The TV hides the pointer
+/// by itself when an arrow is pressed, so keys need nothing here.
+unsafe fn hide_pointer() {
+    static HIDE: std::sync::OnceLock<Option<unsafe extern "C" fn(i32)>> = std::sync::OnceLock::new();
+    let hide = HIDE.get_or_init(|| {
+        let f = libc::dlsym(libc::RTLD_DEFAULT, c"SDL_webOSCursorVisibility".as_ptr().cast());
+        (!f.is_null()).then(|| std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn(i32)>(f))
+    });
+    if let Some(hide) = hide {
+        hide(0)
+    }
+}
 unsafe fn error() -> String {
     CStr::from_ptr(SDL_GetError())
         .to_string_lossy()
@@ -137,6 +149,7 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
     let (mut warm, mut letters) = (false, 0);
     // The panel's window is out of sight while the chosen application opens.
     let mut away = false;
+    let mut put_away: Option<Instant> = None;
     // Read once here, not inside the first settings or drawer animation.
     let _ = (settings::spec(), customize::spec());
     loop {
@@ -212,7 +225,6 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                 0x300 if visible => {
                     if let Some(k) = key(v) {
                         if v[4] & 0xff00 == 0 || k.repeats() {
-                            SDL_ShowCursor(0);
                             app.keys_lead();
                             if matches!(k, Key::Green) {
                                 app.green(true)
@@ -246,8 +258,11 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                     let y = v[6] as f32 * 1080. / wh as f32;
                     let click = v[0] == 0x401;
                     if app.pointer_awake(x, y, click) {
-                        SDL_ShowCursor(1);
                         draw |= app.pointer(x, y, click);
+                    } else if app.pointer_locked() && put_away.is_none_or(|at| at.elapsed().as_millis() > 250) {
+                        // The player's controls are away (GREEN, or nobody moved): the pointer does not stay over the film either.
+                        put_away = Some(Instant::now());
+                        hide_pointer()
                     }
                 }
                 0x403 if visible => draw |= app.wheel(v[4], v[5]),
@@ -317,7 +332,7 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
             opening.begin()
         }
         if !sleeping && app.sleeping() {
-            SDL_ShowCursor(0);
+            hide_pointer()
         }
         draw |= app.finish_ok(None);
         if draw || motion {

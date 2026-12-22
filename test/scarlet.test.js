@@ -86,7 +86,7 @@ test('Home choice is opt-in and falls back when Scarlet is unavailable', async (
   const sourceCode = source('tv/aurorad.js');
   const calls = [];
   const env = { nativePanelOn: () => false, cfg:{}, homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
-    noteActivity() {}, log() {}, setTimeout: () => 0, userActivity: 0, scarletSeen: -1, scarletTrial: null, scarletMisses: 0, isPictureOff: () => false, scarletKey: () => false, scarletPress: async () => false,
+    noteActivity() {}, log() {}, setTimeout: () => 0, userActivity: 0, scarletSeen: -1, scarletWaiter: null, scarletHomeDue: 0, scarletTrial: null, scarletMisses: 0, isPictureOff: () => false, scarletKey: () => false, scarletPress: async () => false,
     SCARLET: 'scarlet', launcherId: () => 'aurora', launch: async id => {
       calls.push(id);
       return { returnValue: id === 'aurora' };
@@ -388,4 +388,19 @@ test('native Recents requires an opted-in listener and preserves fallback', () =
   assert.equal(h.scarletKey('recents'), true);
   assert.equal(b.reply, 'recents');
   assert.equal(h.scarletKey('recents'), false);
+});
+
+test('Home from another app lands on Scarlet\'s Home, a fresh start and a return do not reset it', async () => {
+  const js = source('tv/aurorad.js'), sent = [];
+  const env = { performance, noteActivity() {}, log() {}, setTimeout: () => 0, clearTimeout() {}, overlayVisible: false, actualForeground: 'hdmi', fwApp: '', fwToken: '', userActivity: 0,
+    settings: { scarletHome: true }, launcherId: () => 'aurora', isLauncher: () => false, launch: async id => { env.actualForeground = id; return { returnValue: true, id }; },
+    send: (res, code, body) => { sent.push(body.key); } };
+  vm.runInNewContext(js.slice(js.indexOf("const SCARLET = 'com.aurora.scarlet';"), js.indexOf('function openHome()')), env);
+  const ask = start => env.waitForScarlet({ once() {} }, false, 'ready', true, start);
+  await env.launchHome(); ask(true); assert.deepEqual(sent, [], 'it just started: on Home already');
+  // Its question is still open while it waits behind an input: the answer is there before its first picture.
+  env.actualForeground = 'hdmi'; await env.launchHome(); assert.deepEqual(sent, ['home']);
+  // No question open: the next one gets it, once.
+  env.actualForeground = 'hdmi'; await env.launchHome(); ask(); assert.deepEqual(sent, ['home', 'home']);
+  ask(); assert.deepEqual(sent, ['home', 'home']);
 });

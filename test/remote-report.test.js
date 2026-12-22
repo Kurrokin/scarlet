@@ -71,7 +71,7 @@ test('a remote button is mapped to an action, to nothing or back to the TV; BACK
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[402], exec('bright-up'));
 });
 
-test('the owner\'s remote (2.5.5, codes from the button check): Apps 1038 and AD/SAP 994 are the TV\'s until mapped, LIST is 362', t => {
+test('the owner\'s remote (2.5.5, codes from the button check): Apps 1038 and AD/SAP 994 are the TV\'s until mapped, Guide (LIST) is 362', t => {
   const base = tmp(t), file = path.join(base, 'hook', 'keybinds.json'), settings = {};
   fs.writeFileSync(path.join(base, 'keybinds-aurora.json'), JSON.stringify({ 1083: exec('screensaver') }));
   fs.mkdirSync(path.dirname(file));
@@ -83,7 +83,7 @@ test('the owner\'s remote (2.5.5, codes from the button check): Apps 1038 and AD
   assert.equal(apps.action, 'tv');
   assert.equal(apps.on, null, 'Aurora\'s preset leaves Apps to the TV');
   assert.equal(s.buttons.find(b => b.code === '1083').button, 'VIVO go');
-  assert.equal(s.buttons.find(b => b.code === '362').button, 'LIST');
+  assert.equal(s.buttons.find(b => b.code === '362').button, 'Guide (LIST)');
   assert.equal(s.buttons.find(b => b.code === '994').action, 'tv');
   assert.equal(s.buttons.find(b => b.code === '1098'), undefined, 'LG\'s IR_KEY_APPS is not what the owner\'s Apps key sends');
   s = r.map('1038', 'recents');
@@ -124,23 +124,24 @@ test('a report is cleaned for the public repository, kept without a token and se
   assert.deepEqual(sent[0][1].labels, ['crash-report']);
 });
 
-test('GREEN held steps the menus 30, 50, 100 %, but never inside a player or without Aurora\'s buttons', () => {
-  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../tv/aurorad.js'), 'utf8');
-  const code = source.slice(source.indexOf('const GREEN_CODE = 399;'), source.indexOf('// The log is watched (inotify:'));
-  const run = (over = {}) => {
-    const h = { settings: {}, timers: [], bindings: { 412: { action: 'exec', command: '/media/developer/aurora/tvctl.sh back' } }, ...over };
-    h.key = new Function('settings', 'saveSettings', 'setTimeout', 'clearTimeout', 'readJSON', 'log', 'launch', 'scarletPress', 'fgApp', 'isLauncher', 'youtube',
-      "const UI_LIGHTS = [30, 50, 100], uiLight = () => settings.uiLight || 100, KEYBINDS = '', TV_PLAYER = 'tv', PC_PLAYER = 'pc', CC_APP = 'cc', SCARLET = 's', actualForeground = fgApp, overlayVisible = false, nativePanel = null, settingsResponse = () => settings;" +
-      code + ';return { greenKey };')(h.settings, c => Object.assign(h.settings, c), f => { h.timers.push(f); return h.timers.length; }, n => { if (n) h.timers[n - 1] = null; },
-      () => h.bindings, () => {}, async (id, params) => { h.launched = [id, params]; }, async () => {}, h.app || 'youtube', id => id === 'home', null);
-    h.hold = () => { h.key.greenKey(1); h.timers.filter(Boolean).forEach(f => f()); h.timers.length = 0; h.key.greenKey(0); };
+test('the Guide button switches the menus between 100 and 30 %, in front of anything, and GREEN held does nothing', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../tv/aurorad.js'), 'utf8');
+  assert.doesNotMatch(source, /greenKey|GREEN_CODE/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../tv/keybinds.json'), 'utf8'))[362], exec('ui-light'));
+  assert.match(source, /'ui-light': function \(\) \{ return stepUiLight\(\); \}/);
+  const code = source.slice(source.indexOf('function stepUiLight()'), source.indexOf('// The log is watched (inotify:'));
+  const run = (app, took) => {
+    const h = { settings: {} };
+    h.press = new Function('settings', 'saveSettings', 'launch', 'scarletPress', 'fgApp',
+      "const uiLight = () => settings.uiLight || 100, CC_APP = 'cc', SCARLET = 's', actualForeground = fgApp, overlayVisible = false, nativePanel = null, youtube = null, log = () => {}, isLauncher = id => id === 'home', settingsResponse = () => settings;" +
+      code + ';return stepUiLight;')(h.settings, c => Object.assign(h.settings, c), async (id, params) => { h.launched = [id, params]; }, async key => { h.pressed = key; return took; }, app);
     return h;
   };
-  const h = run(), seen = [];
-  for (let i = 0; i < 4; i++) { h.hold(); seen.push(h.settings.uiLight); }
-  assert.deepEqual(seen, [30, 50, 100, 30]);
-  const short = run(); short.key.greenKey(1); short.key.greenKey(0); assert.ok(!short.timers.some(Boolean));
-  for (const o of [{ app: 'tv' }, { app: 'pc' }, { bindings: {} }, { settings: { greenHold: false } }]) { const x = run(o); x.hold(); assert.equal(x.settings.uiLight, undefined); }
-  // The launchers do it themselves: only they know whether a title is open.
-  const home = run({ app: 'home' }); home.hold(); assert.equal(home.settings.uiLight, undefined); assert.deepEqual(home.launched, ['home', { uiLight: true }]);
+  const h = run('youtube'), seen = [];
+  for (let i = 0; i < 3; i++) { h.press(); seen.push(h.settings.uiLight); }
+  assert.deepEqual(seen, [30, 100, 30]);
+  // The launchers do it themselves; aurorad does when Scarlet does not answer.
+  const home = run('home'); home.press(); assert.equal(home.settings.uiLight, undefined); assert.deepEqual(home.launched, ['home', { uiLight: true }]);
+  const native = run('s', true); native.press(); await null; await null; assert.equal(native.pressed, 'uiLight'); assert.equal(native.settings.uiLight, undefined);
+  const silent = run('s', false); silent.press(); await null; await null; assert.equal(silent.settings.uiLight, 30);
 });

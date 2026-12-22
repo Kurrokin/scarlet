@@ -443,12 +443,19 @@ second press removes only the picker); the overlay app keeps its own behaviour. 
 `ccClockZone`, `ccTemp` (Quick Settings clock: `#ccZone`, `#ccTemp`). `CLOCK_ZONES` lists 21 cities; `zoneTime` uses Intl and
 falls back to a table with the EU, US, Israel, Sydney and Auckland summer-time rules. aurorad validates the zone names.
 
-**Native TV settings, Bluetooth, menu brightness and GREEN (2026-12-22).** Native TV settings
+**Native TV settings, Bluetooth and menu brightness (2026-12-22).** Native TV settings
 (`tv/tv-settings.js`, `scarlet/src/tv_settings.rs`) replace LG's settings screens in our own style; the visible and audible
 settings are not verified yet. Bluetooth (`tv/bluetooth.js`, GET/POST `/bluetooth`) lists paired devices from the Quick Settings
 shortcut; a press on a name connects or disconnects it, and sound moves to Bluetooth and back. Menu brightness is setting
-`uiLight` (30, 50, 100 %). A held GREEN (0.6 s, `greenKey` in `tv/aurorad.js`, setting `greenHold`) steps it; players keep
-their own GREEN hold.
+`uiLight` (100 or 30 %). The remote's Guide button (362, `tvctl.sh ui-light`, `stepUiLight` in `tv/aurorad.js`) switches it; a launcher
+in front does it itself. GREEN held did this in 2.7.0 and does nothing now (owner, 2026-12-23).
+
+**Home button with Scarlet as Home (2026-12-23).** `launchHome` answers Scarlet's open question with `home`, or `scarletHomeDue` answers its next
+one, so Home shows Home. A Scarlet that just started says `start=1` and keeps its greeting.
+
+**The pointer in Scarlet (2026-12-23).** Never `SDL_ShowCursor(0)`: on webOS it takes the pointer's picture away for good, and each later
+shake shows it for 60 ms only. The TV hides the pointer by itself on an arrow key. `hide_pointer()` in `scarlet/src/lib.rs` uses
+`SDL_webOSCursorVisibility` for the screensaver and for GREEN in the player.
 
 **A broken stream (Scarlet, 2026-12-23).** `recover()` in `scarlet/src/player.rs` asks for a new stream and goes on from the same place, with the same server, soundtrack and subtitles. It waits 5 s because aurorad and its relay need three to four after a restart, tries once a minute and never starts a paused film. The Caps key (`scarlet/src/search.rs`, `typing.rs`) exists only where a name is typed.
 

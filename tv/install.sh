@@ -178,6 +178,23 @@ fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode
 fs.renameSync(file + '.tmp', file);
 NODE
 fi
+# The Guide button (LIST, left of 0) was switched off until 2.7.1. Once: it gets the menu brightness, unless it does something else.
+if [ -f /home/root/.config/lginputhook/keybinds.json ] && [ ! -f "$BASE/keybinds-before-guide.json" ]; then
+  node - "$SRC/tv/keybinds.json" "$BASE" <<'NODE'
+const fs = require('fs');
+const file = '/home/root/.config/lginputhook/keybinds.json';
+let bindings;
+try { bindings = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { console.log('Remote buttons not readable: Guide unchanged'); process.exit(0); }
+if (Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b && b.command || ''))) {
+  fs.copyFileSync(file, process.argv[3] + '/keybinds-before-guide.json');
+  if (bindings['362'] && bindings['362'].action === 'ignore') {
+    bindings['362'] = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))['362'];
+    fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode: 0o600 });
+    fs.renameSync(file + '.tmp', file);
+  }
+}
+NODE
+fi
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
 # The TV submenu's backend was removed in 2.5.5 (its watchlist, watched-library.json, is kept for the new TV submenu).

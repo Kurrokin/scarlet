@@ -1004,16 +1004,16 @@
     var dim = document.querySelector('#cc [data-act="uiDim"]');
     if (dim) dim.classList.toggle('on', uiLight() < 100);
   }
-  function uiLight() { return cfg.uiLight === 30 || cfg.uiLight === 50 ? cfg.uiLight : 100; }
-  // Quick Settings > Dim menus: everything drawn as a menu at half brightness (or 30 %, GREEN held steps through them), here, in Scarlet and in YouTube. What the
+  function uiLight() { return cfg.uiLight < 100 ? 30 : 100; }
+  // Quick Settings > Dim menus: everything drawn as a menu at 30 % brightness (also the remote's Guide button), here, in Scarlet and in YouTube. What the
   // brightness bar dims (inputs, films) stays as it is.
   function applyDim() {
     document.documentElement.classList.toggle('uiDim', uiLight() < 100);
     document.documentElement.style.setProperty('--ui-light', String(uiLight() / 100));
     paintDnd();
   }
-  hooks.uiDim = function () { save({ uiLight: uiLight() < 100 ? 100 : 50 }); applyDim(); };
-  hooks.uiLight = function () { save({ uiLight: { 30: 50, 50: 100, 100: 30 }[uiLight()] }); applyDim(); };
+  hooks.uiDim = function () { save({ uiLight: uiLight() < 100 ? 100 : 30 }); applyDim(); };
+  hooks.uiLight = hooks.uiDim;
   A.uiLight = uiLight; A.applyDim = applyDim;
   A.setDnd = setDnd;
 

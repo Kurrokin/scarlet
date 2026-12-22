@@ -29,6 +29,7 @@ const ACTIONS = {
   dashboard: 'Game Dashboard',
   screensaver: 'Screensaver on / off',
   soundbar: 'Soundbar power',
+  'ui-light': 'Menu brightness 30 % / 100 %',
   'wallpaper-next': 'Next wallpaper',
   back: 'BACK (held: Recently opened)'
 };
@@ -52,9 +53,9 @@ const BUTTONS = [
   { code: '1038', button: 'Apps', does: 'The TV\'s own.' },
   { code: '994', button: 'AD/SAP (•••)', does: 'The TV\'s own.' },
   { code: '398', button: 'Red', does: 'Sends Power to the soundbar set up in LG Universal Control.' },
-  { code: '399', button: 'Green', does: 'The TV\'s own (players use it to hide their controls). Held 0.6 s, except in a player: the menus at 30, 50 or 100 % brightness.' },
+  { code: '399', button: 'Green', does: 'The TV\'s own (players use it to hide their controls).' },
   { code: '400', button: 'Yellow', does: 'The TV\'s own.' },
-  { code: '362', button: 'LIST', does: 'Does nothing (switched off).' },
+  { code: '362', button: 'Guide (LIST)', does: 'The menus, YouTube\'s too, at 30 % brightness; pressed again, 100 %.' },
   { code: '787', button: 'Channel List', does: 'Does nothing (switched off).' },
   { code: '428', button: 'Microphone', does: 'Does nothing (switched off).' }
 ];

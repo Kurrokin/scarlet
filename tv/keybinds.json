@@ -2,7 +2,7 @@
   "402": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh bright-up" },
   "403": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh bright-down" },
   "787": { "action": "ignore" },
-  "362": { "action": "ignore" },
+  "362": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh ui-light" },
   "428": { "action": "ignore" },
   "1086": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh bright-zero" },
   "1043": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh eco" },

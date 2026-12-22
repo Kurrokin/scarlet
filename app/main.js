@@ -1528,7 +1528,7 @@
     plexSync: 'Sync PC: scan the libraries for new files',
     pictureCycle: '◀ ▶ changes picture mode · OK opens picture settings',
     pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Run Pixel Cleaning',
-    uiDim: 'Menus at 50 %, YouTube too · GREEN held: 30, 50, 100 %'
+    uiDim: 'Menus at 30 %, YouTube too · Guide button on the remote'
   };
   // the second line under each button says it can be moved (hold OK)
   var CC_MOVABLE = ' · hold OK to move';
@@ -2732,8 +2732,7 @@
       return;
     }
     stopFireworks();
-    // GREEN held: the menus one step brighter. In a player it is the player's own button.
-    if (p.uiLight) return document.documentElement.classList.contains('uiPlaying') || document.querySelector('.plexPlayer') ? undefined : hook('uiLight');
+    if (p.uiLight) return hook('uiLight');                     // the Guide button: menus at 30 %, again 100 %
     if (p.readSettings) return window.Aurora.readSettings();   // changed by a button of the remote
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
       paramsAt = Date.now();

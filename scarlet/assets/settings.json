@@ -96,13 +96,8 @@
     ],
     "Menu brightness": [
       "Quick Settings",
-      "The launchers and YouTube’s menus: 100, 50 or 30 %.",
+      "The launchers and YouTube’s menus: 100 or 30 %. Also the remote’s Guide button.",
       "dim"
-    ],
-    "Hold GREEN for menu brightness": [
-      "Quick Settings",
-      "Each long press is one step: 30, 50, 100 %. Not while a title plays.",
-      "remote"
     ],
     "Settings pages": [
       "Look",
@@ -196,7 +191,7 @@
     ],
     "Dim menus": [
       "Brightness",
-      "Menus at half brightness, in YouTube too. Films and inputs stay as they are.",
+      "Menus at 30 % brightness, in YouTube too. Films and inputs stay as they are.",
       "dim"
     ],
     "Input picker theme": [

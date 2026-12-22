@@ -369,11 +369,11 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         "cached drawer pixels changed"
     );
 
-    // Dim menus halves every colour drawn, the cached drawer once and not twice.
-    s.data.get_mut("settings").unwrap()["uiLight"] = json!(50);
+    // Dim menus draws every colour at 30 %, the cached drawer once and not twice.
+    s.data.get_mut("settings").unwrap()["uiLight"] = json!(30);
     frame(&mut s, g);
     for (a, b) in open.as_chunks::<4>().0.iter().zip(crate::offscreen::drawer_pixels().as_chunks::<4>().0) {
-        assert!((0..3).all(|i| (a[i] as i32 - 2 * b[i] as i32).abs() <= 6), "{a:?} {b:?}");
+        assert!((0..3).all(|i| (3 * a[i] as i32 - 10 * b[i] as i32).abs() <= 30), "{a:?} {b:?}");
     }
     s.data.get_mut("settings").unwrap()["uiLight"] = json!(100);
     frame(&mut s, g);

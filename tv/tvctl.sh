@@ -1,7 +1,7 @@
 #!/bin/sh
 # tvctl.sh <command>  - called by lginputhook "Execute" keybinds
 # commands: bright-up bright-down bright-zero screen-off eco game dashboard screensaver launcher inputs control-center recents
-#           back soundbar wallpaper-next (any of these can be put on a remote button: Launcher settings > Remote buttons)
+#           back soundbar wallpaper-next ui-light (any of these can be put on a remote button: Launcher settings > Remote buttons)
 CMD="$1"
 URL="http://127.0.0.1:7777/cmd/$CMD"
 # BACK is kept from the TV by the hook (see "back" in tv/aurorad.js): aurorad gets 1 s to answer, otherwise BACK is sent

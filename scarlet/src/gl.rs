@@ -372,7 +372,7 @@ impl Gpu {
             Ok(g)
         }
     }
-    /// How bright everything drawn from here on is: 1, or 0.5 with Dim menus.
+    /// How bright everything drawn from here on is: 1, or 0.3 with Dim menus.
     pub fn glow(&mut self, light: f32) {
         if self.light != light {
             self.flush();

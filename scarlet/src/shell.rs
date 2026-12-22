@@ -287,6 +287,7 @@ pub struct Shell {
     panel: Option<panel::Window>,
     writing_progress: bool,
     caption_keep: Option<String>,
+    asked: bool,
     /// A stream that broke: when, the episode, where it was and its source (player.rs recover).
     broken: Option<(Instant, Value, u64, Value)>,
     final_position: Option<Value>,
@@ -355,8 +356,6 @@ pub struct Shell {
     /// How far the rows of Home have stepped back from the deck or the cards (100: gone).
     aside: f32,
     clock_aside: f32,
-    /// GREEN is down outside the player: a short press counts when it comes up.
-    green_at: Option<Instant>,
     wheel: timer::Wheel,
     volume_due: Option<Instant>,
     /// TV settings: the open bar's value to send, and changes behind the one under way.
@@ -392,6 +391,7 @@ impl Shell {
             panel: None,
             writing_progress: false,
             caption_keep: None,
+            asked: false,
             broken: None,
             final_position: None,
             pc: pc::State::default(),
@@ -436,7 +436,6 @@ impl Shell {
             dawn: None,
             aside: 0.,
             clock_aside: 0.,
-            green_at: None,
             wheel: timer::Wheel::default(),
             volume_due: None,
             tv_due: None,
@@ -741,9 +740,11 @@ impl Shell {
             .as_ref()
             .map(|s| s.token.as_str())
             .unwrap_or("ready");
+        // The first question says that this Scarlet just started and shows Home already.
+        let start = if std::mem::replace(&mut self.asked, true) { "" } else { "&start=1" };
         self.request(
             "keys",
-            &format!("/scarlet/keys?saver={saver}&recents=1"),
+            &format!("/scarlet/keys?saver={saver}&recents=1{start}"),
             None,
         )
     }
@@ -2399,8 +2400,11 @@ impl Shell {
             .max(0.) as usize;
         self.rows[next].at = at.min(self.rows[next].items.len() - 1)
     }
+    pub fn pointer_locked(&self) -> bool {
+        self.video_front() && self.player.lock_pointer()
+    }
     pub fn pointer_awake(&mut self, x: f32, y: f32, click: bool) -> bool {
-        if self.video_front() && self.player.lock_pointer() && !click {
+        if self.pointer_locked() && !click {
             return false;
         }
         if let Some((at, anchor)) = &mut self.pointer_rest {
@@ -3206,16 +3210,11 @@ impl Shell {
                             }
                             match key {
                                 "fireworks" | "stopFireworks" => {}
-                                // GREEN held: the menus one step brighter. In a player it is the player's own button.
-                                "uiLight" if !self.player.active() => {
-                                    let next = match crate::model::ui_light(get(&self.data, "settings")) {
-                                        30 => 50,
-                                        50 => 100,
-                                        _ => 30,
-                                    };
-                                    self.act(Save("uiLight", json!(next)))
+                                // The Guide button: the menus at 30 %, again 100 %.
+                                "uiLight" => {
+                                    let dimmed = crate::model::ui_light(get(&self.data, "settings")) < 100;
+                                    self.act(Save("uiLight", json!(if dimmed { 100 } else { 30 })))
                                 }
-                                "uiLight" => {}
                                 "home" => self.go(Home),
                                 "quick" => self.press(Key::Quick),
                                 "inputs" => self.press(Key::Inputs),

@@ -61,7 +61,7 @@
       var on = cfg.crimson || {}, all = CRIMSON_PARTS.every(function (x) { return on[x[0]]; });
       p.list.innerHTML = '';
       [['all', 'Everywhere']].concat(CRIMSON_PARTS).forEach(function (x) {
-        var r = row(x[1], onOff(x[0] === 'all' ? all : on[x[0]]), function () {
+        var r = row(x[1], (x[0] === 'all' ? all : on[x[0]]) ? 'On' : 'Off', function () {
           var next = {};
           CRIMSON_PARTS.forEach(function (y) { if (x[0] === 'all' ? !all : y[0] === x[0] ? !on[y[0]] : on[y[0]]) next[y[0]] = true; });
           save({ crimson: next }); draw(x[0]);
@@ -388,11 +388,10 @@
         ['Notification banners', onOff(cfg.notifications), function () { save({ notifications: !cfg.notifications }); }],
         ['Do Not Disturb', onOff(cfg.dnd), function () { setDnd(!cfg.dnd, true); }],
         ['Menu brightness', A.uiLight() + '%', function () {
-          settingChoices('Menu brightness', { 100: '100%', 50: '50%', 30: '30%' }, String(A.uiLight()), function (id) {
+          settingChoices('Menu brightness', { 100: '100%', 30: '30%' }, String(A.uiLight()), function (id) {
             save({ uiLight: Number(id) }); A.applyDim(); draw('Menu brightness');
           }, null, 'The launchers, their panels and YouTube’s menus. The brightness bar changes the picture; this changes what it leaves bright.');
-        }],
-        ['Hold GREEN for menu brightness', onOff(cfg.greenHold !== false), function () { save({ greenHold: cfg.greenHold === false }); }]
+        }]
       ]; },
       inputs: function (draw) { return [
         ['Input picker theme', PICKER_THEMES[cfg.inputPickerTheme], function () {
@@ -747,8 +746,7 @@
       'Overall theme': ['Look', 'The colours and layout of the whole launcher.', 'image'],
       'Home layout': ['Look', 'How Home is laid out.', 'home'],
       'Blue Crimson': ['Look', 'A theme and a layout of its own for every screen.', 'spark'],
-      'Menu brightness': ['Quick Settings', 'The launchers and YouTube’s menus: 100, 50 or 30 %.', 'dim'],
-      'Hold GREEN for menu brightness': ['Quick Settings', 'Each long press is one step: 30, 50, 100 %. Not while a title plays.', 'remote'],
+      'Menu brightness': ['Quick Settings', 'The launchers and YouTube’s menus: 100 or 30 %. Also the remote’s Guide button.', 'dim'],
       'Settings pages': ['Look', 'How these settings pages look.', 'sliders'],
       'Restore default appearance': ['Look', 'Puts the theme\'s own look back.', 'sync'],
       'Liquid Glass tint': ['Liquid Glass', 'A colour over every glass surface.', 'leaf'],
@@ -767,7 +765,7 @@
       'Large quick settings shortcuts': ['Buttons', 'Which large tiles show.', 'apps'],
       'Notification banners': ['Notices', 'Short banners, for example for a new wallpaper.', 'spark'],
       'Do Not Disturb': ['Notices', 'Holds every banner back.', 'moon'],
-      'Dim menus': ['Brightness', 'Menus at half brightness, in YouTube too. Films and inputs stay as they are.', 'dim'],
+      'Dim menus': ['Brightness', 'Menus at 30 % brightness, in YouTube too. Films and inputs stay as they are.', 'dim'],
       'Input picker theme': ['Look', 'The look of the HDMI picker.', 'input'],
       'Liquid Glass picker size': ['Look', 'How large the Liquid Glass picker is.', 'picture'],
       'Preview input picker': ['Inputs', 'Opens the picker as the Input button would.', 'play'],

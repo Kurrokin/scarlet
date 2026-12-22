@@ -7,7 +7,7 @@ varying vec2 screen;
 varying highp vec4 shape;
 varying vec4 color;
 varying vec4 options;
-// Dim menus (Quick Settings): 1, or 0.5. The video below the window is not drawn here, so it keeps its brightness.
+// Dim menus (Quick Settings): 1, or 0.3. The video below the window is not drawn here, so it keeps its brightness.
 uniform float light;
 // Coloured glass (tints.rs): the picture loses some of its own colour, is multiplied and then lit from above. Every step caps
 // each channel, so white text stays readable on any picture. Below 0: no colour.

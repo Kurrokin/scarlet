@@ -226,7 +226,7 @@ impl Shell {
             self.show(target);
         }
         if key == "settings" && event["settings"].is_object() {
-            // GREEN held: the open panel follows at once.
+            // The menu brightness changed: the open panel follows at once.
             self.data.insert("settings".into(), event["settings"].clone());
             self.refresh_drawer()
         }

@@ -1,5 +1,5 @@
 'use strict';
-/* Options for YouTube (owner, 2026-12-22): the size of its thumbnails, and its menus at half brightness (Quick Settings > Dim
+/* Options for YouTube (owner, 2026-12-22): the size of its thumbnails, and its menus at 30 % brightness (Quick Settings > Dim
  * the menus). YouTube's own page draws both, so while it is in front aurorad installs tv/youtube-page.js in it over WebAppMgr's
  * DevTools port, as the TV player guard does. The size can also be changed inside YouTube, in the options its app opens with
  * GREEN; the page reports that through one binding, and only the four known sizes are accepted. */

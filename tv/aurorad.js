@@ -332,12 +332,12 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean',
   ccDimButtonManaged: 'boolean', crimson: 'object', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
-  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', greenHold: 'boolean', youtubeThumbs: 'string' };
+  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', youtubeThumbs: 'string' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const GLASS_TINTS = ['none', 'classic', 'blue', 'purple', 'pink', 'red', 'orange', 'gold', 'green', 'teal'];
-// How bright the menus are drawn (Quick Settings > Dim menus, and GREEN held): percent.
-const UI_LIGHTS = [30, 50, 100];
+// How bright the menus are drawn (Quick Settings > Dim menus, and the remote's Guide button): percent.
+const UI_LIGHTS = [30, 100];
 const uiLight = () => UI_LIGHTS.includes(settings.uiLight) ? settings.uiLight : 100;
 // Blue Crimson in Scarlet: the theme, and the layout of one screen each.
 const CRIMSON_PARTS = ['theme', 'home', 'quick', 'picker', 'recents', 'tv', 'anime', 'pc', 'settings'];
@@ -354,7 +354,8 @@ const settings = readObject(SETTINGS_FILE);
 let refreshBootActivity = () => {};
 if (settings.tvTab === 'watched') settings.tvTab = 'integrated';
 // Explicit choices survive upgrades. Always send the defaults to replace stale launcher caches.
-const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme', 'glassTvSettings', 'ccGlassButtonManaged', 'tvSettingsLayout'];
+const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme', 'glassTvSettings', 'ccGlassButtonManaged', 'tvSettingsLayout', 'greenHold'];
+if (settings.uiLight === 50) settings.uiLight = 30;   // the step 2.7.0 had
 RETIRED_SETTINGS.forEach(k => { delete settings[k]; });
 const savedMyLook = readJSON(MYLOOK_FILE, null);
 const mylookTheme = ['aurora', 'glass', 'midnight'].includes(savedMyLook?.appearance?.overallTheme) &&
@@ -386,6 +387,7 @@ function saveSettings(change) {
   if (!['dark', 'glass'].includes(settings.hdmiStyle)) delete settings.hdmiStyle;
   if (!['0', '10', '30', '50', '100'].includes(settings.glassClear)) delete settings.glassClear;
   if (!['0', '10', '30', '50', '100'].includes(settings.screenGlass)) delete settings.screenGlass;
+  if (settings.uiLight === 50) settings.uiLight = 30;   // an open page of 2.7.0 can still send it
   if (!UI_LIGHTS.includes(settings.uiLight)) delete settings.uiLight;
   if (!['tiny', 'small', 'normal', 'large'].includes(settings.youtubeThumbs)) delete settings.youtubeThumbs;
   ['clockZone', 'ccClockZone'].forEach(function (key) {
@@ -875,6 +877,9 @@ function scarletKey(key, payload) {
 /* Scarlet asks for its next button after each answer. A button pressed in between waits for that question, so it never
    opens the web overlay over a Scarlet that runs. */
 let scarletAnswered = -1e9;
+/* The Home button brought a waiting Scarlet forward: it still shows the page it was left on, so its next question is answered
+   with Home. One that only just started is on Home already (its first question says so). */
+let scarletHomeDue = -1e9;
 const scarletLate = [];
 function scarletPress(key) {
   if (scarletKey(key)) return Promise.resolve(true);
@@ -894,7 +899,7 @@ function scarletPlayback() {
   if (active) noteActivity(false);
   return active;
 }
-function waitForScarlet(res, homeOnly, saver, recents) {
+function waitForScarlet(res, homeOnly, saver, recents, start) {
   scarletSeen = performance.now(); scarletMisses = 0;
   if (scarletWaiter) scarletWaiter('');
   const timer = setTimeout(() => finish(''), 9000);
@@ -916,6 +921,9 @@ function waitForScarlet(res, homeOnly, saver, recents) {
   }
   res.once('close', clear);
   scarletWaiter = finish;
+  const home = !start && performance.now() - scarletHomeDue < 4000;
+  scarletHomeDue = -1e9;
+  if (home) return void finish('home');
   // A stop can arrive between two polls. Never leave a black frame after a service restart.
   if (saver && saver !== 'ready' && (fwApp !== SCARLET || fwToken !== saver)) finish('stopFireworks');
   else if (scarletLate.length) {
@@ -958,6 +966,8 @@ function watchScarletStart(chosen) {
 async function launchHome() {
   if (primaryHomeId() === SCARLET) {
     if (await scarletPress('home')) return { returnValue: true };
+    // A question still open from before it was left takes the answer now: Home is then its first picture.
+    if (!scarletWaiter || !scarletWaiter('home')) scarletHomeDue = performance.now();
     const result = await launch(SCARLET, {}, 1800).catch(() => null);
     if (result && result.returnValue) { watchScarletStart(); return result; }
   }
@@ -1338,7 +1348,6 @@ function onHookLine(line) {
   const state = +m[1], code = +m[2];
   if (state === 1) noteActivity(keyDismissesScreensaver(code));
   if (code === BLUE_CODE) return blueKey(state);
-  if (code === GREEN_CODE) return greenKey(state);
   if (code !== BACK_CODE || !backTaken()) return;
   if (state === 1) backPress(); else if (state === 0) backRelease();
 }
@@ -1352,27 +1361,18 @@ function blueKey(state) {
   if (settings.blueHold === false || !Object.keys(bindings).some(function (key) { return /aurora\/tvctl\.sh/.test(bindings[key].command || ''); })) return;
   blueTimer = setTimeout(function () { blueTimer = 0; log('blue held -> Game Optimizer'); toggleGame(); }, 600);
 }
-/* Green button held 600 ms: the menus one step brighter, 30, 50, 100 % and round again (owner, 2026-12-22). A short press stays
-   the green button. While a title is open in a player, held GREEN is that player's own settings, so nothing happens here. */
-const GREEN_CODE = 399;
-let greenTimer = 0;
-function greenKey(state) {
-  clearTimeout(greenTimer); greenTimer = 0;
-  if (state !== 1 || settings.greenHold === false || fgApp === TV_PLAYER || fgApp === PC_PLAYER) return;
-  const bindings = readJSON(KEYBINDS, {});
-  if (bindings[GREEN_CODE] || !Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b.command || ''))) return;
-  greenTimer = setTimeout(() => {
-    greenTimer = 0;
-    // A launcher in front does it itself: only it knows whether a title is open in it.
-    if (actualForeground === SCARLET && !overlayVisible) scarletPress('uiLight').catch(() => {});
-    else if (isLauncher(fgApp) && !overlayVisible) launch(fgApp, { uiLight: true }).catch(() => {});
-    else nextUiLight();
-  }, 600);
+/* The remote's Guide button (tvctl.sh ui-light), and any other button put on it: the menus at 30 %, again 100 % (owner,
+   2026-12-23). A launcher in front changes it itself, so it shows at once. */
+function stepUiLight() {
+  if (actualForeground === SCARLET && !overlayVisible) scarletPress('uiLight').then(took => { if (!took) nextUiLight(); }).catch(() => {});
+  else if (isLauncher(fgApp) && !overlayVisible) launch(fgApp, { uiLight: true }).catch(() => {});
+  else return nextUiLight();
+  return { ok: true };
 }
 function nextUiLight() {
-  const next = UI_LIGHTS[(UI_LIGHTS.indexOf(uiLight()) + 1) % UI_LIGHTS.length];
+  const next = uiLight() < 100 ? 100 : 30;
   saveSettings({ uiLight: next });
-  log('green held -> menus at', next + ' %');
+  log('menus at', next + ' %');
   youtube?.update();
   nativePanel?.tell(settingsResponse());
   if (overlayVisible) launch(CC_APP, { readSettings: true }).catch(() => {});
@@ -2302,7 +2302,7 @@ const COMMANDS = {
     if (isLauncher(actualForeground)) noteActivity(false);
     return { ok: true };
   },
-  'ui-light': function () { return nextUiLight(); },
+  'ui-light': function () { return stepUiLight(); },
   // The hook's command for BACK (tvctl.sh back): only says aurorad is alive; the press and release come from the hook log
   'back': function () { return { ok: true, taken: backTaken() }; },
   'wallpaper-next': function () { return wallpapers.pick({ direction: 1 }); }
@@ -2841,7 +2841,7 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, { active: scarletPlayback() });
     }
     if (u.pathname === '/scarlet/keys' && req.method === 'GET' && !req.headers.origin) {
-      return waitForScarlet(res, u.searchParams.get('home') === '1', u.searchParams.get('saver'), u.searchParams.get('recents') === '1');
+      return waitForScarlet(res, u.searchParams.get('home') === '1', u.searchParams.get('saver'), u.searchParams.get('recents') === '1', u.searchParams.get('start') === '1');
     }
     if (u.pathname === '/home') return send(res, 200, {
       scarlet: true, primaryHomeId: primaryHomeId(),

@@ -249,9 +249,9 @@ pub fn catalog_prefs(d: &Data, p: Page) -> &Value {
         "scarletTvPrefs"
     }]
 }
-/// How bright the menus are drawn, in percent (Dim menus, and GREEN held).
+/// How bright the menus are drawn, in percent (Dim menus, and the remote's Guide button).
 pub fn ui_light(cfg: &Value) -> u64 {
-    cfg["uiLight"].as_u64().filter(|v| matches!(v, 30 | 50)).unwrap_or(100)
+    if cfg["uiLight"].as_u64().is_some_and(|v| v < 100) { 30 } else { 100 }
 }
 /// The parts of Blue Crimson, each on its own: the theme, and the layout of one screen.
 pub const CRIMSON: [(&str, &str); 9] = [

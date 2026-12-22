@@ -291,7 +291,7 @@ impl Shell {
             g.video();
             return false;
         }
-        // Dim menus: everything Scarlet draws at half brightness, except the fireworks.
+        // Dim menus: everything Scarlet draws at 30 % brightness, except the fireworks.
         let light = crate::model::ui_light(get(&self.data, "settings")) as f32 / 100.;
         g.glow(if sky && self.sky.as_ref().is_some_and(|s| s.ready) { 1. } else { light });
         if let Some(sky) = self.sky.as_mut().filter(|s| s.ready && sky) {
