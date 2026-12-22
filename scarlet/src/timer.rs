@@ -82,13 +82,16 @@ impl Shell {
         if !matches!(k, Key::Left | Key::Right) {
             return;
         }
-        let Some(v) = get(&self.data, "volume")["volume"].as_i64() else {
-            return;
-        };
-        let next = (v + if matches!(k, Key::Left) { -2 } else { 2 }).clamp(0, 100);
-        if next != v {
+        if let Some(v) = get(&self.data, "volume")["volume"].as_i64() {
+            self.set_volume(v + if matches!(k, Key::Left) { -2 } else { 2 })
+        }
+    }
+    pub(super) fn set_volume(&mut self, next: i64) {
+        let next = next.clamp(0, 100);
+        if get(&self.data, "volume")["volume"].as_i64().is_some_and(|v| v != next) {
             self.data.insert("volume".into(), json!({"volume":next}));
-            self.volume_due = Some(Instant::now() + Duration::from_millis(150));
+            // Not later with every step, so a drag is heard while it goes on.
+            self.volume_due.get_or_insert(Instant::now() + Duration::from_millis(150));
         }
     }
 }

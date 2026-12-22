@@ -4,7 +4,7 @@
   var S = A.S, cfg = A.cfg, hooks = A.hooks, el = A.el, button = A.button;
   var swapping = false;   // one Home launcher switch at a time
   var { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, SCREEN_GLASS, save, applyTheme, applyTint, setTheme, overallBase,
-    chooseMyLook, rememberInProfile, setGlassSettings, setDnd, applyProfiles, activeProfile, profilePanel,
+    chooseMyLook, rememberInProfile, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
     ssLabel, ssSeconds, ssTimePanel, pausedLabel, pausedSeconds, pausedTimePanel,
     row, listPanel, scrollPanel, confirmBox, askText } = A.settingsTools;
@@ -49,6 +49,29 @@
   }
   function headerPanel() {
     visibilityPanel('Header tabs', A.OPTIONAL_TABS, 'headerHidden', [], true, function () { A.renderTabs(cfg.headerHidden); });
+  }
+  // Blue Crimson is drawn by Scarlet: its Home and pages, and the fast panels over HDMI and apps.
+  var CRIMSON_PARTS = [['theme', 'Colours and background'], ['home', 'Home'], ['quick', 'Quick Settings'], ['picker', 'Input picker'],
+    ['recents', 'Recently opened'], ['tv', 'TV'], ['anime', 'Anime'], ['pc', 'PC'], ['settings', 'Settings pages']];
+  function crimsonPanel() {
+    var p = scrollPanel('Blue Crimson');
+    function draw(focusKey) {
+      var on = cfg.crimson || {}, all = CRIMSON_PARTS.every(function (x) { return on[x[0]]; });
+      p.list.innerHTML = '';
+      [['all', 'Everywhere']].concat(CRIMSON_PARTS).forEach(function (x) {
+        var r = row(x[1], onOff(x[0] === 'all' ? all : on[x[0]]), function () {
+          var next = {};
+          CRIMSON_PARTS.forEach(function (y) { if (x[0] === 'all' ? !all : y[0] === x[0] ? !on[y[0]] : on[y[0]]) next[y[0]] = true; });
+          save({ crimson: next }); draw(x[0]);
+        });
+        p.list.appendChild(r);
+        if (x[0] === focusKey) A.setFocus(r);
+      });
+      if (!focusKey) A.setFocus(p.list.querySelector('.f'));
+    }
+    p.box.appendChild(el('p', 'help', 'A theme and a layout for each screen, in Scarlet and in the fast panels over HDMI. The layouts work with every theme.'));
+    A.pushLayer({ el: p.box });
+    draw();
   }
   function largeShortcutsPanel() {
     visibilityPanel('Large quick settings shortcuts', A.CC_GRID_DEFAULT.map(function (id) { return [id, A.ccName(id)]; }),
@@ -276,6 +299,7 @@
     }, function () { version = 'Unavailable'; }).then(function () {
       if (versionRow && versionRow.isConnected) versionRow.textContent = version;
     });
+    var YOUTUBE_THUMBS = { tiny: 'Very small', small: 'Small', normal: 'Normal', large: 'Large' };
     var labels = { appearance: 'Appearance', home: 'Home & header', quick: 'Quick Settings', inputs: 'Inputs', remote: 'Remote buttons',
       streaming: 'TV & streaming', pc: 'PC', apps: 'Apps', screensaver: 'Screensaver',
       profiles: 'Profiles', privacy: 'Privacy', system: 'System' };
@@ -298,10 +322,11 @@
             resetAppearance(id, function () { close(); draw('Overall theme'); });
           }, cfg.mylookBase ? 'Hold OK on Default to copy a theme style.' : 'Hold OK on a theme to restore its default appearance.');
         }, function () { resetAppearance(DEFAULTS.overallTheme, function () { draw('Overall theme'); }); }],
+        ['Blue Crimson', '›', crimsonPanel],
         ['Liquid Glass tint', GLASS_TINTS[cfg.glassTint] || 'None', function () {
           settingChoices('Liquid Glass tint', GLASS_TINTS, GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none', function (id) {
             save({ glassTint: id }); applyTint(); draw('Liquid Glass tint');
-          }, null, 'Classic is the glass as it was before the tints. None gives the dock the same tint as Quick Settings; a colour lies over every glass surface and Glass TV settings.');
+          }, null, 'Classic is the glass as it was before the tints. None gives the dock the same tint as Quick Settings; a colour tints every glass surface.');
         }, function () { resetOption('Liquid Glass tint', function () { save({ glassTint: 'none', glassTintStrength: 'medium' }); applyTint(); draw('Liquid Glass tint'); }); }],
         GLASS_TINTS[cfg.glassTint] && ['none', 'classic'].indexOf(cfg.glassTint) < 0 ? ['Tint strength', TINT_STRENGTHS[cfg.glassTintStrength] || 'Medium', function () {
           settingChoices('Tint strength', TINT_STRENGTHS, TINT_STRENGTHS[cfg.glassTintStrength] ? cfg.glassTintStrength : 'medium', function (id) {
@@ -322,10 +347,6 @@
         ['Fast panels over HDMI and apps', onOff(cfg.nativePanels !== false), function () {
           save({ nativePanels: cfg.nativePanels === false });
         }],
-        ['Use Launcher navigation in TV settings', onOff(cfg.tvSettingsLayout !== false), function () {
-          save({ tvSettingsLayout: cfg.tvSettingsLayout === false });
-        }],
-        ['Liquid Glass TV settings', onOff(cfg.glassTvSettings), function () { setGlassSettings(!cfg.glassTvSettings); }],
         ['Settings pages', SETTINGS_DESIGNS[design()], function () {
           settingChoices('Settings pages', SETTINGS_DESIGNS, design(), function (id) {
             if (id === design()) return;
@@ -363,7 +384,13 @@
         ['Quick settings buttons', '›', ccButtonsPanel],
         ['Large quick settings shortcuts', '›', largeShortcutsPanel],
         ['Notification banners', onOff(cfg.notifications), function () { save({ notifications: !cfg.notifications }); }],
-        ['Do Not Disturb', onOff(cfg.dnd), function () { setDnd(!cfg.dnd, true); }]
+        ['Do Not Disturb', onOff(cfg.dnd), function () { setDnd(!cfg.dnd, true); }],
+        ['Menu brightness', A.uiLight() + '%', function () {
+          settingChoices('Menu brightness', { 100: '100%', 50: '50%', 30: '30%' }, String(A.uiLight()), function (id) {
+            save({ uiLight: Number(id) }); A.applyDim(); draw('Menu brightness');
+          }, null, 'The launchers, their panels and YouTube’s menus. The brightness bar changes the picture; this changes what it leaves bright.');
+        }],
+        ['Hold GREEN for menu brightness', onOff(cfg.greenHold !== false), function () { save({ greenHold: cfg.greenHold === false }); }]
       ]; },
       inputs: function (draw) { return [
         ['Input picker theme', PICKER_THEMES[cfg.inputPickerTheme], function () {
@@ -392,6 +419,12 @@
         }],
         (cfg.scarletHome || (A.S.apps && A.S.apps['com.aurora.scarlet'])) && ['Native Anime preview', onOff(cfg.scarletAnimeGrid), function () {
           save({ scarletAnimeGrid: !cfg.scarletAnimeGrid }); draw('Native Anime preview');
+        }],
+        // Drawn by YouTube's own page (tv/youtube.js); the options YouTube opens with GREEN have the same choice.
+        ['YouTube thumbnails', YOUTUBE_THUMBS[cfg.youtubeThumbs] || 'Normal', function () {
+          settingChoices('YouTube thumbnails', YOUTUBE_THUMBS, YOUTUBE_THUMBS[cfg.youtubeThumbs] ? cfg.youtubeThumbs : 'normal', function (id) {
+            save({ youtubeThumbs: id }); draw('YouTube thumbnails');
+          }, null, 'How large the videos on YouTube’s pages are. Also inside YouTube: press GREEN, then Thumbnail size.');
         }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }]
       ]; },
@@ -459,8 +492,12 @@
             A.toast(e && e.status === 409 ? 'Scarlet could not be installed or opened. Aurora stays Home' : 'Could not switch the Home launcher');
           }).then(function () { swapping = false; draw('Home launcher'); });
         }],
+        // Off: the TV settings button opens LG's own screens again.
+        ['Native TV settings', onOff(cfg.nativeTvSettings !== false), function () {
+          save({ nativeTvSettings: cfg.nativeTvSettings === false });
+        }],
         ['TV settings', '›', function () {
-          if (cfg.tvSettingsLayout === false) return A.launchFirst(['com.palm.app.settings'], 'Settings');
+          if (cfg.nativeTvSettings === false) return A.launchFirst(['com.palm.app.settings'], 'Settings');
           settingsScreen(true);
         }],
         ['Update launcher', '›', launcherUpdate],
@@ -468,24 +505,85 @@
         ['Aurora version', version || 'Checking…', function () { A.toast('Aurora ' + (version || 'Checking…')); }]
       ]; }
     };
+    /* The TV's own settings (aurorad /tv-settings, tv/tv-settings.js): the pages, values and choices come from the TV. */
+    var tvState = null, tvAsked = false;
+    function tvRows(id, draw) {
+      if (!tvAsked) {
+        tvAsked = true;
+        A.api('/tv-settings', undefined, 12000).then(function (r) { tvState = r; draw(); }, function () { tvState = { pages: [], failed: true }; draw(); });
+      }
+      if (!tvState) return [['Reading the TV’s settings…', '', function () {}]];
+      if (tvState.failed) return [['The TV did not answer. Try again', '›', function () { tvState = null; tvAsked = false; draw(); }]];
+      var page = tvState.pages.filter(function (p) { return p.id === id; })[0];
+      return (page ? page.items : []).map(function (item) {
+        META[item.title] = [labels[id], item.off ? 'Not available with this picture or sound output.' : item.about, ico[id]];
+        if (item.kind === 'switch') return [item.title, onOff(item.value), function () { setTv(item, !item.value, draw); }];
+        return [item.title, item.label, function () { if (item.kind === 'range') tvBar(item, draw); else tvChoices(item, draw); }];
+      });
+    }
+    function setTv(item, value, draw) {
+      if (item.off) { A.toast('Not available with this picture or sound output'); return draw(item.title); }
+      return A.api('/tv-settings', { id: item.id, value: value }, 12000).then(function (r) {
+        Object.assign(item, r.item); tvState.changed = 1;
+        if (r.taken === false) A.toast('The TV kept its own value');
+        // Another picture mode or sound output has values of its own.
+        if (/pictureMode|soundOutput$/.test(item.id)) { tvState = null; tvAsked = false; }
+        draw(item.title);
+      }, function () { A.toast('The TV did not take the change'); draw(item.title); });
+    }
+    function tvChoices(item, draw) {
+      var values = {}; item.choices.forEach(function (c) { values[c[0]] = c[1]; });
+      settingChoices(item.title, values, item.value, function (id) { setTv(item, id, draw); }, null, item.about);
+    }
+    function tvBar(item, draw) {
+      var p = scrollPanel(item.title), value = item.value, sent = value, timer, L;
+      var bar = el('div', 'slider f'), track = el('div', 'track'), fill = el('div', 'fill'), text = el('div', 'val');
+      track.appendChild(fill); bar.appendChild(track); bar.appendChild(text); p.list.appendChild(bar);
+      p.box.appendChild(el('p', 'help', (item.about ? item.about + ' ' : '') + '◀ ▶ change it, BACK is done.'));
+      function paint() { fill.style.width = (value - item.min) / (item.max - item.min) * 100 + '%'; text.textContent = value; }
+      function push() { clearTimeout(timer); if (value === sent) return; sent = value; setTv(item, value, function () {}); }
+      function move(to) { value = Math.max(item.min, Math.min(item.max, Math.round(to))); paint(); clearTimeout(timer); timer = setTimeout(push, 180); }
+      bar.addEventListener('click', function (e) { var r = track.getBoundingClientRect(); move(item.min + (e.clientX - r.left) / r.width * (item.max - item.min)); });
+      paint();
+      L = A.pushLayer({ el: p.box, first: '.slider', onKey: function (dir) {
+        if (dir === 'left' || dir === 'right') { move(value + (dir === 'left' ? -item.step : item.step)); return true; }
+      }, onClose: function () {
+        clearTimeout(timer);
+        item.value = value; item.label = String(value);
+        if (value !== sent) { sent = value; setTv(item, value, draw); }
+        draw(item.title);
+      } });
+    }
+    function undoTv(draw) {
+      confirmBox('Put back every TV setting changed here?', 'Put back', function () {
+        A.api('/tv-settings', { undo: true }, 60000).then(function (r) {
+          A.toast(r.ok ? 'The TV’s settings are as before' : r.left + ' could not be put back'); tvState = null; tvAsked = false; draw();
+        }, function () { A.toast('The TV did not answer'); });
+      });
+    }
     if (television) {
-      labels = { picture: 'Picture', sound: 'Sound', network: 'Network', sources: 'Inputs', general: 'General', privacy: 'Privacy' };
-      ico = { picture: 'image', sound: 'volume', network: 'wifi', sources: 'input', general: 'settings', privacy: 'dnd' };
+      labels = { picture: 'Picture', motion: 'Clarity & motion', sound: 'Sound', network: 'Network', sources: 'Inputs', gaming: 'HDMI & gaming',
+        general: 'Screen & power', pointer: 'Pointer & remote', access: 'Accessibility', privacy: 'Privacy' };
+      ico = { picture: 'image', motion: 'spark', sound: 'volume', network: 'wifi', sources: 'input', gaming: 'game',
+        general: 'screenOff', pointer: 'remote', access: 'user', privacy: 'dnd' };
       function lg(label, app) {
         return [label, '›', function () {
           A.launchFirst(app ? [app, 'com.palm.app.settings'] : ['com.palm.app.settings'], label);
         }];
       }
       pages = {
-        picture: function () { return [
-          ['Picture presets', '›', function () { hooks.picturePanel(); }],
-          lg('Picture settings', 'com.webos.app.picturesettings')]; },
-        sound: function () { return [lg('Sound settings', 'com.webos.app.soundsettings')]; },
+        picture: function (draw) { return [['Picture presets', '›', function () { hooks.picturePanel(); }]]
+          .concat(tvRows('picture', draw), [lg('LG picture settings', 'com.webos.app.picturesettings')]); },
+        motion: function (draw) { return tvRows('motion', draw); },
+        sound: function (draw) { return tvRows('sound', draw).concat([lg('LG sound settings', 'com.webos.app.soundsettings')]); },
+        gaming: function (draw) { return tvRows('gaming', draw); },
+        pointer: function (draw) { return tvRows('pointer', draw); },
+        access: function (draw) { return tvRows('access', draw); },
         network: function () { return [['Wi-Fi', '›', function () { hooks.wifi(); }], lg('All LG settings')]; },
         sources: function () { return [['Inputs', '›', function () { inputMenu(false); }],
           ['Manage inputs', '›', function () { inputMenu(true); }]]; },
-        general: function () { return [lg('All LG settings'), lg('TV options', 'com.webos.app.tvsettings'),
-          ['Screensaver', '›', function () { hooks.screensaverPanel(); }]]; },
+        general: function (draw) { return tvRows('general', draw).concat([['Screensaver', '›', function () { hooks.screensaverPanel(); }],
+          tvState && tvState.changed ? ['Undo all TV changes', '›', function () { undoTv(draw); }] : null, lg('All LG settings')]).filter(Boolean); },
         privacy: function () { return [['Privacy controls', '›', function () { hooks.privacy(); }], lg('All LG settings')]; }
       };
     }
@@ -636,8 +734,9 @@
        In the new designs an On / Off setting is drawn as a switch. META: [group, what it does, icon] per setting. */
     var SETTINGS_DESIGNS = { split: 'Split view', tiles: 'Tiles', sidebar: 'Sidebar', classic: 'Classic' };
     function design() { return SETTINGS_DESIGNS[cfg.settingsDesign] ? cfg.settingsDesign : 'split'; }
-    var SUMMARY = { picture: 'Picture modes and brightness', sound: 'Audio output and sound modes', network: 'Wi-Fi and connections',
-      sources: 'Choose an input or change the list', general: 'All LG settings and screensaver', appearance: 'Theme, Liquid Glass, tint and the look of these pages', home: 'Header tabs, clocks and the HDMI shortcuts',
+    var SUMMARY = { picture: 'Picture mode, light, colour and contrast', motion: 'Detail, noise, movement and energy', sound: 'Where the sound comes from and how it sounds',
+      network: 'Wi-Fi and connections', sources: 'Choose an input or change the list', gaming: 'HDMI signals, consoles and Game Optimizer',
+      general: 'Start, standby and care of the screen', pointer: 'The Magic Remote’s pointer and keys', access: 'Reading aloud and easier menus', appearance: 'Theme, Liquid Glass, tint and the look of these pages', home: 'Header tabs, clocks and the HDMI shortcuts',
       quick: 'What Quick Settings shows', inputs: 'The HDMI picker the Input button opens', remote: 'What each button of the remote does',
       streaming: 'TV and Anime tabs, search and Cinema Mode', pc: 'The PC tab and the PC player', apps: 'Apps hidden from the launcher',
       screensaver: 'When the screensaver starts, and its fireworks', profiles: 'Profiles and who is watching',
@@ -645,14 +744,15 @@
     var META = {
       'Overall theme': ['Look', 'The colours and layout of the whole launcher.', 'image'],
       'Home layout': ['Look', 'How Home is laid out.', 'home'],
+      'Blue Crimson': ['Look', 'A theme and a layout of its own for every screen.', 'spark'],
+      'Menu brightness': ['Quick Settings', 'The launchers and YouTube’s menus: 100, 50 or 30 %.', 'dim'],
+      'Hold GREEN for menu brightness': ['Quick Settings', 'Each long press is one step: 30, 50, 100 %. Not while a title plays.', 'remote'],
       'Settings pages': ['Look', 'How these settings pages look.', 'sliders'],
       'Restore default appearance': ['Look', 'Puts the theme\'s own look back.', 'sync'],
       'Liquid Glass tint': ['Liquid Glass', 'A colour over every glass surface.', 'leaf'],
       'Glass transparency': ['Liquid Glass', 'How much the glass surfaces let through.', 'leaf'],
       'Screen glass': ['Liquid Glass', 'Over HDMI: a blurred picture of the screen behind Quick Settings and the picker.', 'picture'],
       'Tint strength': ['Liquid Glass', 'How strong the tint is.', 'sun'],
-      'Liquid Glass TV settings': ['Liquid Glass', 'LG\'s own settings app drawn as glass.', 'glassSettings'],
-      'Use Launcher navigation in TV settings': ['TV settings', 'Launcher\'s own TV settings pages instead of LG\'s.', 'settings'],
       'Weather location': ['Weather', 'The place the weather and temperature are for.', 'sun'],
       'Header tabs': ['Header', 'Which tabs the header shows.', 'apps'],
       'Second clock': ['Clock', 'A second time zone beside the clock.', 'recent'],
@@ -665,12 +765,14 @@
       'Large quick settings shortcuts': ['Buttons', 'Which large tiles show.', 'apps'],
       'Notification banners': ['Notices', 'Short banners, for example for a new wallpaper.', 'spark'],
       'Do Not Disturb': ['Notices', 'Holds every banner back.', 'moon'],
+      'Dim menus': ['Brightness', 'Menus at half brightness, in YouTube too. Films and inputs stay as they are.', 'dim'],
       'Input picker theme': ['Look', 'The look of the HDMI picker.', 'input'],
       'Liquid Glass picker size': ['Look', 'How large the Liquid Glass picker is.', 'picture'],
       'Preview input picker': ['Inputs', 'Opens the picker as the Input button would.', 'play'],
       'Manage picker inputs': ['Inputs', 'Show, hide or rename each input.', 'sliders'],
       'TV tab': ['TV', 'Choose integrated ReWatched, its app or another TV source.', 'play'],
       'Anime tab': ['Anime', 'Choose integrated ReAnime or the installed app.', 'spark'],
+      'YouTube thumbnails': ['YouTube', 'How large the videos on its pages are.', 'picture'],
       'Search & Cinema Mode': ['Search', 'Needs a TMDB key on the TV.', 'search'],
       'PC appearance': ['PC', 'The PC tab: the PC player itself, or Aurora\'s catalog.', 'plex'],
       'PC player settings': ['PC player', 'Quality, subtitles and languages of the PC player.', 'settings'],
@@ -684,7 +786,8 @@
       'Privacy & ads': ['Privacy', 'Blocklists, and LG\'s ad and tracking settings.', 'dnd'],
       'Start on Aurora at power-on': ['Start-up', 'Aurora comes up when the TV turns on.', 'home'],
       'Home launcher': ['Start-up', 'What the Home button opens.', 'home'],
-      'TV settings': ['TV', 'LG\'s own settings app.', 'settings'],
+      'Native TV settings': ['TV', 'The TV\'s settings in the launcher\'s own look. Off brings LG\'s screens back.', 'settings'],
+      'TV settings': ['TV', 'Picture, sound, inputs and everything else of the TV.', 'settings'],
       'Update launcher': ['Updates', 'Looks for a newer Aurora on GitHub.', 'sync'],
       'Send a report to GitHub': ['Updates', 'Files a bug report with the logs.', 'spark'],
       'Aurora version': ['Updates', 'The version that runs now.', 'aurora'],

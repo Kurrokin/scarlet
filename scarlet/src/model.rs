@@ -121,7 +121,12 @@ pub enum Action {
     SetZone(&'static str, &'static str),
     SwitchProfile(String),
     ClosePanel,
+    TvSet(String, Value),
+    TvOpen(String),
+    TvRead,
     Command(&'static str),
+    /// Asks the TV about Bluetooth: a device to connect or disconnect, or a search.
+    Device(Value),
     Retry,
 }
 use Action::*;
@@ -139,6 +144,8 @@ pub struct Tile {
     pub checked: bool,
     pub progress: f32,
     pub favorite: bool,
+    /// A line under the title, for rows whose text comes from the backend.
+    pub about: String,
 }
 impl Tile {
     pub fn new(title: &str, action: Action) -> Self {
@@ -151,6 +158,7 @@ impl Tile {
             checked: false,
             progress: 0.,
             favorite: false,
+            about: String::new(),
             note: String::new(),
             icon: String::new(),
         }
@@ -241,7 +249,37 @@ pub fn catalog_prefs(d: &Data, p: Page) -> &Value {
         "scarletTvPrefs"
     }]
 }
+/// How bright the menus are drawn, in percent (Dim menus, and GREEN held).
+pub fn ui_light(cfg: &Value) -> u64 {
+    cfg["uiLight"].as_u64().filter(|v| matches!(v, 30 | 50)).unwrap_or(100)
+}
+/// The parts of Blue Crimson, each on its own: the theme, and the layout of one screen.
+pub const CRIMSON: [(&str, &str); 9] = [
+    ("theme", "Colours and background"),
+    ("home", "Home"),
+    ("quick", "Quick Settings"),
+    ("picker", "Input picker"),
+    ("recents", "Recently opened"),
+    ("tv", "TV"),
+    ("anime", "Anime"),
+    ("pc", "PC"),
+    ("settings", "Settings pages"),
+];
+pub fn crimson(cfg: &Value, part: &str) -> bool {
+    cfg["crimson"][part] == true
+}
+/// The layout of a catalog's first page.
+pub fn catalog_layout(d: &Data, p: Page) -> &str {
+    if crimson(get(d, "settings"), p.kind()) {
+        "Blue Crimson"
+    } else {
+        strv(&catalog_prefs(d, p)["layout"])
+    }
+}
 pub fn midnight(cfg: &Value) -> bool {
+    if crimson(cfg, "theme") {
+        return false;
+    }
     cfg["overallTheme"] == "midnight"
         || (cfg["overallTheme"] == "mylook" && cfg["mylookBase"] == "midnight")
 }
@@ -251,7 +289,7 @@ pub fn glass_layout(cfg: &Value) -> bool {
     } else {
         &cfg["overallTheme"]
     };
-    overall == "glass" || cfg["theme"] != "classic"
+    overall == "glass" || cfg["theme"] != "classic" || crimson(cfg, "theme")
 }
 pub fn hex_color(s: &str) -> Option<[f32; 4]> {
     let h = s.strip_prefix("#")?;
@@ -515,7 +553,8 @@ fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, va
             | "Popular series"
             | "Up next · Shows"
             | "Up next · Latest episodes"
-    ) && !matches!(strv(&prefs["layout"]), "Gallery" | "Spotlight");
+    ) && !matches!(strv(&prefs["layout"]), "Gallery" | "Spotlight")
+        && !(page == Anime && prefs["layout"] == "Blue Crimson");
     let items: Vec<_> = values.iter()
         .take(80)
         .filter_map(|v| {
@@ -577,6 +616,10 @@ pub const FILTERS: [(&str, &str); 6] = [
 /// A shelf's card width and height, distance between cards, space before a card (rank numerals) and height of the row.
 pub fn rail(key: &str, layout: &str) -> [f32; 5] {
     match (key, layout) {
+        ("ranked", "Blue Crimson") => [176., 264., 300., 104., 352.],
+        ("wide", "Blue Crimson") => [384., 216., 408., 0., 378.],
+        ("services", "Blue Crimson") => [204., 98., 219., 0., 132.],
+        (_, "Blue Crimson") => [176., 264., 196., 0., 426.],
         ("ranked", _) => [207.36, 289.92, 351., 120., 385.],
         ("wide", "Prime Video") => [422.4, 238.08, 445.056, 0., 403.],
         ("wide", "Apple TV") => [460.8, 259.2, 483.456, 0., 424.],
@@ -589,7 +632,7 @@ pub fn rail(key: &str, layout: &str) -> [f32; 5] {
 /// Video and Apple TV ("hero"). Play, My list, Details, then one mark per title.
 pub fn featured(data: &Data, page: Page) -> Option<Row> {
     let prefs = catalog_prefs(data, page);
-    let watched = page == Tv && matches!(strv(&prefs["layout"]), "Watched" | "");
+    let watched = page == Tv && matches!(catalog_layout(data, page), "Watched" | "");
     let trending = list(&get(data, page.kind())["result"]["trending"]);
     let mut found = Vec::new();
     catalog_slice(prefs, &mut found, page, "Featured", trending);
@@ -724,7 +767,14 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
         }
         Pc => crate::shell::pc::rows(data, &mut out),
         Tv | Anime => {
-            let prefs = catalog_prefs(data, page);
+            let own;
+            let mut prefs = catalog_prefs(data, page);
+            if crimson(cfg, page.kind()) {
+                let mut changed = if prefs.is_object() { prefs.clone() } else { json!({}) };
+                changed["layout"] = json!("Blue Crimson");
+                own = changed;
+                prefs = &own
+            }
             let browse = get(data, "browse");
             if let Some(section) = browse["section"].as_str() {
                 let key = if section == "Schedule" {
@@ -837,7 +887,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
             }
             let mut up_next = false;
             if !matches!(layout, "Gallery" | "Spotlight") {
-                if !(tv && matches!(layout, "Watched" | "")) {
+                if !(tv && matches!(layout, "Watched" | "")) && (tv || layout != "Blue Crimson") {
                     out.extend(featured(data, page))
                 }
                 let continuing = list(&saved["recent"])
@@ -870,7 +920,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                     list(&saved["releases"]),
                 );
             }
-            if tv && matches!(layout, "Watched" | "") {
+            if tv && matches!(layout, "Watched" | "" | "Blue Crimson") {
                 for row in list(&d["rows"]).iter().take(32) {
                     catalog_slice(
                         prefs,
@@ -1266,13 +1316,28 @@ fn episode_menu(d: &Data) -> Vec<Row> {
         options.push(tile)
     }
     if options.len() > controls {
-        let resume = progress.and_then(|p| p["n"].as_u64());
+        let last = progress.and_then(|p| p["n"].as_u64());
+        // An episode watched to the end hands over to the one after it.
+        let done = progress.is_some_and(|p| {
+            let all = p["durationSec"].as_f64().unwrap_or(0.);
+            all > 0. && p["time"].as_f64().unwrap_or(0.) >= all - 20.
+        });
+        let after = last.filter(|_| done).and_then(|n| {
+            options[controls..]
+                .iter()
+                .filter_map(|t| match &t.action {
+                    Open(r) => r["episode"].as_u64().filter(|e| *e > n),
+                    _ => None,
+                })
+                .min()
+        });
+        let resume = after.or(last);
         let saved = options[controls..]
             .iter()
             .find(|t| matches!(&t.action,Open(r) if r["episode"].as_u64()==target.or(resume)));
         let selected = saved.unwrap_or(&options[controls]);
         if let Open(route) = &selected.action {
-            let label = if saved.is_some() && resume == route["episode"].as_u64() {
+            let label = if saved.is_some() && !done && last == route["episode"].as_u64() {
                 "Resume"
             } else {
                 "Play"

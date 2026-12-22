@@ -25,6 +25,9 @@ pub(super) struct Player {
     episode_label: String,
     poster: String,
     pub(super) opening: Option<Instant>,
+    /// How much of the bar, the settings and the leave question shows, and when that last changed.
+    fades: [f32; 3],
+    faded: Option<Instant>,
     aurora_theme: bool,
     previous: Option<Value>,
     route: Value,
@@ -196,7 +199,23 @@ impl Player {
             && !self.next_art.is_empty())
         .then_some(self.next_art.as_str())
     }
+    /// The bar, the settings and the question come in over 0.16 s and leave over 0.32 s, from wherever they are.
+    fn fade(&mut self) -> bool {
+        let now = Instant::now();
+        let dt = self.faded.replace(now).map_or(0., |at| now.duration_since(at).as_secs_f32().min(0.05));
+        let open = self.confirm.is_none() && !self.hidden;
+        let mut moving = false;
+        for (v, on) in self.fades.iter_mut().zip([open && !self.wheel, open && self.wheel, self.confirm.is_some()]) {
+            *v = if on { (*v + dt / 0.16).min(1.) } else { (*v - dt / 0.32).max(0.) };
+            moving |= *v != f32::from(u8::from(on))
+        }
+        if !moving {
+            self.faded = None
+        }
+        moving
+    }
     pub(super) fn animate_next(&mut self) -> bool {
+        let fading = self.fade();
         if !self.started && self.active() {
             self.opening.get_or_insert_with(Instant::now);
             return true;
@@ -205,9 +224,9 @@ impl Player {
         if self.countdown().is_none() || !self.started {
             self.next_opened = None;
             self.next_cancel_focus = None;
-            return false;
+            return fading;
         }
-        self.next_opened.get_or_insert_with(Instant::now).elapsed() < Duration::from_millis(450)
+        fading | (self.next_opened.get_or_insert_with(Instant::now).elapsed() < Duration::from_millis(450))
     }
     fn next_offset(&self) -> f32 {
         self.next_opened.map_or(0., |at| {
@@ -215,6 +234,7 @@ impl Player {
         })
     }
     fn draw_next(&self, g: &mut Gpu, seconds: u64) {
+        g.alpha = self.next_opened.map_or(1., |at| (at.elapsed().as_secs_f32() / 0.3).min(1.));
         let x = 1156. + self.next_offset();
         let card = [x, 572., 686., 218.];
         g.rect(card, 28., [0.05, 0.06, 0.09, 0.96]);
@@ -269,6 +289,7 @@ impl Player {
         if done > 0. {
             g.rect([x + 26., 779., 634. * done, 5.], 2., WHITE);
         }
+        g.alpha = 1.
     }
     fn stay(&mut self) {
         self.confirm = None;
@@ -517,58 +538,19 @@ impl Player {
             g.text("Cancel", [183., 770., 175., 60.], 22, INK, true);
             return;
         }
-        if let Some(leave) = self.confirm {
-            g.rect([0., 0., 1920., 1080.], 0., [0.02, 0.02, 0.03, 0.66]);
-            g.rect([640., 352., 640., 376.], 28., [0.105, 0.11, 0.15, 0.97]);
-            g.text(&self.episode_label, [688., 389., 544., 29.], 17, SUB, false);
-            g.text(
-                "Leave this episode?",
-                [688., 428., 544., 52.],
-                40,
-                WHITE,
-                false,
-            );
-            g.text(&self.title, [688., 487., 544., 32.], 21, SUB, false);
-            g.text(
-                &Self::clock_label(self.clock),
-                [688., 537., 97., 35.],
-                18,
-                SUB,
-                false,
-            );
-            g.text(
-                &Self::clock_label(self.duration),
-                [1140., 537., 96., 35.],
-                18,
-                SUB,
-                true,
-            );
-            g.rect([786., 552., 343., 6.], 3., SOFT);
-            if self.duration > 0 {
-                let w = 343. * self.clock.min(self.duration) as f32 / self.duration as f32;
-                if w > 0. {
-                    g.rect([786., 552., w, 6.], 3., WHITE)
-                }
+        let [bar, wheel, question] = self.fades;
+        for (shown, settings) in [(bar, false), (wheel, true)] {
+            if shown > 0. {
+                g.alpha = shown;
+                g.player_shade(settings);
+                g.alpha = 1.
             }
-            for (i, label) in ["Stay", "Back to episodes"].iter().enumerate() {
-                let on = leave == (i == 1);
-                let q = [688. + i as f32 * 280., 616., 264., 64.];
-                g.rect(q, 32., if on { WHITE } else { SOFT });
-                g.text(label, q, 20, if on { INK } else { WHITE }, true);
-            }
-            return;
-        }
-        if !self.hidden {
-            g.player_shade(self.wheel)
         }
         if !self.wheel {
             self.captions.draw(g, self.subtitle_ms, self.hidden);
         }
         if let Some(seconds) = self.countdown() {
             self.draw_next(g, seconds)
-        }
-        if self.hidden {
-            return;
         }
         let auto = format!(
             "{}   {}",
@@ -580,7 +562,8 @@ impl Player {
             if self.auto_next { "On" } else { "Off" }
         );
 
-        if !self.wheel {
+        if bar > 0. {
+            g.alpha = bar;
             g.rect([65., 44., 56., 56.], 28., [0.075, 0.08, 0.11, 0.75]);
             g.icon("media-back", [78., 57., 30., 30.], WHITE);
             g.text(&self.title, [143., 40., 1280., 40.], 33, WHITE, false);
@@ -674,7 +657,9 @@ impl Player {
                 };
                 g.text(&summary, [1236., 959., 524., 58.], 22, SUB, true);
             }
-        } else {
+        }
+        if wheel > 0. {
+            g.alpha = wheel;
             let source = self.sources.get(self.draft).unwrap_or(&Value::Null);
             let label = |field: &str| {
                 if strv(&source[field]).is_empty() {
@@ -738,6 +723,52 @@ impl Player {
                     );
                 }
             }
+        }
+        if question > 0. {
+            g.alpha = question;
+            self.draw_question(g, self.confirm.unwrap_or(false))
+        }
+        g.alpha = 1.
+    }
+    /// Leave this episode?
+    fn draw_question(&self, g: &mut Gpu, leave: bool) {
+        g.rect([0., 0., 1920., 1080.], 0., [0.02, 0.02, 0.03, 0.66]);
+        g.rect([640., 352., 640., 376.], 28., [0.105, 0.11, 0.15, 0.97]);
+        g.text(&self.episode_label, [688., 389., 544., 29.], 17, SUB, false);
+        g.text(
+            "Leave this episode?",
+            [688., 428., 544., 52.],
+            40,
+            WHITE,
+            false,
+        );
+        g.text(&self.title, [688., 487., 544., 32.], 21, SUB, false);
+        g.text(
+            &Self::clock_label(self.clock),
+            [688., 537., 97., 35.],
+            18,
+            SUB,
+            false,
+        );
+        g.text(
+            &Self::clock_label(self.duration),
+            [1140., 537., 96., 35.],
+            18,
+            SUB,
+            true,
+        );
+        g.rect([786., 552., 343., 6.], 3., SOFT);
+        if self.duration > 0 {
+            let w = 343. * self.clock.min(self.duration) as f32 / self.duration as f32;
+            if w > 0. {
+                g.rect([786., 552., w, 6.], 3., WHITE)
+            }
+        }
+        for (i, label) in ["Stay", "Back to episodes"].iter().enumerate() {
+            let on = leave == (i == 1);
+            let q = [688. + i as f32 * 280., 616., 264., 64.];
+            g.rect(q, 32., if on { WHITE } else { SOFT });
+            g.text(label, q, 20, if on { INK } else { WHITE }, true);
         }
     }
 }
@@ -1260,7 +1291,16 @@ impl Shell {
     }
     pub fn green(&mut self, down: bool) {
         if !self.video_front() {
+            if get(&self.data, "settings")["greenHold"] == false {
+                if down {
+                    self.press(Key::Green)
+                }
+                return;
+            }
+            // Held, it changes how bright the menus are (aurorad); only a short press is the green button.
             if down {
+                self.green_at = Some(Instant::now())
+            } else if self.green_at.take().is_some_and(|at| at.elapsed() < Duration::from_millis(600)) {
                 self.press(Key::Green)
             }
             return;
@@ -1365,7 +1405,66 @@ impl Shell {
             self.switch_source();
         }
     }
+    /// Media, channel and number keys while a title plays.
+    pub(super) fn video_media(&mut self, key: Key) {
+        let p = &mut self.player;
+        let playing = matches!(key, Key::Play | Key::Pause | Key::Toggle);
+        if !p.started || (p.wheel && !playing) || (p.confirm.is_some() && !matches!(key, Key::Play | Key::Toggle)) {
+            return;
+        }
+        if p.confirm.is_some() {
+            return p.stay();
+        }
+        let route = match key {
+            Key::Next | Key::PageUp => p.next.clone(),
+            Key::Previous | Key::PageDown => p.previous.clone(),
+            _ => None,
+        };
+        if let Some(route) = route {
+            return self.transition_video(route, false);
+        }
+        match key {
+            Key::Play if p.playing => p.reveal(),
+            Key::Pause if !p.playing => p.reveal(),
+            Key::Play | Key::Pause | Key::Toggle => {
+                p.send(if p.playing { Control::Pause } else { Control::Play });
+                p.reveal()
+            }
+            Key::Stop => self.ask_leave(),
+            Key::Rewind => p.seek(p.seek_base().saturating_sub(p.seek_step)),
+            Key::Forward => p.seek(p.seek_base().saturating_add(30000)),
+            Key::Digit(n) if p.duration > 0 => p.seek(p.duration / 10 * n as u64),
+            Key::Captions => self.change_caption(None),
+            Key::Audio => self.remote_color(Key::Settings),
+            _ => p.reveal(),
+        }
+    }
+    /// The wheel moves through the open player settings; otherwise it only shows the controls.
+    pub(super) fn video_wheel(&mut self, key: Key) -> bool {
+        let p = &mut self.player;
+        if p.wheel {
+            self.video_key(key);
+            return true;
+        }
+        if !p.started || p.confirm.is_some() || p.lock_pointer() {
+            return false;
+        }
+        p.reveal();
+        true
+    }
+    fn ask_leave(&mut self) {
+        let p = &mut self.player;
+        p.confirm = Some(false);
+        p.green = None;
+        p.resume_after = p.playing;
+        p.reveal();
+        p.send(Control::Pause);
+        p.waiting = None
+    }
     pub(super) fn video_key(&mut self, key: Key) {
+        if Self::is_magic(key) {
+            return self.video_media(key);
+        }
         let p = &mut self.player;
         if !p.started {
             if matches!(key, Key::Back | Key::Ok) {
@@ -1506,14 +1605,7 @@ impl Shell {
                 p.controls = Some(1)
             }
             Key::Back if p.countdown().is_some() => p.cancelled_next = true,
-            Key::Back => {
-                p.confirm = Some(false);
-                p.green = None;
-                p.resume_after = p.playing;
-                p.reveal();
-                p.send(Control::Pause);
-                p.waiting = None
-            }
+            Key::Back => self.ask_leave(),
             Key::Green => {
                 if p.hidden {
                     p.reveal()
@@ -1740,6 +1832,22 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     assert_eq!(s.player.last_real, 93000);
     s.player.clock = 93000;
     s.player.draw(g);
+    // The keys of other remotes, and the numbers: tenths of the title.
+    s.press(Key::Digit(5));
+    assert_eq!(s.player.seek_to.map(|v| v.0), Some(1800000));
+    s.press(Key::Rewind);
+    assert_eq!(s.player.seek_to.map(|v| v.0), Some(1790000));
+    s.press(Key::Forward);
+    assert_eq!(s.player.seek_to.map(|v| v.0), Some(1820000));
+    s.press(Key::Stop);
+    assert_eq!(s.player.confirm, Some(false));
+    s.press(Key::Digit(1));
+    s.press(Key::Play);
+    assert!(s.player.confirm.is_none() && s.player.seek_to.is_some_and(|v| v.0 == 1820000));
+    s.player.seek_to = None;
+    s.player.clock = 93000;
+    s.player.controls = None;
+    s.player.reveal();
     s.press(Key::Down);
     s.press(Key::Right);
     assert_eq!(s.player.controls, Some(2));

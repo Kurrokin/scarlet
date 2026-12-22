@@ -56,6 +56,12 @@ function create({ launch, close, foreground, capture, glass, send, data = () => 
     else s.backs = Math.min(8, s.backs + 1);
     return true;
   }
+  /** Settings changed by a button of the remote reach the open panel at once. */
+  function tell(settings) {
+    if (!current) return;
+    if (current.pending) current.pending({ key: 'settings', settings });
+    else current.news = settings;
+  }
   function toggle(key) {
     if (!current) return false;
     const s = current;
@@ -127,6 +133,7 @@ function create({ launch, close, foreground, capture, glass, send, data = () => 
     s.resolve(true);
     if (s.pending) s.pending({key:'exit'});
     if (version !== s.version) return reply(event(s));
+    if (s.news) { const settings = s.news; s.news = null; return reply({ key: 'settings', settings }); }
     if (s.backs) { s.backs--; return reply({key:'back'}); }
     const timer = setTimeout(() => finishReply({key:'wait'}), 7000);
     function clear() {
@@ -156,6 +163,6 @@ function create({ launch, close, foreground, capture, glass, send, data = () => 
     finish(current,true);
     return true;
   }
-  return {open, poll, change, stop, toggle, back, retire, gone, prepare, refresh, alive, active:() => !!current};
+  return {open, poll, change, stop, toggle, back, tell, retire, gone, prepare, refresh, alive, active:() => !!current};
 }
 module.exports = { create, ID };

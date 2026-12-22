@@ -1,8 +1,16 @@
 # Tasks
 
-## Now (2026-12-22, branch Crimson, gate PASSED, native panels on the C4, Aurora 2.6.10 Home)
+## Now (2026-12-22 evening, branch Crimson, deployed at 19:18, nothing committed)
 
-Stop state: the round is deployed on the C4 and will be committed after this records pass. The TV is under the agent's control until the owner asks for it back. Scarlet 0.2.0 on the TV is one build older than the last kit (`/scarlet/home` latest false); the next Home switch installs the newest kit. Details in [HANDOFF.md](HANDOFF.md).
+Stop state: all owner tasks A to M are built, checked offline and deployed. Nothing of it has been looked at on the TV screen yet. Details in [HANDOFF.md](HANDOFF.md).
+
+- Next: look at it on the screen with the owner, with the frame meter.
+- Re-score of the two small changes not done yet: `tv/bluetooth.js` (sound routing) and the Recents clock fade (file not named in the round notes).
+- F2 visible and audible TV settings: `tv/tv-settings.js`, `scarlet/src/tv_settings.rs`. Ask the owner first; then F3 restore from the backup.
+- Bluetooth with a real device (owner's OK): `tv/bluetooth.js`.
+- GREEN hold and YouTube sizes on the TV: `tv/aurorad.js` `greenKey`, `tv/youtube.js`, `tv/youtube-page.js`.
+
+Earlier items of this block (deployed round, history):
 
 - [x] 1. Home switch (`tv/aurorad.js` `swapHome` / `launchHome`): direct launch with a 5 s wait; refusal keeps Aurora Home and answers ok:false; otherwise `watchScarletStart()` with 15 s. Tests in `test/scarlet-home.test.js`.
 - [x] 2. Home switch: one miss no longer sets `scarletHome:false` for good; resume, `confirmFront` and the power guard use `launchHome`.
@@ -31,38 +39,45 @@ Stop state: the round is deployed on the C4 and will be committed after this rec
 - [ ] 24. Open: screen glass delays the panels by about 0.25 s (idea: bring up the empty window during the capture); Recently opened loses 1 to 5 frames over HDMI 3 (idea: a 0.26 s slide as in Aurora); PC page with the real Plex server; Picture mode panel as tall as its rows; Quick Settings starting on Picture mode instead of Soundbar; screen glass 10, 50, 100 % and Midnight over HDMI 3 not yet checked.
 - [ ] 25. GitHub label `crash-report` is missing; `deploy.ps1` cannot file the TV's bug report.
 
-### New from the owner (2026-12-22), not started
+### New from the owner (2026-12-22), in progress (state of each: HANDOFF.md, top)
 
-Follow the round 4 fixes above; the owner gave no other order. Nothing below is started or done. Critics (coder-2.0, layouter-2.0) design and review only; the main session implements. The 9.5 gate applies.
+Follow the round 4 fixes above; the owner gave no other order. "Built" below means: deployed on 2026-12-22, passed by the critics (9.5 or more), not yet looked at on the TV screen. Critics (coder-2.0, layouter-2.0) design and review only; the main session implements. The 9.5 gate applies.
 
-- [ ] A. Full native Magic Remote control in Scarlet. Every Magic Remote key and the remote's pointer work natively in Scarlet, with no hand-off to Aurora or LG for them.
-- [ ] B. Blue Crimson layout, designed by the critics, for Home, PC, Anime and TV submenus, Launcher settings, Quick Settings, the input picker and Recents. It works with the default theme and also gets its own special Blue Crimson theme. Make it smooth and beautiful.
-  - [ ] B1. Home layout.
-  - [ ] B2. PC submenu layout.
-  - [ ] B3. Anime submenu layout.
-  - [ ] B4. TV submenu layout.
-  - [ ] B5. Launcher settings layout.
-  - [ ] B6. Quick Settings layout.
-  - [ ] B7. Input picker layout.
-  - [ ] B8. Recents layout.
-  - [ ] B9. Blue Crimson special theme.
-  - [ ] B10. Each part (each screen's layout and the theme) applies individually, on its own.
-- [ ] C. Critics audit the Anime submenu and the playback wheel. Everything there works flawlessly.
-  - [ ] C1. Every Anime submenu item and action works.
-  - [ ] C2. Every playback wheel option works.
-- [ ] D. Improve all the old themes; they look bad now.
-- [ ] E. Critics audit and fix Screen glass, Glass transparency and Liquid Glass tint. The owner reports all three as buggy; make them work correctly and better.
+- [ ] A. Built, not seen on the TV yet. Full native Magic Remote control in Scarlet (`scarlet/src/magic.rs`). Every Magic Remote key and the remote's pointer work natively in Scarlet, with no hand-off to Aurora or LG for them.
+- [ ] B. Built, not seen on the TV yet. Blue Crimson layout, designed by the critics, for Home, PC, Anime and TV submenus, Launcher settings, Quick Settings, the input picker and Recents. It works with the default theme and also gets its own special Blue Crimson theme. Make it smooth and beautiful.
+  - [ ] B1. Home layout. Built, not seen on the TV yet.
+  - [ ] B2. PC submenu layout. Built, not seen on the TV yet.
+  - [ ] B3. Anime submenu layout. Built, not seen on the TV yet.
+  - [ ] B4. TV submenu layout. Built, not seen on the TV yet.
+  - [ ] B5. Launcher settings layout. Built, not seen on the TV yet.
+  - [ ] B6. Quick Settings layout. Built, not seen on the TV yet.
+  - [ ] B7. Input picker layout. Built, not seen on the TV yet.
+  - [ ] B8. Recents layout. Built, not seen on the TV yet.
+  - [ ] B9. Blue Crimson special theme. Built, not seen on the TV yet.
+  - [ ] B10. Each part (each screen's layout and the theme) applies individually, on its own. Built (setting `crimson`), not seen on the TV yet.
+- [ ] C. Audit done, fixes built, not seen on the TV yet. Critics audit the Anime submenu and the playback wheel. Everything there works flawlessly.
+  - [ ] C1. Every Anime submenu item and action works. Built, not seen on the TV yet (13 audit fixes, subtitle timing steps).
+  - [ ] C2. Every playback wheel option works. Built, not seen on the TV yet.
+- [ ] D. Built in Scarlet and in Aurora (`scarlet/assets/tints.json`, `scarlet/src/tints.rs`, `stain` in `ui.frag`, `body.tinted` in `app/themes.css`, `test/tints.test.js`). Built, not seen on the TV yet. Redesign the Liquid Glass tints: every colour, but not Classic and None, which stay exactly as they are. (The owner, 2026-12-22: this replaces the earlier task D, a redesign of the old themes, which is dropped. The Blue Crimson tasks are unchanged.)
+- [ ] E. Built, not seen on the TV yet. Critics audit and fix Screen glass, Glass transparency and Liquid Glass tint. The owner reports all three as buggy; make them work correctly and better.
   - [ ] E1. Screen glass. Note 2026-12-22: it delays the native panels by about 0.25 s; idea: bring up the empty window during the capture.
   - [ ] E2. Glass transparency.
   - [ ] E3. Liquid Glass tint.
-- [ ] F. Replace the LG TV settings with native TV settings in our own style, following RULES.md. Fast, smooth, and every setting works and is verified.
-  - [ ] F1. FIRST save all current TV settings, so the state can be restored exactly when the settings work is done.
-  - [ ] F2. Native TV settings built in our style under RULES.md, and every setting verified to work.
+- [ ] F. Built; visible and audible settings not verified. Replace the LG TV settings with native TV settings in our own style, following RULES.md. Fast, smooth, and every setting works and is verified.
+  - [x] F1. FIRST save all current TV settings, so the state can be restored exactly when the settings work is done.
+  - [ ] F2. Native TV settings built in our style under RULES.md (`tv/tv-settings.js`, `scarlet/src/tv_settings.rs`). Built, not seen on the TV yet: 25 invisible settings were written, read back and undone; the visible and audible ones (picture, motion, sound, HDMI, pointer) are NOT verified. Ask the owner first.
   - [ ] F3. Restore the saved TV settings to exactly the state saved in F1 when the work is done.
-  - [ ] F4. The owner can swap back to LG's TV settings in Launcher settings.
-- [ ] G. Remove the existing Liquid Glass restyling of LG's TV settings. This is the owner's explicit request for that feature only. Expected files, to confirm: `tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`, and their switch in `app/settings-ui.js`.
-  - [ ] G1. Name every file and switch removed in this task, once confirmed.
-  - [ ] G2. Add a separate toggle for the new native TV settings (from F).
+  - [ ] F4. The owner can swap back to LG's TV settings in Launcher settings. Built, not seen on the TV yet.
+- [ ] G. Built. Remove the existing Liquid Glass restyling of LG's TV settings. This is the owner's explicit request for that feature only. Expected files, to confirm: `tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`, and their switch in `app/settings-ui.js`.
+  - [x] G1. Removed: `tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`, `test/tv-settings-glass.test.js`; settings `glassTvSettings`, `ccGlassButtonManaged`, `tvSettingsLayout`.
+  - [ ] G2. Add a separate toggle for the new native TV settings (from F). Built, not seen on the TV yet.
+- [ ] H. Built, not seen on the TV yet. YouTube icon: make the YouTube logo inside the icon bigger (`tv/youtube.js`, `tv/youtube-page.js`).
+- [ ] I. Built, not seen on the TV yet. YouTube: an option to change the thumbnail size.
+- [ ] J. Built, not seen on the TV yet. Menu brightness: setting `uiLight` (30, 50, 100 %) replaces the earlier `uiDim` (50 %). It applies to everything the brightness bar does not affect (for example the YouTube UI).
+- [ ] K. Built, not seen on the TV yet. Home exactly like Aurora: layouter-2.0 looks at the Home screen, the edges of the glass effect get better, and Home becomes a 1 to 1 match with Aurora. The owner sees it is not a perfect match yet but cannot name what differs.
+- [ ] L. (owner, 2026-12-22, later) Real Bluetooth from the Quick Settings shortcut: a list of devices; pressing a device's name connects or disconnects it. Built, not seen on the TV yet; no real device was connected or disconnected. `tv/bluetooth.js`, GET/POST `/bluetooth`, `Section::Bluetooth`, `hooks.bluetooth`; uses LG's `btaudiosrc` and `bthidmanager`. The Magic Remote is not in the list. Sound goes to Bluetooth on connect and back afterwards (`bluetooth-before.json`).
+- [ ] M. (owner, 2026-12-22, later) Make sure the LG hook (lginputhook) and its Aurora setting are on. If so, holding GREEN steps the UI brightness 30, 50, 100 %, one step per long press. It must not clash with holding GREEN in the video player. Built, not seen on the TV yet: 0.6 s hold (`greenKey` in `tv/aurorad.js`, setting `greenHold`); not in players. The LG hook was checked read-only: running, binding file with Aurora's commands in place. In YouTube a held GREEN also opens the YouTube app's own options.
+- Order from the owner (2026-12-22, second message): work locally, start with A (Magic Remote), then keep going until every task is finished.
 - [x] Deploy Scarlet 0.2.0 in background with HDMI 3 in front. Installed files match the checkout by SHA-256; /privacy answers and acr2 does not start; LG Sports process not running. Aurora's version number is still 2.6.10.
 - [ ] Bug report on the TV was not filed: label `crash-report` does not exist in the repository.
 - [ ] Slow first title-page frame: 199, 52.8, 129.5 and 24.5 ms in four runs earlier (one page read from storage in the letters pass). Not seen on screen on 2026-12-22 (longest opening frame 19.5 ms). Still open; time the dry pass in `Shell::present` in `scarlet/src/render.rs` if it returns.

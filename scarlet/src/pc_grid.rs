@@ -158,7 +158,7 @@ pub(super) fn draw(
                 if on {
                     g.focus(q, 18.)
                 } else {
-                    g.rect(q, 18., SOFT)
+                    g.leaf(q, 18.)
                 }
                 g.text(
                     if state.pending.is_empty() {
@@ -179,7 +179,7 @@ pub(super) fn draw(
             let s = *zoom * 0.00035;
             let q = [x - w * s, y - h * s, w * (1. + 2. * s), h * (1. + 2. * s)];
             if on {
-                g.shadow(q, radius, 16., 34., 0.55);
+                g.halo(q, radius, 16., 34., 0.55);
                 g.rect(grow(q, 4.), radius + 4., WHITE)
             } else if g.liquid {
                 g.rect(grow(q, 1.), radius + 1., [1., 1., 1., 0.15]);
@@ -199,10 +199,11 @@ pub(super) fn draw(
                 }
             }
             if t.progress > 0. {
+                let bar = if g.look.skin.is_some() { g.accent() } else { WHITE };
                 g.rect(
                     [q[0] + 5., q[1] + q[3] - 6., (q[2] - 10.) * t.progress, 5.],
                     2.,
-                    WHITE,
+                    bar,
                 )
             }
             g.text(

@@ -36,6 +36,7 @@
         finalSync = A.syncList?.(kind,true);
         clearInterval(timer);
         observer.disconnect();
+        document.documentElement?.classList?.remove('uiPlaying');
         frame.catalog = null;
       }
     };
@@ -60,11 +61,15 @@
       if (!root) return;
       const css = getComputedStyle(document.body);
       for (const prop of ['--glass-img','--glass-color','--liquid-edge','--liquid-depth','--liquid-plain',
-        '--liquid-leaf','--liquid-leaf-on','--liquid-scrim','--glass-tint']) {
+        '--liquid-leaf','--liquid-leaf-on','--liquid-scrim','--glass-tint','--ta','--tk','--te','--ton','--td','--glass-keep','--ui-light']) {
         const value = css.getPropertyValue(prop).trim();
         const next = value === 'none' ? '' : value;
         if (root.style.getPropertyValue(prop) !== next) root.style.setProperty(prop, next);
       }
+      const tinted = !!document.body.classList?.contains('tinted');
+      if (root.classList && root.classList.contains('tinted') !== tinted) root.classList.toggle('tinted', tinted);
+      const dim = !!document.documentElement?.classList?.contains('uiDim');
+      if (root.classList && root.classList.contains('uiDim') !== dim) root.classList.toggle('uiDim', dim);
       if (root.style.getPropertyValue('--launcher-font') !== css.fontFamily) root.style.setProperty('--launcher-font', css.fontFamily);
     }
     const observer = new MutationObserver(theme);
@@ -82,6 +87,7 @@
       syncList() { if (!closed) A.syncList?.(kind,true); },
       syncPreferences(prefs) { if (!closed && A.syncCatalogOptions) A.syncCatalogOptions(kind,prefs); },
       initial,
+      fromScarlet: returnToScarlet === true,
       section: ['Library','Search','Settings',...(kind === 'tv' ? ['Movies','Shows','Anime','Live TV','Schedule'] : ['Discover','Schedule'])].includes(section) ? section : '',
       async read(query) {
         if (closed) throw Error('Catalog closed');
@@ -108,7 +114,11 @@
         }
         theme();
         observer.observe(document.body, { attributes: true, attributeFilter: ['data-glass-tint','data-glass-strength','class','style'] });
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+        // The dark layer of Dim menus leaves the picture alone while a title is open.
+        const player = frame.contentDocument.getElementById?.('player');
+        const open = () => document.documentElement?.classList?.toggle('uiPlaying', !closed && !!player.firstElementChild);
+        if (player) { new MutationObserver(open).observe(player, { childList: true }); open(); }
         layer.syncFocus(A.topLayer() === layer);
         timer = setInterval(() => {
           if (!document.hidden && api.playing()) A.api('/cmd/media-active', null, 2000).catch(() => {});

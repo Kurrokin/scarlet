@@ -6,14 +6,14 @@ PIDFILE=/tmp/aurora.loop
 
 restore_backend() {
   mkdir -p "$BASE" || return 1
-  for name in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings-glass.js tv-settings-glass.css updater.js updater-worker.js apply-update.sh release.json; do
+  for name in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings.js updater.js updater-worker.js apply-update.sh release.json; do
     if [ ! -s "$BASE/$name" ]; then
       [ -s "$RECOVERY/$name" ] || return 1
       cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1
       echo "Recovered $name"
     fi
   done
-  for name in config.json tvctl.sh broadcast.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js; do
+  for name in config.json tvctl.sh broadcast.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js bluetooth.js; do
     if [ ! -s "$BASE/$name" ] && [ -s "$RECOVERY/$name" ]; then
       cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1
       echo "Recovered $name"

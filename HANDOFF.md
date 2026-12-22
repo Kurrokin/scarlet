@@ -2,7 +2,62 @@
 
 _Current C4 installation · Aurora 2.6.10_
 
-## Stop point · 2026-12-22 · branch Crimson · gate passed, native panels on the C4
+## Stop point · 2026-12-22, evening · branch Crimson · deployed at 19:18 with the owner's OK, nothing committed
+
+Version on the TV: Aurora 2.6.10 (Home). This round was deployed in the background at 19:18 with HDMI 3 in front, which stayed in front. Checked read-only afterwards: 66 of 66 installed files match the checkout (`install.sh` is not installed, by design); /settings, /tv-settings, /bluetooth, /privacy and /scarlet/home answer; one waiting `scarlet-panel` of the new build; the launcher settings are unchanged except the three retired keys. Copy of the launcher settings from before: `backups/settings-before-2026-12-22-evening.json` in Aurora's folder on the TV. `deploy.ps1` bundles all of `dist/`: move `dist/private` out first and back afterwards. The release packages are built in `dist/` (ignored by Git). Keep the TV on after tests (RULES.md 8).
+
+Checked: 252 of 252 JavaScript tests on the C4 (Node 20.12.2) and on the PC; all native checks pass offscreen on the C4 (exit 0). Critics, final round: Layouter 2.0 gives every part 9.5 or more (Home 9.7, tints 9.6, Blue Crimson theme 9.6, Quick Settings, picker, Recents, TV, Anime, PC 9.6, settings 9.5). Coder 2.0 gives 9.6 overall and PASS (Bluetooth 9.5, code only). After those scores two small changes were made and tested, not re-scored: safer sound routing in `tv/bluetooth.js`, and the clock's fade under Recents.
+
+Where work stopped: nothing is half-done in the code, and nothing is committed. Nothing from this round has been seen on the TV screen. Still open:
+- Frame meter on screen: Home, an open Anime card, PC, settings in columns, the deck opening, a Recents row closing.
+- Bluetooth: no real device was connected or disconnected.
+- F2 and F3: the visible and audible TV settings (picture, motion, sound, HDMI, pointer) are not verified. Ask the owner first. F3 is the restore from the backup.
+- YouTube thumbnail size and GREEN on the real TV. In YouTube a held GREEN also opens the YouTube app's own options.
+
+Built, per task (not seen on the TV yet unless stated):
+- A Magic Remote: `scarlet/src/magic.rs`.
+- B Blue Crimson, parts B1 to B10: setting `crimson` (switches: theme, home, quick, picker, recents, tv, anime, pc, settings). Code in `scarlet/src/crimson.rs` and `scarlet/src/crimson_pages.rs`, colours in `scarlet/src/tints.rs`. Switches are in Launcher settings > Appearance > Blue Crimson, in both launchers. Drawn by Scarlet only.
+- C Anime audit fixes, including the subtitle timing steps.
+- D Tints in both launchers: `scarlet/assets/tints.json`, `scarlet/src/tints.rs`, `stain` in `scarlet/src/ui.frag`, `body.tinted` in `app/themes.css`, `test/tints.test.js`.
+- E Screen glass, Glass transparency and Liquid Glass tint.
+- F Native TV settings: `tv/tv-settings.js`, `scarlet/src/tv_settings.rs`. F1 done: backup `/media/developer/aurora/backups/tv-settings-2026-12-22.json` (keep it).
+- G LG restyling removed (G1). The toggle for the native settings (G2) and the swap back (F4) are built, not checked on screen.
+- H and I YouTube: logo size and thumbnail size in `tv/youtube.js` and `tv/youtube-page.js`.
+- J Menu brightness: setting `uiLight` (30, 50, 100 %) replaces `uiDim`.
+- K Home 1 to 1 with Aurora.
+- L Bluetooth list: `tv/bluetooth.js`, GET/POST `/bluetooth`, `Section::Bluetooth`, `hooks.bluetooth`. It uses LG's own services `btaudiosrc` and `bthidmanager`, read from LG's settings page. The Magic Remote is not in the list. Sound goes to Bluetooth on connect and back afterwards (saved state in `bluetooth-before.json`).
+- M GREEN: a 0.6 s hold steps the menu brightness 30, 50, 100 % (`greenKey` in `tv/aurorad.js`, setting `greenHold`). Not in players, where a held GREEN is their own setting. The LG hook was checked read-only: running, binding file with Aurora's commands in place.
+- Older items done: player bar, wheel and question fades, Recents tile and × ease, fireworks fade in and out 0.4 s.
+
+Continue in this order (anything on the TV needs the owner's OK first):
+1. Done: deployed on 2026-12-22 at 19:18. `tv/install.sh` got one small change just before: a leftover style mount that cannot be removed no longer stops the install.
+2. With the owner present, check on screen: the frame meter list above, Blue Crimson pages, tints, Magic Remote keys, menu brightness, and GREEN outside players.
+3. Bluetooth: with the owner's device and OK, connect and disconnect one device; check the sound goes to Bluetooth and back.
+4. F2: ask the owner, then check each visible and audible setting. F3: restore exactly from the backup above and keep the backup file.
+5. Re-score the two small changes (`tv/bluetooth.js` sound routing, the Recents clock fade) with coder-2.0 and layouter-2.0 (RULES.md 15).
+6. After the doco pass, commit and push to Crimson with git-pusher, when the owner agrees.
+
+Checked and not checked: the JavaScript and native checks above are offline checks. Not verified: anything on the TV screen, Bluetooth with a real device, F2 settings, YouTube sizes and GREEN on the TV, and the deploy.
+
+### Afternoon stop point (superseded by the evening stop point above)
+
+Checked: JS tests on the PC all pass; native checks pass offscreen on the C4 (exit 0). Not run yet: JS tests on the TV's Node, release build.
+
+Built, waiting for a new critic score (last: Home 8.9, code 9.0, Anime 9.0; all findings applied):
+- Magic Remote (`scarlet/src/magic.rs`), YouTube logo and thumbnail size (`tv/youtube.js`, `tv/youtube-page.js`), Dim menus (`uiDim`), Home and glass edges, Screen glass and Glass transparency.
+- Native TV settings (`tv/tv-settings.js`, `scarlet/src/tv_settings.rs`, web pages in `app/settings-ui.js`). 25 invisible settings were written, read back and undone on the TV. The visible and audible ones (picture, motion, sound, HDMI, pointer) are NOT verified: ask the owner first.
+- LG restyling removed: `tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`, `test/tv-settings-glass.test.js`, settings `glassTvSettings`, `ccGlassButtonManaged`, `tvSettingsLayout`.
+- 13 Anime audit fixes, and BACK to Scarlet for the TV catalog too. Not seen on the TV. Not done: two quick relative subtitle-offset picks can lose one step.
+- Tints: the new colours are in Scarlet only (`scarlet/assets/tints.json`, `scarlet/src/tints.rs`, `stain` in `ui.frag`, `stained` in `render.rs`). No picture of them has been looked at.
+
+Continue here:
+1. Tints in Aurora: `docs/design-tints.md` section 7. `app/themes.css` (the eight `--glass-color` lines), `glassAt()` in `app/main.js` (background positions), `app/pc-appearance.css`, `app/catalog/glass.css`, the property list in `app/catalog.js`. Until then the two launchers show different tints. Add `test/tints.test.js` (tints.rs names it; it does not exist yet), fix the glassTint text in `scarlet/src/dialog.rs:60` (still names Glass TV settings), refresh `scarlet/aurora-ui.json`.
+2. Blue Crimson: `docs/design-blue-crimson.md` (ignore its old-themes part; background shader mode 18, because 17 is the outline). Nothing built.
+3. Smaller open tasks, critic rounds to 9.5, a test for `tv/tv-settings.js`, docs, release build, deploy only when the owner agrees.
+
+On the TV from this work: the settings backup `/media/developer/aurora/backups/tv-settings-2026-12-22.json` (keep it, F3 needs it) and the temporary folder `/tmp/scarlet-probe`.
+
+## Earlier stop point · 2026-12-22 · branch Crimson · gate passed, native panels on the C4
 
 Version on the TV: Aurora 2.6.10 is Home (version number unchanged) and HDMI 3 is in front. Its content is the tree at commit 17874dc plus the later round (native panels, the YouTube screensaver rule, the PC and TV shelf text fixes). All of it is deployed on the C4 on 2026-12-22 and will be committed after this records pass. Scarlet 0.2.0 is installed, but one build older than the kit the last deploy put there: `GET /scarlet/home` reports latest false. The next Home switch installs the newest kit first. The `scarlet-panel` process already runs the newest build. The TV is under the agent's control until the owner asks for it back. Keep it on and use screen off when needed; do not switch it off after tests.
 

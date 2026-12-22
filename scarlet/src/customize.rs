@@ -17,7 +17,9 @@ pub enum Section {
     FilterValues(&'static str),
     Remote,
     Bind(usize),
+    Bluetooth,
     Tabs,
+    Crimson,
     Buttons,
     Grid,
     AddApp,
@@ -27,6 +29,8 @@ pub enum Section {
     RotateBy(&'static str),
     Picture,
     Volume,
+    TvPick,
+    TvBar,
     Sleep,
     Power,
     Saver,
@@ -62,8 +66,8 @@ pub fn shown(cfg: &Value, grid: bool) -> Vec<Value> {
             "pixelCleaning"
         }))
     }
-    if !grid && cfg["ccGlassButtonManaged"] != true {
-        add(&json!("glassSettings"))
+    if !grid && cfg["ccDimButtonManaged"] != true {
+        add(&json!("uiDim"))
     }
     ids
 }
@@ -77,7 +81,7 @@ fn toggle(mut ids: Vec<Value>, id: &str) -> Value {
 }
 pub fn visibility(cfg: &Value, grid: bool, id: &str) -> Value {
     let mut v = json!({"ccShown":shown(cfg,false),"ccGridShown":shown(cfg,true),
-        "ccPixelButtonsManaged":true,"ccFeatureButtonsManaged":true,"ccGlassButtonManaged":true});
+        "ccPixelButtonsManaged":true,"ccFeatureButtonsManaged":true,"ccDimButtonManaged":true});
     let key = if grid { "ccGridShown" } else { "ccShown" };
     v[key] = toggle(list(&v[key]).to_vec(), id);
     v
@@ -121,6 +125,11 @@ pub fn options(data: &Data, section: Section) -> Row {
             let mut list = Row::new(strv(&row["title"]), v);
             list.at = at;
             return list;
+        }
+        TvPick => return crate::shell::tv_settings::choices(data),
+        TvBar => {
+            let title = strv(&crate::shell::tv_settings::open_item(data)["title"]);
+            return Row::new(title, vec![Tile::new(title, ClosePanel)]);
         }
         PersonPicture(i) => return crate::shell::profiles::picture(data, i),
         PersonDelete(i) => return crate::shell::profiles::delete(data, i),
@@ -200,6 +209,37 @@ pub fn options(data: &Data, section: Section) -> Row {
         PcEpisodes => return crate::shell::pc::episodes(data),
         Remote => return crate::shell::remote::buttons(data),
         Bind(id) => return crate::shell::remote::choices(data, id),
+        Bluetooth => {
+            let state = get(data, "bluetooth");
+            for d in list(&state["devices"]) {
+                let note = match (strv(&d["busy"]), d["connected"] == true) {
+                    ("connecting", _) => "Connecting…",
+                    ("disconnecting", _) => "Disconnecting…",
+                    (_, true) => "Connected ✓",
+                    _ if d["failed"] == true => "Did not connect",
+                    _ if d["known"] == true => "Not connected",
+                    _ => "Nearby",
+                };
+                v.push(Tile::new(strv(&d["name"]), Device(json!({"address":d["address"]}))).note(note))
+            }
+            let on = state["searching"] == true;
+            v.push(Tile::new("Search for devices", Device(json!({"search":!on}))).note(if on { "Searching…" } else { "" }));
+            "Bluetooth"
+        }
+        Crimson => {
+            let parts = crate::model::CRIMSON;
+            let on = |id: &str| crate::model::crimson(cfg, id);
+            let state = |on: bool| if on { "On" } else { "Off" };
+            let all = parts.iter().all(|p| on(p.0));
+            let every: serde_json::Map<_, _> = parts.iter().filter(|_| !all).map(|p| (p.0.to_owned(), json!(true))).collect();
+            v.push(Tile::new("Everywhere", Save("crimson", Value::Object(every))).note(state(all)));
+            for (id, name) in parts {
+                let mut next = if cfg["crimson"].is_object() { cfg["crimson"].clone() } else { json!({}) };
+                next[id] = json!(!on(id));
+                v.push(Tile::new(name, Save("crimson", next)).note(state(on(id))))
+            }
+            "Blue Crimson"
+        }
         Tabs => {
             let hidden = list(&cfg["headerHidden"]);
             for (id, name) in crate::model::TABS {

@@ -11,6 +11,7 @@ fn ask(id: &str) -> (&'static str, &'static str, &'static str) {
             "Turn off",
             "Every open app is closed first (the browser, the PC player, streaming apps), so nothing is left running.",
         ),
+        "tvundo" => ("Put back every TV setting changed here?", "Put back", "Each value the TV had before its first change in these pages comes back, also for other inputs and picture modes."),
         "report" => (
             "Send a report to GitHub?",
             "Send",
@@ -53,12 +54,21 @@ pub(super) fn is(kind: Panel) -> bool {
 pub(super) fn detail(data: &Data, kind: Panel) -> String {
     match kind {
         Options(Section::Ask(id)) => ask(id).2.into(),
+        Options(Section::Bluetooth) => match get(data, "bluetooth") {
+            v if v.is_null() => "Reading the TV’s devices…",
+            v if v["on"] == false => "Bluetooth is off on this TV.",
+            _ => "OK connects or disconnects a device. A new one must be in pairing mode.",
+        }
+        .into(),
+        Options(Section::Crimson) => "A theme and a layout for each screen, one by one or all together. The layouts work with every theme.".into(),
+        Options(Section::TvPick) => strv(&tv_settings::open_item(data)["about"]).into(),
         Options(Section::Privacy(page)) => privacy::help(data, page),
         Options(Section::Pick(key)) => match key {
-            "glassTint" => "Classic is the glass as it was before the tints. None gives the dock the same tint as Quick Settings; a colour lies over every glass surface and Glass TV settings.",
+            "glassTint" => "Classic is the glass as it was before the tints. None gives the dock the same tint as Quick Settings; a colour tints every glass surface.",
             "glassClear" => "How much of the glass surfaces’ tint is taken away: more of the frosted wallpaper (or the picture, over HDMI) shows through. Off is the look before 2.6.5.",
             "screenGlass" => "Quick Settings and the input picker blur a snapshot of the screen behind them. Choose how much shows through. 30% matches the original input picker. Off skips the snapshot.",
             "settingsDesign" => "How each Launcher settings page looks. Classic is the look from before 2.5.5. The main Launcher settings list stays the same in all of them.",
+            "youtubeThumbs" => "How large the videos on YouTube’s pages are. Also inside YouTube: press GREEN, then Thumbnail size.",
             "tvTab" | "animeTab" => "Integrated opens inside Aurora. Choose the app to use its own library and preferences. The app must be installed.",
             _ => "",
         }
@@ -95,6 +105,7 @@ pub(super) fn draw(g: &mut Gpu, m: &Menu, hits: &mut Vec<(Rect, Focus)>, progres
     let (x, y) = (960. - w / 2., 540. - h / 2.);
     let card = [960. - w * s / 2., 540. - h * s / 2., w * s, h * s];
     g.panel(card, 34., false);
+    hits.push((card, Focus::Card));
     let mut top = y + 34.;
     for line in &m.wrapped.title {
         g.text(line, [x + 34., top, w - 68., 30.], 24, WHITE, false);
@@ -178,6 +189,10 @@ impl Shell {
             "off" => {
                 self.request("cmd", "/power-off", Some(json!({})));
                 self.say("Closing the apps and turning the TV off…")
+            }
+            "tvundo" => {
+                self.request("tvset-write", "/tv-settings", Some(json!({"undo":true})));
+                self.say("Putting the TV’s settings back…")
             }
             "report" => {
                 self.request("report", "/report", Some(json!({"kind":"report"})));

@@ -123,3 +123,24 @@ test('a report is cleaned for the public repository, kept without a token and se
   assert.equal(ok.number, 7);
   assert.deepEqual(sent[0][1].labels, ['crash-report']);
 });
+
+test('GREEN held steps the menus 30, 50, 100 %, but never inside a player or without Aurora\'s buttons', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../tv/aurorad.js'), 'utf8');
+  const code = source.slice(source.indexOf('const GREEN_CODE = 399;'), source.indexOf('// The log is watched (inotify:'));
+  const run = (over = {}) => {
+    const h = { settings: {}, timers: [], bindings: { 412: { action: 'exec', command: '/media/developer/aurora/tvctl.sh back' } }, ...over };
+    h.key = new Function('settings', 'saveSettings', 'setTimeout', 'clearTimeout', 'readJSON', 'log', 'launch', 'scarletPress', 'fgApp', 'isLauncher', 'youtube',
+      "const UI_LIGHTS = [30, 50, 100], uiLight = () => settings.uiLight || 100, KEYBINDS = '', TV_PLAYER = 'tv', PC_PLAYER = 'pc', CC_APP = 'cc', SCARLET = 's', actualForeground = fgApp, overlayVisible = false, nativePanel = null, settingsResponse = () => settings;" +
+      code + ';return { greenKey };')(h.settings, c => Object.assign(h.settings, c), f => { h.timers.push(f); return h.timers.length; }, n => { if (n) h.timers[n - 1] = null; },
+      () => h.bindings, () => {}, async (id, params) => { h.launched = [id, params]; }, async () => {}, h.app || 'youtube', id => id === 'home', null);
+    h.hold = () => { h.key.greenKey(1); h.timers.filter(Boolean).forEach(f => f()); h.timers.length = 0; h.key.greenKey(0); };
+    return h;
+  };
+  const h = run(), seen = [];
+  for (let i = 0; i < 4; i++) { h.hold(); seen.push(h.settings.uiLight); }
+  assert.deepEqual(seen, [30, 50, 100, 30]);
+  const short = run(); short.key.greenKey(1); short.key.greenKey(0); assert.ok(!short.timers.some(Boolean));
+  for (const o of [{ app: 'tv' }, { app: 'pc' }, { bindings: {} }, { settings: { greenHold: false } }]) { const x = run(o); x.hold(); assert.equal(x.settings.uiLight, undefined); }
+  // The launchers do it themselves: only they know whether a title is open.
+  const home = run({ app: 'home' }); home.hold(); assert.equal(home.settings.uiLight, undefined); assert.deepEqual(home.launched, ['home', { uiLight: true }]);
+});

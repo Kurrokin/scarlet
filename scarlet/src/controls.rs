@@ -252,6 +252,7 @@ impl Shell {
         if matches!(k, Key::Back) {
             return self.back();
         }
+        let list_down = self.layout("recents");
         let m = self.menus.last_mut().unwrap();
         let row = &mut m.groups[0];
         if row.items.is_empty() {
@@ -261,6 +262,22 @@ impl Shell {
             return;
         }
         let n = row.items.len();
+        // Blue Crimson's list runs down: Right is the row's own ×, Up from the first row is Close all.
+        if list_down {
+            let lane = self.recent_lane;
+            match k {
+                Key::Down if lane == 2 => self.recent_lane = 0,
+                Key::Down => (row.at, self.recent_lane) = ((row.at + 1).min(n - 1), 0),
+                Key::Up if row.at == 0 || lane == 2 => self.recent_lane = 2,
+                Key::Up => (row.at, self.recent_lane) = (row.at - 1, 0),
+                Key::Right if lane == 0 => self.recent_lane = 1,
+                Key::Left if lane == 1 => self.recent_lane = 0,
+                _ => {}
+            }
+            if !matches!(k, Key::Ok) {
+                return;
+            }
+        }
         match k {
             Key::Left | Key::Right if self.recent_lane != 2 => {
                 row.at = step(row.at, if matches!(k, Key::Left) { -1 } else { 1 }, n)
@@ -316,7 +333,7 @@ impl Shell {
     fn settings_press(&mut self, k: Key) {
         let look = crate::settings::design(&self.data);
         let m = self.menus.last_mut().unwrap();
-        let side = look == "sidebar";
+        let side = matches!(look, "sidebar" | "columns");
         if m.side {
             let cols = if side { 1 } else { 2 };
             if m.reordering && matches!(k, Key::Back | Key::Ok) {

@@ -20,6 +20,7 @@ mod service;
 mod settings;
 mod shell;
 mod surface;
+mod tints;
 mod ums;
 use shell::{Key, Shell};
 use std::{
@@ -82,6 +83,23 @@ fn key(v: &[i32; 16]) -> Option<Key> {
         486 => Inputs,
         488 => Settings,
         489 => Full,
+        30..=38 => Digit((sc - 29) as u8),
+        39 | 98 => Digit(0),
+        89..=97 => Digit((sc - 88) as u8),
+        // SDL 2.0.14 on the C4: channel keys 480 and 481, media keys 450 to 452 beside SDL's own.
+        75 | 480 => PageUp,
+        78 | 481 => PageDown,
+        450 => Play,
+        72 => Pause,
+        261 => Toggle,
+        120 | 260 => Stop,
+        285 | 452 => Rewind,
+        286 | 451 => Forward,
+        258 => Next,
+        259 => Previous,
+        490 => Info,
+        498 => Captions,
+        483 | 500 => Audio,
         _ => match sym {
             461 | 27 => Back,
             403 => Inputs,
@@ -193,13 +211,14 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                 },
                 0x300 if visible => {
                     if let Some(k) = key(v) {
-                        if v[4] & 0xff00 == 0
-                            || matches!(k, Key::Up | Key::Down | Key::Left | Key::Right)
-                        {
+                        if v[4] & 0xff00 == 0 || k.repeats() {
                             SDL_ShowCursor(0);
+                            app.keys_lead();
                             if matches!(k, Key::Green) {
                                 app.green(true)
-                            } else if matches!(k, Key::Settings | Key::Full) {
+                            } else if matches!(k, Key::Full) {
+                                app.blue(true);
+                            } else if matches!(k, Key::Settings) {
                                 app.remote_color(k)
                             } else if matches!(k, Key::Ok) {
                                 app.begin_ok(false)
@@ -214,10 +233,14 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                     app.green(false);
                     draw = true
                 }
+                0x301 if visible && matches!(key(v), Some(Key::Full)) => draw |= app.blue(false),
                 0x301 if visible && matches!(key(v), Some(Key::Ok)) => {
                     draw |= app.finish_ok(Some(false))
                 }
-                0x402 if visible => draw |= app.finish_ok(Some(true)),
+                0x402 if visible => {
+                    app.end_drag();
+                    draw |= app.finish_ok(Some(true))
+                }
                 0x400 | 0x401 if visible && !app.sleeping() => {
                     let x = v[5] as f32 * 1920. / ww as f32;
                     let y = v[6] as f32 * 1080. / wh as f32;
@@ -227,10 +250,7 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                         draw |= app.pointer(x, y, click);
                     }
                 }
-                0x403 if visible && v[5] != 0 => {
-                    app.press(if v[5] > 0 { Key::Up } else { Key::Down });
-                    draw = true
-                }
+                0x403 if visible => draw |= app.wheel(v[4], v[5]),
                 0x2000 | 0x2001 => return Err("Graphics device reset".into()),
                 _ => {}
             }

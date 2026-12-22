@@ -1,6 +1,7 @@
 //! GLES2 renderer. One text atlas, batched quads, two small blur passes per wallpaper.
 use std::time::Instant;
 use crate::decode::Pixels;
+use crate::tints::{Look, PLAIN};
 use fontdue::{Font, FontSettings, Metrics};
 use std::{
     collections::HashMap,
@@ -45,9 +46,12 @@ extern "C" {
     fn glGetProgramiv(p: Id, k: Id, v: *mut i32);
     fn glGetProgramInfoLog(p: Id, n: i32, l: *mut i32, b: *mut u8);
     fn glUseProgram(p: Id);
+    fn glUniform1f(at: i32, v: f32);
     fn glGetUniformLocation(p: Id, s: *const u8) -> i32;
     fn glUniform1i(loc: i32, v: i32);
     fn glUniform2f(loc: i32, x: f32, y: f32);
+    fn glUniform3f(loc: i32, x: f32, y: f32, z: f32);
+    fn glUniform4f(loc: i32, x: f32, y: f32, z: f32, w: f32);
     fn glGenTextures(n: i32, t: *mut Id);
     fn glDeleteTextures(n: i32, t: *const Id);
     fn glActiveTexture(unit: Id);
@@ -163,13 +167,26 @@ const ATLAS: [usize; 2] = [2048, 1024];
 /// Pictures fade in over this many seconds.
 const FADE: f32 = 0.18;
 pub struct Gpu {
+    /// Letters grow with the button they are on: the scale and the point it grows from.
+    pub zoom: [f32; 3],
+    /// The glass's border, the lit line under it and the dark line at the bottom (home, render.rs surface).
+    pub edge: [f32; 3],
+    light: f32,
+    light_at: i32,
+    /// The colour of the glass (tints.rs).
+    pub look: Look,
+    look_at: [i32; 3],
     ui: Id,
     blur: Id,
     fbo: Id,
     blur_tex: [Id; 2],
     drawer_tex: Id,
+    /// Where the cached drawer lies, and how large its picture is.
+    drawer_size: [f32; 2],
     pub drawer_valid: bool,
     drawer_pass: bool,
+    /// Its left and bottom edge on the screen.
+    drawer_at: [f32; 2],
     atlas: Id,
     icons: Id,
     selected: Id,
@@ -215,6 +232,8 @@ pub struct Gpu {
     display: [i32; 2],
     pub liquid: bool,
     pub midnight: bool,
+    /// Blue Crimson's own background, and its light in the picture behind the glass (not over another app).
+    crimson: (bool, bool),
     pub shade: f32,
     pub tint: Color,
     pub alpha: f32,
@@ -280,8 +299,11 @@ impl Gpu {
             glActiveTexture(0x84c0);
             let blur = program(include_str!("blur.frag"))?;
             let ui = program(include_str!("ui.frag"))?;
+            let light_at = glGetUniformLocation(ui, c"light".as_ptr().cast());
+            glUniform1f(light_at, 1.);
+            let look_at = [c"tintMul", c"tintAdd", c"tintLine"].map(|n| glGetUniformLocation(ui, n.as_ptr().cast()));
             let atlas = texture(ATLAS[0] as u32, ATLAS[1] as u32, ALPHA, None);
-            let blur_tex = [texture(160, 90, RGBA, None), texture(160, 90, RGBA, None)];
+            let blur_tex = [texture(320, 180, RGBA, None), texture(320, 180, RGBA, None)];
             let mut fbo = 0;
             glGenFramebuffers(1, &mut fbo);
             for i in 0..5 {
@@ -291,11 +313,19 @@ impl Gpu {
             glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
             let mut g = Self {
                 ui,
+                light: 1.,
+                zoom: [1., 0., 0.],
+                edge: [0.22, 0.22, 0.],
+                light_at,
+                look: PLAIN,
+                look_at,
                 blur,
                 fbo,
                 blur_tex,
                 drawer_tex: 0,
+                drawer_size: [0.; 2],
                 drawer_pass: false,
+                drawer_at: [0.; 2],
                 drawer_valid: false,
                 atlas,
                 icons: texture(glyphs.w, glyphs.h, ALPHA, Some(&alpha)),
@@ -331,13 +361,39 @@ impl Gpu {
                 display,
                 liquid: true,
                 midnight: false,
+                crimson: (false, false),
                 shade: 0.5,
                 tint: [0.19, 0.19, 0.2, 1.],
                 alpha: 1.,
                 dry: false,
             };
+            g.send_look();
             g.bake()?;
             Ok(g)
+        }
+    }
+    /// How bright everything drawn from here on is: 1, or 0.5 with Dim menus.
+    pub fn glow(&mut self, light: f32) {
+        if self.light != light {
+            self.flush();
+            self.light = light;
+            unsafe { glUniform1f(self.light_at, light) }
+        }
+    }
+    /// The colour of the glass, and of what lies on it, from here on.
+    pub fn set_look(&mut self, look: Look) {
+        if self.look != look {
+            self.flush();
+            self.look = look;
+            self.send_look()
+        }
+    }
+    fn send_look(&self) {
+        let Look { mul: m, add: a, line: l, gray, .. } = self.look;
+        unsafe {
+            glUniform3f(self.look_at[0], m[0], m[1], m[2]);
+            glUniform4f(self.look_at[1], a[0], a[1], a[2], a[3]);
+            glUniform4f(self.look_at[2], l[0], l[1], l[2], gray)
         }
     }
     /// Draws everything collected so far.
@@ -401,35 +457,58 @@ impl Gpu {
         }
         self.vertices.clear()
     }
-    /// A large rounded shape goes out in five pieces: only its edges need the rounding, which costs four times as much a pixel.
+    /// A large rounded shape goes out in pieces: only its corners and a line along its sides need the rounding, which costs four
+    /// times as much a pixel. Each piece measures from its own corner or side: far from the middle of a wide shape the GPU's
+    /// short numbers are too coarse for a smooth edge.
     fn quad(&mut self, rect: Rect, uv: Rect, color: Color, mut params: Rect, tex: Id) {
         let [x, y, w, h] = rect;
         // A radius over half the side is a circle, as in CSS. The shader's formula would bulge into a lens.
         if params[0] > 0. {
             params[0] = params[0].min(w.min(h) * 0.5)
         }
-        let [r, mode, rim, _] = params;
-        // The soft edge is 1 px wide, a hairline 2.5 px.
-        let k = if rim > 0. { 3. } else { 1. };
-        let r = r.max(k);
-        if params[0] == 0. || !matches!(mode as u8, 0 | 1 | 3) || w * h < 20000. || w < 2. * r + 16. || h < 2. * r + 16. {
+        let [r, mode, ..] = params;
+        if params[0] == 0. || !matches!(mode as u8, 0 | 1 | 3) {
             return self.part(rect, rect, uv, color, params, tex);
         }
-        let mut piece = |q: Rect, params: Rect| {
+        let mut piece = |q: Rect, whole: Rect, params: Rect| {
             let part = [
                 uv[0] + (q[0] - x) / w * uv[2],
                 uv[1] + (q[1] - y) / h * uv[3],
                 q[2] / w * uv[2],
                 q[3] / h * uv[3],
             ];
-            self.part(q, rect, part, color, params, tex)
+            self.part(q, whole, part, color, params, tex)
         };
-        let (top, low) = (y + r, y + h - r);
-        piece([x, y, w, r], params);
-        piece([x, top, k, low - top], params);
-        piece([x + k, top, w - 2. * k, low - top], [0., mode, 0., params[3]]);
-        piece([x + w - k, top, k, low - top], params);
-        piece([x, low, w, r], params)
+        // One pixel more on every side: an edge between two pixels fades over both.
+        const O: f32 = 1.;
+        // The soft edge, and the lines of the glass.
+        let k = if mode == 3. {
+            3.
+        } else if params[2] > 0. {
+            2.
+        } else {
+            1.
+        };
+        let r = r.max(k);
+        if w * h < 20000. || w < 2. * r + 16. || h < 2. * r + 16. {
+            return piece([x - O, y - O, w + 2. * O, h + 2. * O], rect, params);
+        }
+        let (left, top, right, low) = (x + r, y + r, x + w - r, y + h - r);
+        let flat = [0., mode, 0., params[3]];
+        let near = 2. * r + 16.;
+        for (cx, wx) in [(x - O, x), (right, x + w - near)] {
+            for (cy, wy) in [(y - O, y), (low, y + h - near)] {
+                piece([cx, cy, r + O, r + O], [wx, wy, near, near], params)
+            }
+        }
+        for (line, wy, inner) in [(y - O, y, y + k), (y + h - k, y + h - near, low)] {
+            piece([left, line, right - left, k + O], [x, wy, w, near], params);
+            piece([left, inner, right - left, r - k], rect, flat)
+        }
+        for (line, wx) in [(x - O, x), (x + w - k, x + w - near)] {
+            piece([line, top, k + O, low - top], [wx, y, near, h], params)
+        }
+        piece([x + k, top, w - 2. * k, low - top], rect, flat)
     }
     /// Draws one part of a larger shape: `whole` is what the shader rounds and fades.
     fn part(
@@ -532,23 +611,32 @@ impl Gpu {
             })
         }
     }
+    /// A resting row, tile or button on glass.
+    pub fn leaf(&mut self, q: Rect, r: f32) {
+        let soft = self.soft();
+        self.leaf_of(q, r, soft)
+    }
+    pub fn leaf_of(&mut self, q: Rect, r: f32, c: Color) {
+        let lit = if self.liquid && !self.midnight { 0.16 * self.alpha } else { 0. };
+        self.quad(q, [0., 0., 1., 1.], c, [r, 0., lit, 0.], 0)
+    }
+    /// A 1 px line inside the edge, brighter by `lit` just under the top.
+    pub fn outline(&mut self, q: Rect, r: f32, c: Color, lit: f32) {
+        self.quad(q, [0., 0., 1., 1.], c, [r, 17., (lit * self.alpha).max(0.001), 0.], 0)
+    }
     pub fn rect(&mut self, q: Rect, r: f32, c: Color) {
         self.quad(q, [0., 0., 1., 1.], c, [r, 0., 0., 0.], 0)
     }
     // Draw the falloff from the same rounded rectangle as the surface. One
     // batched quad, with no additional texture or full-screen blur pass.
-    pub fn shadow(
-        &mut self,
-        [x, y, w, h]: Rect,
-        radius: f32,
-        offset: f32,
-        blur: f32,
-        opacity: f32,
-    ) {
+    pub fn shadow(&mut self, q: Rect, radius: f32, offset: f32, blur: f32, opacity: f32) {
+        self.shadow_of(q, radius, offset, blur, [0., 0., 0., opacity])
+    }
+    pub fn shadow_of(&mut self, [x, y, w, h]: Rect, radius: f32, offset: f32, blur: f32, color: Color) {
         self.quad(
             [x - blur, y + offset - blur, w + 2. * blur, h + 2. * blur],
             [0.; 4],
-            [0., 0., 0., opacity],
+            color,
             [radius + blur, 10., blur, 0.],
             0,
         );
@@ -587,22 +675,19 @@ impl Gpu {
     pub fn glass(&mut self, q: Rect, r: f32) {
         if self.midnight {
             self.rect(q, r, [61. / 255., 62. / 255., 70. / 255., 1.]);
-            if q[2] > 2. && q[3] > 2. {
+            if q[2] > 4. && q[3] > 4. {
+                // The border and the line inside it (app/midnight.css).
                 self.rect(
-                    [q[0] + 1., q[1] + 1., q[2] - 2., q[3] - 2.],
-                    (r - 1.).max(0.),
+                    [q[0] + 2., q[1] + 2., q[2] - 4., q[3] - 4.],
+                    (r - 2.).max(0.),
                     [29. / 255., 30. / 255., 40. / 255., 1.],
                 );
             }
             return;
         }
-        self.quad(
-            q,
-            [0., 0., 1., 1.],
-            self.tint,
-            [r, 3., if self.liquid { 0.22 } else { 0.12 }, self.shade],
-            0,
-        )
+        let [border, top, bottom] = self.edge;
+        let lines = (top * 100.).round() + border;
+        self.quad(q, [lines, 0., 0., 1.], self.tint, [r, 3., bottom, self.shade], 0)
     }
     /// Aurora's full settings screens and Recents: the blurred wallpaper under a dark fill, with nothing of Home left.
     pub fn veil(&mut self, tint: Color, shade: f32) {
@@ -616,7 +701,14 @@ impl Gpu {
     }
     /// A panel, dialog or popup: glass or Midnight's plate, else Classic's grey one, with Aurora's depth.
     pub fn panel(&mut self, q: Rect, r: f32, glass: bool) {
-        if self.liquid || self.midnight || glass {
+        if self.midnight {
+            self.shadow_around(q, r, 10., 28., 0.267);
+            self.glass(q, r)
+        } else if self.look.skin.is_some() && self.tint[3] < 1. {
+            // The page shows through: a shadow with a hole in it would show as a frame.
+            self.shadow(q, r, 18., 48., 0.30);
+            self.glass(q, r)
+        } else if self.liquid || glass {
             self.shadow_around(q, r, 18., 48., 0.30);
             self.glass(q, r)
         } else {
@@ -629,10 +721,18 @@ impl Gpu {
             )
         }
     }
-    /// The surface under focus. Midnight has a dark gap and a cyan ring around it.
+    /// The surface under focus. Midnight has a dark gap and a cyan ring around it, glass a shadow.
     pub fn focus(&mut self, q: Rect, r: f32) {
+        if self.liquid && !self.midnight {
+            self.halo(q, r, 8., 22., 0.26)
+        }
+        self.lit(q, r)
+    }
+    /// The same without a shadow of its own: tabs, and bars that have one already.
+    pub fn lit(&mut self, q: Rect, r: f32) {
         self.ring(q, r);
-        self.rect(q, r, [1., 1., 1., 0.95])
+        let c = self.look.skin.map_or([1., 1., 1., 0.95], |s| s.focus);
+        self.rect(q, r, c)
     }
     pub fn ring(&mut self, [x, y, w, h]: Rect, r: f32) {
         if self.midnight {
@@ -646,7 +746,10 @@ impl Gpu {
     }
     /// A resting row or button.
     pub fn soft(&self) -> Color {
-        [1., 1., 1., if self.midnight { 0.07 } else { 0.12 }]
+        if self.look.on.is_some() || self.look.skin.is_some() {
+            return self.faint();
+        }
+        [1., 1., 1., if self.midnight { 0.07 } else if self.liquid { 0.13 } else { 0.10 }]
     }
     /// Small capitals above a group: letters spaced out.
     pub fn label(&mut self, text: &str, q: Rect, size: u16, color: Color, spacing: f32) {
@@ -667,8 +770,8 @@ impl Gpu {
                 if self.drawer_pass {
                     glEnable(0xc11);
                     glScissor(
-                        (x - 1452.) as i32,
-                        (1052. - y - h) as i32,
+                        (x - self.drawer_at[0]) as i32,
+                        (self.drawer_at[1] - y - h) as i32,
                         w as i32,
                         h as i32,
                     );
@@ -806,6 +909,10 @@ impl Gpu {
     pub fn begin_page(&mut self, color: Color, amount: f32) {
         let scrim = (color, amount);
         self.begin_opaque();
+        // Blue Crimson: Home's wallpaper lies in its light, the other pages have the light alone.
+        if self.crimson.0 && (amount > 0. || self.wall.is_none()) {
+            return self.crimson_field();
+        }
         if self.midnight {
             self.rect(
                 [0., 0., 1920., 1080.],
@@ -816,7 +923,7 @@ impl Gpu {
         }
         if let Some(wall) = self.wall {
             let screen = [0., 0., 1920., 1080.];
-            let options = [0., 11., scrim.1, if self.liquid { 1. } else { 0. }];
+            let options = if self.crimson.0 { [0., 18., 0.66, 0.] } else { [0., 11., scrim.1, if self.liquid { 1. } else { 0. }] };
             // A new wallpaper crosses over in 0.3 s.
             let shown = self
                 .wall_old
@@ -850,6 +957,23 @@ impl Gpu {
                 0.,
                 [color[0], color[1], color[2], amount],
             )
+        }
+    }
+    /// Blue on the left running into crimson on the right.
+    pub fn horizon_line(&mut self, q: Rect) {
+        self.quad(q, [1., 0., -1., 1.], [0.247, 0.486, 1., 1.], [0., 12., 0., 2.], 0);
+        self.quad(q, [0., 0., 1., 1.], [1., 0.302, 0.416, 1.], [0., 12., 0., 2.], 0)
+    }
+    pub fn crimson_field(&mut self) {
+        self.quad([0., 0., 1920., 1080.], [0., 0., 1., 1.], WHITE, [0., 18., 0., 0.], 0)
+    }
+    /// Blue Crimson on or off, and whether its light lies behind the glass.
+    pub fn set_crimson(&mut self, on: bool, behind: bool) {
+        if !self.dry && self.crimson != (on, behind) {
+            self.crimson = (on, behind);
+            if let Err(e) = self.bake() {
+                eprintln!("{e}")
+            }
         }
     }
     /// A full-screen picture whose shader options carry more than a tint.
@@ -895,11 +1019,17 @@ impl Gpu {
     }
     // The layer is exactly the drawer's area, not a full 1080p framebuffer.
     // Preserve absolute wallpaper UVs with a translated viewport.
-    pub fn start_drawer(&mut self) -> bool {
+    pub fn start_drawer(&mut self, [x, y, w, h]: Rect) -> bool {
         self.flush();
+        // The drawer keeps one picture for every height; the deck's is exactly as high as it is.
+        let size = [w, if w == 440. { 1024. } else { h }];
         unsafe {
-            if self.drawer_tex == 0 {
-                self.drawer_tex = texture(440, 1024, RGBA, None);
+            if self.drawer_size != size {
+                if self.drawer_tex != 0 {
+                    glDeleteTextures(1, &self.drawer_tex)
+                }
+                self.drawer_tex = texture(size[0] as u32, size[1] as u32, RGBA, None);
+                self.drawer_size = size
             }
             glBindFramebuffer(FB, self.fbo);
             glFramebufferTexture2D(FB, 0x8ce0, TEX, self.drawer_tex, 0);
@@ -907,12 +1037,15 @@ impl Gpu {
                 glBindFramebuffer(FB, 0);
                 return false;
             }
-            glViewport(-1452, -28, 1920, 1080);
+            // The cached drawer is as bright as ever: it is dimmed when it is drawn on the screen.
+            glUniform1f(self.light_at, 1.);
+            glViewport(-x as i32, (y + size[1] - 1080.) as i32, 1920, 1080);
             glClearColor(0., 0., 0., 0.);
             glClear(0x4000);
             glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
             self.selected = self.atlas;
         }
+        self.drawer_at = [x, y + size[1]];
         self.drawer_pass = true;
         self.alpha = 1.;
         true
@@ -920,6 +1053,7 @@ impl Gpu {
     pub fn end_drawer(&mut self) {
         self.flush();
         unsafe {
+            glUniform1f(self.light_at, self.light);
             glBindFramebuffer(FB, 0);
             glViewport(0, 0, self.display[0], self.display[1]);
             glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
@@ -927,14 +1061,14 @@ impl Gpu {
         self.drawer_pass = false;
         self.drawer_valid = !self.dry;
     }
-    pub fn draw_drawer(&mut self, x: f32, alpha: f32) {
+    pub fn draw_drawer(&mut self, x: f32, y: f32, alpha: f32) {
         self.flush();
         self.alpha = alpha;
         unsafe {
             glBlendFunc(1, 0x303);
         }
         self.quad(
-            [x, 28., 440., 1024.],
+            [x, y, self.drawer_size[0], self.drawer_size[1]],
             [0., 1., 1., -1.],
             WHITE,
             [0., 7., 0., 0.],
@@ -957,7 +1091,8 @@ impl Gpu {
             glBindTexture(TEX, 0);
             glActiveTexture(0x84c0);
             glDisable(0xbe2);
-            glViewport(0, 0, 160, 90);
+            glUniform1f(self.light_at, 1.);
+            glViewport(0, 0, 320, 180);
             glBindFramebuffer(FB, self.fbo);
             for pass in 0..3 {
                 glFramebufferTexture2D(FB, 0x8ce0, TEX, self.blur_tex[pass % 2], 0);
@@ -967,9 +1102,16 @@ impl Gpu {
                 }
                 if pass == 0 {
                     self.selected = self.atlas;
+                    if self.wall.is_some() {
+                        glUseProgram(self.blur);
+                        let loc = glGetUniformLocation(self.blur, c"stepSize".as_ptr().cast());
+                        glUniform2f(loc, 0., 0.)
+                    }
                     if let Some(e) = self.wall {
-                        // Aurora's bake (app/main.js bakeGlass) draws the picture 60 px larger on every side.
-                        self.draw_image(e, [-60., -60., 2040., 1200.], 0., true)
+                        // Aurora's bake (app/main.js bakeGlass) stretches the picture 60 px over every side.
+                        self.quad([-60., -60., 2040., 1200.], [0., 0., 1., 1.], WHITE, [0., 1., 0., 0.], e.tex)
+                    } else if self.crimson.1 {
+                        self.crimson_field()
                     } else {
                         self.base()
                     }
@@ -977,9 +1119,9 @@ impl Gpu {
                     glUseProgram(self.blur);
                     let loc = glGetUniformLocation(self.blur, c"stepSize".as_ptr().cast());
                     if pass == 1 {
-                        glUniform2f(loc, 1.15 / 160., 0.)
+                        glUniform2f(loc, 1. / 320., 0.)
                     } else {
-                        glUniform2f(loc, 0., 1.15 / 90.)
+                        glUniform2f(loc, 0., 1. / 180.)
                     }
                     self.quad(
                         [0., 0., 1920., 1080.],
@@ -991,12 +1133,21 @@ impl Gpu {
                 }
                 self.flush();
             }
+            // The blurred wallpaper gets the page's light too.
+            let lit = self.crimson.1 && self.wall.is_some();
+            if lit {
+                glUseProgram(self.ui);
+                glFramebufferTexture2D(FB, 0x8ce0, TEX, self.blur_tex[1], 0);
+                self.quad([0., 0., 1920., 1080.], [0., 1., 1., -1.], WHITE, [0., 18., 0.66, 0.], self.blur_tex[0]);
+                self.flush()
+            }
             glBindFramebuffer(FB, 0);
             glViewport(0, 0, self.display[0], self.display[1]);
             glEnable(0xbe2);
             glUseProgram(self.ui);
+            glUniform1f(self.light_at, self.light);
             glActiveTexture(0x84c1);
-            glBindTexture(TEX, self.blur_tex[0]);
+            glBindTexture(TEX, self.blur_tex[usize::from(lit)]);
             glActiveTexture(0x84c0);
             self.selected = self.atlas;
             self.alpha = saved;
@@ -1115,11 +1266,13 @@ impl Gpu {
             let alpha = self.alpha;
             self.alpha *= shown;
             if key == "@youtube" {
-                let side = 1. / 1.18;
-                let inset = (1. - side) * 0.5;
+                // The logo is 344 of the picture's 1860 px: Aurora's zoom of 2.4, less where the tile is narrow or round.
+                let shape = q[2] / q[3].max(1.);
+                let w = (1047. / 2.4 * shape).max(555.);
+                let (w, h) = (w / 1860., w / shape / 1047.);
                 self.quad(
                     q,
-                    [inset, inset, side, side],
+                    [(1. - w) * 0.5, (1. - h) * 0.5, w, h],
                     WHITE,
                     [r, 1., 0., 0.],
                     tex.tex,
@@ -1303,28 +1456,51 @@ impl Gpu {
         }
     }
     pub fn measure(&mut self, text: &str, size: u16) -> f32 {
+        let mut last = None;
         text.chars()
             .take(256)
-            .map(|c| self.glyph(c, size).0.advance_width)
+            .map(|c| self.kern(last.replace(c), c, size) + self.glyph(c, size).0.advance_width)
             .sum::<f32>()
             .ceil()
     }
-    pub fn text(&mut self, text: &str, q: Rect, size: u16, col: Color, center: bool) {
+    /// The font's own correction between two letters; LG's face has one, the catalogs' faces do not in a form this reads.
+    fn kern(&self, last: Option<char>, c: char, size: u16) -> f32 {
+        match last {
+            Some(last) if self.face == 0 && last.is_alphanumeric() && c.is_alphanumeric() => {
+                self.fonts[0].horizontal_kern(last, c, size as f32).unwrap_or(0.)
+            }
+            _ => 0.,
+        }
+    }
+    pub fn text(&mut self, text: &str, q: Rect, size: u16, mut col: Color, center: bool) {
+        if let Some(skin) = self.look.skin {
+            if col == SUB {
+                col = skin.sub
+            } else if col == INK {
+                col = skin.ink
+            }
+        } else if col == SUB && self.look.on.is_some() {
+            // Second lines read a little stronger on coloured glass.
+            col = [1., 1., 1., 0.80]
+        }
         // Whole pixels for the line, so its letters keep their spacing while a rail moves.
         let mut x = q[0].round();
         let mut len = 0.;
         let mut count = 0;
         let mut truncated = false;
+        let mut last = None;
         for c in text.chars().take(256) {
             let m = self.glyph(c, size).0;
+            len += self.kern(last.replace(c), c, size);
             if len + m.advance_width > q[2] {
                 let dots = self.glyph('…', size).0.advance_width;
                 if dots <= q[2] {
                     truncated = true;
                     len = dots;
                     count = 0;
+                    let mut last = None;
                     for prev in text.chars().take(256) {
-                        let w = self.glyph(prev, size).0.advance_width;
+                        let w = self.kern(last.replace(prev), prev, size) + self.glyph(prev, size).0.advance_width;
                         if len + w > q[2] {
                             break;
                         }
@@ -1343,15 +1519,21 @@ impl Gpu {
         let y = (q[1] + q[3] * 0.5 + size as f32 * 0.34).round();
         let tall = size as f32;
         let run = [x - 4., y + self.lift - 1.15 * tall, len + 0.1 * tall + 8., 1.6 * tall];
+        let mut last = None;
         for c in text.chars().take(count).chain(truncated.then_some('…')) {
             let (m, uv) = self.glyph(c, size);
+            x += self.kern(last.replace(c), c, size);
             if m.width > 0 {
-                let q = [
+                let mut q = [
                     x.round() + m.xmin as f32,
                     y - m.ymin as f32 - m.height as f32,
                     m.width as f32,
                     m.height as f32,
                 ];
+                let [k, cx, cy] = self.zoom;
+                if k != 1. {
+                    q = [cx + (q[0] - cx) * k, cy + (q[1] - cy) * k, q[2] * k, q[3] * k]
+                }
                 self.quad(q, uv, col, [0., 2., 0., 0.], self.atlas);
                 if self.thick {
                     let q = [q[0] + (size as f32 / 32.).max(0.6), q[1], q[2], q[3]];

@@ -37,8 +37,9 @@ pub(super) fn picker(
     let h: f32 = if manage { f32::min(h, 102. + rows * 70.) } else { f32::min(h, 109. + empty + rows * if glass { 74. } else { 70. }) };
     let x = 1892. - w + (1. - progress) * 40.;
     let rect = [x, 28., w, h];
+    hits.push((rect, Focus::Card));
     g.shadow(rect, r, 18., 48., 0.30);
-    if manage && !g.liquid && cfg["glassTvSettings"] != true {
+    if manage && !g.liquid {
         g.rect(rect, r, [0.114, 0.114, 0.114, 1.]);
     } else {
         g.glass(rect, r);
@@ -70,7 +71,7 @@ pub(super) fn picker(
         if active {
             g.focus(q, radius)
         } else {
-            g.rect(q, radius, SOFT)
+            g.leaf(q, radius)
         }
         g.text(
             &t.title,
@@ -106,8 +107,18 @@ pub(super) fn recent(
     hits: &mut Vec<(Rect, Focus)>,
 ) -> bool {
     let Motion { progress, dt } = motion;
-    let row = &menu.groups[0];
+    let row = &mut menu.groups[0];
     let scroll = &mut menu.scroll;
+    // The tiles grow and shrink; their × has the second half of the list.
+    let count = row.items.len();
+    row.zoom.resize(count * 2, 0.);
+    let mut growing = false;
+    for i in 0..count {
+        for (k, n) in [(i, 0), (count + i, 1)] {
+            growing |= ease(&mut row.zoom[k], if i == row.at && lane == n { 100. } else { 0. }, dt)
+        }
+    }
+    let row = &*row;
     let glass = g.liquid;
     let n = row.items.len();
     let w = if glass { 250. } else { 290. };
@@ -128,6 +139,7 @@ pub(super) fn recent(
     if glass {
         g.glass([left, y, width, if n == 0 { 220. } else { 401. }], 46.)
     }
+    hits.push(([left, y, width, if n == 0 { 220. } else { 401. }], Focus::Card));
     let header = if glass { left + 67. } else { 335. };
     g.text(
         &row.title,
@@ -158,7 +170,7 @@ pub(super) fn recent(
     if lane == 2 {
         g.focus(all, 19.)
     } else {
-        g.rect(all, 19., SOFT)
+        g.leaf(all, 19.)
     }
     g.text(
         if waiting && lane == 2 {
@@ -180,9 +192,10 @@ pub(super) fn recent(
             row.at as f32 * pitch,
         )
         .min((total - room).max(0.));
-    let moving = ease(scroll, target, dt);
+    let moving = ease(scroll, target, dt) | growing;
     let top = y + if glass { 96. } else { 140. };
     g.clip(Some([origin, top - 12., room, 320.]));
+    let faint = g.faint();
     for (i, t) in row.items.iter().enumerate() {
         let x = origin + 30. + i as f32 * pitch - *scroll;
         let cx = x + w / 2.;
@@ -190,17 +203,14 @@ pub(super) fn recent(
         let close = [cx - 23., top, 46., 46.];
         let sel = active && lane == 1;
         g.rect(
-            grow(close, if sel { 3.2 } else { 0. }),
+            grow(close, row.zoom[n + i] * 0.032),
             27.,
-            if sel { [0.898, 0.282, 0.302, 1.] } else { SOFT },
+            if sel { [0.898, 0.282, 0.302, 1.] } else { faint },
         );
         g.text("×", close, 29, WHITE, true);
         let on = active && lane == 0;
-        let q = if on {
-            [x - w * 0.045, top + 62. - h * 0.045, w * 1.09, h * 1.09]
-        } else {
-            [x, top + 62., w, h]
-        };
+        let k = row.zoom[i] * 0.00045;
+        let q = [x - w * k, top + 62. - h * k, w * (1. + 2. * k), h * (1. + 2. * k)];
         let radius = if glass { 24. } else { 16. };
         if t.glyph.is_empty() {
             images.card(g, q, t, on, false, radius)
@@ -210,7 +220,14 @@ pub(super) fn recent(
             }
             // The inputs' own dark grey is the panel's: the tile would have no shape.
             let [red, green, blue, _] = g.tint.map(|v| v + 0.09);
-            g.rect(q, radius, if glass { [red, green, blue, 1.] } else { t.background });
+            if g.look.on.is_some() {
+                // Opaque first: under focus a white ring lies behind it.
+                let [red, green, blue] = g.look.fill;
+                g.rect(q, radius, [red, green, blue, 1.]);
+                g.leaf(q, radius)
+            } else {
+                g.rect(q, radius, if glass { [red, green, blue, 1.] } else { t.background })
+            }
             let icon = [cx - 40., top + 22. + h / 2., 80., 80.];
             if !g.image(&t.icon, icon, 0., false) {
                 images.want(&t.icon, 96, 96);

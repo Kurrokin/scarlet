@@ -60,12 +60,14 @@ impl Shell {
     pub fn park(&mut self, g: &mut Gpu) -> Result<(), String> {
         self.panel = Some(Window { resident: true, ..Window::default() });
         self.cancel_press();
+        self.drop_magic();
         self.menus.clear();
         self.context_menu = None;
         self.notice = None;
         self.closing = false;
         self.slide = 0.;
         self.wait.remove("launch");
+        self.glass_at = None;
         if !self.wall.is_empty() {
             self.wall.clear();
             self.loaded.clear();
@@ -190,7 +192,7 @@ impl Shell {
             "quick" => Some(Quick),
             "inputs" => Some(Inputs),
             "recents" => Some(Recent),
-            "wait" | "back" if state.shown => None,
+            "wait" | "back" | "settings" if state.shown => None,
             _ => {
                 state.exit = true;
                 return;
@@ -220,6 +222,11 @@ impl Shell {
             self.closing = false;
             self.slide = 0.;
             self.show(target);
+        }
+        if key == "settings" && event["settings"].is_object() {
+            // GREEN held: the open panel follows at once.
+            self.data.insert("settings".into(), event["settings"].clone());
+            self.refresh_drawer()
         }
         if key == "back" {
             self.press(Key::Back);
@@ -328,12 +335,33 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
             .unwrap();
             for amount in [10, 30, 50, 100, 0] {
                 shell.data.get_mut("settings").unwrap()["screenGlass"] = json!(amount.to_string());
+                shell.glass_at = None;
                 g.drawer_valid = false;
                 shell.frame(g, 0.016);
                 g.flush();
-                assert!((g.shade - (1. - amount as f32 / 100.)).abs() < 0.001);
+                let tint = match amount {
+                    10 => 0.70,
+                    30 => 0.45,
+                    50 => 0.28,
+                    100 => 0.10,
+                    _ => 1.,
+                };
+                assert!((g.shade - tint).abs() < 0.001, "{amount}: {}", g.shade);
                 assert_eq!(crate::offscreen::private_pixel(2, 54), [0; 4]);
             }
+            // A picture that arrives under the open panel comes in, a black one is left out.
+            shell.data.get_mut("settings").unwrap()["screenGlass"] = json!("30");
+            let shot = |v: u8| crate::decode::Pixels { w: 8, h: 8, rgba: [v, v, v, 255].repeat(64) };
+            shell.loaded.clear();
+            tx.send(Reply::Image(shell.wall.clone(), Some(shot(1)))).unwrap();
+            shell.update(g).unwrap();
+            assert!(shell.loaded.is_empty());
+            tx.send(Reply::Image(shell.wall.clone(), Some(shot(90)))).unwrap();
+            shell.update(g).unwrap();
+            assert!(shell.frame(g, 0.016) && g.shade > 0.45 && g.shade < 1.);
+            shell.glass_at = Some(Instant::now() - Duration::from_secs(1));
+            shell.frame(g, 0.016);
+            assert!((g.shade - 0.45).abs() < 0.001);
             shell.wall.clear();
             shell.loaded.clear();
             g.clear_wall().unwrap();

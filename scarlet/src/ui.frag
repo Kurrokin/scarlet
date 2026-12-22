@@ -1,12 +1,34 @@
 precision mediump float;
 uniform sampler2D picture;
 uniform sampler2D glass;
-varying vec2 tex;
+varying highp vec2 tex;
 varying vec2 screen;
-varying vec4 shape;
+// Long numbers, as in ui.vert.
+varying highp vec4 shape;
 varying vec4 color;
 varying vec4 options;
-void main(){
+// Dim menus (Quick Settings): 1, or 0.5. The video below the window is not drawn here, so it keeps its brightness.
+uniform float light;
+// Coloured glass (tints.rs): the picture loses some of its own colour, is multiplied and then lit from above. Every step caps
+// each channel, so white text stays readable on any picture. Below 0: no colour.
+uniform vec3 tintMul;
+uniform vec4 tintAdd;
+uniform vec4 tintLine;
+vec3 stain(vec3 v,float y){
+ if(tintLine.w<0.)return v;
+ v=mix(v,vec3(dot(v,vec3(.3,.59,.11))),tintLine.w)*tintMul;
+ return 1.-(1.-v)*(1.-tintAdd.rgb*mix(1.,tintAdd.w,y));
+}
+// How far a point lies outside a rounded corner. Along the straight sides no root is taken: the GPU's short numbers would
+// blur the 1 px lines there.
+float outside(highp vec2 q,highp float r){return (min(q.x,q.y)>0.?length(q):max(q.x,q.y))-r;}
+// Dark gradients show steps on an OLED: a little noise, half a step at most, hides them.
+vec4 dither(vec3 c){
+ highp vec2 f=floor(shape.xy)+960.;
+ highp float n=fract(52.9829*fract(dot(f,vec2(.06711,.005837))));
+ return vec4(c+(n-.5)/255.,color.a);
+}
+void shade(){
  float r=options.x;
  float mode=options.y;
  // Letters, square fills, images and the full-screen scrim need no rounded edge.
@@ -14,7 +36,7 @@ void main(){
   if(mode==0.0){gl_FragColor=color;return;}
   if(mode==1.0){gl_FragColor=color*texture2D(picture,tex);return;}
   if(mode==2.0){gl_FragColor=vec4(color.rgb,color.a*texture2D(picture,tex).a);return;}
-  if(mode==3.0){gl_FragColor=vec4(texture2D(glass,vec2(screen.x,1.-screen.y)).rgb*(1.-options.w)+color.rgb,color.a);return;}
+  if(mode==3.0){gl_FragColor=vec4(stain(texture2D(glass,vec2(screen.x,1.-screen.y)).rgb*(1.-options.w)+color.rgb,tex.y),color.a);return;}
  }
  if(mode==14.0){
   vec2 p=tex*2.-1.;
@@ -60,7 +82,23 @@ void main(){
   vec3 c=vec3(.043,.063,.125);
   c=mix(c,vec3(.278,.161,.353),max(0.,1.-length((screen-vec2(.07,0.))/vec2(1.315,1.414))/.65));
   c=mix(c,vec3(.09,.212,.349),max(0.,1.-length((screen-vec2(.91,.8))/vec2(1.287,1.131))/.65));
-  gl_FragColor=vec4(c,1.);return;
+  gl_FragColor=dither(c);return;
+ }
+ if(mode==18.0){
+  // Blue Crimson: blue light from the top left, crimson from the bottom right. options.z: how much of the wallpaper is in it,
+  // graded into the same two colours.
+  float b=max(0.,1.-length((screen-vec2(.08,0.))/vec2(1.05,1.15)));
+  float k=max(0.,1.-length((screen-vec2(.96,1.05))/vec2(.95,1.05)));
+  b=b*b*(3.-2.*b);k=k*k*(3.-2.*k);
+  vec3 c=mix(vec3(.027,.039,.094),vec3(.071,.188,.431),.92*b);
+  c=mix(c,vec3(.416,.071,.188),.9*k);
+  if(options.z>0.){
+   vec3 w=texture2D(picture,tex).rgb;
+   w=mix(vec3(dot(w,vec3(.2126,.7152,.0722))),w,.55);
+   w*=mix(vec3(.55,.72,1.25),vec3(1.25,.62,.78),smoothstep(.15,.85,(screen.x+screen.y)*.5));
+   c=mix(c,min(w*.8,1.),options.z);
+  }
+  gl_FragColor=dither(c);return;
  }
  if(mode==9.0){
   if(options.w==2.){
@@ -80,18 +118,44 @@ void main(){
   gl_FragColor=vec4(mix(color.rgb,vec3(1.),hot*.84),a*color.a);return;
  }
  if(mode==7.0){gl_FragColor=texture2D(picture,tex)*color.a;return;}
- vec2 q=abs(shape.xy)-shape.zw+r;
- float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;
+ highp vec2 q=abs(shape.xy)-shape.zw+r;
+ highp float d=outside(q,r);
  if(mode==10.0){
   float falloff=1.-smoothstep(-options.z,options.z,d+options.z);
-  gl_FragColor=vec4(0.,0.,0.,color.a*falloff);return;
+  // A shape thinner than the blur casts less: across each axis it cannot be darker than its own width allows.
+  highp vec2 p=abs(shape.xy),h=shape.zw-options.z;
+  vec2 k=smoothstep(-options.z,options.z,p+h)-smoothstep(-options.z,options.z,p-h);
+  falloff=min(falloff,k.x*k.y);
+  gl_FragColor=vec4(color.rgb,color.a*falloff);return;
  }
- float mask=r==0.?1.:1.-smoothstep(-1.,0.,d);
+ // As a browser fills a shape: a pixel counts by how much of it lies inside, so a straight edge on the pixel grid is sharp.
+ float mask=r==0.?1.:clamp(.5-d,0.,1.);
  vec4 c=color;
  if(mode==1.0)c*=texture2D(picture,tex);
+ if(options.z>0. && (mode==0.0 || mode==17.0)){
+  // A resting button's lit top line; mode 17 is a 1 px outline with that line, over what is already drawn.
+  float body=clamp(-.5-d,0.,1.);
+  float in0=mode==0.0?mask:body;
+  float lit=in0*(1.-clamp((mode==0.0?.5:-.5)-outside(abs(shape.xy-vec2(0.,1.))-shape.zw+r,r),0.,1.))*options.z;
+  float a=mode==0.0?c.a*mask:c.a*(mask-body);
+  gl_FragColor=vec4(mix(c.rgb,tintLine.rgb,lit),1.-(1.-a)*(1.-lit));return;
+ }
  if(mode==3.0){
+  // Aurora's glass, edge by edge: a 1 px border of white over the picture itself (the dark tint ends inside it), a lit line
+  // under the top border, and on panels a dark one over the bottom border. tex.x: the top line in whole hundredths plus the
+  // border; tex.y: how far down the surface; options.z: bottom.
   vec3 frosted=texture2D(glass,vec2(screen.x,1.-screen.y)).rgb;
-  c=vec4(frosted*(1.-options.w)+color.rgb,color.a);
+  vec3 inside=stain(frosted*(1.-options.w)+color.rgb,tex.y);
+  float top=floor(tex.x)*.01,border=fract(tex.x);
+  // The tint is a square inside the border: only the straight sides show the bare picture, the corners lie over the tint.
+  highp vec2 e=abs(shape.xy)-shape.zw;
+  float side=options.w>.995||tintLine.w>=0.?0.:clamp(max(e.x,e.y)+1.5,0.,1.);
+  vec3 edge=mix(mix(inside,frosted,side),tintLine.rgb,border);
+  float body=clamp(-.5-d,0.,1.);
+  float lit=clamp(-.5-outside(abs(shape.xy-vec2(0.,1.))-shape.zw+r,r),0.,1.);
+  float low=clamp(-.5-outside(abs(shape.xy+vec2(0.,1.))-shape.zw+r,r),0.,1.);
+  inside=mix(inside,tintLine.rgb,body*(1.-lit)*top)*(1.-body*(1.-low)*options.z);
+  c=vec4(mix(edge,inside,body),color.a);
  }
  if(mode==4.0){
   float y=screen.y;
@@ -101,8 +165,9 @@ void main(){
  }
  if(mode==5.0)c.a*=.30*max(0.,1.-screen.y/.24)+.45*max(0.,(screen.y-.66)/.34);
  if(mode==6.0)c.a*=.22*max(0.,1.-screen.y/.20)+.34*max(0.,(screen.y-.62)/.38);
- float rim=options.z*smoothstep(-2.,-.5,d);
- if(mode==3.0 && options.z>0.2)rim+=.22*(1.-smoothstep(1.,2.5,shape.y+shape.w));
- c.rgb=mix(c.rgb,vec3(1.),rim);
  gl_FragColor=vec4(c.rgb,c.a*mask);
+}
+void main(){
+ shade();
+ gl_FragColor.rgb*=light;
 }

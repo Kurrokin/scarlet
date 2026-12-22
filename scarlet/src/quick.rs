@@ -1,13 +1,26 @@
 use super::*;
 use crate::shell::drawer::Drawer;
 
-fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Clock, x: f32) {
-    let height = d.height.min(1024.);
-    g.glass([x, 28., 440., height], 34.);
+fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Clock, (x, from): (f32, f32)) {
+    let [_, _, width, height] = d.place();
+    g.glass([x, from, width, height], if d.deck { 36. } else { 34. });
     let pinned = if d.height > 1024. { 44. } else { 0. };
-    g.clip(Some([x, 29., 440., height - 2. - pinned]));
-    let y = 28. - d.offset;
-    if y + 81. > 28. {
+    g.clip(Some([x, from + 1., width, height - 2. - pinned]));
+    let y = from - d.offset;
+    if d.deck {
+        g.text(&clock.time, [x + 28., y + 24., 290., 60.], 56, WHITE, false);
+        g.text(&clock.date, [x + 28., y + 88., 290., 26.], 20, WHITE, false);
+        let mut top = y + 116.;
+        if !clock.quick_temp.is_empty() {
+            let icon = !clock.icon.is_empty();
+            if icon {
+                g.icon(clock.icon, [x + 28., top + 1., 22., 22.], [1., 1., 1., 0.8])
+            }
+            g.text(&clock.quick_temp, [x + if icon { 58. } else { 28. }, top, 200., 24.], 18, [1., 1., 1., 0.8], false);
+            top += 24.
+        }
+        g.text(&clock.quick, [x + 28., top, 290., 24.], 18, [1., 1., 1., 0.8], false)
+    } else if y + 81. > 28. {
         let cw = g.measure(&clock.time, 40);
         g.text(
             &clock.time,
@@ -46,13 +59,17 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;
         let q = [x + l, y + t, w, h];
-        if q[1] + h < 28. || q[1] > 28. + height {
+        if q[1] + h < from || q[1] > from + height {
             continue;
         }
         let on = d.at == i;
         let c = if on { INK } else { WHITE };
         let bg = if on {
             [1., 1., 1., 0.94]
+        } else if let Some(on) = g.look.on.filter(|_| b.on) {
+            on
+        } else if let Some(skin) = g.look.skin.filter(|_| b.on) {
+            if w == 58. { skin.on } else { skin.chosen }
         } else if b.on && w == 58. {
             [0.239, 0.545, 1., 1.]
         } else if b.on && b.id == "dashboard" {
@@ -96,16 +113,32 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                 if on {
                     g.ring(r, 32.)
                 }
-                g.rect(r, 32., bg);
+                if on && g.liquid && !g.midnight {
+                    g.halo(r, 32., 8., 22., 0.26)
+                }
+                if on {
+                    g.rect(r, 32., bg)
+                } else if b.on {
+                    g.picked(r, 32., bg)
+                } else {
+                    g.leaf_of(r, 32., bg)
+                }
                 g.icon(&b.icon, grow(q, -16.), c);
             }
         } else if b.id == "brightness" {
             if on {
                 g.ring(q, 22.)
             }
-            g.rect(q, 22., bg);
-            g.icon("sun", [q[0] + 27., q[1] + (h - 24.) / 2., 24., 24.], c);
-            let track = [q[0] + 74., q[1] + (h - 12.) / 2., 248., 12.];
+            if on {
+                g.lit(q, 22.)
+            } else {
+                g.leaf_of(q, 22., bg)
+            }
+            let round = [q[0] + 18., q[1] + (h - 42.) / 2., 42., 42.];
+            let rest = g.faint();
+            g.rect(round, 21., if on { [0., 0., 0., 0.1] } else { rest });
+            g.icon("sun", grow(round, -9.), c);
+            let track = [q[0] + 74., q[1] + (h - 12.) / 2., w - 146., 12.];
             g.rect(
                 track,
                 6.,
@@ -115,15 +148,15 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                     [1., 1., 1., 0.2]
                 },
             );
-            let length = b.note.parse::<u8>().unwrap_or(0).min(100) as f32 * 2.48;
+            let length = b.note.parse::<u8>().unwrap_or(0).min(100) as f32 * track[2] / 100.;
             if length > 0. {
                 g.rect(
                     [track[0], track[1], length, 12.],
                     6f32.min(length / 2.),
-                    if on { [0.184, 0.486, 0.94, 1.] } else { WHITE },
+                    if on { g.look.on.unwrap_or([0.184, 0.486, 0.94, 1.]) } else if g.look.skin.is_some() { g.accent() } else { g.line(1.) },
                 );
             }
-            g.text(&b.note, [q[0] + 336., q[1], 40., h], 18, c, true);
+            g.text(&b.note, [q[0] + w - 58., q[1], 40., h], 18, c, true);
         } else {
             let wide = w > 200.;
             let face = if on {
@@ -134,19 +167,23 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             if on {
                 g.ring(face, 22.)
             }
-            g.rect(face, 22., bg);
+            if on {
+                if g.liquid && !g.midnight {
+                    g.halo(face, 22., 8., 22., 0.26)
+                }
+                g.rect(face, 22., bg)
+            } else if b.on {
+                g.switched_on(face, 22., bg)
+            } else {
+                g.leaf_of(face, 22., bg)
+            }
             let ico = [q[0] + 12., q[1] + (h - 42.) / 2., 42., 42.];
-            g.rect(
-                ico,
-                21.,
-                if b.on {
-                    [0.239, 0.545, 1., 1.]
-                } else if on {
-                    [0., 0., 0., 0.1]
-                } else {
-                    SOFT
-                },
-            );
+            if b.on {
+                g.picked(ico, 21., [0.239, 0.545, 1., 1.])
+            } else {
+                let rest = if on { [0., 0., 0., 0.1] } else { g.faint() };
+                g.rect(ico, 21., rest)
+            }
             g.icon(&b.icon, grow(ico, -9.), if b.on { WHITE } else { c });
             let x = q[0] + 64.;
             let picture = b.id == "pictureCycle";
@@ -184,10 +221,10 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
     g.clip(None);
     g.text(
         hint,
-        [x + 22., 28. + height - 41., 396., 24.],
-        17,
+        if d.deck { [x + 340., from + height - 44., 748., 28.] } else { [x + 22., 28. + height - 46., 396., 24.] },
+        if d.deck { 18 } else { 17 },
         [1., 1., 1., 0.85],
-        true,
+        !d.deck,
     );
 }
 
@@ -202,28 +239,31 @@ pub(super) fn draw(
 ) -> bool {
     let old = d.offset;
     let moving = ease(&mut d.offset, d.goal, dt);
-    let x = 1452. + 40. * (1. - progress);
+    let [left, up, width, height] = d.place();
+    let away = 1. - progress;
+    let (x, y) = if d.deck { (left, up + 36. * away) } else { (left + 40. * away, up) };
     if d.dirty || !g.drawer_valid || old != d.offset {
-        if g.start_drawer() {
-            surface(g, images, d, clock, 1452.);
+        if g.start_drawer([left, up, width, height]) {
+            surface(g, images, d, clock, (left, up));
             g.end_drawer();
             d.dirty = false;
         } else {
-            surface(g, images, d, clock, x);
+            surface(g, images, d, clock, (x, y));
         }
     }
-    g.shadow([x, 28., 440., d.height.min(1024.)], 34., 18., 48., 0.30);
+    g.shadow([x, y, width, height], if d.deck { 36. } else { 34. }, 18., 48., 0.30);
     if g.drawer_valid {
-        g.draw_drawer(x, progress);
+        g.draw_drawer(x, y, progress);
     }
+    hits.push(([x, y, width, height], Focus::Card));
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;
-        let top = 28. + t - d.offset;
+        let top = y + t - d.offset;
         let pinned = if d.height > 1024. { 44. } else { 0. };
-        let end = (top + h).min(28. + d.height.min(1024.) - pinned);
-        if end > top.max(28.) {
+        let end = (top + h).min(y + height - pinned);
+        if end > top.max(y) {
             hits.push((
-                [x + l, top.max(28.), w, end - top.max(28.)],
+                [x + l, top.max(y), w, end - top.max(y)],
                 Focus::Control(i),
             ));
         }

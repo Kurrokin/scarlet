@@ -48,6 +48,8 @@ impl Particle {
 pub(super) struct Sky {
     pub token: String,
     pub ready: bool,
+    /// When it came over the page: that goes dark first.
+    pub since: Option<Instant>,
     rng: Random,
     rockets: Vec<Particle>,
     sparks: Vec<Particle>,
@@ -71,6 +73,7 @@ impl Sky {
         Self {
             token: token.into(),
             ready: false,
+            since: None,
             rng: Random(seed),
             rockets: Vec::with_capacity(8),
             sparks: Vec::with_capacity(384),
@@ -180,6 +183,20 @@ impl Sky {
     }
 }
 impl Shell {
+    /// How dark the page is while the fireworks come and go (0.4 s), and None in between.
+    pub(super) fn dusk(&mut self) -> Option<f32> {
+        let share = |at: Instant| at.elapsed().as_secs_f32() / 0.4;
+        if let Some(sky) = self.sky.as_mut().filter(|s| s.ready) {
+            let t = share(*sky.since.get_or_insert_with(Instant::now));
+            return (t < 1.).then_some(t);
+        }
+        let t = share(self.dawn?);
+        if t >= 1. {
+            self.dawn = None;
+            return None;
+        }
+        Some(1. - t)
+    }
     pub fn sleeping(&self) -> bool {
         self.sky.as_ref().is_some_and(|s| s.ready)
     }
@@ -187,6 +204,9 @@ impl Shell {
         let Some(s) = self.sky.take() else {
             return false;
         };
+        if s.ready {
+            self.dawn = Some(Instant::now())
+        }
         self.request(
             "saver-stop",
             "/screensaver",

@@ -43,6 +43,23 @@ test('Stale or disconnected Scarlet requests leave the original overlay usable',
   assert.equal(h.scarletKey('inputs'), false);
 });
 
+test('A button between two questions waits for the next one, in order, and never for long', async () => {
+  const h = shortcuts(), a = new EventEmitter(), b = new EventEmitter(), c = new EventEmitter();
+  assert.equal(await h.scarletPress('quick'), false, 'a Scarlet that never answered is not waited for');
+  h.waitForScarlet(a, false, '', true);
+  assert.equal(await h.scarletPress('quick'), true);
+  const late = [h.scarletPress('inputs'), h.scarletPress('recents')];
+  h.waitForScarlet(b, false, '', true);
+  assert.equal(b.reply, 'inputs');
+  h.waitForScarlet(c, false, '', true);
+  assert.equal(c.reply, 'recents');
+  assert.deepEqual(await Promise.all(late), [true, true]);
+  const lost = h.scarletPress('quick');
+  assert.equal(await lost, false, 'without another question the overlay opens');
+  h.actualForeground = 'com.webos.app.hdmi3';
+  assert.equal(await h.scarletPress('quick'), false);
+});
+
 function initial(...args) {
   let frame;
   const A = { S: {}, pushLayer() {} };
@@ -69,7 +86,7 @@ test('Home choice is opt-in and falls back when Scarlet is unavailable', async (
   const sourceCode = source('tv/aurorad.js');
   const calls = [];
   const env = { nativePanelOn: () => false, cfg:{}, homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
-    noteActivity() {}, log() {}, setTimeout: () => 0, userActivity: 0, scarletSeen: -1, scarletTrial: null, scarletMisses: 0, isPictureOff: () => false, scarletKey: () => false,
+    noteActivity() {}, log() {}, setTimeout: () => 0, userActivity: 0, scarletSeen: -1, scarletTrial: null, scarletMisses: 0, isPictureOff: () => false, scarletKey: () => false, scarletPress: async () => false,
     SCARLET: 'scarlet', launcherId: () => 'aurora', launch: async id => {
       calls.push(id);
       return { returnValue: id === 'aurora' };

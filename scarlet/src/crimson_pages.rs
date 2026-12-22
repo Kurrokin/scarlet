@@ -1,0 +1,557 @@
+//! Blue Crimson: the layouts of TV, Anime, PC and the settings pages (docs/design-blue-crimson.md).
+use super::*;
+
+/// Where a catalog page is.
+pub(super) struct Shelves<'a> {
+    pub at: usize,
+    pub theme: catalog::Theme<'a>,
+    pub data: &'a Data,
+    pub dt: f32,
+    /// How far down it is, how fast it moves and where to.
+    pub scroll: (&'a mut f32, &'a mut f32, &'a mut f32),
+}
+/// A strip along the bottom of a card with how far it was watched, and its episode in the corner.
+fn marks(g: &mut Gpu, t: &Tile, [x, y, w, h]: Rect, tv: bool) {
+    if t.progress > 0. {
+        let c = g.accent();
+        g.rect([x + 16., y + h - 20., w - 32., 6.], 3., [0., 0., 0., 0.55]);
+        g.rect([x + 16., y + h - 20., (w - 32.) * t.progress, 6.], 3., c)
+    }
+    let Detail(d) = &t.action else { return };
+    if let Some(n) = d["number"].as_u64().filter(|_| !tv || d["format"] != "Movie") {
+        let text = if tv { format!("S{} E{n}", d["season"].as_u64().unwrap_or(1)) } else { format!("EP {n}") };
+        let wide = g.measure(&text, 18) + 22.;
+        let q = [x + 12., y + h - if t.progress > 0. { 62. } else { 43. }, wide, 31.];
+        g.rect(q, 9., [0.043, 0.055, 0.133, 0.86]);
+        g.text(&text, q, 18, WHITE, true)
+    }
+}
+fn hit(hits: &mut Vec<(Rect, Focus)>, [x, y, w, h]: Rect, top: f32, f: Focus) {
+    let (l, r, t, b) = (x.max(0.), (x + w).min(1920.), y.max(top), (y + h).min(1080.));
+    if r > l && b > t {
+        hits.push(([l, t, r - l, b - t], f))
+    }
+}
+/// TV: the title under focus fills the page, with one shelf at a time under it.
+pub(super) fn tv(
+    g: &mut Gpu,
+    images: &mut Images<'_>,
+    hero: &mut catalog::Hero,
+    rows: &mut [Row],
+    s: Shelves<'_>,
+    hits: &mut Vec<(Rect, Focus)>,
+) -> bool {
+    let Shelves { at, theme, data, dt, scroll: (pos, speed, goal) } = s;
+    let own = usize::from(rows[1].key == "hero");
+    let mut moving = false;
+    // A row without titles of its own (the services) leaves the featured title on the page.
+    let row = &rows[at.max(1)];
+    let tile = if row.key == "hero" { row.items.first() } else { row.selected() };
+    let tile = tile.filter(|t| matches!(t.action, Detail(_))).or(rows[1].items.first());
+    if let Some((t, item)) = tile.and_then(|t| if let Detail(item) = &t.action { Some((t, item)) } else { None }) {
+        moving |= hero.draw(g, images, strv(&item["banner"]), [1280, 720], [560., 0., 1360., 765.], catalog::Look::Left, dt);
+        let kicker = if matches!(row.key, "hero" | "services") { "Trending now" } else { &row.title };
+        let c = g.look.skin.map_or(theme.accent, |s| s.kicker);
+        g.bold(|g| g.label(kicker, [98., 150., 700., 33.], 19, c, 2.6));
+        catalog::headline(g, &t.title, [96., 192., 720., 84.], [72, 54, 40], 720., [188., 234.]);
+        catalog::meta(g, item, &t.note, [96., 298., 720., 34.], 22, WHITE);
+        catalog::paragraph(g, strv(&item["description"]), [96., 344., 716., 32.], 22, SUB, if at <= own { 3 } else { 5 });
+    }
+    if own == 1 {
+        // The buttons act on the featured title: while a shelf shows another one they are not there.
+        let r = &mut rows[1];
+        r.prepare_zoom();
+        moving |= ease(&mut r.zoom[0], if at <= 1 { 100. } else { 0. }, dt);
+        let shown = r.zoom[0] / 100.;
+        if let Some(Detail(item)) = r.items.first().map(|t| &t.action).filter(|_| shown > 0.) {
+            g.alpha = shown;
+            let on = (catalog::saved(data, item), false);
+            catalog::actions(g, r, at == 1, on, theme, [96., 470.], hits);
+            g.alpha = 1.
+        }
+    }
+    let first = 1 + own;
+    *goal = rows[first..at.max(first)].iter().map(|r| rail(r.key, "Blue Crimson")[4]).sum();
+    moving |= glide(pos, speed, *goal, dt);
+    let mut y = 590. - *pos;
+    for (i, r) in rows.iter_mut().enumerate().skip(first) {
+        let [w, h, pitch, inset, next] = rail(r.key, "Blue Crimson");
+        let top = y.round();
+        y += next;
+        if top > 1080. {
+            break;
+        }
+        // The shelf right under the title is the one that counts: those that left fade, those to come wait.
+        g.alpha = if top < 590. { (1. + (top - 590.) / 140.).max(0.) } else { 1. - 0.3 * ((top - 590.) / 200.).min(1.) };
+        if g.alpha <= 0. {
+            continue;
+        }
+        let total = r.items.len() as f32 * pitch - (pitch - w - inset);
+        // Whole cards: the first one lies under the title of its shelf.
+        r.target = (((r.at as f32 * pitch - 710.) / pitch).round() * pitch).clamp(0., (total - 1728.).max(0.));
+        moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
+        r.prepare_zoom();
+        let services = r.key == "services";
+        let cards = if services {
+            top
+        } else {
+            g.title(&r.title, [96., top, 1400., 40.], 30, WHITE, false);
+            top + 54.
+        };
+        let skip = ((r.scroll - 96. - inset - w) / pitch).floor().max(0.) as usize;
+        for (j, t) in r.items.iter().enumerate().skip(skip) {
+            let x = (96. + inset + j as f32 * pitch - r.scroll).round();
+            if x - inset > 1920. {
+                break;
+            }
+            let on = i == at && j == r.at;
+            if services {
+                let q = [x, cards, w, h];
+                if on {
+                    g.focus(q, 17.)
+                } else {
+                    g.leaf(q, 17.)
+                }
+                if t.icon.is_empty() || !g.image(&t.icon, [x + 25., cards + 20., 154., 58.], 0., false) {
+                    if !t.icon.is_empty() {
+                        images.want(&t.icon, 192, 80)
+                    }
+                    g.text(&t.title, q, 21, if on { INK } else { WHITE }, true)
+                }
+                hit(hits, q, 0., Focus::Body(i, j));
+                continue;
+            }
+            moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
+            let q = home::grow_by([x, cards, w, h], 1. + r.zoom[j] * 0.0006);
+            if r.key == "ranked" {
+                numeral(g, j + 1, [x - inset, cards])
+            }
+            images.card(g, q, t, on, true, if r.key == "wide" { 18. } else { 16. });
+            marks(g, t, q, true);
+            if r.key != "ranked" {
+                g.title(&t.title, [x + 2., cards + h + 12., w - 4., 28.], 22, WHITE, false);
+                // A poster is too narrow for the kind of title as well: its shelf says that already.
+                let note = if r.key == "wide" { &t.note } else { t.note.split_once("  ·  ").map_or(t.note.as_str(), |(_, rest)| rest) };
+                g.text(note, [x + 2., cards + h + 42., w - 4., 24.], 18, SUB, false)
+            }
+            hit(hits, q, 0., Focus::Body(i, j))
+        }
+    }
+    g.alpha = 1.;
+    moving
+}
+/// The outlined number behind a Top 10 poster.
+fn numeral(g: &mut Gpu, n: usize, [x, y]: [f32; 2]) {
+    let number = n.to_string();
+    let (size, dy) = if n == 10 { (130, 118.) } else { (210, 80.) };
+    let (line, fill) = match g.look.skin {
+        Some(skin) => ([0.55, 0.60, 0.80, 1.], skin.ink),
+        None => ([0.694, 0.706, 0.745, 1.], [0.035, 0.039, 0.063, 1.]),
+    };
+    g.bold(|g| {
+        for (ox, oy) in [(-3., 0.), (3., 0.), (0., -3.), (0., 3.)] {
+            g.text(&number, [x + ox, y + dy + oy, 280., 200.], size, line, false)
+        }
+        g.text(&number, [x, y + dy, 280., 200.], size, fill, false)
+    })
+}
+/// Anime: shelves of covers; the one under focus opens like a book, with what it is about beside its picture.
+pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: Shelves<'_>, hits: &mut Vec<(Rect, Focus)>) -> bool {
+    let Shelves { at, dt, scroll: (pos, speed, goal), theme, .. } = s;
+    const SHELF: f32 = 450.;
+    // The last two shelves share the screen.
+    *goal = at.saturating_sub(1).min(rows.len().saturating_sub(3)) as f32 * SHELF;
+    let mut moving = glide(pos, speed, *goal, dt);
+    // The plain header of the dark themes starts at the left itself.
+    if !theme.plain {
+        g.text("Anime", [96., 40., 500., 64.], 44, WHITE, false)
+    }
+    for (i, r) in rows.iter_mut().enumerate().skip(1) {
+        let top = (132. + (i - 1) as f32 * SHELF - *pos).round();
+        if top > 1080. {
+            break;
+        }
+        // The shelf that leaves is gone before it reaches the page's name.
+        g.alpha = (1. + (top - 132.) / 90.).clamp(0., 1.);
+        if g.alpha <= 0. {
+            continue;
+        }
+        r.target = r.at.saturating_sub(1) as f32 * 252.;
+        moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
+        r.prepare_zoom();
+        g.title(&r.title, [96., top, 1200., 44.], 34, WHITE, false);
+        let y = top + 56.;
+        let mut x = 96. - r.scroll;
+        for (j, t) in r.items.iter().enumerate() {
+            let on = i == at && j == r.at;
+            moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
+            let z = r.zoom[j] / 100.;
+            let q = [x.round(), y, 232. + 428. * z, 348.];
+            x += 252. + 428. * z;
+            if q[0] > 1930. {
+                break;
+            }
+            if q[0] + q[2] < -10. {
+                continue;
+            }
+            if on {
+                g.halo(q, 20., 12., 28., 0.5);
+                if g.midnight {
+                    g.ring(q, 20.)
+                } else {
+                    g.rect(grow(q, 4.), 24., WHITE)
+                }
+            }
+            if z > 0. {
+                if g.look.skin.is_some() {
+                    g.rect(q, 20., [0.055, 0.067, 0.165, 1.])
+                }
+                let edge = std::mem::replace(&mut g.edge, [0.; 3]);
+                if g.midnight {
+                    g.rect(q, 20., [0.114, 0.118, 0.157, 1.])
+                } else {
+                    g.glass(q, 20.)
+                }
+                g.edge = edge;
+                leaf(g, t, [q[0] + 258., y], q[0] + q[2], (z - 0.6) / 0.4)
+            }
+            let cover = [q[0], y, 232., 348.];
+            images.card(g, cover, t, false, true, 20.);
+            marks(g, t, cover, false);
+            hit(hits, q, 0., Focus::Body(i, j))
+        }
+    }
+    g.alpha = 1.;
+    moving
+}
+/// The text of an open card. It appears once there is room for it.
+fn leaf(g: &mut Gpu, t: &Tile, [x, y]: [f32; 2], end: f32, shown: f32) {
+    let Detail(item) = &t.action else { return };
+    if shown <= 0. || end < x {
+        return;
+    }
+    let alpha = g.alpha;
+    g.alpha = alpha * shown.min(1.);
+    let lines = g.bold(|g| preferences::wrap(g, &t.title, 28, 376.));
+    let two = lines.len() > 1;
+    for (i, line) in lines.iter().take(2).enumerate() {
+        let line = if i == 1 { lines[1..].join(" ") } else { line.clone() };
+        g.title(&line, [x, y + 24. + 34. * i as f32, 376., 34.], 28, WHITE, false)
+    }
+    let down = if two { 0. } else { -34. };
+    // Rating, year and kind on one line; the genres have their own.
+    let mut facts = item.clone();
+    facts["genres"] = Value::Null;
+    facts["tag"] = Value::Null;
+    catalog::meta(g, &facts, &t.note, [x, y + 98. + down, 376., 28.], 19, WHITE);
+    catalog::paragraph(g, strv(&item["description"]), [x, y + 134. + down, 392., 27.], 19, SUB, 5);
+    g.text(strv(&item["genres"]), [x, y + 276., 376., 26.], 18, SUB, false);
+    // Which episode OK leads to, and in which languages it is there.
+    let mut parts = vec![];
+    if let Some(n) = item["number"].as_u64() {
+        parts.push(format!("Episode {n}"))
+    }
+    if let Some(dub) = t.note.split("  ·  ").find(|p| p.starts_with("Sub")) {
+        parts.push(dub.to_owned())
+    }
+    let c = g.look.skin.map_or(g.accent(), |s| s.kicker);
+    g.bold(|g| g.text(&parts.join("  ·  "), [x, y + 304., 376., 28.], 19, c, false));
+    g.alpha = alpha
+}
+/// PC: the title under focus large on the left, the library beside it.
+pub(super) fn pc(
+    g: &mut Gpu,
+    images: &mut Images<'_>,
+    rows: &mut [Row],
+    hits: &mut Vec<(Rect, Focus)>,
+    state: &mut pc::State,
+    (at, dt): (usize, f32),
+) -> bool {
+    let mut moving = false;
+    let library = &mut rows[1];
+    let name = library.items.iter().find(|t| t.checked).map_or("PC", |t| t.title.as_str());
+    g.text(name, [96., 44., 800., 64.], 44, WHITE, false);
+    let widths: Vec<f32> = library.items.iter().map(|t| g.measure(&t.title, 20) + 48.).collect();
+    let before = widths[..library.at.min(widths.len())].iter().map(|w| w + 10.).sum::<f32>();
+    let total = widths.iter().map(|w| w + 10.).sum::<f32>() - 10.;
+    let wide = widths.get(library.at).copied().unwrap_or(0.);
+    library.target = library.target.max(before + wide - 1264.).min(before).clamp(0., (total - 1264.).max(0.));
+    moving |= ease(&mut library.scroll, library.target, dt);
+    let mut x = 560. - library.scroll;
+    g.clip(Some([536., 104., 1384., 80.]));
+    for (j, t) in library.items.iter().enumerate() {
+        let on = at == 1 && library.at == j;
+        let q = [x, 120., widths[j], 48.];
+        x += q[2] + 10.;
+        if on {
+            g.focus(q, 16.)
+        } else if t.checked {
+            g.picked(q, 16., [1., 1., 1., 0.26])
+        } else {
+            g.leaf(q, 16.)
+        }
+        g.text(&t.title, q, 20, if on { INK } else { WHITE }, true);
+        hit(hits, q, 0., Focus::Body(1, j))
+    }
+    g.clip(None);
+    // The stage keeps the last title while focus is on the tabs or the libraries.
+    let empty = rows.len() == 2;
+    let title = |t: &&Tile| !matches!(t.action, MorePc);
+    let next = if at >= 2 { rows[at].selected().filter(title) } else { None };
+    let next = next.or(rows.get(2).and_then(|r| r.items.first()).filter(title).filter(|_| state.stage.is_none()));
+    if let Some(t) = next {
+        if state.stage.as_ref().is_none_or(|s| s.title != t.title || s.icon != t.icon || s.note != t.note) {
+            state.stage = Some(t.clone())
+        }
+    }
+    if let Some(t) = state.stage.clone().filter(|_| !empty) {
+        let q = [96., 120., 420., 630.];
+        g.shadow(q, 28., 18., 44., 0.35);
+        g.leaf(q, 28.);
+        // The small poster until the large one is there.
+        g.image(&t.icon, q, 28., true);
+        moving |= state.poster.draw(g, images, &large(&t.icon), [504, 756], q, catalog::Look::Plain(28.), dt);
+        let lines = preferences::wrap(g, &t.title, 32, 420.);
+        for (i, line) in lines.iter().take(2).enumerate() {
+            let line = if i == 1 { lines[1..].join(" ") } else { line.clone() };
+            g.text(&line, [96., 774. + 40. * i as f32, 420., 40.], 32, WHITE, false)
+        }
+        let y = if lines.len() > 1 { 860. } else { 820. };
+        g.text(&t.note, [96., y, 420., 30.], 22, SUB, false);
+        if t.progress > 0. {
+            let c = g.accent();
+            g.rect([96., y + 42., 420., 6.], 3., [0., 0., 0., 0.55]);
+            g.rect([96., y + 42., 420. * t.progress, 6.], 3., c)
+        }
+    }
+    const W: f32 = 194.;
+    const H: f32 = 291.;
+    const ROOM: f32 = 1080. - 204.;
+    let waiting = !state.pending.is_empty();
+    let pitch = H + 20.;
+    let max = (rows.len().saturating_sub(2) as f32 * pitch - 20. + 60. - ROOM).max(0.);
+    if at >= 2 {
+        let y = (at - 2) as f32 * pitch;
+        state.goal = state.goal.min(y).max(y + H + 60. - ROOM)
+    }
+    state.goal = state.goal.clamp(0., max);
+    moving |= ease(&mut state.scroll, state.goal, dt);
+    g.clip(Some([524., 172., 1396., 908.]));
+    if empty {
+        if waiting {
+            for i in 0..12 {
+                g.leaf([560. + (i % 6) as f32 * 214., 204. + (i / 6) as f32 * pitch, W, H], 18.)
+            }
+        } else {
+            g.text("No titles found", [560., 480., 1264., 42.], 24, SUB, true)
+        }
+    }
+    let first = (state.scroll / pitch).floor().max(0.) as usize;
+    for (i, r) in rows.iter_mut().enumerate().skip(2 + first) {
+        let y = 204. + (i - 2) as f32 * pitch - state.scroll;
+        if y > 1080. {
+            break;
+        }
+        r.prepare_zoom();
+        // The card under focus last, over its neighbours.
+        let here = if i == at { r.at } else { usize::MAX };
+        let n = r.items.len();
+        for j in (0..n).filter(|j| *j != here).chain((here < n).then_some(here)) {
+            let t = &r.items[j];
+            let on = j == here;
+            moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
+            let q = home::grow_by([560. + j as f32 * 214., y, W, H], 1. + r.zoom[j] * 0.0008);
+            if matches!(t.action, MorePc) {
+                if on {
+                    g.focus(q, 18.)
+                } else {
+                    g.leaf(q, 18.)
+                }
+                let c = if on { INK } else { WHITE };
+                g.icon("media-plus", [q[0] + q[2] * 0.5 - 24., q[1] + q[3] * 0.5 - 44., 48., 48.], c);
+                g.text(if waiting { "Loading…" } else { "Load more" }, [q[0], q[1] + q[3] * 0.5 + 14., q[2], 30.], 20, c, true)
+            } else {
+                images.card(g, q, t, on, true, 18.);
+                marks(g, t, q, false)
+            }
+            hit(hits, q, 184., Focus::Body(i, j))
+        }
+    }
+    g.clip(None);
+    moving
+}
+/// The same poster at the size of the stage: the backend resizes to what the address asks for.
+fn large(url: &str) -> String {
+    match url.split_once("&w=") {
+        Some((start, _)) if url.starts_with("/plex/img?") => format!("{start}&w=504&h=756"),
+        _ => url.to_owned(),
+    }
+}
+
+/// Settings in three columns: the categories, the settings of one, and what the one under focus is and can be.
+pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(Rect, Focus)>, progress: f32, dt: f32) -> bool {
+    let tv = m.kind == Television;
+    let group = if tv { "tv" } else { "launcher" };
+    let dy = 24. * (1. - progress);
+    let shown = entered(m.turned);
+    let mut moving = shown < 1.;
+    let r = &mut m.groups[m.group];
+    if r.zoom.len() != r.items.len() {
+        r.zoom = r.items.iter().map(|t| if t.checked { 100. } else { 0. }).collect()
+    }
+    for (knob, t) in r.zoom.iter_mut().zip(&r.items) {
+        moving |= ease(knob, if t.checked { 100. } else { 0. }, dt)
+    }
+    g.text(if tv { "TV settings" } else { "Settings" }, [96., 48. + dy, 340., 56.], 44, WHITE, false);
+    for (i, row) in m.groups.iter().enumerate() {
+        let y = 150. + 60. * i as f32 + dy;
+        let q = [84., y, 344., 54.];
+        let here = m.group == i;
+        let on = here && m.side;
+        if on && m.reordering {
+            g.rect(grow(q, 4.), 20., [0.5, 0.7, 1., 1.])
+        }
+        if on {
+            g.focus(q, 16.)
+        } else if here {
+            let c = g.accent();
+            g.rect([84., y + 11., 4., 32.], 2., c)
+        }
+        let c = if on {
+            INK
+        } else if here {
+            WHITE
+        } else {
+            [1., 1., 1., 0.70]
+        };
+        g.icon(preferences::symbol(group, row), [100., y + 14., 26., 26.], c);
+        g.text(&row.title, [142., y, 276., 54.], 24, c, false);
+        hits.push((q, Focus::Category(i)))
+    }
+    if m.side {
+        let hint = if m.reordering { "▲ ▼ move it · OK saves · BACK cancels" } else { "Hold OK on a category to move it" };
+        g.text(hint, [96., 1010. + dy, 360., 28.], 16, SUB, false)
+    }
+    let alpha = g.alpha;
+    g.alpha = alpha * shown;
+    g.lift = 10. * (1. - shown);
+    // Twelve rows fit exactly; the list moves by whole ones, so none is ever cut.
+    const FIT: usize = 12;
+    let (n, at) = (m.groups[m.group].items.len(), m.groups[m.group].at);
+    let first = (m.scroll / 72.).round() as usize;
+    let first = first.min(at).max((at + 1).saturating_sub(FIT)).min(n.saturating_sub(FIT));
+    m.scroll = first as f32 * 72.;
+    let row = &m.groups[m.group];
+    g.text(&row.title, [470., 48. + dy, 700., 56.], 44, WHITE, false);
+    g.text(strv(&crate::settings::spec()["summary"][row.key]), [470., 110. + dy, 700., 28.], 20, SUB, false);
+    for (i, t) in row.items.iter().enumerate().skip(first).take(FIT) {
+        let y = 160. + 72. * (i - first) as f32 + dy;
+        let on = !m.side && at == i;
+        let q = [454., y, 732., 72.];
+        if on {
+            g.focus(q, 16.)
+        } else if i > first && (m.side || at + 1 != i) {
+            g.rect([470., y, 700., 1.], 0., [1., 1., 1., 0.10])
+        }
+        let c = if on { INK } else { WHITE };
+        if preferences::switched(t) {
+            g.text(&t.title, [470., y, 600., 72.], 24, c, false);
+            let k = row.zoom.get(i).copied().unwrap_or(0.) / 100.;
+            preferences::switch(g, [1102., y + 16., 68., 40.], t.checked, on, k)
+        } else {
+            let size = if t.note == "›" { 30 } else { 20 };
+            let w = g.measure(&t.note, size).min(330.);
+            g.text(&t.note, [1170. - w, y, w + 1., 72.], size, [c[0], c[1], c[2], 0.76], false);
+            g.text(&t.title, [470., y, 676. - w, 72.], 24, c, false)
+        }
+        hits.push((q, Focus::Option(m.group, i)))
+    }
+    for (more, y, arrow) in [(first > 0, 140., "▲"), (first + FIT < n, 1026., "▼")] {
+        if more {
+            g.text(arrow, [454., y + dy, 732., 20.], 14, SUB, true)
+        }
+    }
+    g.lift = 0.;
+    g.alpha = alpha * m.pane;
+    if g.alpha > 0. {
+        detail(g, data, row, group, m.side, dy)
+    }
+    g.alpha = alpha;
+    moving
+}
+/// The third column: the setting under focus, or the category while focus is on those.
+fn detail(g: &mut Gpu, data: &Data, row: &Row, group: &str, side: bool, dy: f32) {
+    let Some(t) = row.selected() else { return };
+    let q = [1220., 160. + dy, 604., 864.];
+    g.panel(q, 32., g.liquid);
+    let (x, y) = (1260., q[1] + 40.);
+    let plate = [x, y, 104., 104.];
+    g.rect(plate, 28., [1., 1., 1., 0.10]);
+    let spec = crate::settings::spec();
+    let meta = &spec["meta"][&t.title];
+    let icon = match strv(&meta[2]) {
+        _ if side => preferences::symbol(group, row),
+        "" => "sliders",
+        "dnd" => "moon",
+        s => s,
+    };
+    g.icon(icon, grow(plate, -20.), WHITE);
+    let mut top = y + 132.;
+    let name = if side { &row.title } else { &t.title };
+    for line in preferences::wrap(g, name, 32, 524.).iter().take(2) {
+        g.text(line, [x, top, 540., 42.], 32, WHITE, false);
+        top += 42.
+    }
+    top += 8.;
+    let about = if side {
+        strv(&spec["summary"][row.key])
+    } else if t.about.is_empty() {
+        strv(&meta[1])
+    } else {
+        &t.about
+    };
+    for line in preferences::wrap(g, about, 22, 524.).iter().take(5) {
+        g.text(line, [x, top, 540., 32.], 22, SUB, false);
+        top += 32.
+    }
+    top += 24.;
+    let foot = [x, q[1] + q[3] - 62., 524., 30.];
+    if side {
+        return g.text("OK or ▶ opens these settings", foot, 18, SUB, false);
+    }
+    let choices: Vec<(String, bool)> = match &t.action {
+        Choice(key) => crate::settings::choices(key, get(data, "settings"))
+            .iter()
+            .map(|(_, label)| (label.to_string(), *label == t.note))
+            .collect(),
+        TvOpen(id) => tv_settings::labels(data, id),
+        _ => vec![],
+    };
+    // A long list shows the part around the choice in use.
+    let now = choices.iter().position(|c| c.1).unwrap_or(0);
+    let mut room = ((foot[1] - 14. - top) / 48.).floor().max(1.) as usize;
+    let more = choices.len().saturating_sub(room);
+    if more > 0 {
+        room -= 1
+    }
+    let from = now.saturating_sub(room / 2).min(choices.len().saturating_sub(room));
+    for (label, on) in choices.iter().skip(from).take(room) {
+        g.rect([x, top, 524., 1.], 0., [1., 1., 1., 0.10]);
+        g.text(label, [x, top, 460., 48.], 20, [1., 1., 1., if *on { 1. } else { 0.70 }], false);
+        if *on {
+            let c = g.accent();
+            g.icon("media-check", [x + 496., top + 11., 26., 26.], c)
+        }
+        top += 48.
+    }
+    if more > 0 {
+        g.text(&format!("+ {} more", more + 1), [x, top, 460., 48.], 18, SUB, false)
+    }
+    let hint = match (preferences::switched(t), t.checked) {
+        (true, true) => "On · OK switches it off",
+        (true, false) => "Off · OK switches it on",
+        _ if choices.is_empty() => "OK opens it",
+        _ => "OK changes it",
+    };
+    g.text(hint, foot, 18, SUB, false)
+}

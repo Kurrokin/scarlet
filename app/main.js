@@ -393,8 +393,8 @@
     remote: SVG('<rect x="7.5" y="2.5" width="9" height="19" rx="4.5"/><circle cx="12" cy="8.5" r="2.2"/><path d="M12 14h.01M12 17h.01"/>'),
     game: SVG('<path d="M7.500 7h9c3 0 4.500 3 5 7.500.3 2.500-.7 4-2.200 4-1.300 0-2.200-1.200-3.300-3H8c-1.100 1.800-2 3-3.300 3-1.500 0-2.500-1.500-2.200-4C3 10 4.500 7 7.500 7z"/><path d="M7.500 9.800v3.400M5.800 11.500h3.400M15.200 11.500h.01M17.800 11.500h.01"/>'),
     sync: SVG('<path d="M20 12a8 8 0 0 1-14.200 5M4 12a8 8 0 0 1 14.200-5"/><path d="M18.500 3v4.200h-4.200M5.500 21v-4.200h4.200"/>'),
-    // Glass TV settings: a pane of glass with a highlight and a settings slider
-    glassSettings: SVG('<rect x="3.5" y="4" width="17" height="16" rx="4"/><path d="M7 8.5l3-3M7 12l6.5-6.5"/><path d="M7.5 16.2h9"/><circle cx="13" cy="16.2" r="1.6"/>')
+    // Dim menus: a sun whose right half is dark
+    dim: SVG('<circle cx="12" cy="12" r="5"/><path d="M12 7a5 5 0 0 0 0 10z" fill="currentColor"/><path d="M12 2.5v1.8M12 19.700v1.800M2.500 12h1.800M5.300 5.300l1.300 1.300M5.300 18.700l1.300-1.300"/>')
   };
 
   /* ------------------------------------------------------------ wallpaper */
@@ -483,9 +483,11 @@
     if (!el) return;
     x = -Math.round(x); y = -Math.round(y);
     var old = glassPositions.get(el);
-    if (old && old.x === x && old.y === y && el.style.backgroundPosition) return;
-    el.style.backgroundPosition = '0 0, 0 0, ' + x + 'px ' + y + 'px';
-    glassPositions.set(el, { x: x, y: y });
+    // The picture is the last layer: the third, or the sixth of a coloured glass (themes.css body.tinted).
+    var tinted = document.body.classList.contains('tinted');
+    if (old && old.x === x && old.y === y && old.tinted === tinted && el.style.backgroundPosition) return;
+    el.style.backgroundPosition = (tinted ? '0 0, 0 0, 0 0, ' : '') + '0 0, 0 0, ' + x + 'px ' + y + 'px';
+    glassPositions.set(el, { x: x, y: y, tinted: tinted });
   }
   function placeGlass() {
     if (!glassURL) return;
@@ -1516,7 +1518,7 @@
   /* ------------------------------------------------------------ control center */
   var CC_HINTS = {
     cinema: 'Dim the TV and get help picking something', wifi: 'Wi-Fi on and off, networks', dnd: 'Silence notifications',
-    bluetooth: 'Open the TV settings', sleep: 'Choose when the TV turns off', brightness: '◀ ▶ changes the brightness',
+    bluetooth: 'Connect or disconnect a device', sleep: 'Choose when the TV turns off', brightness: '◀ ▶ changes the brightness',
     wallpaper: 'Random wallpaper · hold for the gallery or to move', screenOff: 'Screen off', profile: 'Profiles',
     wallpaperCycle: 'OK to adjust the wallpaper',
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
@@ -1526,7 +1528,7 @@
     plexSync: 'Sync PC: scan the libraries for new files',
     pictureCycle: '◀ ▶ changes picture mode · OK opens picture settings',
     pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Run Pixel Cleaning',
-    glassSettings: 'Liquid Glass for the TV settings screens: on / off'
+    uiDim: 'Menus at 50 %, YouTube too · GREEN held: 30, 50, 100 %'
   };
   // the second line under each button says it can be moved (hold OK)
   var CC_MOVABLE = ' · hold OK to move';
@@ -1815,9 +1817,9 @@
   var CC_BUTTONS = [['picture', 'picture'], ['volume', 'volume'], ['input', 'input'], ['settings', 'settings'], ['screensaver', 'spark'],
     ['wallpaper', 'image'], ['eco', 'leaf'], ['aurora', 'aurora'], ['game', 'game'], ['plexSync', 'sync'], ['soundbar', 'soundbar'], ['plex', 'plex'],
     ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon'],
-    ['pixelCleaning', 'spark'], ['glassSettings', 'glassSettings']]
+    ['pixelCleaning', 'spark'], ['uiDim', 'dim']]
     .concat(CC_FEATURE_IDS.map(function (id) { return [id, id]; }));
-  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar', 'pixelCleaning', 'glassSettings'].concat(CC_FEATURE_IDS);
+  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar', 'pixelCleaning', 'uiDim'].concat(CC_FEATURE_IDS);
   var CC_GRID_DEFAULT = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
   function renderCcGrid(shown, widths) {
     drawerLayout = null;
@@ -1870,7 +1872,7 @@
     wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
     sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', dashboard: 'Dashboard', plexSync: 'Sync PC', soundbar: 'Soundbar power',
     walls: 'Wallpaper gallery', wallpaperCycle: 'Wallpaper', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC',
-    pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Pixel Cleaning', glassSettings: 'Glass TV settings' };
+    pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Pixel Cleaning', uiDim: 'Dim menus' };
 
   // ccFrom: the app the Settings button opened the control center over (closing it with BACK goes back there)
   var ccFrom = '';
@@ -2077,11 +2079,10 @@
   var ACTIONS = {
     screenOff: function () { closeCC(); cmd('screen-off'); },
     settings: function () {
-      if (window.Aurora.cfg.tvSettingsLayout !== false && HOOKS.tvSettings) return hook('tvSettings');
+      if (window.Aurora.cfg.nativeTvSettings !== false && HOOKS.tvSettings) return hook('tvSettings');
       closeCC(); launchFirst(['com.palm.app.settings'], 'Settings');
     },
     pictureCycle: function () { hook('picturePanel'); },
-    bluetooth: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     eco: function () { picSeq++; cmd('eco').then(function () { return refreshPicture(); }); },
     game: function () { picSeq++; cmd('game').then(function () { return refreshPicture(); }); },
     soundbar: function () {
@@ -2111,7 +2112,7 @@
     plex: function () { closeCC(); return openPlex(); }
   };
   // actions provided by the feature files
-  ['cinema', 'wifi', 'dnd', 'sleep', 'profile', 'search', 'volume', 'recent', 'aurora', 'glassSettings'].forEach(function (name) {
+  ['cinema', 'wifi', 'bluetooth', 'dnd', 'sleep', 'profile', 'search', 'volume', 'recent', 'aurora', 'uiDim'].forEach(function (name) {
     ACTIONS[name] = function () { hook(name); };
   });
   ACTIONS.picture = function () { hook('picturePanel'); };
@@ -2731,6 +2732,9 @@
       return;
     }
     stopFireworks();
+    // GREEN held: the menus one step brighter. In a player it is the player's own button.
+    if (p.uiLight) return document.documentElement.classList.contains('uiPlaying') || document.querySelector('.plexPlayer') ? undefined : hook('uiLight');
+    if (p.readSettings) return A.readSettings();   // changed by a button of the remote
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
       paramsAt = Date.now();
       if (S.cc) {

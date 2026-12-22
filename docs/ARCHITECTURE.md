@@ -416,16 +416,16 @@ an Aurora or Default palette with the Glass layout gets it too, and the TV subme
 `themes.css` and `streaming.css` is a neutral grey (no navy or blue cast); only state accents (an on switch, the Play button
 of the Aurora streaming theme) keep a colour.
 
-**Liquid Glass tint (`themes.css`, `features.js`, `tv/tv-settings-glass.js`).** Settings `glassTint` (none, blue, purple, pink,
+**Liquid Glass tint (`themes.css`, `features.js`).** Settings `glassTint` (none, blue, purple, pink,
 red, orange, gold, green, teal) and `glassTintStrength` (light .12, medium .22, strong .34 alpha) set `body[data-glass-tint]`
 and `body[data-glass-strength]`, which define `--glass-color`; every glass background starts with a
 `linear-gradient(var(--glass-color), …)` layer (transparent for none), including the TV submenu's glass variables. aurorad
-validates both and remounts Glass TV settings with `tintRule()` when the tint changes. Panels over a full screen other than
+validates both. (The Glass TV settings remount with `tintRule()` was removed on 2026-12-22.) Panels over a full screen other than
 settings (the TV submenu, a player) use the plain material, since the wallpaper is not behind them. `classic` restores the
 glass as it was before the tints; `none` gives the dock the Quick Settings tint.
 
 Full-height containers of the TV's own settings app (base rule `height: 100%`) are left as LG paints them; painting them as
-glass made one large box (`derived()` in `tv/tv-settings-glass.js`).
+glass made one large box (`derived()` in the removed `tv/tv-settings-glass.js`).
 
 **Overlay glass (`main.js` `overlayGlass`, `tv/aurorad.js` `captureGlass`).** Quick Settings and the input picker opened over HDMI or
 another app have no wallpaper behind them. aurorad captures the screen at 480×270 JPEG just before the overlay opens
@@ -443,11 +443,23 @@ second press removes only the picker); the overlay app keeps its own behaviour. 
 `ccClockZone`, `ccTemp` (Quick Settings clock: `#ccZone`, `#ccTemp`). `CLOCK_ZONES` lists 21 cities; `zoneTime` uses Intl and
 falls back to a table with the EU, US, Israel, Sydney and Auckland summer-time rules. aurorad validates the zone names.
 
+**Native TV settings, Bluetooth, menu brightness and GREEN (built 2026-12-22, not seen on the TV yet).** Native TV settings
+(`tv/tv-settings.js`, `scarlet/src/tv_settings.rs`) replace LG's settings screens in our own style; the visible and audible
+settings are not verified yet. Bluetooth (`tv/bluetooth.js`, GET/POST `/bluetooth`) lists paired devices from the Quick Settings
+shortcut; a press on a name connects or disconnects it, and sound moves to Bluetooth and back. Menu brightness is setting
+`uiLight` (30, 50, 100 %). A held GREEN (0.6 s, `greenKey` in `tv/aurorad.js`, setting `greenHold`) steps it; players keep
+their own GREEN hold.
+
+**Magic Remote and Blue Crimson (Scarlet, built 2026-12-22).** The Magic Remote keys are handled in Scarlet (`scarlet/src/magic.rs`).
+Setting `crimson` switches each screen (theme, Home, Quick Settings, picker, Recents, TV, Anime, PC, settings) to Blue Crimson
+on its own; Scarlet draws them (`scarlet/src/crimson.rs`, `crimson_pages.rs`). Liquid Glass tints for both launchers use
+`scarlet/assets/tints.json` and `scarlet/src/tints.rs`.
+
 **Motion.** Quick Settings on Home slides in over 150 ms and out over 100 ms unless delayed or motion is reduced.
 The overlay uses native window visibility. Closed panels, dialogs, settings screens, recents,
 shelves and the TV submenu fade and slide out (`leave()`, `.leaving`); a reopened element cancels its removal.
 
-**Glass TV settings (`tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`).** Setting `glassTvSettings`, switched from a Quick
+**Glass TV settings (removed 2026-12-22; the 2.4.x design, kept for history).** It was setting `glassTvSettings`, switched from a Quick
 Settings button (`glassSettings`) or Launcher settings > Appearance. The launcher sets `body[data-settings-glass="on"]`, which
 gives Aurora's settings screens, panels and dialogs the Liquid Glass material in any theme. aurorad applies or removes the
 style on the TV's settings web apps when the setting changes and 20 s after a start: for each stylesheet the start page links,

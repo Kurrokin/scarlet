@@ -98,6 +98,14 @@ impl Pixels {
 pub fn valid(w: u32, h: u32) -> bool {
     w > 0 && h > 0 && w <= 1920 && h <= 1080
 }
+impl Pixels {
+    /// Black, or nearly.
+    #[allow(dead_code)]
+    pub fn dark(&self) -> bool {
+        let sum: u64 = self.rgba.as_chunks::<4>().0.iter().map(|p| p[..3].iter().map(|v| *v as u64).sum::<u64>()).sum();
+        sum < self.w as u64 * self.h as u64 * 6
+    }
+}
 pub fn decode(bytes: &[u8], w: u32, h: u32) -> Option<Pixels> {
     if bytes.len() > MAX_SOURCE || !valid(w, h) {
         return None;

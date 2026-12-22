@@ -1,5 +1,7 @@
 # Native panels over HDMI and other apps
 
+Status 2026-12-22: working on the C4 over HDMI 3 (TASKS.md item 20). Open: screen glass delays the panel by about 0.25 s (task E1); screen glass 10, 50, 100 % and Midnight over HDMI not yet checked.
+
 Quick Settings, the input picker and Recently opened run as a native panel on the C4, not as the web overlay `com.aurora.cc`. The panel is the `scarlet` binary under the name `scarlet-panel`, installed in `/media/developer/aurora/panel`. `tv/install.sh` copies it from `dist/panel` (built by `build.sh`). It is not a webOS app: webOS ends every overlay app when another app comes forward, so `tv/aurorad.js` `startPanel` runs it as its own child process, and it ends with aurorad. The panel process already runs the newest build from the last deploy.
 
 The setting `nativePanels` (Launcher settings > Appearance > "Fast panels over HDMI and apps", also in Scarlet's settings) is on by default. The web overlay stays as the fallback and still draws the fireworks.

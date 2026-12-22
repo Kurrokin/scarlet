@@ -10,6 +10,8 @@ pub(crate) mod pc;
 mod player;
 #[path = "remote.rs"]
 pub(crate) mod remote;
+#[path = "magic.rs"]
+mod magic;
 #[path = "privacy.rs"]
 pub(crate) mod privacy;
 #[path = "dialog.rs"]
@@ -20,6 +22,8 @@ pub(crate) mod profiles;
 mod typing;
 #[path = "timer.rs"]
 mod timer;
+#[path = "tv_settings.rs"]
+pub(crate) mod tv_settings;
 use crate::customize::{self, Section};
 #[path = "catalog_settings.rs"]
 pub(crate) mod catalog_settings;
@@ -59,6 +63,20 @@ pub enum Key {
     Inputs,
     Settings,
     Full,
+    Digit(u8),
+    PageUp,
+    PageDown,
+    Play,
+    Pause,
+    Toggle,
+    Stop,
+    Rewind,
+    Forward,
+    Next,
+    Previous,
+    Info,
+    Captions,
+    Audio,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Focus {
@@ -69,6 +87,8 @@ enum Focus {
     RecentTile(usize, u8),
     Gallery(usize),
     Control(usize),
+    /// The surface of a popup, panel or dialog, between its controls.
+    Card,
 }
 struct Menu {
     kind: Panel,
@@ -82,6 +102,13 @@ struct Menu {
     shown: bool,
     /// When a settings category or page last changed.
     turned: Instant,
+    /// How much of the details column shows (Blue Crimson's settings): it makes room for the panel that opens.
+    pane: f32,
+    /// A list of choices opened from those settings takes the place of that column.
+    inside: bool,
+    /// Recently opened as a list: what it held, and the rows that still move up after one closed.
+    seen: Vec<String>,
+    shift: (usize, f32),
     wrapped: Wrapped,
 }
 /// The title and explanation as lines, measured once after the menu's content changes.
@@ -122,6 +149,10 @@ impl Menu {
             opened: Instant::now(),
             shown: false,
             turned: Instant::now() - Duration::from_secs(1),
+            pane: 1.,
+            inside: false,
+            seen: vec![],
+            shift: (0, 0.),
             wrapped: Wrapped::default(),
         }
     }
@@ -139,7 +170,9 @@ impl Menu {
             };
             return;
         }
-        let width = if dialog::is(self.kind) {
+        let width = if self.inside {
+            516.
+        } else if dialog::is(self.kind) {
             572.
         } else if matches!(self.kind, Options(Section::Privacy(_))) {
             634.
@@ -181,7 +214,12 @@ impl Menu {
             return;
         }
         for (n, old) in fresh.iter_mut().zip(&self.groups) {
-            n.restore(old)
+            n.restore(old);
+            // Bluetooth devices change places while the list is open: focus stays on the device, never on its place.
+            if let Some(t) = old.selected().filter(|_| old.items.len() > 1) {
+                let same = |x: &Tile| matches!((&x.action, &t.action), (Device(a), Device(b)) if a["address"] == b["address"]);
+                n.at = n.items.iter().position(same).unwrap_or(n.at)
+            }
         }
         self.groups = fresh;
         self.group = self.group.min(self.groups.len() - 1);
@@ -244,6 +282,7 @@ struct HomePress {
 }
 pub struct Shell {
     player: player::Player,
+    magic: magic::Magic,
     panel: Option<panel::Window>,
     writing_progress: bool,
     caption_keep: Option<String>,
@@ -284,6 +323,8 @@ pub struct Shell {
     failed: HashMap<String, Instant>,
     wall: String,
     loaded: String,
+    /// When the picture of the screen arrived under an open panel.
+    glass_at: Option<Instant>,
     rows: Vec<Row>,
     page: Page,
     at: usize,
@@ -307,8 +348,17 @@ pub struct Shell {
     last_minute: Option<i64>,
     weather: clock::Weather,
     sky: Option<fireworks::Sky>,
+    dawn: Option<Instant>,
+    /// How far the rows of Home have stepped back from the deck or the cards (100: gone).
+    aside: f32,
+    clock_aside: f32,
+    /// GREEN is down outside the player: a short press counts when it comes up.
+    green_at: Option<Instant>,
     wheel: timer::Wheel,
     volume_due: Option<Instant>,
+    /// TV settings: the open bar's value to send, and changes behind the one under way.
+    tv_due: Option<Instant>,
+    tv_waiting: Vec<(String, Value)>,
     preview_speed: Option<&'static str>,
     queued_settings: Option<Value>,
     saving_settings: bool,
@@ -335,6 +385,7 @@ impl Shell {
             #[cfg(feature = "frame-meter")]
             stand_in: false,
             player: player::Player::default(),
+            magic: Default::default(),
             panel: None,
             writing_progress: false,
             caption_keep: None,
@@ -357,6 +408,7 @@ impl Shell {
             failed: HashMap::new(),
             wall: String::new(),
             loaded: String::new(),
+            glass_at: None,
             page: Home,
             at: 1,
             vertical: 0.,
@@ -377,8 +429,14 @@ impl Shell {
             last_minute: None,
             weather: clock::Weather::default(),
             sky: None,
+            dawn: None,
+            aside: 0.,
+            clock_aside: 0.,
+            green_at: None,
             wheel: timer::Wheel::default(),
             volume_due: None,
+            tv_due: None,
+            tv_waiting: vec![],
             preview_speed: None,
             queued_settings: None,
             saving_settings: false,
@@ -1022,7 +1080,7 @@ impl Shell {
     }
     fn show(&mut self, p: Panel) {
         self.hits.clear();
-        if p == Television && get(&self.data, "settings")["tvSettingsLayout"] == false {
+        if p == Television && get(&self.data, "settings")["nativeTvSettings"] == false {
             return self.send("com.palm.app.settings", json!({}));
         }
         if self.closing {
@@ -1066,7 +1124,23 @@ impl Shell {
                 }
             }
         }
+        let plain = !matches!(
+            p,
+            Options(
+                Section::Sleep
+                    | Section::Profiles
+                    | Section::Privacy(_)
+                    | Section::PcEpisodes
+                    | Section::Remote
+            )
+        );
+        let inside = matches!(p, Options(_))
+            && plain
+            && !dialog::is(p)
+            && self.layout("settings")
+            && self.menus.iter().any(|m| matches!(m.kind, Launcher | Television));
         self.menus.push(Menu::new(&self.data, p));
+        self.menus.last_mut().unwrap().inside = inside;
         if p == Options(Section::Remote) {
             self.request("remote", "/remote", None)
         }
@@ -1084,6 +1158,9 @@ impl Shell {
                 }
             }
         }
+        if p == Television {
+            self.read_tv()
+        }
         if p == Options(Section::Picture) {
             self.request("picture", "/picture", None)
         }
@@ -1097,6 +1174,18 @@ impl Shell {
         if p == Recent {
             self.recent_lane = 0
         }
+        if p == Inputs && self.layout("picker") {
+            // The cards open on the input that is on.
+            let now = get(&self.data, "inputs")["current"].clone();
+            if let Some(row) = self.menus.last_mut().map(|m| &mut m.groups[0]) {
+                let at = row.items.iter().position(|t| matches!(&t.action, Launch(id) if now == id.as_str()));
+                row.at = at.unwrap_or(row.at)
+            }
+        }
+        if p == Options(Section::Bluetooth) {
+            self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
+            self.request("bluetooth", "/bluetooth", None)
+        }
         if p == Quick {
             self.drawer = drawer::Drawer::default();
             self.refresh_drawer();
@@ -1106,6 +1195,10 @@ impl Shell {
         if !self.read_later(p) {
             self.read_for(p)
         }
+    }
+    /// One part of Blue Crimson is on.
+    fn layout(&self, part: &str) -> bool {
+        crate::model::crimson(get(&self.data, "settings"), part)
     }
     /// What Recently opened, the inputs and Quick Settings show.
     fn read_for(&mut self, p: Panel) {
@@ -1159,6 +1252,9 @@ impl Shell {
     }
     fn back(&mut self) {
         self.hits.clear();
+        if self.menus.last().is_some_and(|m| m.kind == Options(Section::Bluetooth)) && get(&self.data, "bluetooth")["searching"] == true {
+            self.request("bluetooth", "/bluetooth", Some(json!({"search":false})))
+        }
         self.preview_speed = None;
         if self.menus.last().is_some_and(|m| m.kind == Episodes) {
             if let Some((item, detail, group, at, scroll)) = self.title_history.pop() {
@@ -1200,7 +1296,7 @@ impl Shell {
     fn has_title_tabs(&self) -> bool {
         self.page.catalog()
             && (self.data.contains_key("browse")
-                || strv(&catalog_prefs(&self.data, self.page)["layout"]) != "Apple TV")
+                || crate::model::catalog_layout(&self.data, self.page) != "Apple TV")
     }
     /// The header above a title page: its tabs and tools close the page first.
     fn title_tabs(&mut self, k: Key) {
@@ -1497,7 +1593,7 @@ impl Shell {
             }
             CatalogChange(k) => self.adjust_catalog(k, 1),
             Channel(i) => {
-                if catalog_prefs(&self.data, self.page)["layout"] == "Gallery" {
+                if crate::model::catalog_layout(&self.data, self.page) == "Gallery" {
                     self.data.insert("gallery-tab".into(), json!(i));
                     let old = self.rows[0].at;
                     self.rows = rows(&self.data, self.page);
@@ -1604,6 +1700,7 @@ impl Shell {
             // Pressed before the details arrived: play as soon as they do.
             PlayTitle(route) if route.is_null() => self.play_featured = Some(self.serial),
             Open(params) | PlayTitle(params) => self.open_episode(params),
+            Device(v) => self.request("bluetooth", "/bluetooth", Some(v)),
             Command(n) => self.request("cmd", &format!("/cmd/{n}"), None),
             Adjust(k) => self.change(k, 1),
             Choice(k @ ("clockZone" | "ccClockZone")) => self.show(Options(Section::Zones(k))),
@@ -1627,7 +1724,7 @@ impl Shell {
                 self.back();
                 self.act(Save(
                     k,
-                    if matches!(k, "idleSeconds" | "pausedIdleSeconds") {
+                    if matches!(k, "idleSeconds" | "pausedIdleSeconds" | "uiLight") {
                         json!(v.parse::<u32>().unwrap_or(15))
                     } else {
                         json!(v)
@@ -1636,6 +1733,9 @@ impl Shell {
             }
             SwitchProfile(id) => self.switch_profile(&id),
             ClosePanel => self.back(),
+            TvSet(id, value) => self.set_tv(id, value),
+            TvOpen(id) => self.open_tv(id),
+            TvRead => self.read_tv(),
             ConfirmPower => {
                 if self
                     .menus
@@ -1836,6 +1936,7 @@ impl Shell {
             self.stop_video()
         }
         self.cancel_press();
+        self.drop_magic();
         self.pc.cancel_choice();
         self.drop_episodes()
     }
@@ -1872,6 +1973,7 @@ impl Shell {
         } else {
             max
         };
+        let max = self.tv_due.map_or(max, |at| max.min(at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1));
         // A toast starts to fade a quarter of a second before it goes.
         let max = self.notice.as_ref().map_or(max, |(_, end)| {
             let left = end.saturating_duration_since(Instant::now()).as_millis() as i32;
@@ -1896,35 +1998,27 @@ impl Shell {
             return false;
         }
         if held {
-            if let Some((_, number)) = self.rating_target() {
-                self.show(Options(Section::Rate(Some(number))))
-            } else if self
-                .menus
-                .last()
-                .is_some_and(|m| m.kind == Options(Section::Picture))
-            {
-                self.preset_menu(&h.id)
-            } else if self
-                .menus
-                .last()
-                .is_some_and(|m| m.kind == Options(Section::Profiles))
-            {
-                self.profile_menu(&h.id)
-            } else if let Some(m) = self
-                .menus
-                .last_mut()
-                .filter(|m| matches!(m.kind, Launcher | Television))
-            {
-                m.reordering = true;
-            } else if self.menus.last().is_some_and(|m| m.kind == Quick) {
-                self.drawer_hold()
-            } else {
-                self.context();
-            }
+            self.hold_action()
         } else {
             self.press(Key::Ok);
         }
         true
+    }
+    /// What a held OK opens for the item under focus (home_target).
+    fn hold_action(&mut self) {
+        let Some(id) = self.home_target().map(|(id, _)| id.to_owned()) else {
+            return;
+        };
+        if let Some((_, number)) = self.rating_target() {
+            return self.show(Options(Section::Rate(Some(number))));
+        }
+        match self.menus.last_mut() {
+            Some(m) if m.kind == Options(Section::Picture) => self.preset_menu(&id),
+            Some(m) if m.kind == Options(Section::Profiles) => self.profile_menu(&id),
+            Some(m) if matches!(m.kind, Launcher | Television) => m.reordering = true,
+            Some(m) if m.kind == Quick => self.drawer_hold(),
+            _ => self.context(),
+        }
     }
     pub fn press(&mut self, k: Key) {
         self.play_featured = None;
@@ -1940,6 +2034,9 @@ impl Shell {
         if self.video_front() {
             return self.video_key(k);
         }
+        if Self::is_magic(k) {
+            return self.magic_key(k);
+        }
         // Moving in the episode panel does not cancel the list it is waiting for; leaving it does.
         let episodes = self
             .menus
@@ -1954,7 +2051,11 @@ impl Shell {
             return;
         }
         if self.context_menu.is_some() {
-            return self.context_key(k);
+            match k {
+                Key::Full => return self.close_context(),
+                Key::Quick | Key::Inputs | Key::Settings => self.close_context(),
+                _ => return self.context_key(k),
+            }
         }
         if self.moving_dock {
             return self.move_dock(k);
@@ -1972,7 +2073,7 @@ impl Shell {
                 return;
             }
             Key::Quick => return self.show(Quick),
-            Key::Full => return self.aurora(json!({"home":true})),
+            Key::Full => return self.item_options(),
             Key::Inputs if self.menus.iter().any(|m| m.kind == Inputs) => {
                 // Only the picker goes; a page or title below it stays.
                 match self.menus.iter().position(|m| m.kind == Inputs) {
@@ -2022,6 +2123,9 @@ impl Shell {
             if m.kind == Options(Section::Volume) {
                 return self.volume_key(k);
             }
+            if m.kind == Options(Section::TvBar) {
+                return self.tv_bar_key(k);
+            }
             if m.kind == Options(Section::Profiles) {
                 let r = &mut m.groups[0];
                 let n = r.items.len();
@@ -2058,6 +2162,7 @@ impl Shell {
                 }
                 return;
             }
+            let cards = m.kind == Inputs && crate::model::crimson(get(&self.data, "settings"), "picker");
             let groups = m.groups.len();
             let r = &mut m.groups[m.group];
             if m.kind == Episodes && !matches!(k, Key::Ok | Key::Back) {
@@ -2105,6 +2210,7 @@ impl Shell {
             };
             match k {
                 Key::Up | Key::Down => r.at = step(r.at, dir, r.items.len()),
+                Key::Left | Key::Right if cards => r.at = step(r.at, dir, r.items.len()),
                 Key::Back => self.back(),
                 Key::Left | Key::Right if matches!(a, CatalogChange(_)) => {
                     if let CatalogChange(name) = a {
@@ -2175,7 +2281,7 @@ impl Shell {
             return self.go(Home);
         }
         if self.page.catalog() && !self.data.contains_key("browse") {
-            let layout = strv(&catalog_prefs(&self.data, self.page)["layout"]);
+            let layout = crate::model::catalog_layout(&self.data, self.page);
             if layout == "Apple TV" {
                 if self.at == 0 {
                     let r = &mut self.rows[0];
@@ -2238,7 +2344,7 @@ impl Shell {
                     && next != 0
                     && (!self.page.catalog()
                         || self.data.contains_key("browse")
-                        || catalog_prefs(&self.data, self.page)["layout"] == "Gallery")
+                        || crate::model::catalog_layout(&self.data, self.page) == "Gallery")
                     && self.page != Home
                 {
                     self.rows[next].at = at.min(self.rows[next].items.len() - 1)
@@ -2275,10 +2381,10 @@ impl Shell {
     }
     /// Up and Down between shelves go to the card straight above or below (Aurora's nearbyCard).
     fn nearest_card(&mut self, next: usize) {
-        let layout = strv(&catalog_prefs(&self.data, self.page)["layout"]);
+        let layout = crate::model::catalog_layout(&self.data, self.page);
         let (from, to) = (&self.rows[self.at], &self.rows[next]);
         let hero = |r: &Row| matches!(r.key, "featured" | "hero");
-        if hero(from) || hero(to) || layout == "Spotlight" {
+        if hero(from) || hero(to) || layout == "Spotlight" || (layout == "Blue Crimson" && self.page == Anime) {
             return;
         }
         let [w, _, pitch, inset, _] = rail(from.key, layout);
@@ -2314,12 +2420,16 @@ impl Shell {
         if self.panel_locked() {
             return false;
         }
+        self.magic.pointer = Some((x, y));
         if self.video_front() {
             return self.video_pointer(x, y, click);
         }
         if self.closing {
             self.cancel_press();
             return false;
+        }
+        if !click && self.drag_to(x) {
+            return true;
         }
         let Some(&(_, f)) = self
             .hits
@@ -2330,8 +2440,15 @@ impl Shell {
             if self.held.as_ref().is_some_and(|h| h.pointer) {
                 self.cancel_press();
             }
-            return false;
+            return click && self.click_outside();
         };
+        if f == Focus::Card {
+            // Slid off the pressed button into the gap beside it.
+            if self.held.as_ref().is_some_and(|h| h.pointer) {
+                self.cancel_press();
+            }
+            return false;
+        }
         if self.moving_dock {
             if click {
                 self.move_dock(Key::Ok);
@@ -2442,6 +2559,7 @@ impl Shell {
                 self.wall_control = Some(i);
                 self.at = 0;
             }
+            Focus::Card => {}
         }
         if self
             .held
@@ -2450,7 +2568,7 @@ impl Shell {
         {
             self.cancel_press()
         }
-        if click {
+        if click && !self.click_part(f, x, y) {
             self.begin_ok(true);
         }
         true
@@ -2514,6 +2632,9 @@ impl Shell {
             self.volume_due = None;
             self.request("volume", "/volume", Some(get(&self.data, "volume").clone()));
         }
+        if self.tv_due.is_some_and(|t| Instant::now() >= t) && !self.wait.contains("tvset-write") {
+            self.send_slide()
+        }
         let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due);
         if self.at == 1
             && self.page.catalog()
@@ -2546,8 +2667,13 @@ impl Shell {
         if self.player.active() {
             dirty |= self.update_video()
         }
+
         if self.inputs_poll.is_some_and(|when| Instant::now() >= when) {
             self.inputs_poll = None;
+            if self.menus.last().is_some_and(|m| m.kind == Options(Section::Bluetooth)) && !self.closing {
+                self.request("bluetooth", "/bluetooth", None);
+                self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
+            }
             if self
                 .menus
                 .last()
@@ -2623,6 +2749,17 @@ impl Shell {
                         dirty = true;
                         continue;
                     }
+                    if k == "tvset-write" {
+                        self.tv_reply(result);
+                        dirty = true;
+                        continue;
+                    }
+                    if k == "tvset" && result.is_err() {
+                        self.data.insert(k, json!({"failed":true}));
+                        self.redraw_menus();
+                        dirty = true;
+                        continue;
+                    }
                     if k == "privacy-act" {
                         self.privacy_reply(result);
                         dirty = true;
@@ -2665,6 +2802,15 @@ impl Shell {
                                 dirty = true
                             }
                         }
+                        continue;
+                    }
+                    if k == "bluetooth" && result.is_err() {
+                        // Read again every 1.5 s: one message at a time.
+                        if self.notice.is_none() {
+                            let busy = result.as_ref().is_err_and(|e| e.contains("(409/"));
+                            self.say(if busy { "Bluetooth is busy. Try again" } else { "Bluetooth did not answer" })
+                        }
+                        dirty = true;
                         continue;
                     }
                     if k == "saved-index" {
@@ -3052,6 +3198,16 @@ impl Shell {
                             }
                             match key {
                                 "fireworks" | "stopFireworks" => {}
+                                // GREEN held: the menus one step brighter. In a player it is the player's own button.
+                                "uiLight" if !self.player.active() => {
+                                    let next = match crate::model::ui_light(get(&self.data, "settings")) {
+                                        30 => 50,
+                                        50 => 100,
+                                        _ => 30,
+                                    };
+                                    self.act(Save("uiLight", json!(next)))
+                                }
+                                "uiLight" => {}
                                 "home" => self.go(Home),
                                 "quick" => self.press(Key::Quick),
                                 "inputs" => self.press(Key::Inputs),
@@ -3188,10 +3344,13 @@ impl Shell {
                 Reply::Image(k, p) => {
                     dirty = true;
                     self.pictures.remove(&k);
+                    // A black picture (protected video, no signal) would only darken the glass: the panel keeps its graphite.
+                    let p = p.filter(|p| self.panel.is_none() || k != self.wall || !p.dark());
                     if let Some(p) = p {
                         let wall = k == self.wall;
                         if wall {
-                            self.loaded = k.clone()
+                            self.loaded = k.clone();
+                            self.glass_at = self.panel.as_ref().map(|_| Instant::now())
                         }
                         if wall || !k.starts_with("/wallpaper.jpg") {
                             g.upload(k, p, wall)?

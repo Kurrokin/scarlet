@@ -51,11 +51,6 @@ fn choices(p: Page) -> Vec<(&'static str, &'static str, Value)> {
             },
         ),
         ("lang", "Audio", json!(["dub", "sub"])),
-        (
-            "size",
-            "Subtitle size",
-            json!([50, 75, 90, 100, 110, 125, 150, 175, 200]),
-        ),
         ("auto", "Auto next", json!([true, false])),
         ("nextSeason", "Auto next season", json!([true, false])),
         ("autoplay", "Autoplay", json!([true, false])),
@@ -63,6 +58,11 @@ fn choices(p: Page) -> Vec<(&'static str, &'static str, Value)> {
     ];
     if tv {
         out.extend([
+            (
+                "size",
+                "Subtitle size",
+                json!([50, 75, 90, 100, 110, 125, 150, 175, 200]),
+            ),
             (
                 "font",
                 "Font",

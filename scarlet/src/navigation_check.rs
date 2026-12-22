@@ -94,8 +94,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         assert_eq!(g.liquid, theme == "glass");
         let alpha = match tint {
             "none" => 0.46 * 0.7,
-            "classic" => 0.34 * 0.7,
-            _ => 0.34 + 0.50 * 0.7 * 0.66,
+            "classic" => 0.40 * 0.7,
+            _ => 0.30 * 0.7,
         };
         assert!((g.shade - alpha).abs() < 1e-5);
         s.press(Key::Up);
@@ -130,7 +130,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     };
     hold(&mut s);
     frame(&mut s, g);
-    assert_eq!(s.hits.len(), 4);
+    assert_eq!(s.hits.len(), 5);
     s.press(Key::Down);
     let anchor = s.context_menu.as_ref().unwrap().anchor;
     s.rebuild();
@@ -281,15 +281,15 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             json!({"inputPickerTheme":theme,"inputPickerSize":size}),
         );
         frame(&mut s, g);
-        assert_eq!(s.hits.len(), 2);
-        assert_eq!(s.hits[0].0[2], width - 50.);
+        assert_eq!(s.hits.len(), 3);
+        assert_eq!(s.hits[1].0[2], width - 50.);
     }
     s.press(Key::Down);
     s.press(Key::Ok);
     assert_eq!(jobs.try_recv().unwrap().url, "/inputs");
     reply(&mut s, g, "inputs", list.clone());
     frame(&mut s, g);
-    assert_eq!(s.hits.len(), 4);
+    assert_eq!(s.hits.len(), 5);
     s.press(Key::Ok);
     let change = jobs.try_recv().unwrap();
     assert_eq!(
@@ -369,6 +369,14 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         "cached drawer pixels changed"
     );
 
+    // Dim menus halves every colour drawn, the cached drawer once and not twice.
+    s.data.get_mut("settings").unwrap()["uiLight"] = json!(50);
+    frame(&mut s, g);
+    for (a, b) in open.as_chunks::<4>().0.iter().zip(crate::offscreen::drawer_pixels().as_chunks::<4>().0) {
+        assert!((0..3).all(|i| (a[i] as i32 - 2 * b[i] as i32).abs() <= 6), "{a:?} {b:?}");
+    }
+    s.data.get_mut("settings").unwrap()["uiLight"] = json!(100);
+    frame(&mut s, g);
     assert_eq!(s.drawer.buttons[s.drawer.at].id, "input");
     assert_eq!(s.drawer.buttons[2].id, "wifi");
     assert_eq!(s.drawer.buttons[2].q[2], 394.);
@@ -496,8 +504,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             "Integrated · ReAnime"
         );
         s.show(Television);
+        assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
+        reply(&mut s, g, "tvset", json!({"pages":[],"changed":0}));
         frame(&mut s, g);
-        assert_eq!(s.menus.last().unwrap().groups.len(), 7);
+        assert_eq!(s.menus.last().unwrap().groups.len(), 11);
         assert_eq!(s.menus.last().unwrap().current().key, "network");
         s.press(Key::Ok);
         frame(&mut s, g);
@@ -506,6 +516,133 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         assert_eq!(s.menus.last().unwrap().kind, Launcher);
         s.go(Home);
     }
+    // Blue Crimson: every part drawn in turn, and the keys of the parts that lie differently.
+    let before = get(&s.data, "settings").clone();
+    for (part, _) in CRIMSON {
+        s.data.insert("settings".into(), json!({"crimson":{(part):true}}));
+        for page in [Home, Tv, Anime, Pc] {
+            s.page = page;
+            s.rebuild();
+            s.at = 0;
+            frame(&mut s, g);
+            for k in [Key::Down, Key::Right, Key::Down, Key::Left, Key::Up, Key::Up] {
+                s.press(k);
+                frame(&mut s, g)
+            }
+        }
+        while jobs.try_recv().is_ok() {}
+        s.wait.clear()
+    }
+    s.go(Home);
+    s.data.insert("settings".into(), json!({"crimson":{"quick":true,"picker":true,"recents":true,"settings":true}}));
+    s.show(Quick);
+    frame(&mut s, g);
+    assert!(s.drawer.deck && s.drawer.place()[0] == 96. && s.drawer.place()[1] > 500.);
+    for b in &s.drawer.buttons {
+        let [x, y, w, h] = b.q;
+        assert!(x >= 0. && x + w <= 1728. && y >= 0. && y + h <= s.drawer.height, "{} leaves the deck", b.id);
+        for other in &s.drawer.buttons {
+            let [l, t, a, c] = other.q;
+            assert!(b.id == other.id || x + w <= l || l + a <= x || y + h <= t || t + c <= y, "{} lies on {}", b.id, other.id)
+        }
+    }
+    // Every button can be reached with the arrows.
+    let mut seen = HashSet::from([s.drawer.at]);
+    let mut open = vec![s.drawer.at];
+    while let Some(at) = open.pop() {
+        for k in [Key::Left, Key::Right, Key::Up, Key::Down] {
+            s.drawer.at = at;
+            let next = s.drawer.neighbor(k);
+            if seen.insert(next) {
+                open.push(next)
+            }
+        }
+    }
+    assert_eq!(seen.len(), s.drawer.buttons.len(), "a button of the deck cannot be reached");
+    s.go(Home);
+    s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi1","com.webos.app.hdmi2"]}));
+    s.show(Recent);
+    frame(&mut s, g);
+    s.press(Key::Down);
+    s.press(Key::Right);
+    assert_eq!((s.menus[0].groups[0].at, s.recent_lane), (1, 1));
+    s.press(Key::Up);
+    assert_eq!((s.menus[0].groups[0].at, s.recent_lane), (0, 0));
+    s.press(Key::Up);
+    assert_eq!(s.recent_lane, 2);
+    s.press(Key::Down);
+    assert_eq!(s.recent_lane, 0);
+    frame(&mut s, g);
+    s.go(Home);
+    s.show(Inputs);
+    frame(&mut s, g);
+    let n = s.menus[0].groups[0].items.len();
+    s.menus[0].groups[0].at = 0;
+    s.press(Key::Right);
+    assert_eq!(s.menus[0].groups[0].at, 1.min(n - 1));
+    s.press(Key::Left);
+    assert_eq!(s.menus[0].groups[0].at, 0);
+    s.go(Home);
+    s.show(Launcher);
+    frame(&mut s, g);
+    s.press(Key::Right);
+    assert!(!s.menus[0].side);
+    for _ in 0..12 {
+        s.press(Key::Down);
+        frame(&mut s, g)
+    }
+    s.press(Key::Left);
+    assert!(s.menus[0].side);
+    s.go(Home);
+    s.data.insert("settings".into(), before);
+    while jobs.try_recv().is_ok() {}
+    s.wait.clear();
+    s.rebuild();
+    // Home's glass is the same at rest and under the last frame of a full screen that leaves.
+    s.data.insert("settings".into(), json!({"crimson":{"theme":true,"home":true}}));
+    s.go(Home);
+    for _ in 0..40 {
+        s.frame(g, 0.05);
+        g.flush()
+    }
+    // A place on the dock's glass, between two tiles and the edge of the screen.
+    let dock = || (0..8).map(|n| crate::offscreen::private_pixel(2 + n, 6)).collect::<Vec<_>>();
+    let rest = dock();
+    s.show(Launcher);
+    for _ in 0..40 {
+        s.frame(g, 0.05);
+        g.flush()
+    }
+    s.press(Key::Back);
+    s.slide = 0.6;
+    s.frame(g, 0.);
+    g.flush();
+    assert!(!s.menus.is_empty());
+    for (a, b) in rest.iter().zip(dock()) {
+        assert!((0..3).all(|i| (a[i] as i32 - b[i] as i32).abs() <= 4), "{a:?} {b:?}")
+    }
+    s.frame(g, 1.);
+    g.flush();
+    s.data.insert("settings".into(), json!({"crimson":{"quick":true}}));
+    // Bluetooth: the list, a search, and OK on a name.
+    s.go(Home);
+    s.show(Options(Section::Bluetooth));
+    assert_eq!(jobs.try_recv().unwrap().url, "/bluetooth");
+    frame(&mut s, g);
+    let device = |state: &str, on: bool| json!({"on":true,"searching":false,"devices":[{"address":"aa:bb:cc:dd:ee:01","name":"Buds","kind":"audio","known":true,"connected":on,"busy":state}]});
+    reply(&mut s, g, "bluetooth", device("", false));
+    frame(&mut s, g);
+    let row = &s.menus[0].groups[0];
+    assert_eq!((row.items[0].title.as_str(), row.items[0].note.as_str()), ("Buds", "Not connected"));
+    s.press(Key::Up);
+    s.press(Key::Ok);
+    let job = jobs.try_recv().unwrap();
+    assert_eq!((job.url.as_str(), job.body), ("/bluetooth", Some(json!({"address":"aa:bb:cc:dd:ee:01"}))));
+    reply(&mut s, g, "bluetooth", device("connecting", false));
+    assert_eq!(s.menus[0].groups[0].items[0].note, "Connecting…");
+    s.press(Key::Back);
+    println!("Bluetooth list, connecting and Back OK");
+    println!("Blue Crimson: every part alone, the deck, the cards, the list and the columns OK");
     println!("Both settings menus, four layouts, order cancellation and Anime choice OK");
     for (p, app) in [
         (Tv, "io.github.kurrokin.rewatched"),
@@ -822,7 +959,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Ok);
     let patch = confirm(&mut s, g);
     assert_eq!(patch["ccGridShown"], json!(["pixelCleaningBig"]));
-    for id in ["input", "glassSettings", "pixelCleaning", "miracast"] {
+    for id in ["input", "uiDim", "pixelCleaning", "miracast"] {
         assert!(crate::model::list(&patch["ccShown"])
             .iter()
             .any(|v| v == id));
@@ -882,7 +1019,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.show(Options(Section::PersonPicture(1)));
     assert_eq!(s.menus.last().unwrap().current().items.len(), 15);
     frame(&mut s, g);
-    assert_eq!(s.hits.len(), 15, "only the dialog can be pressed");
+    assert_eq!(s.hits.len(), 16, "only the dialog can be pressed");
     let at = |s: &Shell| s.menus.last().unwrap().current().at;
     for (key, want) in [
         (Key::Left, 0),
@@ -1142,6 +1279,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         assert!(!s.sleeping());
         reply(&mut s, g, &job.key, json!({"accepted":true}));
         assert!(s.sleeping());
+        // The page goes dark first, then the fireworks have the screen.
+        assert!(s.frame(g, 1. / 60.));
+        s.sky.as_mut().unwrap().since = Some(Instant::now() - Duration::from_secs(1));
         assert_eq!(s.frame(g, 1. / 60.), name != "off");
         if name == "off" {
             assert!(crate::offscreen::drawer_pixels()
@@ -1314,7 +1454,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.go(Tv);
     s.show(Keyboard);
     frame(&mut s, g);
-    assert_eq!(s.hits.len(), 40);
+    assert_eq!(s.hits.len(), 41);
     for k in [Key::Right, Key::Down, Key::Left, Key::Up, Key::Ok] {
         s.press(k)
     }
@@ -1679,6 +1819,12 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     frame(&mut s, g);
     assert!(s.hits.iter().any(|(q, _)| q[1] >= 919.));
     let first = episode_start(s.menus[0].current());
+    let start = s.menus[0].current().at;
+    // 1 then 2 is episode 12; a page down and up again ends where it began.
+    s.press(Key::Digit(1));
+    s.press(Key::Digit(2));
+    assert!(matches!(&s.menus[0].current().selected().unwrap().action, Open(r) if r["episode"] == 12));
+    s.menus[0].groups[0].at = start;
     for _ in 0..4 {
         s.press(Key::Down)
     }
@@ -1717,4 +1863,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         "One Two & three"
     );
     println!("Native article, title page, cast and related title return OK");
+    tv_settings::check(g);
+    let (svc, _jobs, _replies) = Service::isolated();
+    magic::check(&mut Shell::with_data(svc, Data::new()), g);
 }

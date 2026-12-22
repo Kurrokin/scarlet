@@ -7,10 +7,10 @@ fn card(g: &mut Gpu, q: Rect, liquid: bool) {
         g.panel(q, 38., true)
     }
 }
-fn switched(t: &Tile) -> bool {
-    matches!(t.action, Save(..)) && t.note.is_empty()
+pub(super) fn switched(t: &Tile) -> bool {
+    matches!(t.action, Save(..) | TvSet(..)) && t.note.is_empty()
 }
-fn symbol(group: &str, row: &Row) -> &'static str {
+pub(super) fn symbol(group: &str, row: &Row) -> &'static str {
     if row.key == "power" {
         return "screenOff";
     }
@@ -19,18 +19,33 @@ fn symbol(group: &str, row: &Row) -> &'static str {
         s => s,
     }
 }
+/// Aurora's switch: 68 x 40 with a 32 px knob that slides.
+pub(super) fn switch(g: &mut Gpu, q: Rect, checked: bool, on: bool, knob: f32) {
+    let plate = match (checked, on) {
+        (true, false) => [0.204, 0.78, 0.349, 1.],
+        (true, true) => [0.184, 0.694, 0.31, 1.],
+        (false, false) => [1., 1., 1., 0.22],
+        (false, true) => [0., 0., 0., 0.4],
+    };
+    if checked {
+        g.picked(q, 20., plate)
+    } else {
+        g.rect(q, 20., plate)
+    }
+    g.rect([q[0] + 4. + 28. * knob, q[1] + 4., 32., 32.], 16., WHITE);
+}
 fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, classic: bool) {
     let [x, y, w, h] = q;
     let c = if on { INK } else { WHITE };
     let sub = if on { [0.12, 0.12, 0.12, 0.76] } else { SUB };
     let meta = &spec()["meta"][&t.title];
+    let about = if t.about.is_empty() { strv(&meta[1]) } else { t.about.as_str() };
     let toggle = switched(t);
     let radius = if tiles { 28. } else { 20. };
     if on {
         g.focus(q, radius)
     } else {
-        let soft = g.soft();
-        g.rect(q, radius, soft)
+        g.leaf(q, radius)
     }
     let icon = match strv(&meta[2]) {
         "" => "sliders",
@@ -43,7 +58,7 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
     } else if classic {
         (w - 270., x + 22., y + (h - 30.) * 0.5)
     } else {
-        let alone = strv(&meta[1]).is_empty();
+        let alone = about.is_empty();
         (w - 270., x + 28., y + if alone { (h - 30.) / 2. } else { 13. })
     };
     if tiles {
@@ -55,7 +70,7 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
             g.text(&line, [left, y, width, 28.], 23, c, false);
             y += 28.
         }
-        let about = wrap(g, strv(&meta[1]), 17, width);
+        let about = wrap(g, about, 17, width);
         let lines = if title.len() > 1 { 1 } else { 2 };
         for i in 0..about.len().min(lines) {
             let line = if i + 1 == lines { about[i..].join(" ") } else { about[i].clone() };
@@ -73,7 +88,7 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
     }
     if !classic && !tiles {
         g.text(
-            strv(&meta[1]),
+            about,
             [left, top + 34., width, 25.],
             18,
             sub,
@@ -81,20 +96,12 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
         );
     }
     if toggle && !classic {
-        // Aurora's switch: 68 x 40 with a 32 px knob that slides.
         let q = if tiles {
             [x + 21., y + h - 55., 68., 40.]
         } else {
             [x + w - 96., y + (h - 40.) / 2., 68., 40.]
         };
-        let plate = match (t.checked, on) {
-            (true, false) => [0.204, 0.78, 0.349, 1.],
-            (true, true) => [0.184, 0.694, 0.31, 1.],
-            (false, false) => [1., 1., 1., 0.22],
-            (false, true) => [0., 0., 0., 0.4],
-        };
-        g.rect(q, 20., plate);
-        g.rect([q[0] + 4. + 28. * knob, q[1] + 4., 32., 32.], 16., WHITE);
+        switch(g, q, t.checked, on, knob);
         return;
     }
     let value = match (toggle, t.checked) {
@@ -139,9 +146,12 @@ pub(super) fn draw(
     let tv = m.kind == Television;
     let group = if tv { "tv" } else { "launcher" };
     let heading = if tv { "TV settings" } else { "Aurora settings" };
-    let glass = g.liquid || get(data, "settings")["glassTvSettings"] == true;
+    let glass = g.liquid;
     let dy = 32. * (1. - progress);
     veil(g, get(data, "settings"), glass);
+    if look == "columns" {
+        return crimson_pages::settings(g, data, m, hits, progress, dt);
+    }
     // A page or category that just changed fades in, 10 px up, over 0.16 s.
     let shown = entered(m.turned);
     let alpha = g.alpha;
@@ -202,10 +212,9 @@ pub(super) fn draw(
             if active {
                 g.focus(q, 18.)
             } else if m.group == i && side {
-                g.rect(q, 18., [1., 1., 1., 0.2])
+                g.picked(q, 18., [1., 1., 1., 0.2])
             } else if !side {
-                let soft = g.soft();
-                g.rect(q, 18., soft)
+                g.leaf(q, 18.)
             }
             g.icon(
                 symbol(group, row),
@@ -304,7 +313,8 @@ pub(super) fn draw(
     moving |= ease(&mut m.scroll, goal, dt);
     let row = m.current();
     // Room for the focus ring at the sides.
-    g.clip(Some([x - 12., y - 8., w + 24., h + 16.]));
+    // The sidebar's list runs to the edge of its card, as Aurora's does.
+    g.clip(Some([x - 12., y - 8., w + 24., h + if side { 32. } else { 16. }]));
     let mut top = y - m.scroll;
     let mut prev = "";
     let width = (w + 18.) / columns as f32 - 18.;
@@ -362,8 +372,14 @@ pub(super) fn options(
     }
     // Privacy (Glasshouse) labels are long: those pages are 680 px wide and end with Aurora's help note.
     let privacy = matches!(section, Section::Privacy(_));
-    let pw = if privacy { 680. } else { 440. };
-    let x = 1892. - pw + 40. * (1. - progress);
+    // From the settings in columns it opens in the third one, 132 px lower, and does not slide.
+    let inside = m.inside;
+    let pw = if inside { 604. } else if privacy { 680. } else { 440. };
+    let x = if inside { 1220. } else { 1892. - pw + 40. * (1. - progress) };
+    let first_hit = hits.len();
+    if inside {
+        g.lift += 132.
+    }
     let row = &m.groups[0];
     let profiles = section == Section::Profiles;
     let reserve = if m.wrapped.help.is_empty() {
@@ -372,7 +388,9 @@ pub(super) fn options(
         14. + 20. * m.wrapped.help.len() as f32
     };
     let pc = section == Section::PcEpisodes;
-    let h = if profiles || pc {
+    let h = if inside {
+        864.
+    } else if profiles || pc {
         780.
     } else if privacy {
         // Ends above the toast line (y 957).
@@ -381,31 +399,57 @@ pub(super) fn options(
         (91. + 70. * row.items.len() as f32 + reserve).clamp(780., 1024.)
     };
     let panel = [x, 28., pw, h];
-    let glassy = get(data, "settings")["glassTvSettings"] == true;
-    g.panel(panel, 34., glassy);
+    g.panel(panel, 34., false);
+    hits.push((panel, Focus::Card));
     let titles = m.wrapped.title.len().clamp(1, 2);
     for (i, line) in m.wrapped.title.iter().take(2).enumerate() {
         g.text(line, [x + 23., 55. + 30. * i as f32, pw - 46., 30.], 24, WHITE, false);
     }
     let lower = 30. * (titles - 1) as f32;
-    if section == Section::Volume {
-        if let Some(v) = get(data, "volume")["volume"].as_u64() {
-            let q = [x + 17., 112., 406., 72.];
+    if section == Section::Volume || section == Section::TvBar {
+        let volume = section == Section::Volume;
+        let level = if volume {
+            get(data, "volume")["volume"].as_u64().map(|v| (v.min(100) as f32 / 100., v.to_string()))
+        } else {
+            tv_settings::level(data)
+        };
+        if let Some((share, text)) = level {
+            // The bar, its track and the number; wider inside the settings in columns.
+            let (q, left, long, number, tw) = if inside {
+                ([x + 23., 112., 558., 72.], x + 42., 440., [x + 494., 112., 60., 72.], 558.)
+            } else {
+                ([x + 17., 112., 406., 72.], x + 36., 305., [x + 355., 112., 48., 72.], 394.)
+            };
+            let small = if inside { 18 } else { 15 };
             g.rect(q, 23., WHITE);
-            g.rect([x + 36., 142., 305., 12.], 6., [0., 0., 0., 0.16]);
-            let width = 3.05 * v.min(100) as f32;
+            g.rect([left, 142., long, 12.], 6., [0., 0., 0., 0.16]);
+            let width = long * share;
             if width > 0. {
                 g.rect(
-                    [x + 36., 142., width, 12.],
+                    [left, 142., width, 12.],
                     6_f32.min(width / 2.),
                     [0.184, 0.486, 0.941, 1.],
                 )
             }
-            g.text(&v.to_string(), [x + 355., 112., 48., 72.], 18, INK, true);
+            g.text(&text, number, 18, INK, true);
+            if !volume {
+                // Where the zero is, for values on both sides of it.
+                let i = tv_settings::open_item(data);
+                if let (Some(min), Some(max)) = (i["min"].as_f64(), i["max"].as_f64()) {
+                    if min < 0. && max > 0. {
+                        g.rect([left - 1. + long * (-min / (max - min)) as f32, 136., 2., 24.], 1., [0., 0., 0., 0.35])
+                    }
+                }
+                let about = wrap(g, strv(&i["about"]), small, tw);
+                for (n, line) in about.iter().take(3).enumerate() {
+                    let at = if inside { 238. + 26. * n as f32 } else { 232. + 20. * n as f32 };
+                    g.text(line, [x + 23., at, tw, if inside { 26. } else { 20. }], small, [1., 1., 1., 0.65], true)
+                }
+            }
             g.text(
-                "◀ ▶ changes the volume",
-                [x + 23., 200., 394., 24.],
-                15,
+                if volume { "◀ ▶ changes the volume" } else { "◀ ▶ changes it · Back is done" },
+                [x + 23., 200., tw, if inside { 28. } else { 24. }],
+                small,
                 SUB,
                 true,
             );
@@ -413,11 +457,14 @@ pub(super) fn options(
         } else {
             g.text(
                 "Waiting for the TV…",
-                [x + 23., 130., 394., 32.],
+                [x + 23., 130., pw - 46., 32.],
                 18,
                 SUB,
                 true,
             )
+        }
+        if inside {
+            lower_hits(g, &mut hits[first_hit..])
         }
         return false;
     }
@@ -463,8 +510,7 @@ pub(super) fn options(
             if on {
                 g.focus(q, 18.)
             } else {
-                let soft = g.soft();
-                g.rect(q, 18., soft)
+                g.leaf(q, 18.)
             }
             let w = g.measure(&t.note, 16);
             g.text(&t.title, [x + 43., q[1], 338. - w, 60.], 20, c, false);
@@ -502,7 +548,7 @@ pub(super) fn options(
                 face,
                 r,
                 if matches!(t.action, Type(_)) {
-                    SOFT
+                    g.faint()
                 } else {
                     t.background
                 },
@@ -532,18 +578,21 @@ pub(super) fn options(
         );
         return false;
     }
+    let tall = if inside { 56. } else { 60. };
     let (start, step, height) = if pc {
         (113., 68., 634.)
+    } else if inside {
+        (110. + lower, 64., h - 122. - reserve - lower)
     } else {
         (101. + lower, 70., h - 102. - reserve - lower)
     };
     let end = start + height;
     let goal = (row.at as f32 * step - height * 0.5 + 30.).clamp(
         0.,
-        (row.items.len() as f32 * step - (step - 60.) - height).max(0.),
+        (row.items.len() as f32 * step - (step - tall) - height).max(0.),
     );
     let moving = ease(&mut m.scroll, goal, dt);
-    g.clip(Some([x + 15., start - 8., pw - 30., height + 16.]));
+    g.clip(Some([x + 1., start - 20., pw - 2., height + 32.]));
     for (i, t) in row
         .items
         .iter()
@@ -556,24 +605,23 @@ pub(super) fn options(
         }
         let on = i == row.at;
         let color = if on { INK } else { WHITE };
-        let q = [x + 23., y, pw - 46., 60.];
+        let q = [x + 23., y, pw - 46., tall];
         if on {
             g.focus(q, 18.)
         } else {
-            let soft = g.soft();
-            g.rect(q, 18., soft)
+            g.leaf(q, 18.)
         }
         let w = g.measure(&t.note, 16);
         g.text(
             &t.title,
-            [x + 43., y, if pc { 354. } else { pw - 102. - w }, 60.],
+            [x + 43., y, if pc { 354. } else { pw - 102. - w }, tall],
             20,
             color,
             false,
         );
         g.text(
             &t.note,
-            [x + pw - 44. - w, y, w + 1., 60.],
+            [x + pw - 44. - w, y, w + 1., tall],
             16,
             [color[0], color[1], color[2], 0.7],
             false,
@@ -583,7 +631,7 @@ pub(super) fn options(
                 x + 23.,
                 y.max(start),
                 pw - 46.,
-                (y + 60.).min(end) - y.max(start),
+                (y + tall).min(end) - y.max(start),
             ],
             Focus::Option(0, i),
         ));
@@ -603,7 +651,17 @@ pub(super) fn options(
         g.text(line, [x + 23., ty, pw - 46., 20.], 15, [1., 1., 1., 0.65], true);
         ty += 20.;
     }
+    if inside {
+        lower_hits(g, &mut hits[first_hit..])
+    }
     moving
+}
+/// Ends the 132 px that a list inside the settings in columns lies lower.
+fn lower_hits(g: &mut Gpu, hits: &mut [(Rect, Focus)]) {
+    g.lift -= 132.;
+    for (q, _) in hits {
+        q[1] += 132.
+    }
 }
 
 /// Splits text into lines that fit. Word widths are added up, so each word is measured once.

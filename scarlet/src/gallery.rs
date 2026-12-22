@@ -30,6 +30,7 @@ pub(super) fn context(
     .round()
         + 10. * (1. - shown);
     let q = [x, y, w, h];
+    hits.push((q, Focus::Card));
     g.shadow(q, 20., 20., 48., 0.5);
     if g.liquid || g.midnight {
         g.glass(q, 20.)

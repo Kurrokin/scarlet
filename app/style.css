@@ -112,7 +112,7 @@ body.idle #credit { opacity: .65; }
   box-shadow: 0 5px 14px rgba(0,0,0,.35); transition: transform .18s var(--ease-in);
 }
 .tile .face img { height: 100%; width: auto; max-width: 100%; object-fit: contain; display: block; }
-.tile .face.youtubeIcon img { width: 100%; object-fit: cover; transform: scale(1.18); }
+.tile .face.youtubeIcon img { width: 100%; object-fit: cover; transform: scale(2.4); }
 .tile .face .letter { font-size: 40px; font-weight: 500; opacity: .9; }
 .tile.focus .face { transform: scale(1.09); box-shadow: 0 0 0 4px rgba(255,255,255,.95), 0 12px 28px rgba(0,0,0,.5); }
 .tile.moving .face { transform: translateY(-10px) scale(1.09); box-shadow: 0 0 0 5px #7fb3ff, 0 18px 36px rgba(0,0,0,.6); }
@@ -122,6 +122,15 @@ body.idle #credit { opacity: .65; }
   box-shadow: 0 2px 8px rgba(0,0,0,.4);
 }
 .in .check { display: flex; }
+
+/* ---------- dim menus (Quick Settings) ---------- */
+/* One dark layer over the launcher; not while a title plays in a catalog (app/catalog.js), whose own controls get darker.
+   Over another app the picture below stays as it is: only the panels get darker. */
+html.uiDim:not(.overlay):not(.uiPlaying) body::after { content: ""; position: fixed; inset: 0; z-index: 2147483000; background: rgba(0,0,0,calc(1 - var(--ui-light, .5))); pointer-events: none; }
+html.uiDim #fw { z-index: 2147483001; }
+html.uiDim.overlay body > :not(#fw) { filter: brightness(var(--ui-light, .5)); }
+html.uiDim.uiPlaying:not(.overlay) :is(#cc, #toast, #notes, #menu, #hint),
+html.uiDim.uiPlaying:not(.overlay) #layers > :not(.catalogLayer) { filter: brightness(var(--ui-light, .5)); }
 
 /* ---------- apps + wallpapers views ---------- */
 .viewTitle { position: absolute; left: 120px; top: 132px; font-size: 30px; font-weight: 400; }

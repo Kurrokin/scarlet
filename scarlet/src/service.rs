@@ -105,6 +105,9 @@ impl Client {
                     30000 as c_long
                 } else if path == "/report" {
                     40000 as c_long
+                } else if path == "/tv-settings" {
+                    // Undo puts every changed setting back, one after another.
+                    60000 as c_long
                 } else if path == "/recent/close-all" {
                     17000 as c_long
                 } else {

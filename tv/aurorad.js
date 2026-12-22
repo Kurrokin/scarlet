@@ -142,6 +142,7 @@ function swapFreeMB() { return memorySample().swap; }
    A single /proc/meminfo sample every 2 s, or 0.5 s under pressure or in the browser. */
 const BROWSER = 'com.webos.app.browser';
 const TV_PLAYER = 'com.aurora.tvplayer';
+const YOUTUBE = 'youtube.leanback.v4';
 const LG_SPORTS = ['com.webos.app.sportsteamsettings', 'com.webos.app.sportsalarm', 'com.webos.tas.sportsalarm'];
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
   'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
@@ -165,6 +166,23 @@ try { tvGuardLib = require('./tvplayer-guard'); } catch (err) {
   log('TV player guard unavailable:', err.message);
   tvGuardLib = { createGuard: () => ({ attached: () => false, start() {}, stop() {}, back: async () => null }), parsePath: () => null };
 }
+/* YouTube (tv/youtube.js): thumbnail size and darker menus, while YouTube is in front. Without the file or the DevTools port
+   YouTube stays as it is. */
+let youtube = null;
+try {
+  youtube = require('./youtube')({
+    log, inFront: () => actualForeground === YOUTUBE,
+    want: () => ({ size: settings.youtubeThumbs || 'normal', light: uiLight() / 100 }),
+    save: size => saveSettings({ youtubeThumbs: size })
+  });
+} catch (err) { log('YouTube options unavailable:', err.message); }
+let bluetooth = null;
+try {
+  const before = path.join(BASE, 'bluetooth-before.json');
+  bluetooth = require('./bluetooth')({ luna, log, stream: listen,
+    remember: output => writeJSON(before, { output }), recall: () => readJSON(before, {}).output || '' }); } catch (err) { log('Bluetooth list unavailable:', err.message); }
+let tvSettings = null;
+try { tvSettings = require('./tv-settings')({ base: BASE, luna, log }); } catch (err) { log('TV settings unavailable:', err.message); }
 // The stream relay (2.6.3, tv/stream-relay.js): progressive streams for both TV players, so seeks keep playing.
 let streamRelay = null;
 try { streamRelay = require('./stream-relay'); } catch (err) { log('stream relay unavailable:', err.message); }
@@ -309,14 +327,20 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string', tvTab: 'string', animeTab: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
-  tvSettingsOrder: 'object', tvSettingsLayout: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', nativePanels: 'boolean', scarletTvGrid: 'boolean', scarletAnimeGrid: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
+  tvSettingsOrder: 'object', nativeTvSettings: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', nativePanels: 'boolean', scarletTvGrid: 'boolean', scarletAnimeGrid: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
-  clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
-  ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
-  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string' };
+  clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean',
+  ccDimButtonManaged: 'boolean', crimson: 'object', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
+  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', greenHold: 'boolean', youtubeThumbs: 'string' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
+const GLASS_TINTS = ['none', 'classic', 'blue', 'purple', 'pink', 'red', 'orange', 'gold', 'green', 'teal'];
+// How bright the menus are drawn (Quick Settings > Dim menus, and GREEN held): percent.
+const UI_LIGHTS = [30, 50, 100];
+const uiLight = () => UI_LIGHTS.includes(settings.uiLight) ? settings.uiLight : 100;
+// Blue Crimson in Scarlet: the theme, and the layout of one screen each.
+const CRIMSON_PARTS = ['theme', 'home', 'quick', 'picker', 'recents', 'tv', 'anime', 'pc', 'settings'];
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'anime', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
@@ -330,7 +354,7 @@ const settings = readObject(SETTINGS_FILE);
 let refreshBootActivity = () => {};
 if (settings.tvTab === 'watched') settings.tvTab = 'integrated';
 // Explicit choices survive upgrades. Always send the defaults to replace stale launcher caches.
-const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme'];
+const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme', 'glassTvSettings', 'ccGlassButtonManaged', 'tvSettingsLayout'];
 RETIRED_SETTINGS.forEach(k => { delete settings[k]; });
 const savedMyLook = readJSON(MYLOOK_FILE, null);
 const mylookTheme = ['aurora', 'glass', 'midnight'].includes(savedMyLook?.appearance?.overallTheme) &&
@@ -354,12 +378,15 @@ function saveSettings(change) {
     delete settings.overallTheme;
   if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
-  if (!Object.hasOwn(require('./tv-settings-glass').TINTS, settings.glassTint)) delete settings.glassTint;
+  if (!GLASS_TINTS.includes(settings.glassTint)) delete settings.glassTint;
   if (!['light', 'medium', 'strong'].includes(settings.glassTintStrength)) delete settings.glassTintStrength;
   if (!['split', 'tiles', 'sidebar', 'classic'].includes(settings.settingsDesign)) delete settings.settingsDesign;
+  if (settings.crimson) settings.crimson = Object.fromEntries(CRIMSON_PARTS.filter(k => settings.crimson[k] === true).map(k => [k, true]));
   if (!['dark', 'glass'].includes(settings.hdmiStyle)) delete settings.hdmiStyle;
   if (!['0', '10', '30', '50', '100'].includes(settings.glassClear)) delete settings.glassClear;
   if (!['0', '10', '30', '50', '100'].includes(settings.screenGlass)) delete settings.screenGlass;
+  if (!UI_LIGHTS.includes(settings.uiLight)) delete settings.uiLight;
+  if (!['tiny', 'small', 'normal', 'large'].includes(settings.youtubeThumbs)) delete settings.youtubeThumbs;
   ['clockZone', 'ccClockZone'].forEach(function (key) {
     if (typeof settings[key] === 'string' && (settings[key].length > 40 || !TIME_ZONE.test(settings[key]))) delete settings[key];
   });
@@ -367,7 +394,7 @@ function saveSettings(change) {
     settings.settingsOrder = [...new Set(settings.settingsOrder.filter(id => SETTINGS_CATEGORIES.includes(id)))];
   else delete settings.settingsOrder;
   if (Array.isArray(settings.tvSettingsOrder)) {
-    const categories = ['picture', 'sound', 'network', 'sources', 'general', 'privacy'];
+    const categories = ['picture', 'motion', 'sound', 'network', 'sources', 'gaming', 'general', 'pointer', 'access', 'privacy'];
     settings.tvSettingsOrder = [...new Set(settings.tvSettingsOrder.filter(id => categories.includes(id)))];
   } else delete settings.tvSettingsOrder;
   if (Array.isArray(settings.hiddenLauncherApps))
@@ -387,6 +414,7 @@ function saveSettings(change) {
     settings.pictureHidden = [...new Set(settings.pictureHidden.filter(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)))].slice(0, 80);
   else delete settings.pictureHidden;
   writeJSON(SETTINGS_FILE, settings);
+  youtube?.update();
   if (oldHome !== settings.scarletHome || oldPower !== settings.startOnLauncher) refreshBootActivity();
   if (oldPanels !== settings.nativePanels) { panelMisses = 0; if (settings.nativePanels === false) endPanel('turned off'); else prepareOnInput(); }
   return settings;
@@ -843,6 +871,23 @@ function scarletKey(key, payload) {
   if (actualForeground !== SCARLET || overlayVisible || !scarletWaiter) return false;
   return scarletWaiter(key, payload);
 }
+/* Scarlet asks for its next button after each answer. A button pressed in between waits for that question, so it never
+   opens the web overlay over a Scarlet that runs. */
+let scarletAnswered = -1e9;
+const scarletLate = [];
+function scarletPress(key) {
+  if (scarletKey(key)) return Promise.resolve(true);
+  if (actualForeground !== SCARLET || overlayVisible || scarletWaiter || performance.now() - scarletAnswered > 1000) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const press = { key, done: took => { clearTimeout(timer); resolve(took); } };
+    const timer = setTimeout(() => {
+      const at = scarletLate.indexOf(press);
+      if (at >= 0) scarletLate.splice(at, 1);
+      resolve(false);
+    }, 600);
+    scarletLate.push(press);
+  });
+}
 function scarletPlayback() {
   const active = actualForeground === SCARLET && !fwApp;
   if (active) noteActivity(false);
@@ -865,12 +910,17 @@ function waitForScarlet(res, homeOnly, saver, recents) {
     // The wallpaper on screen rides along, so Scarlet's Home follows a rotation without polling for it.
     const wallpaper = typeof wallpapers === 'undefined' ? '' : wallpapers.current().id;
     send(res, 200, { key, ...payload, wallpaper });
+    scarletAnswered = performance.now();
     return true;
   }
   res.once('close', clear);
   scarletWaiter = finish;
   // A stop can arrive between two polls. Never leave a black frame after a service restart.
   if (saver && saver !== 'ready' && (fwApp !== SCARLET || fwToken !== saver)) finish('stopFireworks');
+  else if (scarletLate.length) {
+    const press = scarletLate.shift();
+    press.done(scarletKey(press.key));
+  }
 }
 // Keep launcherId() as the compatibility target for media and web-only views.
 function primaryHomeId() { return settings.scarletHome === true ? SCARLET : launcherId(); }
@@ -906,7 +956,7 @@ function watchScarletStart(chosen) {
 }
 async function launchHome() {
   if (primaryHomeId() === SCARLET) {
-    if (scarletKey('home')) return { returnValue: true };
+    if (await scarletPress('home')) return { returnValue: true };
     const result = await launch(SCARLET, {}, 1800).catch(() => null);
     if (result && result.returnValue) { watchScarletStart(); return result; }
   }
@@ -1152,6 +1202,15 @@ function endPanel(why) {
   nativePanel?.gone();
   return Promise.resolve(true);
 }
+/* Screen glass for the native panel. Over an input or a playing title only the video is taken: the panel is not in that
+   picture, so it opens at once and the picture comes in under its glass (the C4 needs 0.18 s for it). Over an app's own pages
+   the picture of its graphics comes first (0.04 s). GET /glass-shot.jpg waits for a capture that still runs. */
+const overVideo = () => mediaIdle.isInput(actualForeground) || actualForeground === PC_PLAYER || actualForeground === TV_PLAYER || performance.now() - playedAt < 8000;
+async function panelGlass() {
+  if (overVideo()) { captureGlass('VIDEO'); return true; }
+  await captureGlass('GRAPHIC');
+  return glassShotAt > 0;
+}
 let panelMisses = 0;
 /* Present, not turned off in Launcher settings (Fast panels), and not failing: after two misses in a row the web overlay
    opens at once until aurorad starts again. */
@@ -1161,7 +1220,7 @@ function panelService() {
     try {
       nativePanel = require('./scarlet-panel').create({
         launch:startPanel, close:(id, why)=>endPanel(why), foreground:()=>actualForeground, glass:screenGlassOn, shown:()=>{ panelMisses = 0; },
-        capture:async()=>{await captureGlass(); return glassShotAt > 0;}, send,
+        capture:panelGlass, send,
         // What is known without asking the TV, so the panel's first picture is right.
         data:()=>({ settings:settingsResponse(), features:connections.cachedStatus(), pixel:pixelCleaning.status(), recent:{ recent },
           ...(lastConn?.wifi?.state === 'connected' ? { status:connectionStatus(lastConn) } : {}) })
@@ -1190,7 +1249,7 @@ async function routePanel(key) {
   return outcome;
 }
 async function openRecents(hold) {
-  if (scarletKey('recents') || await routePanel('recents')) return { returnValue: true };
+  if (await scarletPress('recents') || await routePanel('recents')) return { returnValue: true };
   const params = { recents: true, recent: recent.slice(), hold: !!hold, returnTo: fgApp };
   return launch(isLauncher(fgApp) ? fgApp : CC_APP, params);
 }
@@ -1278,6 +1337,7 @@ function onHookLine(line) {
   const state = +m[1], code = +m[2];
   if (state === 1) noteActivity(keyDismissesScreensaver(code));
   if (code === BLUE_CODE) return blueKey(state);
+  if (code === GREEN_CODE) return greenKey(state);
   if (code !== BACK_CODE || !backTaken()) return;
   if (state === 1) backPress(); else if (state === 0) backRelease();
 }
@@ -1290,6 +1350,32 @@ function blueKey(state) {
   const bindings = readJSON(KEYBINDS, {});
   if (settings.blueHold === false || !Object.keys(bindings).some(function (key) { return /aurora\/tvctl\.sh/.test(bindings[key].command || ''); })) return;
   blueTimer = setTimeout(function () { blueTimer = 0; log('blue held -> Game Optimizer'); toggleGame(); }, 600);
+}
+/* Green button held 600 ms: the menus one step brighter, 30, 50, 100 % and round again (owner, 2026-12-22). A short press stays
+   the green button. While a title is open in a player, held GREEN is that player's own settings, so nothing happens here. */
+const GREEN_CODE = 399;
+let greenTimer = 0;
+function greenKey(state) {
+  clearTimeout(greenTimer); greenTimer = 0;
+  if (state !== 1 || settings.greenHold === false || fgApp === TV_PLAYER || fgApp === PC_PLAYER) return;
+  const bindings = readJSON(KEYBINDS, {});
+  if (bindings[GREEN_CODE] || !Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b.command || ''))) return;
+  greenTimer = setTimeout(() => {
+    greenTimer = 0;
+    // A launcher in front does it itself: only it knows whether a title is open in it.
+    if (actualForeground === SCARLET && !overlayVisible) scarletPress('uiLight').catch(() => {});
+    else if (isLauncher(fgApp) && !overlayVisible) launch(fgApp, { uiLight: true }).catch(() => {});
+    else nextUiLight();
+  }, 600);
+}
+function nextUiLight() {
+  const next = UI_LIGHTS[(UI_LIGHTS.indexOf(uiLight()) + 1) % UI_LIGHTS.length];
+  saveSettings({ uiLight: next });
+  log('green held -> menus at', next + ' %');
+  youtube?.update();
+  nativePanel?.tell(settingsResponse());
+  if (overlayVisible) launch(CC_APP, { readSettings: true }).catch(() => {});
+  return { ok: true, uiLight: next };
 }
 // The log is watched (inotify: a press is seen at once, which a short BACK now waits for) and also read every 100 ms
 let hookWatch = null;
@@ -1377,6 +1463,22 @@ process.once('SIGTERM', () => {
   // Let the OS end the process. Node's shutdown can wait on blocking /dev/input reads.
   process.kill(process.pid, 'SIGTERM');
 });
+// One subscription that ends when the function returned here is called (a Bluetooth search).
+function listen(uri, params, onMsg) {
+  const p = cp.spawn('luna-send', ['-i', uri, JSON.stringify(params || {})], { stdio: ['ignore', 'pipe', 'ignore'] });
+  subscriptions.add(p);
+  let buf = '';
+  p.stdout.on('data', d => {
+    buf = (buf + d).slice(-65536);
+    for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) {
+      const j = buf.indexOf('{');
+      if (j >= 0 && j < i) try { onMsg(JSON.parse(buf.slice(j, i))); } catch (_) { /* a line cut in two */ }
+    }
+  });
+  p.on('error', err => log('listening:', uri, err.message));
+  p.on('close', () => subscriptions.delete(p));
+  return () => p.kill();
+}
 function subscribe(uri, params, onMsg) {
   const start = function () {
     const p = cp.spawn('luna-send', ['-i', uri, JSON.stringify(Object.assign({ subscribe: true }, params || {}))],
@@ -1416,6 +1518,7 @@ function updateForeground(m) {
   if (cfg.blockLgSports !== false && LG_SPORTS.includes(actualForeground) && (!services || services.held('sportsalarm'))) closeApp(actualForeground, 'LG Sports is blocked').catch(() => {});
   siteTripForeground(previousWindow, actualForeground);
   if (actualForeground === TV_PLAYER) tvGuard.start();
+  if (actualForeground === YOUTUBE) youtube?.start(); else if (actualForeground !== CC_APP) youtube?.stop();
   /* 2.5.3: the PC player quits by itself when a film Aurora started ends (native/pc-return.patch). webOS then shows
      the card below it, usually Aurora; if it shows anything else (an input, LG's own screen), Aurora's PC submenu
      is opened, as the BACK path does. Only for a film Aurora started (pcReturn arrived), and only when the player has
@@ -1896,6 +1999,8 @@ async function listInputs() {
   const devices = await readInputStatus(800);
   return {
     logos: logoURLs(),
+    // The input on screen, also while a panel lies over it.
+    current: INPUT_ID.test(fgApp) ? fgApp : '',
     inputs: HDMI_PORTS.map(function (port) {
       const id = 'com.webos.app.hdmi' + port;
       const dev = devices.find(function (x) { return x.appId === id; }) || {};
@@ -2123,24 +2228,6 @@ try {
   }).catch(function (e) { log('could not set boot screen:', e.message); });
 } catch (e) { log('home module failed to start:', e && e.message); }
 setTimeout(enforceLiveTv, 2000);
-/* Quick Settings > Glass TV settings: Liquid Glass for LG's own settings screens (tv/tv-settings-glass.js). The bind
-   mounts live in memory, so they are put back after each start once the system has settled. */
-let tvSettingsGlass = null;
-try {
-  tvSettingsGlass = require('./tv-settings-glass')({ log, luna,
-    tint: () => ({ color: settings.glassTint, strength: settings.glassTintStrength }), run: function (cmd, args) {
-    return new Promise(function (resolve) { cp.execFile(cmd, args, { timeout: 8000 }, function (err, out) { resolve({ err, stdout: String(out || '') }); }); });
-  } });
-} catch (e) { log('glass TV settings unavailable:', e.message); }
-let glassQueue = Promise.resolve();
-function applyGlassTvSettings(reason) {
-  if (!tvSettingsGlass) return glassQueue;
-  glassQueue = glassQueue.then(() => settings.glassTvSettings ? tvSettingsGlass.apply() : tvSettingsGlass.remove())
-    .then(r => log('glass TV settings (' + reason + '):', JSON.stringify(r)))
-    .catch(e => log('glass TV settings failed:', e.message));
-  return glassQueue;
-}
-if (settings.glassTvSettings) setTimeout(() => applyGlassTvSettings('start'), 20000);
 setInterval(function () {
   if (liveTvDisabled && !liveTvBlocked && tvPower === 'Active') enforceLiveTv();
 }, 30000);
@@ -2177,7 +2264,7 @@ const COMMANDS = {
   'launcher': openHome,
   'recents': function () { return openRecents(false); },
   'inputs': async function () {
-    if (scarletKey('inputs') || await routePanel('inputs')) return { returnValue: true };
+    if (await scarletPress('inputs') || await routePanel('inputs')) return { returnValue: true };
     if (!overlayVisible || isLauncher(fgApp)) readInputStatus(0).catch(function () {});
     if (isLauncher(fgApp)) return launch(launcherId(), { inputs: true });
     if (screenGlassOn() && !overlayVisible && !await prepareGlass('inputs')) return { returnValue: true };
@@ -2188,7 +2275,7 @@ const COMMANDS = {
   // keeps playing). In Aurora itself: Aurora's own control center. Pressing again closes it. If the overlay cannot open,
   // the launcher shows it instead, and BACK goes back to the app.
   'control-center': async function () {
-    if (scarletKey('quick') || await routePanel('quick')) return { returnValue: true };
+    if (await scarletPress('quick') || await routePanel('quick')) return { returnValue: true };
     if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
     // The overlay can leave HDMI as the foreground app even during a second press.
     // Closing must reach webOS immediately. Opening waits for the screen picture (about 0.25 s on the C4) when Screen glass
@@ -2214,6 +2301,7 @@ const COMMANDS = {
     if (isLauncher(actualForeground)) noteActivity(false);
     return { ok: true };
   },
+  'ui-light': function () { return nextUiLight(); },
   // The hook's command for BACK (tvctl.sh back): only says aurorad is alive; the press and release come from the hook log
   'back': function () { return { ok: true, taken: backTaken() }; },
   'wallpaper-next': function () { return wallpapers.pick({ direction: 1 }); }
@@ -2253,14 +2341,14 @@ async function prepareGlass(button) {
   pendingGlass = null;
   return true;
 }
-function captureGlass() {
+function captureGlass(method = 'DISPLAY') {
   if (glassCapture) return glassCapture;
   glassShotAt = 0;
   const started = performance.now();
   const run = glassCapture = luna('luna://com.webos.service.capture/executeOneShot',
-    { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 900).then(r => {
+    { path: GLASS_SHOT, method, width: 480, height: 270, format: 'JPEG' }, 900).then(r => {
     if (r && r.returnValue === true && glassCapture === run) glassShotAt = Date.now();
-    log('glass capture', Math.round(performance.now() - started) + 'ms', r && r.returnValue === true ? 'ok' : 'failed');
+    log('glass capture', method, Math.round(performance.now() - started) + 'ms', r && r.returnValue === true ? 'ok' : 'failed');
   }, () => {}).finally(() => { if (glassCapture === run) glassCapture = null; });
   return run;
 }
@@ -2535,6 +2623,24 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, setSleep(b.minutes));
     }
     if (u.pathname === '/sleep') return send(res, 200, sleepInfo());
+    // The TV's own settings, drawn by the launchers (tv/tv-settings.js).
+    if (u.pathname === '/tv-settings') {
+      if (!tvSettings) return send(res, 503, { error: 'TV settings unavailable' });
+      if (req.method === 'GET') return send(res, 200, await tvSettings.read(u.searchParams.get('page') || ''));
+      if (req.method === 'POST') {
+        const b = await readBody(req) || {};
+        try { return send(res, 200, b.undo === true ? await tvSettings.undo() : await tvSettings.write(b.id, b.value)); }
+        catch (err) { return send(res, 409, { error: err.message }); }
+      }
+    }
+    // Bluetooth devices (tv/bluetooth.js): the list, a search, and one device connected or disconnected.
+    if (u.pathname === '/bluetooth') {
+      if (!bluetooth) return send(res, 503, { error: 'Bluetooth unavailable' });
+      const b = req.method === 'POST' ? await readBody(req) || {} : {};
+      try {
+        return send(res, 200, b.address ? await bluetooth.toggle(String(b.address)) : typeof b.search === 'boolean' ? await bluetooth.search(b.search) : await bluetooth.status());
+      } catch (err) { return send(res, 409, { error: err.message }); }
+    }
     if (u.pathname === '/connection-features') {
       if (req.method === 'GET') return send(res, 200, await connections.status());
       if (req.method === 'POST') {
@@ -2568,11 +2674,7 @@ const server = http.createServer(async function (req, res) {
         }
         saveSettings({ ...mylookTheme.appearance, overallTheme: 'mylook' });
       } else {
-        const glassBefore = !!settings.glassTvSettings, tintBefore = (settings.glassTint || '') + ':' + (settings.glassTintStrength || '');
         saveSettings(b);
-        const tintAfter = (settings.glassTint || '') + ':' + (settings.glassTintStrength || '');
-        if (!!settings.glassTvSettings !== glassBefore || (settings.glassTvSettings && tintAfter !== tintBefore))
-          applyGlassTvSettings('settings');
       }
       return send(res, 200, settingsResponse());
     }

@@ -81,8 +81,8 @@
       "spark"
     ],
     [
-      "glassSettings",
-      "glassSettings"
+      "uiDim",
+      "dim"
     ],
     [
       "airplay",
@@ -122,7 +122,7 @@
     "plexSync",
     "soundbar",
     "pixelCleaning",
-    "glassSettings",
+    "uiDim",
     "airplay",
     "chromecast",
     "miracast",
@@ -167,7 +167,7 @@
     "plex": "PC",
     "pixelCleaning": "Pixel Cleaning",
     "pixelCleaningBig": "Pixel Cleaning",
-    "glassSettings": "Glass TV settings",
+    "uiDim": "Dim menus",
     "airplay": "AirPlay",
     "chromecast": "Chromecast",
     "miracast": "Miracast",
@@ -179,7 +179,7 @@
     "cinema": "Dim the TV and get help picking something",
     "wifi": "Wi-Fi on and off, networks",
     "dnd": "Silence notifications",
-    "bluetooth": "Open the TV settings",
+    "bluetooth": "Connect or disconnect a device",
     "sleep": "Choose when the TV turns off",
     "brightness": "◀ ▶ changes the brightness",
     "wallpaper": "Random wallpaper · hold for the gallery or to move",
@@ -204,7 +204,7 @@
     "pictureCycle": "◀ ▶ changes picture mode · OK opens picture settings",
     "pixelCleaning": "Pixel Cleaning",
     "pixelCleaningBig": "Run Pixel Cleaning",
-    "glassSettings": "Liquid Glass for the TV settings screens: on / off"
+    "uiDim": "Menus at 50 %, YouTube too · GREEN held: 30, 50, 100 %"
   },
   "modes": {
     "standard": "Standard",

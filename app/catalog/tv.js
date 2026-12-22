@@ -650,7 +650,7 @@ async function navigate(page,extra={},mode='push'){
   // Another season of the title on screen: the page stays and only its episodes dim while they load (watched.cx).
   const seasonSwitch=mode==='replace'&&page==='Detail'&&!!wdTrack()&&previous.data?.title?.key===extra.id;
   // A season switch keeps the old page's data while the new season loads (the page stays on screen and usable).
-  state={...extra,page,ready:false,...(seasonSwitch?{data:previous.data,start:previous.start,ready:true}:{})};
+  state={...extra,page,ready:false,entry:extra.entry||(mode==='replace'&&previous.entry),...(seasonSwitch?{data:previous.data,start:previous.start,ready:true}:{})};
   try{
     if(page!=='Home'||!homeData||extra.refresh){
       if(seasonSwitch){const g=app.querySelector('.wdGrid');if(g){g.classList.add('loading');g.inert=true}}
@@ -1265,6 +1265,7 @@ function back(){
   if(document.activeElement?.id==='query'){document.activeElement.blur();focus($('[data-action="submit"]'));return}
   ++serial;
   if(stack.length){state=stack.pop();render(state.focus)}
+  else if(state.entry&&state.page!=='Home')frameElement.catalog.close();
   else if(state.page!=='Home')navigate('Home',{},'root');
   else if($('main')?.scrollTop>5){focus($('main button'),false);glide($('main'),'y',0)}
   else frameElement.catalog.close();
@@ -1543,9 +1544,10 @@ document.addEventListener('wheel',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){send('pause');storeProgress()}}else {onForeground();pendingEnd()}});
 window.addEventListener('pagehide',storeProgress);
 frameElement.catalog.ready({back,playing:()=>!!watch?.playing});
-if(frameElement.catalog.initial)navigate('Detail',frameElement.catalog.initial,'root');
+const entry=frameElement.catalog.fromScarlet===true;
+if(frameElement.catalog.initial)navigate('Detail',{...frameElement.catalog.initial,entry},'root');
 else if(frameElement.catalog.section==='Live TV'){navigate('Home',{},'root');action('page:Live TV')}
-else if(frameElement.catalog.section==='Search')navigate('Discover',{search:true},'root');
+else if(frameElement.catalog.section==='Search')navigate('Discover',{search:true,entry},'root');
 else if(frameElement.catalog.section==='Settings'){
   navigate('Home',{},'root').then(()=>{if(state.page==='Home'&&!watch&&!overlay.innerHTML)settings()});
-}else navigate(frameElement.catalog.section||'Home',{},'root');
+}else navigate(frameElement.catalog.section||'Home',{entry},'root');

@@ -9,6 +9,9 @@ pub(super) struct State {
     pub goal: f32,
     pub rail: f32,
     last_row: usize,
+    /// The title on Blue Crimson's stage, and its large poster.
+    pub stage: Option<Tile>,
+    pub poster: render::catalog::Hero,
 
     next: Vec<String>,
     chosen: String,
@@ -32,9 +35,16 @@ impl State {
         self.chosen.clear();
     }
 }
+pub(super) fn theme(cfg: &Value) -> &str {
+    if crate::model::crimson(cfg, "pc") {
+        "crimson"
+    } else {
+        strv(&cfg["pcTheme"])
+    }
+}
 pub(super) fn columns(theme: &str) -> usize {
     match theme {
-        "cinema" => 6,
+        "cinema" | "crimson" => 6,
         "showcase" => 7,
         "native" => 10,
         _ => 8,
@@ -143,7 +153,7 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
     if get(d, "pc-more") == true {
         cards.push(Tile::new("Load more", MorePc))
     }
-    let cols = columns(strv(&get(d, "settings")["pcTheme"]));
+    let cols = columns(theme(get(d, "settings")));
     let mut iter = cards.into_iter();
     while iter.len() > 0 {
         out.push(Row::new("", iter.by_ref().take(cols).collect()))
@@ -196,6 +206,7 @@ impl Shell {
         self.pc.scroll = 0.;
         self.pc.goal = 0.;
         self.pc.rail = 0.;
+        self.pc.stage = None;
         self.pc_get("sections", "/plex/sections")
     }
     fn select_library(&mut self, k: String, more: bool) {
@@ -367,7 +378,7 @@ impl Shell {
         true
     }
     pub(super) fn pc_move(&mut self, k: Key) -> bool {
-        let cinema = get(&self.data, "settings")["pcTheme"] == "cinema";
+        let cinema = theme(get(&self.data, "settings")) == "cinema";
         let on_rail = self.at == 1;
         let col = self.rows[self.at].at;
         match k {

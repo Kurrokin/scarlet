@@ -271,6 +271,11 @@ pub(super) fn draw(g: &mut Gpu, r: &Row, data: &Data, hits: &mut Vec<(Rect, Focu
         SUB,
         false,
     );
+    let here = magic::help(code);
+    if !here.is_empty() {
+        g.text("In Scarlet", [796., 530., 668., 34.], 22, SUB, false);
+        g.text(here, [796., 566., 668., 36.], 22, WHITE, false);
+    }
     let q = rect(len);
     let on = r.at == len;
     let fg = if on { INK } else { WHITE };

@@ -39,7 +39,11 @@ function update(base,kind,body){
         if(x.hideContinue)item.hideContinue=true;
         return item;
       });
-      next={recent,releases:body.releases.slice(0,80).map(compact)};
+      next={recent,releases:body.releases.slice(0,80).map(x=>{
+        const item=compact(x),n=x.episode?.episode_number;
+        if(Number.isFinite(n)&&n>0)item.episode={episode_number:n};
+        return item;
+      })};
     }
     if(!next&&state.edits.some(op=>op.progress||op.removeRecent))throw Error("Missing recent titles");
     const items=body.items.map(compact);

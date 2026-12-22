@@ -18,7 +18,9 @@ pub(super) struct Theme<'a> {
 impl Theme<'_> {
     /// A resting button or chip.
     fn leaf(&self, g: &Gpu) -> Color {
-        if self.aurora {
+        if g.look.skin.is_some() {
+            [0.72, 0.80, 1., 0.16]
+        } else if self.aurora {
             [1., 1., 1., 0.13]
         } else if g.midnight {
             [0.188, 0.192, 0.239, 0.8]
@@ -93,16 +95,17 @@ pub(super) fn header(
             .sum::<f32>()
             + 10.;
         let tools = 160.;
-        let x = (1920. - nav - tools - 14.) / 2.;
-        g.glass([x, 34., nav, 60.], 30.);
-        g.glass([x + nav + 14., 34., tools, 60.], 30.);
+        // Blue Crimson keeps the tabs at the right edge, 10 px lower.
+        let (x, dy) = if theme.layout == "Blue Crimson" { (1810. - nav - tools, 10.) } else { ((1920. - nav - tools - 14.) / 2., 0.) };
+        g.glass([x, 34. + dy, nav, 60.], 30.);
+        g.glass([x + nav + 14., 34. + dy, tools, 60.], 30.);
         let mut left = x + 7.;
         for (j, t) in row.items[..end].iter().enumerate() {
             if j == split {
                 left = x + nav + 21.
             }
             let w = width(g, t);
-            let q = [left, 41., w, 46.];
+            let q = [left, 41. + dy, w, 46.];
             let on = focused && j == row.at;
             let c = if on {
                 INK
@@ -111,13 +114,16 @@ pub(super) fn header(
             } else {
                 [1., 1., 1., 0.82]
             };
-            if on || t.checked {
+            if t.checked && !on && theme.layout == "Blue Crimson" {
+                let c = g.accent();
+                g.rect([left + w * 0.5 - 12., 83. + dy, 24., 3.], 1.5, c)
+            } else if on || t.checked {
                 g.rect(q, 23., [1., 1., 1., if on { 0.94 } else { 0.18 }])
             }
             if t.glyph.is_empty() {
                 g.text(&t.title, q, 20, c, true)
             } else {
-                g.icon(t.glyph, [left + 8., 49., 30., 30.], c)
+                g.icon(t.glyph, [left + 8., 49. + dy, 30., 30.], c)
             }
             hits.push((q, Focus::Body(0, j)));
             left += w + 4.;
@@ -276,7 +282,7 @@ impl Hero {
     }
 }
 /// Play, My list and Details with their names, then the marks: every hero but Watched's.
-fn actions(
+pub(super) fn actions(
     g: &mut Gpu,
     row: &Row,
     focused: bool,
@@ -348,7 +354,7 @@ fn actions(
         left += w + 12.;
     }
 }
-fn saved(data: &Data, item: &Value) -> bool {
+pub(super) fn saved(data: &Data, item: &Value) -> bool {
     let key = if item["catalog"] == "anime" {
         "list-anime"
     } else {
@@ -359,7 +365,7 @@ fn saved(data: &Data, item: &Value) -> bool {
         .any(|v| v["key"] == item["initialId"] || v["anime_id"] == item["initialId"])
 }
 /// The line under a hero's title (Aurora .meta): the rating in gold, year, format, genres and a small tag.
-fn meta(g: &mut Gpu, item: &Value, note: &str, [x, y, w, h]: Rect, size: u16, color: Color) {
+pub(super) fn meta(g: &mut Gpu, item: &Value, note: &str, [x, y, w, h]: Rect, size: u16, color: Color) {
     let mut parts = vec![];
     if let Some(score) = item["score"].as_f64().filter(|n| *n > 0.) {
         parts.push((format!("★ {:.1}", score / 10.), [1., 0.835, 0.443, 1.]))

@@ -16,7 +16,7 @@ const digest = data => crypto.createHash('sha256').update(data).digest('hex');
 
 function fingerprint(root) {
   const assets = {}, markup = {};
-  const files = ['tv/tv-settings-glass.css'];
+  const files = [];
   for (const dir of ['app','tvplayer']) {
     for (const entry of fs.readdirSync(path.join(root,dir), {recursive:true})) {
       const file = dir + '/' + entry.replace(/\\/g,'/');

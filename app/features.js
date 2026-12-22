@@ -132,7 +132,7 @@
       const compact=x=>({[field]:x[field],title:x.title,cover:x.cover,cover_image:x.cover_image,banner_image:x.banner_image,banner:x.banner,format:x.format,season:x.season,season_year:x.season_year,anime:x.anime,average_score:x.average_score});
       const items=titles.map(compact);
       const progress=recent.slice(0,36).map(x=>({...compact(x),n:x.n,season:x.season,time:x.time,durationSec:x.durationSec,hideContinue:x.hideContinue}));
-      const committed=await A.api(path+"?changes=1",{revision:remote.revision,items,...marks,recent:progress,releases:releases.slice(0,80).map(compact)},2500);
+      const committed=await A.api(path+"?changes=1",{revision:remote.revision,items,...marks,recent:progress,releases:releases.slice(0,80).map(x=>({...compact(x),episode:x.episode}))},2500);
       listRevisions[kind]=committed.revision;
     }).catch(function(){delete listRevisions[kind]; /* Retry unacknowledged edits on next entry. */ });
   };
@@ -147,7 +147,7 @@
   };
   /* ------------------------------------------------------------ themes */
   var THEMES = { classic: 'Classic', glass: 'Glass' };
-  // Liquid Glass tint (themes.css body[data-glass-tint], and Glass TV settings through aurorad).
+  // Liquid Glass tint (themes.css body[data-glass-tint]).
   var GLASS_TINTS = { none: 'None', classic: 'Classic', blue: 'Blue', purple: 'Purple', pink: 'Pink', red: 'Red', orange: 'Orange', gold: 'Gold',
     green: 'Green', teal: 'Teal' };
   var TINT_STRENGTHS = { light: 'Light', medium: 'Medium', strong: 'Strong' };
@@ -159,6 +159,7 @@
   function applyTint() {
     document.body.dataset.glassTint = GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none';
     document.body.dataset.glassStrength = TINT_STRENGTHS[cfg.glassTintStrength] ? cfg.glassTintStrength : 'medium';
+    document.body.classList.toggle('tinted', !['none', 'classic'].includes(document.body.dataset.glassTint) && overallBase() !== 'midnight');
     document.body.dataset.hdmiStyle = cfg.hdmiStyle === 'glass' ? 'glass' : 'dark';
     document.documentElement.dataset.glassClear = GLASS_CLEAR[cfg.glassClear] ? cfg.glassClear : '10';
     document.documentElement.dataset.screenGlass = SCREEN_GLASS[cfg.screenGlass] ? cfg.screenGlass : '30';
@@ -178,8 +179,6 @@
       A.invalidateDrawer();
       if (A.changeGlassBase) A.changeGlassBase(overall, oldOverall);
     }
-    // Glass TV settings: Aurora's settings screens take the Liquid Glass material in any theme (themes.css).
-    document.body.dataset.settingsGlass = cfg.glassTvSettings ? 'on' : 'off';
     applyTint();
     if (overall === 'glass') name = 'glass';
     var changed = S.theme !== name;
@@ -405,6 +404,47 @@
     return r;
   }
 
+  /* Bluetooth: the TV's devices and those nearby; choosing one connects or disconnects it (tv/bluetooth.js). */
+  hooks.bluetooth = function () {
+    var p = listPanel('Bluetooth'), L, timer = 0, drawn = false, asking = false, next = null;
+    var note = el('p', 'help', 'Reading the devices…'); p.box.appendChild(note);
+    var search = row('Search for devices', '', function () { ask({ search: !search.searching }); });
+    p.list.appendChild(search);
+    function state(d) {
+      return d.busy === 'connecting' ? 'Connecting…' : d.busy ? 'Disconnecting…' : d.connected ? 'Connected ✓' : d.failed ? 'Did not connect' : d.known ? 'Not connected' : 'Nearby';
+    }
+    function draw(r) {
+      var at = S.focus && p.list.contains(S.focus) ? S.focus.dataset.device : '';
+      while (p.list.firstElementChild !== search) p.list.removeChild(p.list.firstElementChild);
+      (r.devices || []).forEach(function (d) {
+        var x = row(d.name, state(d), function () { ask({ address: d.address }); });
+        x.dataset.device = d.address;
+        p.list.insertBefore(x, search);
+        if (d.address === at) A.setFocus(x);
+      });
+      search.dataset.device = 'search'; search.searching = r.searching;
+      search.querySelector('.rValue').textContent = r.searching ? 'Searching…' : '›';
+      note.textContent = r.on === false ? 'Bluetooth is off on this TV' : (r.devices || []).length ? 'OK connects or disconnects a device. New ones must be in pairing mode.' : 'No devices yet. Put one in pairing mode and search.';
+      if (!drawn || !S.focus || !S.focus.isConnected) A.setFocus(p.list.querySelector('.f'));
+      drawn = true;
+    }
+    function ask(body) {
+      clearTimeout(timer);
+      if (asking) { if (body) next = body; return; }      // pressed while the list was being read
+      asking = true;
+      A.api('/bluetooth', body, 12000).then(function (r) { if (r.error) throw new Error(r.error); draw(r); }).catch(function (err) {
+        if (p.box.isConnected) note.textContent = err.message || 'Bluetooth did not answer';
+      }).then(function () {
+        asking = false;
+        if (!p.box.isConnected) return;
+        var body = next; next = null;
+        if (body) ask(body); else timer = setTimeout(ask, 1500);
+      });
+    }
+    L = A.pushLayer({ el: p.box, onClose: function () { clearTimeout(timer); A.api('/bluetooth', { search: false }, 3000).catch(function () {}); } });
+    A.setFocus(search);
+    ask();
+  };
   /* Wi-Fi (2.6.4: a switch across from the title turns Wi-Fi on and off; once on, the TV joins its saved network). */
   hooks.wifi = function () {
     var p = listPanel('Wi-Fi', 'wifiPanel'), L, enabled = null, busy = false, scanId = 0, poll = 0;
@@ -664,15 +704,14 @@
       return cfg.ccShown.indexOf(id) < 0;
     }));
     shown = addPixelShortcut(shown, 'pixelCleaning');
-    // Glass TV settings (2.4.0) appears in Quick Settings until its visibility is chosen in launcher settings.
-    return !cfg.ccGlassButtonManaged && shown.indexOf('glassSettings') < 0 ? shown.concat('glassSettings') : shown;
+    return !cfg.ccDimButtonManaged && shown.indexOf('uiDim') < 0 ? shown.concat('uiDim') : shown;
   }
   function visibleCcGrid() {
     return Array.isArray(cfg.ccGridShown) ? addPixelShortcut(cfg.ccGridShown, 'pixelCleaningBig') : A.CC_GRID_DEFAULT;
   }
   function saveCcVisibility(change) {
     save(Object.assign({ ccShown: visibleCcButtons(), ccGridShown: visibleCcGrid(),
-      ccFeatureButtonsManaged: true, ccPixelButtonsManaged: true, ccGlassButtonManaged: true }, change));
+      ccFeatureButtonsManaged: true, ccPixelButtonsManaged: true, ccDimButtonManaged: true }, change));
   }
   var drawerReady = false;
   hooks.prepareCC = function () {
@@ -962,16 +1001,20 @@
   function paintDnd() {
     var button = document.querySelector('#cc [data-act="dnd"]');
     if (button) button.classList.toggle('on', !!cfg.dnd);
-    var glass = document.querySelector('#cc [data-act="glassSettings"]');
-    if (glass) glass.classList.toggle('on', !!cfg.glassTvSettings);
+    var dim = document.querySelector('#cc [data-act="uiDim"]');
+    if (dim) dim.classList.toggle('on', uiLight() < 100);
   }
-  // Quick Settings > Glass TV settings: Aurora's settings screens here, and aurorad restyles the TV's own settings apps.
-  function setGlassSettings(on) {
-    save({ glassTvSettings: on });
-    applyTheme(cfg.theme);
+  function uiLight() { return cfg.uiLight === 30 || cfg.uiLight === 50 ? cfg.uiLight : 100; }
+  // Quick Settings > Dim menus: everything drawn as a menu at half brightness (or 30 %, GREEN held steps through them), here, in Scarlet and in YouTube. What the
+  // brightness bar dims (inputs, films) stays as it is.
+  function applyDim() {
+    document.documentElement.classList.toggle('uiDim', uiLight() < 100);
+    document.documentElement.style.setProperty('--ui-light', String(uiLight() / 100));
     paintDnd();
   }
-  hooks.glassSettings = function () { setGlassSettings(!cfg.glassTvSettings); };
+  hooks.uiDim = function () { save({ uiLight: uiLight() < 100 ? 100 : 50 }); applyDim(); };
+  hooks.uiLight = function () { save({ uiLight: { 30: 50, 50: 100, 100: 30 }[uiLight()] }); applyDim(); };
+  A.uiLight = uiLight; A.applyDim = applyDim;
   A.setDnd = setDnd;
 
   /* ------------------------------------------------------------ recently opened apps */
@@ -1128,7 +1171,7 @@
     }).catch(function () { A.toast('Could not restore Default'); });
   }
   A.settingsTools = { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, SCREEN_GLASS, save, applyTheme, applyTint, setTheme, overallBase,
-    chooseMyLook, rememberInProfile, setGlassSettings, setDnd, applyProfiles, activeProfile, profilePanel,
+    chooseMyLook, rememberInProfile, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
     ssLabel, ssSeconds, ssTimePanel, pausedLabel, pausedSeconds, pausedTimePanel,
     row, listPanel, scrollPanel, confirmBox, askText };
@@ -1216,7 +1259,7 @@
 
   /* ------------------------------------------------------------ boot */
   $('timePill').run = function () { A.openCC(); };
-  applyTheme(cfg.theme, true);
+  applyTheme(cfg.theme, true); applyDim();
   applyProfiles(); paintAvatars();
   if (!A.overlay) A.renderTabs(cfg.headerHidden);
   A.startHome();
@@ -1231,11 +1274,12 @@
     if (!keys.length) return;
     A.store('settings', cfg);
     A.applyDrawerSettings(function () {
-      if (changed.theme || changed.overallTheme || changed.mylookBase || changed.glassTvSettings ||
+      if (changed.theme || changed.overallTheme || changed.mylookBase ||
           changed.hdmiStyle || changed.glassTint || changed.glassTintStrength || changed.glassClear || changed.screenGlass) applyTheme(cfg.theme);
       if (changed.profiles || changed.activeProfile) paintAvatars();
       if (changed.profilesOff) { applyProfiles(); A.invalidateDrawer(); }
-      if (changed.dnd || changed.glassTvSettings) paintDnd();
+      if (changed.dnd) paintDnd();
+      if (changed.uiLight) applyDim();
       if (changed.clockZone || changed.ccClockZone || changed.clockTemp || changed.ccTemp) { A.paintClock(); A.invalidateDrawer(); }
       if (changed.picturePresets || changed.pictureHidden) A.paintPicture();
       if (S.mode !== 'ccmove' && keys.some(function (k) { return /^cc/.test(k); })) applyCc();

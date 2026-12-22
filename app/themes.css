@@ -371,18 +371,15 @@ body.noProfiles #timePill { padding: 0 24px; }
    HDMI (the overlay app, or before the wallpaper is baked) a neutral graphite glass. No blue tint, no live blur over
    video: the TV composites video on its own plane, which a backdrop-filter cannot read.
    It applies with the Liquid Glass theme and with the Glass Home layout (data-theme="glass"), so the launcher's
-   glass dock and tabs, its panels, settings and input picker are one material.
-   body[data-settings-glass="on"] (Quick Settings > Glass TV settings) gives Aurora's settings screens, panels and
-   dialogs the same material in any theme. */
-body[data-theme="glass"],
-body[data-settings-glass="on"] {
+   glass dock and tabs, its panels, settings and input picker are one material. */
+body[data-theme="glass"] {
   --glass-tint: rgba(40, 40, 40, calc(.40 * var(--glass-keep, 1)));
   --liquid-edge: rgba(255, 255, 255, .24);
   --liquid-plain: linear-gradient(155deg, rgba(102, 102, 102, calc(.66 * var(--glass-keep, 1))), rgba(44, 44, 44, calc(.80 * var(--glass-keep, 1))) 62%, rgba(35, 35, 35, calc(.84 * var(--glass-keep, 1))));
   --liquid-depth: inset 0 1px rgba(255, 255, 255, .30), inset 0 -1px rgba(0, 0, 0, .16), 0 18px 48px rgba(0, 0, 0, .30);
   --liquid-leaf: rgba(255, 255, 255, .13);
   --liquid-leaf-on: rgba(255, 255, 255, .26);
-  --liquid-scrim: rgba(20, 20, 20, calc(.56 * var(--glass-keep, 1)));
+  --liquid-scrim: rgba(20, 20, 20, calc(.56 * max(.6, var(--glass-keep, 1))));
 }
 body[data-theme="glass"] #cc,
 body[data-theme="glass"] .panel,
@@ -392,9 +389,6 @@ body[data-theme="glass"] .recentsCard,
 body[data-theme="glass"] .shelf,
 body[data-theme="glass"] #menu,
 body[data-theme="glass"] .note,
-body[data-settings-glass="on"] .panel,
-body[data-settings-glass="on"] .dialog,
-body[data-settings-glass="on"] .settingsCard,
 .inputPicker.liquidMaterial {
   border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
   background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, calc(.66 * var(--glass-keep, 1))), rgba(44, 44, 44, calc(.80 * var(--glass-keep, 1))) 62%, rgba(35, 35, 35, calc(.84 * var(--glass-keep, 1)))));
@@ -409,9 +403,6 @@ body.bakedGlass[data-theme="glass"] #layers .settingsCard,
 body.bakedGlass[data-theme="glass"] #layers .recentsCard,
 body.bakedGlass[data-theme="glass"] #layers .shelf,
 body.bakedGlass[data-theme="glass"] #menu,
-body.bakedGlass[data-settings-glass="on"] #layers .panel,
-body.bakedGlass[data-settings-glass="on"] #layers .dialog,
-body.bakedGlass[data-settings-glass="on"] #layers .settingsCard,
 body.bakedGlass #layers .inputPicker.liquidMaterial {
   background-color: transparent;
   background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
@@ -421,16 +412,13 @@ html.overlay body[data-theme="glass"]:not(.bakedGlass) #cc { background: linear-
 /* Over a full screen the wallpaper is not behind the drawer: the plain glass material instead. */
 body.ccOver[data-theme="glass"] #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
 /* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
-body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
-body[data-settings-glass="on"] #layers > .settings.full {
+body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer) {
   background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--liquid-scrim), var(--liquid-scrim)), var(--glass-img, none) center / 1920px 1080px no-repeat, #1e1e1e;
 }
-html.overlay body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
-html.overlay body[data-settings-glass="on"] #layers > .settings.full {
+html.overlay body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer) {
   background: linear-gradient(var(--glass-color), var(--glass-color)), rgba(24, 24, 24, calc(.86 * var(--glass-keep, 1)));
 }
-body[data-theme="glass"] .backdrop,
-body[data-settings-glass="on"] .backdrop { background: rgba(12, 12, 12, .42); }
+body[data-theme="glass"] .backdrop { background: rgba(12, 12, 12, .42); }
 /* Rows, buttons and tiles inside: clear leaves; the focused one turns white, as in Quick Settings. */
 body[data-theme="glass"] .row,
 body[data-theme="glass"] .btn,
@@ -440,11 +428,6 @@ body[data-theme="glass"] .choice,
 body[data-theme="glass"] .ccGrid .tile,
 body[data-theme="glass"] .cbtn,
 body[data-theme="glass"] .slider,
-body[data-settings-glass="on"] #layers .row,
-body[data-settings-glass="on"] #layers .btn,
-body[data-settings-glass="on"] #layers .key,
-body[data-settings-glass="on"] #layers .pillBtn,
-body[data-settings-glass="on"] #layers .choice,
 .inputPicker.liquidMaterial .row {
   background: var(--liquid-leaf, rgba(255, 255, 255, .13));
   box-shadow: inset 0 1px rgba(255, 255, 255, .16);
@@ -453,9 +436,7 @@ body[data-settings-glass="on"] #layers .choice,
 body[data-theme="glass"] .hdmi { border-color: var(--liquid-edge); box-shadow: inset 0 1px rgba(255, 255, 255, .14); }
 body[data-theme="glass"] .ccGrid .tile.on,
 body[data-theme="glass"] .pillBtn.on,
-body[data-theme="glass"] .btn.primary,
-body[data-settings-glass="on"] #layers .pillBtn.on,
-body[data-settings-glass="on"] #layers .btn.primary { background: var(--liquid-leaf-on); }
+body[data-theme="glass"] .btn.primary { background: var(--liquid-leaf-on); }
 body[data-theme="glass"] .row.focus,
 body[data-theme="glass"] .btn.focus,
 body[data-theme="glass"] .key.focus,
@@ -465,18 +446,11 @@ body[data-theme="glass"] .ccGrid .tile.focus,
 body[data-theme="glass"] .cbtn.focus,
 body[data-theme="glass"] .slider.focus,
 body[data-theme="glass"] .hdmi.focus,
-body[data-settings-glass="on"] #layers .row.focus,
-body[data-settings-glass="on"] #layers .btn.focus,
-body[data-settings-glass="on"] #layers .key.focus,
-body[data-settings-glass="on"] #layers .pillBtn.focus,
-body[data-settings-glass="on"] #layers .choice.focus,
 .inputPicker.liquidMaterial .row.focus {
   color: #131313; background: rgba(255, 255, 255, .94); box-shadow: 0 8px 22px rgba(0, 0, 0, .26);
 }
-body[data-theme="glass"] .settingsIcon,
-body[data-settings-glass="on"] .settingsIcon { color: rgba(255, 255, 255, .86); }
-body[data-theme="glass"] .settings .row.focus .settingsIcon,
-body[data-settings-glass="on"] .settings .row.focus .settingsIcon { color: #131313; }
+body[data-theme="glass"] .settingsIcon { color: rgba(255, 255, 255, .86); }
+body[data-theme="glass"] .settings .row.focus .settingsIcon { color: #131313; }
 body[data-theme="glass"] .poster .pPic,
 body[data-theme="glass"] .wall .thumb { border-radius: 24px; border: 1px solid var(--liquid-edge); }
 body[data-theme="glass"] .pSettings { border-radius: 28px; }
@@ -485,21 +459,11 @@ body[data-theme="glass"] .pSettings { border-radius: 28px; }
   body[data-theme="glass"] .view.enter { transition: none; animation: none; }
 }
 
-/* ============================================================ Liquid Glass tint (2.4.1, Launcher settings > Appearance)
-   An optional colour laid over every glass surface: the dock, tabs, Quick Settings, panels, dialogs, settings, the input
-   picker, notes and menus. None (the default) keeps the neutral glass. The same
-   colours tint Glass TV settings (tv/tv-settings-glass.js TINTS). */
-body { --glass-color: rgba(0, 0, 0, 0); --tint-a: .22; }
-body[data-glass-strength="light"] { --tint-a: .12; }
-body[data-glass-strength="strong"] { --tint-a: .34; }
-body[data-glass-tint="blue"] { --glass-color: rgba(64, 128, 255, var(--tint-a)); }
-body[data-glass-tint="purple"] { --glass-color: rgba(150, 95, 255, var(--tint-a)); }
-body[data-glass-tint="pink"] { --glass-color: rgba(255, 95, 170, var(--tint-a)); }
-body[data-glass-tint="red"] { --glass-color: rgba(255, 72, 72, var(--tint-a)); }
-body[data-glass-tint="orange"] { --glass-color: rgba(255, 150, 50, var(--tint-a)); }
-body[data-glass-tint="gold"] { --glass-color: rgba(255, 205, 60, var(--tint-a)); }
-body[data-glass-tint="green"] { --glass-color: rgba(70, 210, 120, var(--tint-a)); }
-body[data-glass-tint="teal"] { --glass-color: rgba(40, 200, 210, var(--tint-a)); }
+/* ============================================================ Liquid Glass tint (2.4.1; the colours redesigned 2026-12-22)
+   An optional colour for every glass surface: the dock, tabs, Quick Settings, panels, dialogs, settings, the input picker,
+   notes and menus. None (the default) keeps the neutral glass, Classic the glass from before the tints; the eight colours
+   are further down (body.tinted). */
+body { --glass-color: rgba(0, 0, 0, 0); }
 /* Over a full screen the wallpaper is not what lies behind, so a panel there (the
    input picker opened with the Input button, a menu) is the plain glass material instead of the wallpaper glass. */
 body.bakedGlass[data-theme="glass"] #layers > .full:not(.settings) ~ .panel:not(.streamSurface),
@@ -533,6 +497,7 @@ body.bakedGlass[data-hdmi-style="glass"] .hdmi.focus { background: rgba(255, 255
 
 /* ============================================================ glass transparency (2.6.5, Appearance → Glass transparency)
    --glass-keep is how much of each glass surface's tint stays (themes.css tints and Liquid Glass material use it):
+   A little always stays, and settings and Recents keep 60%, so white text can be read on a bright wallpaper.
    Off keeps the look from before 2.6.5; 10% (the default) to 100% take tint away, so more of the frosted wallpaper behind
    the dock, tabs, Quick Settings, panels and settings shows through. In the overlay app (over HDMI or another app) nothing
    frosted lies behind the glass, so at least 60% of the tint stays there and text keeps its contrast. */
@@ -540,7 +505,7 @@ html { --glass-keep: .9; }
 html[data-glass-clear="0"] { --glass-keep: 1; }
 html[data-glass-clear="30"] { --glass-keep: .7; }
 html[data-glass-clear="50"] { --glass-keep: .5; }
-html[data-glass-clear="100"] { --glass-keep: 0; }
+html[data-glass-clear="100"] { --glass-keep: .15; }
 html.overlay[data-glass-clear="50"], html.overlay[data-glass-clear="100"] { --glass-keep: .6; }
 
 /* ============================================================ screen glass (2.6.5, Appearance → Screen glass)
@@ -550,4 +515,120 @@ html.overlay[data-glass-clear="50"], html.overlay[data-glass-clear="100"] { --gl
 html.overlay body.bakedGlass { --glass-keep: .9; }
 html.overlay[data-screen-glass="10"] body.bakedGlass { --glass-keep: 1.4; }
 html.overlay[data-screen-glass="50"] body.bakedGlass { --glass-keep: .55; }
-html.overlay[data-screen-glass="100"] body.bakedGlass { --glass-keep: 0; }
+html.overlay[data-screen-glass="100"] body.bakedGlass { --glass-keep: .2; }
+
+/* ============================================================ the eight glass colours (2026-12-22)
+   Coloured glass, not a colour laid over grey: the blurred picture gets a dark layer (--ts, the only part Glass transparency
+   and Screen glass change), loses some of its own colour (--td), is multiplied (--tk, times --tm for how bright this surface
+   may get) and lit from above (--ta). Every step caps each channel, so white text can be read on any picture. The numbers
+   are Scarlet's (scarlet/assets/tints.json; test/tints.test.js compares them): --te is the light colour of edges, lines and
+   resting buttons, --ton what is switched on or chosen, --tf the flat colour with no picture behind.
+   body.tinted is set by features.js applyTint; Midnight and Blue Crimson keep their own colours. */
+body[data-glass-tint="blue"] { --te: 168, 204, 255; --ton: 41, 107, 235; }
+body[data-glass-tint="blue"][data-glass-strength="light"] { --ta: 3, 12, 37; --tk: 75, 97, 146; --tf: 12, 22, 47; }
+body[data-glass-tint="blue"][data-glass-strength="medium"] { --ta: 5, 21, 64; --tk: 53, 90, 180; --tf: 11, 28, 70; }
+body[data-glass-tint="blue"][data-glass-strength="strong"] { --ta: 8, 31, 92; --tk: 34, 81, 215; --tf: 11, 35, 94; }
+body[data-glass-tint="purple"] { --te: 209, 189, 255; --ton: 122, 79, 224; }
+body[data-glass-tint="purple"][data-glass-strength="light"] { --ta: 15, 7, 36; --tk: 104, 89, 143; --tf: 25, 17, 46; }
+body[data-glass-tint="purple"][data-glass-strength="medium"] { --ta: 27, 12, 62; --tk: 100, 76, 173; --tf: 34, 19, 68; }
+body[data-glass-tint="purple"][data-glass-strength="strong"] { --ta: 38, 18, 89; --tk: 96, 63, 204; --tf: 42, 22, 91; }
+body[data-glass-tint="pink"] { --te: 255, 189, 222; --ton: 200, 55, 127; }
+body[data-glass-tint="pink"][data-glass-strength="light"] { --ta: 31, 4, 17; --tk: 131, 81, 104; --tf: 41, 14, 27; }
+body[data-glass-tint="pink"][data-glass-strength="medium"] { --ta: 54, 7, 30; --tk: 150, 64, 100; --tf: 60, 14, 36; }
+body[data-glass-tint="pink"][data-glass-strength="strong"] { --ta: 76, 10, 43; --tk: 168, 48, 96; --tf: 78, 14, 45; }
+body[data-glass-tint="red"] { --te: 255, 189, 184; --ton: 201, 48, 44; }
+body[data-glass-tint="red"][data-glass-strength="light"] { --ta: 31, 3, 5; --tk: 136, 77, 76; --tf: 41, 13, 14; }
+body[data-glass-tint="red"][data-glass-strength="medium"] { --ta: 54, 5, 9; --tk: 160, 57, 54; --tf: 61, 11, 14; }
+body[data-glass-tint="red"][data-glass-strength="strong"] { --ta: 76, 8, 13; --tk: 182, 39, 35; --tf: 79, 11, 15; }
+body[data-glass-tint="orange"] { --te: 255, 209, 158; --ton: 184, 90, 16; }
+body[data-glass-tint="orange"][data-glass-strength="light"] { --ta: 30, 10, 1; --tk: 128, 90, 65; --tf: 39, 20, 9; }
+body[data-glass-tint="orange"][data-glass-strength="medium"] { --ta: 52, 18, 2; --tk: 144, 77, 37; --tf: 58, 24, 7; }
+body[data-glass-tint="orange"][data-glass-strength="strong"] { --ta: 74, 26, 3; --tk: 158, 65, 12; --tf: 75, 29, 4; }
+body[data-glass-tint="gold"] { --te: 255, 230, 158; --ton: 148, 106, 10; }
+body[data-glass-tint="gold"][data-glass-strength="light"] { --ta: 23, 15, 1; --tk: 114, 97, 64; --tf: 33, 24, 9; }
+body[data-glass-tint="gold"][data-glass-strength="medium"] { --ta: 41, 27, 2; --tk: 118, 89, 35; --tf: 47, 32, 6; }
+body[data-glass-tint="gold"][data-glass-strength="strong"] { --ta: 59, 38, 3; --tk: 119, 80, 10; --tf: 60, 40, 4; }
+body[data-glass-tint="green"] { --te: 178, 245, 199; --ton: 21, 122, 62; }
+body[data-glass-tint="green"][data-glass-strength="light"] { --ta: 2, 17, 8; --tk: 70, 104, 82; --tf: 11, 27, 17; }
+body[data-glass-tint="green"][data-glass-strength="medium"] { --ta: 4, 30, 14; --tk: 45, 100, 64; --tf: 9, 36, 19; }
+body[data-glass-tint="green"][data-glass-strength="strong"] { --ta: 5, 43, 20; --tk: 24, 96, 47; --tf: 7, 45, 22; }
+body[data-glass-tint="teal"] { --te: 163, 242, 250; --ton: 12, 118, 130; }
+body[data-glass-tint="teal"][data-glass-strength="light"] { --ta: 1, 16, 20; --tk: 64, 103, 108; --tf: 9, 26, 29; }
+body[data-glass-tint="teal"][data-glass-strength="medium"] { --ta: 2, 29, 36; --tk: 35, 99, 107; --tf: 6, 35, 41; }
+body[data-glass-tint="teal"][data-glass-strength="strong"] { --ta: 3, 41, 51; --tk: 10, 94, 105; --tf: 4, 44, 53; }
+body[data-glass-strength="light"] { --td: .35; }
+body[data-glass-strength="medium"] { --td: .55; }
+body[data-glass-strength="strong"] { --td: .75; }
+body.tinted { --ts: .30; --tm: 255, 255, 255; }
+body.tinted, body.tinted[data-theme="glass"] {
+  --liquid-edge: rgba(var(--te), .34);
+  --liquid-plain: linear-gradient(rgba(var(--tf), calc(.72 + .22 * var(--glass-keep, 1))), rgba(var(--tf), calc(.72 + .22 * var(--glass-keep, 1))));
+  --liquid-depth: inset 0 1px rgba(var(--te), .38), inset 0 -1px rgba(0, 0, 0, .16), 0 18px 48px rgba(0, 0, 0, .30);
+  --liquid-leaf: rgba(var(--te), .12);
+  --liquid-leaf-on: rgb(var(--ton));
+}
+body.tinted[data-theme="glass"] { --soft: rgba(var(--te), .12); }
+/* main.js glassAt gives these six layers their places: the picture is the last. */
+body.tinted.bakedGlass .glass,
+body.tinted.bakedGlass #cc,
+body.tinted.bakedGlass[data-hdmi-style="glass"] .hdmi:not(.focus),
+body.tinted.bakedGlass[data-theme="glass"] #layers .panel,
+body.tinted.bakedGlass[data-theme="glass"] #layers .dialog,
+body.tinted.bakedGlass[data-theme="glass"] #layers .settingsCard,
+body.tinted.bakedGlass[data-theme="glass"] #layers .recentsCard,
+body.tinted.bakedGlass[data-theme="glass"] #layers .shelf,
+body.tinted.bakedGlass[data-theme="glass"] #menu,
+body.tinted.bakedGlass #layers .inputPicker.liquidMaterial,
+body.tinted.bakedGlass[data-theme="glass"] #viewPlex[data-theme="cinema"] .pcLibraries {
+  background-origin: border-box; background-color: transparent; border-color: rgba(var(--te), .34);
+  background-image:
+    linear-gradient(rgb(var(--ta)), rgba(var(--ta), .6)),
+    linear-gradient(rgb(var(--tm)), rgb(var(--tm))),
+    linear-gradient(rgb(var(--tk)), rgb(var(--tk))),
+    linear-gradient(rgba(128, 128, 128, var(--td)), rgba(128, 128, 128, var(--td))),
+    linear-gradient(rgba(22, 22, 22, calc(var(--ts) * var(--glass-keep, 1))), rgba(22, 22, 22, calc(var(--ts) * var(--glass-keep, 1)))),
+    var(--glass-img);
+  background-blend-mode: screen, multiply, multiply, saturation, normal, normal;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+}
+body.tinted #cc { --ts: .34; --tm: 204, 204, 204; }
+body.tinted #layers, body.tinted #menu { --ts: .38; --tm: 204, 204, 204; }
+body.tinted.bakedGlass[data-theme="glass"] .glass,
+body.tinted.bakedGlass[data-theme="glass"] #viewPlex .pcLibraries { box-shadow: inset 0 1px rgba(var(--te), .30), 0 18px 44px rgba(0, 0, 0, .28); }
+body.tinted[data-hdmi-style="glass"] .hdmi:not(.focus) { border-color: rgba(var(--te), .34); box-shadow: inset 0 1px rgba(var(--te), .30); }
+body.tinted[data-hdmi-style="glass"]:not(.bakedGlass) .hdmi:not(.focus),
+body.tinted[data-theme="glass"]:not(.bakedGlass) .glass { background: var(--liquid-plain); }
+body.tinted[data-hdmi-style="dark"] .hdmi { border-color: rgba(255, 255, 255, .24); }
+/* Full screens: the same glass, darker, without the light from above. */
+body.tinted[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer) {
+  background:
+    linear-gradient(rgba(var(--ta), .55), rgba(var(--ta), .55)),
+    linear-gradient(rgb(107, 107, 107), rgb(107, 107, 107)),
+    linear-gradient(rgb(var(--tk)), rgb(var(--tk))),
+    linear-gradient(rgba(128, 128, 128, var(--td)), rgba(128, 128, 128, var(--td))),
+    linear-gradient(rgba(22, 22, 22, calc(.50 * var(--glass-keep, 1))), rgba(22, 22, 22, calc(.50 * var(--glass-keep, 1)))),
+    var(--glass-img, none) center / 1920px 1080px no-repeat, #1e1e1e;
+  background-blend-mode: screen, multiply, multiply, saturation, normal, normal;
+}
+html.overlay body.tinted[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer) { background: rgba(var(--tf), .94); }
+/* On the glass: resting parts in the light colour, what is on or chosen in the full one, with a thin line around it. */
+body.tinted[data-theme="glass"] :is(.row, .btn, .key, .pillBtn, .choice, .cbtn, .slider):not(.focus):not(.on):not(.primary),
+body.tinted[data-theme="glass"] .ccGrid .tile:not(.focus):not(.on) { box-shadow: inset 0 1px rgba(var(--te), .16); }
+body.tinted[data-theme="glass"] .tab.on:not(.focus),
+body.tinted[data-theme="glass"] .ccGrid .tile.on .tIcon,
+body.tinted[data-theme="glass"] .ccRound .cbtn.on:not(.focus),
+body.tinted[data-theme="glass"] .cbtn.featureBtn.on:not(.focus),
+body.tinted[data-theme="glass"] .pillBtn.on:not(.focus),
+body.tinted[data-theme="glass"] .btn.primary:not(.focus),
+body.tinted[data-theme="glass"] .switch.on,
+body.tinted[data-theme="glass"] .wifiSwitch.on,
+body.tinted[data-theme="glass"] .row.isSwitch.switchOn .rValue,
+body.tinted[data-theme="glass"] .settings .settingsSidebar .row.settingsSideItem.on:not(.focus) {
+  background: rgb(var(--ton)); box-shadow: inset 0 0 0 1px rgba(var(--te), .55);
+}
+/* A whole tile that is on is calmer than its round button. */
+body.tinted[data-theme="glass"] .ccGrid .tile.on:not(.focus) { background: rgba(var(--ton), .45); box-shadow: inset 0 0 0 1px rgba(var(--te), .40); }
+body.tinted[data-theme="glass"] .settings .settingsSidebar .row.settingsSideItem:not(.on):not(.focus) { box-shadow: none; }
+body.tinted[data-theme="glass"] .slider:not(.focus) .fill { background: rgb(var(--te)); }
+body.tinted[data-theme="glass"] .slider.focus .fill { background: rgb(var(--ton)); }
+body.tinted[data-theme="glass"] :not(.focus) > * > .tSub, body.tinted[data-theme="glass"] .row:not(.focus) .rDesc { opacity: .8; }

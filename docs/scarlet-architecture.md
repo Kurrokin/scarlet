@@ -1,5 +1,7 @@
 # Scarlet architecture: Rust, 64-bit and the GPU
 
+Status 2026-12-22: the Magic Remote (`scarlet/src/magic.rs`), Blue Crimson drawing (`crimson.rs`, `crimson_pages.rs`), tints (`tints.rs`) and native TV settings (`tv_settings.rs`) are in Rust. Bluetooth, the GREEN hold and the TV backend (`tv/`, Node) stay in Node for now.
+
 The owner's direction (2026-12-21): Scarlet exists to leave Chromium. Build everything that can be Rust in Rust, run what can be
 64-bit as 64-bit, and draw what can run on the GPU with OpenGL ES, so every screen holds 60 FPS. Keep webOS itself for system
 controls and application management.

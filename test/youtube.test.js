@@ -1,0 +1,123 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const youtube = require('../tv/youtube');
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+function harness({ url = 'https://www.youtube.com/tv?env=1#/', refuse = false } = {}) {
+  const h = { sent: [], saved: [], logs: [], waits: [], front: true, wants: { size: 'normal', light: 1 }, closed: 0 };
+  h.api = youtube({
+    log: (...a) => h.logs.push(a.join(' ')), inFront: () => h.front, want: () => h.wants,
+    save: size => { h.saved.push(size); h.wants = { ...h.wants, size }; h.api.update(); },
+    pages: async () => [{ type: 'page', url, webSocketDebuggerUrl: 'ws://127.0.0.1:9998/devtools/page/1' }],
+    wait: (f, ms) => h.waits.push({ f, ms }),
+    link: async (ws, event, close) => {
+      h.event = event; h.drop = close;
+      return { close: () => h.closed++, send: async (method, params) => {
+        h.sent.push([method, params]);
+        if (method === 'Runtime.evaluate') return refuse ? { exceptionDetails: {} } : { result: { value: 'object' } };
+        return { identifier: 'script-' + h.sent.length };
+      } };
+    }
+  });
+  h.last = method => h.sent.filter(s => s[0] === method).pop()?.[1];
+  return h;
+}
+
+test('YouTube gets its options once, later changes are sent, and leaving it lets go', async () => {
+  const h = harness();
+  h.api.start(); await settle(); await settle();
+  assert.equal(h.api.attached(), true);
+  const before = h.sent.length;
+  h.api.update(); h.api.start();
+  assert.equal(h.sent.length, before, 'nothing changed');
+  h.wants = { size: 'small', light: 0.5 };
+  h.api.update(); await settle(); await settle();
+  assert.match(h.last('Runtime.evaluate').expression, /set\(\{"size":"small","light":0\.5\}\)$/);
+  assert.match(h.last('Page.addScriptToEvaluateOnNewDocument').source, /set\(\{"size":"small","light":0\.5\}\)$/, 'a page loaded again starts with the change');
+  assert.ok(h.last('Page.removeScriptToEvaluateOnNewDocument').identifier);
+  h.api.stop();
+  assert.equal(h.api.attached(), false);
+  assert.equal(h.closed, 1);
+});
+test('only the four sizes are taken from the page', async () => {
+  const h = harness();
+  h.api.start(); await settle(); await settle();
+  const report = payload => h.event({ method: 'Runtime.bindingCalled', params: { name: 'scarletYouTubeSaved', payload } });
+  for (const bad of ['', '{', '{"size":"huge"}', '{"size":{"a":1}}', '[]', '{"size":"normal"}']) report(bad);
+  h.event({ method: 'Runtime.bindingCalled', params: { name: 'other', payload: '{"size":"large"}' } });
+  assert.deepEqual(h.saved, []);
+  report('{"size":"large"}');
+  assert.deepEqual(h.saved, ['large']);
+});
+test('another page is never touched, and a page that goes away is looked for again', async () => {
+  for (const url of ['https://www.youtube.com/watch?v=1', 'https://example.com/tv', 'http://www.youtube.com/tv']) {
+    const h = harness({ url });
+    h.api.start(); await settle();
+    assert.equal(h.sent.length, 0);
+    h.front = false; h.waits.pop().f(); await settle();
+    assert.equal(h.waits.length, 0, 'YouTube is no longer in front');
+  }
+  const h = harness();
+  h.api.start(); await settle(); await settle();
+  h.drop();
+  assert.equal(h.api.attached(), false);
+  h.waits.pop().f(); await settle(); await settle();
+  assert.equal(h.api.attached(), true);
+});
+test('a page that refuses the script is left alone after six tries', async () => {
+  const h = harness({ refuse: true });
+  h.api.start(); await settle(); await settle();
+  for (let i = 0; i < 10 && h.waits.length; i++) { h.waits.shift().f(); await settle(); await settle(); }
+  assert.equal(h.logs.length, 1);
+  assert.equal(h.closed, 6);
+});
+
+/* The page script with YouTube's lists replaced by small stand-ins. */
+function page(watch) {
+  const section = { tagName: 'YTLR-SECTION-LIST-RENDERER' };
+  class List {
+    constructor(props) { this.props = props; this.laid = []; }
+    A() { this.laid.push({ size: this.props.size, first: this.props.getSize && this.props.getSize({}, 0), pad: this.props.Ga }); }
+  }
+  const make = (props, inside) => {
+    const list = new List(props);
+    list.el = { isConnected: true, parentElement: inside ? section : { tagName: 'DIV' }, __instance: list,
+      closest: tag => tag === 'ytlr-watch-page' ? (watch ? {} : null) : inside ? section : null };
+    return list.el;
+  };
+  const lists = [make({ layout: 'vertical', size: 36, getSize: () => 30 }, true), make({ layout: 'horizontal', size: 80, Ga: 6.5 }, true),
+    make({ layout: 'vertical', size: 39, getSize: () => 3 }, false)];
+  const style = { isConnected: true, textContent: '' };
+  const env = { setTimeout() {}, clearTimeout() {}, Object, JSON, document: { readyState: 'complete', head: { appendChild() {} }, createElement: () => style,
+    querySelector: q => q === 'yt-virtual-list' ? lists[0] : null, querySelectorAll: () => lists } };
+  env.window = env; env.top = env; env.location = { pathname: '/tv' };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../tv/youtube-page.js'), 'utf8'), env);
+  return { env, lists: lists.map(l => l.__instance), style };
+}
+test('the page scales shelves and tells the lists the same factor; other lists stay', () => {
+  const p = page(false);
+  p.env.__scarletYouTube.set({ size: 'small' });
+  assert.deepEqual(p.lists[0].laid.pop().first, 24);
+  assert.deepEqual({ ...p.lists[1].laid.pop() }, { size: 100, first: undefined, pad: 8.125 });
+  assert.equal(p.lists[2].laid.length, 0);
+  assert.match(p.style.textContent, /zoom:0\.8/);
+  // YouTube hands a list new sizes all the time: they are scaled too.
+  p.lists[1].props = { layout: 'horizontal', size: 80, Ga: 6.5 };
+  assert.equal(p.lists[1].props.size, 100);
+  p.env.__scarletYouTube.set({ size: 'normal' });
+  assert.equal(p.lists[1].props.size, 80);
+  assert.doesNotMatch(p.style.textContent, /zoom/);
+  p.env.__scarletYouTube.set({ size: 'huge', light: 0.3 });
+  assert.equal(p.env.__scarletYouTube.state().size, 'normal');
+  assert.match(p.style.textContent, /rgba\(0,0,0,0\.70\)/);
+});
+test('the rows under a playing title keep their size', () => {
+  const p = page(true);
+  p.env.__scarletYouTube.set({ size: 'large' });
+  assert.equal(p.lists[1].props.size, 80);
+  assert.equal(p.lists[0].props.getSize({}, 0), 30);
+});

@@ -21,6 +21,7 @@ pub(super) fn draw(
 ) {
     let y = 232. + (1. - progress) * 48.;
     g.glass([238., y, 1444., 616.], 38.);
+    hits.push(([238., y, 1444., 616.], Focus::Card));
     g.text(&r.title, [295., y + 28., 1300., 66.], 40, WHITE, false);
     g.rect([295., y + 110., 1330., 78.], 24., SOFT);
     let mut tail = query;
@@ -46,7 +47,11 @@ pub(super) fn draw(
             78.,
         ];
         let on = r.at == i;
-        g.rect(rect, 20., if on { WHITE } else { SOFT });
+        if on {
+            g.focus(rect, 20.)
+        } else {
+            g.leaf(rect, 20.)
+        }
         g.text(
             &t.title,
             rect,

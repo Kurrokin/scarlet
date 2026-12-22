@@ -42,21 +42,26 @@ Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **La
 
 This C4 also blocks repeated starts of LG's legacy DVB tuner service. This optional block can prevent guide updates and TV recordings. Run `node /media/developer/aurora/broadcast.js unblock` on the TV to remove it. The Live TV app has a separate setting.
 
+**Scarlet, 2026-12-22** (installed on the TV, not yet checked on its screen) adds a Magic Remote control, Blue Crimson
+screens (setting `crimson`), tints in both launchers, native TV settings, a Bluetooth list in Quick Settings, menu brightness
+(30, 50, 100 %) with a held GREEN, and a YouTube logo and thumbnail size option. Details: [HANDOFF.md](HANDOFF.md) and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 **Aurora 2.4.1** also lets the Input button open the picker over whatever Aurora shows (no more jump to Home), brings
 back the dark HDMI shortcuts on Home with faster status dots, and adds **Liquid Glass tint** colours (Launcher settings >
 Appearance, now with a Classic option). The input picker over HDMI or other apps blurs the screen behind it.
-Home HDMI shortcuts can be Liquid Glass (Home & header), and TV settings glass no longer shows one big box.
+Home HDMI shortcuts can be Liquid Glass (Home & header), and TV settings glass (removed 2026-12-22) no longer shows one big box.
 It fixes the TV submenu's streams (Watched's new regional provider hosts, a provider whose segments fail is
 skipped, a server at its stream limit no longer stops playback) and shows newly released episodes (long seasons in pages of 40,
 anime episodes that aired before TMDB lists them, and "New episode" in Continue watching). Liquid Glass now follows the Glass
 Home layout too, every surface colour is neutral grey instead of navy, captions are timed by Aurora itself, and Glass TV
-settings paints the C4's own settings panels as glass. Details: [docs/verification/2.4.1.md](docs/verification/2.4.1.md).
+settings (removed 2026-12-22) painted the C4's own settings panels as glass. Details: [docs/verification/2.4.1.md](docs/verification/2.4.1.md).
 
 **Aurora 2.4.0** rebuilds the TV submenu on the same layout and Watched API: rows and pages glide, artwork loads as you reach
 it, and pages you have seen open at once. Every Liquid Glass surface, including the input picker and the TV submenu, now
 uses the same glass as Quick Settings and the dock instead of a blue tint. Home and Quick Settings can show a second clock and
 the temperature (Launcher settings > Home & header and > Quick Settings). Quick Settings and panels open and close faster
-and smoother. **Glass TV settings** (a Quick Settings button) gives Aurora's settings and the TV's own Settings app the
+and smoother. **Glass TV settings** (a Quick Settings button, removed 2026-12-22) gave Aurora's settings and the TV's own Settings app the
 Liquid Glass look. After a restart or when the TV turns on, Aurora comes to the front instead of the last HDMI input
 (Launcher settings > System > Start on Aurora at power-on). Details: [docs/verification/2.4.0.md](docs/verification/2.4.0.md).
 

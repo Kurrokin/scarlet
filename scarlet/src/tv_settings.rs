@@ -1,0 +1,291 @@
+//! The TV's own settings in Scarlet's look. The backend (tv/tv-settings.js) says which there are, their values and choices.
+use super::*;
+
+/// The setting whose list or bar is open.
+pub(crate) fn open_item(data: &Data) -> &Value {
+    item(data, strv(get(data, "tv-item")))
+}
+fn item<'a>(data: &'a Data, id: &str) -> &'a Value {
+    list(&get(data, "tvset")["pages"])
+        .iter()
+        .flat_map(|p| list(&p["items"]))
+        .find(|i| i["id"] == id)
+        .unwrap_or(&Value::Null)
+}
+/// The rows of one page of TV settings.
+pub(crate) fn rows(data: &Data, page: &str) -> Vec<Tile> {
+    let state = get(data, "tvset");
+    if state["failed"] == true {
+        return vec![Tile::new("The TV did not answer. Try again", TvRead)];
+    }
+    if !state["pages"].is_array() {
+        return vec![Tile::new("Reading the TV’s settings…", Say("One moment".into()))];
+    }
+    list(&state["pages"])
+        .iter()
+        .filter(|p| p["id"] == page)
+        .flat_map(|p| list(&p["items"]))
+        .map(|i| {
+            let (id, title) = (strv(&i["id"]).to_owned(), strv(&i["title"]));
+            let off = i["off"] == true;
+            let action = if off {
+                Say("Not available with this picture or sound output".into())
+            } else if let Some(on) = i["value"].as_bool() {
+                TvSet(id, json!(!on))
+            } else {
+                TvOpen(id)
+            };
+            let mut t = Tile::new(title, action);
+            t.about = if off { "Not available with this picture or sound output." } else { strv(&i["about"]) }.into();
+            t.checked = i["value"] == true;
+            if off || !i["value"].is_boolean() {
+                t.note = strv(&i["label"]).into()
+            }
+            t
+        })
+        .collect()
+}
+/// The names of a setting's choices, and which is in use.
+pub(crate) fn labels(data: &Data, id: &str) -> Vec<(String, bool)> {
+    let i = item(data, id);
+    list(&i["choices"]).iter().map(|c| (strv(&c[1]).to_owned(), c[0] == i["value"])).collect()
+}
+/// The choices of the open setting, the one in use marked.
+pub(crate) fn choices(data: &Data) -> Row {
+    let i = open_item(data);
+    let items: Vec<_> = list(&i["choices"])
+        .iter()
+        .map(|c| {
+            let mut t = Tile::new(strv(&c[1]), TvSet(strv(&i["id"]).into(), c[0].clone()));
+            t.checked = c[0] == i["value"];
+            if t.checked {
+                t.note = "✓".into()
+            }
+            t
+        })
+        .collect();
+    let items = if items.is_empty() { vec![Tile::new("Back", ClosePanel)] } else { items };
+    let mut row = Row::new(strv(&i["title"]), items);
+    row.at = row.items.iter().position(|t| t.checked).unwrap_or(0);
+    row
+}
+/// The value of the open bar, from 0 to 1, and as text.
+pub(super) fn level(data: &Data) -> Option<(f32, String)> {
+    let i = open_item(data);
+    let (min, max, now) = (i["min"].as_f64()?, i["max"].as_f64()?, i["value"].as_f64()?);
+    Some((((now - min) / (max - min).max(1.)) as f32, format!("{now}")))
+}
+impl Shell {
+    pub(super) fn read_tv(&mut self) {
+        if get(&self.data, "tvset")["failed"] == true {
+            self.data.remove("tvset");
+        }
+        self.request("tvset", "/tv-settings", None);
+        self.redraw_menus()
+    }
+    pub(super) fn redraw_menus(&mut self) {
+        for menu in &mut self.menus {
+            menu.refresh(&self.data)
+        }
+    }
+    pub(super) fn open_tv(&mut self, id: String) {
+        let bar = item(&self.data, &id)["kind"] == "range";
+        self.data.insert("tv-item".into(), json!(id));
+        self.show(Options(if bar { Section::TvBar } else { Section::TvPick }))
+    }
+    fn tv_item(&mut self, id: &str) -> Option<&mut Value> {
+        self.data
+            .get_mut("tvset")?
+            .get_mut("pages")?
+            .as_array_mut()?
+            .iter_mut()
+            .filter_map(|p| p["items"].as_array_mut())
+            .flatten()
+            .find(|i| i["id"] == id)
+    }
+    /// Shows the new value at once; the TV's own answer replaces it.
+    pub(super) fn set_tv(&mut self, id: String, value: Value) {
+        if self.menus.last().is_some_and(|m| m.kind == Options(Section::TvPick)) {
+            self.back()
+        }
+        let Some(i) = self.tv_item(&id) else { return };
+        if i["value"] == value {
+            return;
+        }
+        let label = list(&i["choices"]).iter().find(|c| c[0] == value).map(|c| c[1].clone());
+        i["value"] = value.clone();
+        if let Some(label) = label {
+            i["label"] = label
+        }
+        self.redraw_menus();
+        self.send_tv(id, value)
+    }
+    fn send_tv(&mut self, id: String, value: Value) {
+        if self.wait.contains("tvset-write") {
+            // One change at a time; the last value of each setting waits.
+            self.tv_waiting.retain(|(k, _)| *k != id);
+            self.tv_waiting.push((id, value));
+            return;
+        }
+        self.request("tvset-write", "/tv-settings", Some(json!({"id":id,"value":value})))
+    }
+    pub(super) fn tv_reply(&mut self, result: Result<Value, String>) {
+        let next = (!self.tv_waiting.is_empty()).then(|| self.tv_waiting.remove(0));
+        match result {
+            Ok(r) if r["item"].is_object() => {
+                let id = strv(&r["item"]["id"]).to_owned();
+                let newer = next.as_ref().is_some_and(|n| n.0 == id) || self.tv_waiting.iter().any(|w| w.0 == id) || self.tv_due.is_some();
+                if !newer {
+                    if let Some(i) = self.tv_item(&id) {
+                        *i = r["item"].clone()
+                    }
+                }
+                if r["taken"] == false {
+                    self.say("The TV kept its own value")
+                }
+                if let Some(all) = self.data.get_mut("tvset") {
+                    all["changed"] = json!(1)
+                }
+                // Another picture mode or sound output has values of its own.
+                if matches!(id.as_str(), "picture.pictureMode" | "sound.soundOutput") {
+                    self.request("tvset", "/tv-settings", None)
+                }
+            }
+            Ok(r) if r["done"].is_u64() => {
+                self.say(if r["ok"] == true { "The TV’s settings are as before" } else { "Some settings could not be put back" });
+                self.request("tvset", "/tv-settings", None)
+            }
+            _ => {
+                self.say("The TV did not take the change");
+                self.request("tvset", "/tv-settings", None)
+            }
+        }
+        if let Some((id, value)) = next {
+            self.send_tv(id, value)
+        }
+        self.redraw_menus()
+    }
+    /// The open bar goes to a value; it is sent when the hand rests for a moment, and while it keeps moving.
+    pub(super) fn slide_tv(&mut self, to: f64) {
+        let id = strv(get(&self.data, "tv-item")).to_owned();
+        let Some(i) = self.tv_item(&id) else { return };
+        let (Some(min), Some(max), Some(now)) = (i["min"].as_f64(), i["max"].as_f64(), i["value"].as_f64()) else { return };
+        let to = to.round().clamp(min, max) as i64;
+        if to as f64 == now {
+            return;
+        }
+        i["value"] = json!(to);
+        i["label"] = json!(to.to_string());
+        self.tv_due.get_or_insert(Instant::now() + Duration::from_millis(150));
+    }
+    pub(super) fn slide_tv_share(&mut self, share: f32) {
+        let i = open_item(&self.data);
+        if let (Some(min), Some(max)) = (i["min"].as_f64(), i["max"].as_f64()) {
+            self.slide_tv(min + (max - min) * share as f64)
+        }
+    }
+    pub(super) fn send_slide(&mut self) {
+        self.tv_due = None;
+        let i = open_item(&self.data);
+        let (id, value) = (strv(&i["id"]).to_owned(), i["value"].clone());
+        if !id.is_empty() {
+            self.send_tv(id, value)
+        }
+    }
+    pub(super) fn tv_bar_key(&mut self, k: Key) {
+        let step = open_item(&self.data)["step"].as_f64().unwrap_or(1.);
+        let now = open_item(&self.data)["value"].as_f64().unwrap_or(0.);
+        match k {
+            Key::Left | Key::Down => self.slide_tv(now - step),
+            Key::Right | Key::Up => self.slide_tv(now + step),
+            Key::Back | Key::Ok => {
+                if self.tv_due.is_some() {
+                    self.send_slide()
+                }
+                self.redraw_menus();
+                self.back()
+            }
+            _ => {}
+        }
+    }
+}
+#[cfg(feature = "diagnostics")]
+pub(super) fn check(g: &mut Gpu) {
+    let (svc, jobs, replies) = Service::isolated();
+    let mut s = Shell::with_data(svc, Data::new());
+    let answer = |s: &mut Shell, g: &mut Gpu, key: &str, v: Result<Value, String>| {
+        replies.send(Reply::Data(key.into(), v)).unwrap();
+        s.update(g).unwrap()
+    };
+    let state = json!({"changed":0,"pages":[
+        {"id":"picture","title":"Picture","items":[
+            {"id":"picture.pictureMode","title":"Picture mode","about":"","kind":"choice","value":"cinema","label":"Cinema","choices":[["cinema","Cinema"],["eco","Eco"]]},
+            {"id":"picture.contrast","title":"Contrast","about":"","kind":"range","min":0,"max":100,"step":1,"value":95,"label":"95"},
+            {"id":"picture.gamma","title":"Gamma","about":"","kind":"choice","off":true,"value":"low","label":"1.9","choices":[["low","1.9"]]}]},
+        {"id":"general","title":"Screen & power","items":[{"id":"option.standByLight","title":"Standby light","about":"The red light.","kind":"switch","value":true,"label":"On"}]}]});
+    s.show(Television);
+    assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
+    answer(&mut s, g, "tvset", Err("Offline".into()));
+    assert_eq!(rows(&s.data, "picture")[0].action, TvRead);
+    s.act(TvRead);
+    assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
+    answer(&mut s, g, "tvset", Ok(state));
+    let page = |s: &Shell, key: &str| s.menus[0].groups.iter().position(|r| r.key == key).unwrap();
+    let open = |s: &mut Shell, key: &str, title: &str| {
+        let at = page(s, key);
+        let m = &mut s.menus[0];
+        (m.group, m.side) = (at, false);
+        m.groups[at].at = m.groups[at].items.iter().position(|t| t.title == title).unwrap();
+        s.press(Key::Ok)
+    };
+    // A switch shows its new state at once and takes the TV's answer.
+    open(&mut s, "general", "Standby light");
+    let job = jobs.try_recv().unwrap();
+    assert_eq!(job.body.unwrap(), json!({"id":"option.standByLight","value":false}));
+    assert_eq!(item(&s.data, "option.standByLight")["value"], false);
+    answer(&mut s, g, "tvset-write", Err("Refused".into()));
+    assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
+    s.wait.remove("tvset");
+    // A choice.
+    open(&mut s, "picture", "Gamma");
+    assert!(jobs.try_recv().is_err() && s.menus.len() == 1);
+    open(&mut s, "picture", "Picture mode");
+    assert_eq!(s.menus[1].kind, Options(Section::TvPick));
+    s.frame(g, 0.016);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert_eq!(s.menus.len(), 1);
+    assert_eq!(jobs.try_recv().unwrap().body.unwrap()["value"], "eco");
+    let new = json!({"item":{"id":"picture.pictureMode","title":"Picture mode","kind":"choice","value":"eco","label":"Eco","choices":[["cinema","Cinema"],["eco","Eco"]]},"taken":true});
+    answer(&mut s, g, "tvset-write", Ok(new));
+    assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
+    // The bar: keys, a click, a drag; what is on its way is not overtaken by an older answer.
+    open(&mut s, "picture", "Contrast");
+    for _ in 0..30 {
+        s.frame(g, 0.016);
+        g.flush()
+    }
+    s.press(Key::Right);
+    s.press(Key::Left);
+    s.press(Key::Left);
+    assert_eq!(open_item(&s.data)["value"], 94);
+    assert!(jobs.try_recv().is_err());
+    s.tv_due = Some(Instant::now());
+    s.update(g).unwrap();
+    assert_eq!(jobs.try_recv().unwrap().body.unwrap()["value"], 94);
+    assert!(s.pointer(1488. + 152.5, 148., true));
+    assert_eq!(open_item(&s.data)["value"], 50);
+    s.end_drag();
+    s.press(Key::Back);
+    assert!(jobs.try_recv().is_err(), "waits for the first change");
+    let old = json!({"item":{"id":"picture.contrast","title":"Contrast","kind":"range","min":0,"max":100,"step":1,"value":94,"label":"94"}});
+    answer(&mut s, g, "tvset-write", Ok(old));
+    assert_eq!(item(&s.data, "picture.contrast")["value"], 50);
+    assert_eq!(jobs.try_recv().unwrap().body.unwrap()["value"], 50);
+    s.data.insert("settings".into(), json!({"nativeTvSettings":false}));
+    s.menus.clear();
+    s.show(Television);
+    assert!(s.menus.is_empty());
+    assert_eq!(jobs.try_recv().unwrap().url, "/launch");
+    println!("Native TV settings: switches, choices, bars, refusals and LG's screens OK");
+}

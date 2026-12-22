@@ -28,6 +28,8 @@ pub(super) struct Drawer {
     pub moving: bool,
     pub avatar: String,
     pub avatar_color: [f32; 4],
+    /// Blue Crimson's deck along the bottom instead of the drawer on the right.
+    pub deck: bool,
 }
 pub(super) fn date(at: Option<i64>) -> String {
     let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
@@ -84,7 +86,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     let on = match id {
         "wifi" => status["wifi"]["on"] == true || status["wired"] == true,
         "dnd" => cfg["dnd"] == true,
-        "glassSettings" => cfg["glassTvSettings"] == true,
+        "uiDim" => crate::model::ui_light(cfg) < 100,
         "dashboard" | "game" => game,
         "eco" => pic["pictureMode"] == "eco",
         _ => feature["enabled"] == true,
@@ -114,7 +116,11 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
             "Offline"
         }
         .into(),
-        "bluetooth" => "TV settings".into(),
+        "bluetooth" => list(&get(data, "bluetooth")["devices"])
+            .iter()
+            .find(|d| d["connected"] == true)
+            .map_or("Devices", |d| strv(&d["name"]))
+            .into(),
         "dashboard" => format!("Optimizer {}", if game { "on" } else { "off" }),
         "wallpaperCycle" => "OK to adjust".into(),
         "sleep" => match get(data, "sleep")["minutesLeft"].as_u64().unwrap_or(0) {
@@ -161,7 +167,76 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     }
 }
 impl Drawer {
+    /// Where it lies on the screen. The buttons' places start from its corner.
+    pub fn place(&self) -> Rect {
+        if self.deck {
+            [96., 1026. - self.height, 1728., self.height]
+        } else {
+            [1452., 28., 440., self.height.min(1024.)]
+        }
+    }
+    /// The bar inside the brightness button, on the screen: where it starts and how long it is.
+    pub fn brightness(&self) -> (f32, f32) {
+        let b = self.buttons.iter().find(|b| b.id == "brightness").map_or([23., 0., 394., 0.], |b| b.q);
+        (self.place()[0] + b[0] + 74., b[2] - 146.)
+    }
+    /// The same buttons on the deck: tiles in four columns, brightness and the round buttons right of them.
+    fn lay_deck(&mut self) {
+        let (mut col, mut row, mut round) = (0, 0, 0);
+        for b in &mut self.buttons {
+            match (b.group, b.id.as_str()) {
+                ("grid", _) => {
+                    let wide = b.q[2] > 200.;
+                    if wide && col == 3 {
+                        (col, row) = (0, row + 1)
+                    }
+                    b.q = [340. + 188. * col as f32, 28. + 100. * row as f32, if wide { 364. } else { 176. }, 88.];
+                    col += 1 + usize::from(wide);
+                    if col > 3 {
+                        (col, row) = (0, row + 1)
+                    }
+                }
+                ("round", _) => {
+                    b.q = [1116. + 75.14 * (round % 8) as f32, 108. + 74. * (round / 8) as f32, 58., 58.];
+                    round += 1
+                }
+                (_, "brightness") => b.q = [1116., 28., 584., 64.],
+                _ => {}
+            }
+        }
+        let tiles = (row + usize::from(col > 0)) as f32 * 100. - 12.;
+        let circles = 64. + usize::div_ceil(round, 8) as f32 * 74.;
+        let inner = tiles.max(circles).max(212.);
+        self.height = 28. + inner + 52.;
+        let below = inner + 28. - 58.;
+        let profile = self.buttons.iter().any(|b| b.id == "profile");
+        for b in &mut self.buttons {
+            match b.id.as_str() {
+                "profile" => b.q = [28., below, 58., 58.],
+                "screenOff" => b.q = [if profile { 98. } else { 28. }, below, 58., 58.],
+                _ => {}
+            }
+        }
+        (self.offset, self.goal) = (0., 0.)
+    }
     pub fn rebuild(&mut self, data: &Data) {
+        self.deck = crate::model::crimson(get(data, "settings"), "quick");
+        if self.deck {
+            self.lay(data, true);
+            self.lay_deck();
+            self.dirty = true;
+            return;
+        }
+        self.lay(data, true);
+        if self.height > 1024. {
+            self.lay(data, false)
+        }
+        self.reveal()
+    }
+    /// Aurora's own sizes (`roomy`), or smaller ones that let the usual buttons fit exactly, with the line that names the one
+    /// under focus.
+    fn lay(&mut self, data: &Data, roomy: bool) {
+        let [first, tile, large, bar, pitch] = if roomy { [99., 86., 96., 70., 70.] } else { [95., 80., 88., 64., 66.] };
         let prev = self.buttons.get(self.at).map(|b| b.id.clone());
         let cfg = get(data, "settings");
         let src = spec();
@@ -215,8 +290,7 @@ impl Drawer {
                 .unwrap_or(usize::MAX)
         };
         grid.sort_by_key(|id| order("grid", id));
-        // These sizes make the usual buttons fit exactly, with the line that names the one under focus.
-        let mut y = 95.;
+        let mut y = first;
         let mut half = false;
         for id in grid {
             let wide = match strv(&cfg["ccGridWidths"][id]) {
@@ -225,7 +299,7 @@ impl Drawer {
                 _ => matches!(id, "pictureCycle" | "pixelCleaningBig"),
             };
             if wide && half {
-                y += 92.;
+                y += tile + 12.;
                 half = false;
             }
             let icon = match id {
@@ -245,23 +319,23 @@ impl Drawer {
                     if half { 226. } else { 23. },
                     y,
                     if wide { 394. } else { 191. },
-                    if wide { 88. } else { 80. },
+                    if wide { large } else { tile },
                 ],
             ));
             if wide {
-                y += 100.;
+                y += large + 12.;
             } else {
                 if half {
-                    y += 92.;
+                    y += tile + 12.;
                 }
                 half = !half;
             }
         }
         if half {
-            y += 92.;
+            y += tile + 12.;
         }
-        v.push(button(data, "brightness", "sun", "", [23., y, 394., 64.]));
-        y += 80.;
+        v.push(button(data, "brightness", "sun", "", [23., y, 394., bar]));
+        y += bar + 16.;
         let mut round = vec![];
         let shown = shown(cfg, false);
         for pair in list(&src["buttons"]) {
@@ -283,22 +357,24 @@ impl Drawer {
                 "round",
                 [
                     45. + (i % 4) as f32 * 292. / 3.,
-                    y + (i / 4) as f32 * 66.,
+                    y + (i / 4) as f32 * pitch,
                     58.,
                     58.,
                 ],
             ));
         }
-        self.height = y + round.len().div_ceil(4) as f32 * 66. + 43.;
+        self.height = y + round.len().div_ceil(4) as f32 * pitch + 43.;
         self.at = v
             .iter()
             .position(|b| Some(&b.id) == prev.as_ref())
             .unwrap_or(if start < v.len() { start } else { 0 });
-        self.buttons = v;
-        self.reveal()
+        self.buttons = v
     }
     pub fn reveal(&mut self) {
         self.dirty = true;
+        if self.deck {
+            return;
+        }
         let [_, y, _, h] = self.buttons[self.at].q;
         // With more than fits, the line at the bottom stays in place and the buttons end above it.
         let end = if self.height > 1024. { 969. } else { 1012. };
@@ -388,7 +464,7 @@ impl Shell {
         let [x, y, w, h] = b.q;
         self.context_menu = Some(controls::Context::new(
             &b.title,
-            [1452. + x, 28. + y - d.offset, w, h],
+            [d.place()[0] + x, d.place()[1] + y - d.offset, w, h],
             items,
         ));
     }
@@ -516,7 +592,7 @@ impl Shell {
         let anchor = self.option_anchor([1475., 125., 394., 60.]);
         self.context_menu = Some(controls::Context::new(&title, anchor, items));
     }
-    fn submit_picture(&mut self, change: Value) {
+    pub(super) fn submit_picture(&mut self, change: Value) {
         let Some(pic) = self.data.get_mut("picture").and_then(Value::as_object_mut) else {
             return;
         };
@@ -588,7 +664,7 @@ impl Shell {
             "settings" => self.show(Television),
             "profile" => self.show(Options(Section::Profiles)),
             "aurora" => self.show(Launcher),
-            "bluetooth" => self.send("com.palm.app.settings", json!({})),
+            "bluetooth" => self.show(Options(Section::Bluetooth)),
             "screenOff" => {
                 self.closing = true;
                 self.act(Command("screen-off"));
@@ -601,13 +677,10 @@ impl Shell {
             "eco" | "game" | "soundbar" => self.request("mode", &format!("/cmd/{id}"), None),
             "plexSync" => self.request("sync", "/plex/refresh", Some(json!({}))),
             "plex" => self.aurora(json!({"view":"plex"})),
-            "dnd" | "glassSettings" => {
-                let key = if id == "dnd" {
-                    "dnd"
-                } else {
-                    "glassTvSettings"
-                };
-                self.act(Save(key, json!(get(&self.data, "settings")[key] != true)));
+            "dnd" => self.act(Save("dnd", json!(get(&self.data, "settings")["dnd"] != true))),
+            "uiDim" => {
+                let dimmed = crate::model::ui_light(get(&self.data, "settings")) < 100;
+                self.act(Save("uiLight", json!(if dimmed { 100 } else { 50 })))
             }
             _ if id.starts_with("app:") => {
                 self.closing = self.panel.is_none();

@@ -32,27 +32,39 @@
   "tv": {
     "labels": {
       "picture": "Picture",
+      "motion": "Clarity & motion",
       "sound": "Sound",
       "network": "Network",
       "sources": "Inputs",
-      "general": "General",
+      "gaming": "HDMI & gaming",
+      "general": "Screen & power",
+      "pointer": "Pointer & remote",
+      "access": "Accessibility",
       "privacy": "Privacy"
     },
     "ico": {
       "picture": "image",
+      "motion": "spark",
       "sound": "volume",
       "network": "wifi",
       "sources": "input",
-      "general": "settings",
+      "gaming": "game",
+      "general": "screenOff",
+      "pointer": "remote",
+      "access": "user",
       "privacy": "dnd"
     }
   },
   "summary": {
-    "picture": "Picture modes and brightness",
-    "sound": "Audio output and sound modes",
+    "picture": "Picture mode, light, colour and contrast",
+    "motion": "Detail, noise, movement and energy",
+    "sound": "Where the sound comes from and how it sounds",
     "network": "Wi-Fi and connections",
     "sources": "Choose an input or change the list",
-    "general": "All LG settings and screensaver",
+    "gaming": "HDMI signals, consoles and Game Optimizer",
+    "general": "Start, standby and care of the screen",
+    "pointer": "The Magic Remote’s pointer and keys",
+    "access": "Reading aloud and easier menus",
     "appearance": "Theme, Liquid Glass, tint and the look of these pages",
     "home": "Header tabs, clocks and the HDMI shortcuts",
     "quick": "What Quick Settings shows",
@@ -76,6 +88,21 @@
       "Look",
       "How Home is laid out.",
       "home"
+    ],
+    "Blue Crimson": [
+      "Look",
+      "A theme and a layout of its own for every screen.",
+      "spark"
+    ],
+    "Menu brightness": [
+      "Quick Settings",
+      "The launchers and YouTube’s menus: 100, 50 or 30 %.",
+      "dim"
+    ],
+    "Hold GREEN for menu brightness": [
+      "Quick Settings",
+      "Each long press is one step: 30, 50, 100 %. Not while a title plays.",
+      "remote"
     ],
     "Settings pages": [
       "Look",
@@ -106,16 +133,6 @@
       "Liquid Glass",
       "How strong the tint is.",
       "sun"
-    ],
-    "Liquid Glass TV settings": [
-      "Liquid Glass",
-      "LG's own settings app drawn as glass.",
-      "glassSettings"
-    ],
-    "Use Launcher navigation in TV settings": [
-      "TV settings",
-      "Launcher's own TV settings pages instead of LG's.",
-      "settings"
     ],
     "Weather location": [
       "Weather",
@@ -177,6 +194,11 @@
       "Holds every banner back.",
       "moon"
     ],
+    "Dim menus": [
+      "Brightness",
+      "Menus at half brightness, in YouTube too. Films and inputs stay as they are.",
+      "dim"
+    ],
     "Input picker theme": [
       "Look",
       "The look of the HDMI picker.",
@@ -206,6 +228,11 @@
       "Anime",
       "Choose integrated ReAnime or the installed app.",
       "spark"
+    ],
+    "YouTube thumbnails": [
+      "YouTube",
+      "How large the videos on its pages are.",
+      "picture"
     ],
     "Search & Cinema Mode": [
       "Search",
@@ -272,9 +299,14 @@
       "What the Home button opens.",
       "home"
     ],
+    "Native TV settings": [
+      "TV",
+      "The TV's settings in the launcher's own look. Off brings LG's screens back.",
+      "settings"
+    ],
     "TV settings": [
       "TV",
-      "LG's own settings app.",
+      "Picture, sound, inputs and everything else of the TV.",
       "settings"
     ],
     "Update launcher": [

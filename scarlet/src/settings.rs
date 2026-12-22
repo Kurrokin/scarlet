@@ -21,6 +21,9 @@ pub fn order_key(p: Panel) -> &'static str {
     }
 }
 pub fn design(data: &Data) -> &str {
+    if crate::model::crimson(get(data, "settings"), "settings") {
+        return "columns";
+    }
     let v = strv(&get(data, "settings")["settingsDesign"]);
     if spec()["designs"][v].is_string() {
         v
@@ -78,6 +81,13 @@ pub fn choices(key: &str, cfg: &Value) -> Vec<(&'static str, &'static str)> {
             ("tiles", "Tiles"),
             ("sidebar", "Sidebar"),
             ("classic", "Classic"),
+        ],
+        "uiLight" => vec![("100", "100%"), ("50", "50%"), ("30", "30%")],
+        "youtubeThumbs" => vec![
+            ("tiny", "Very small"),
+            ("small", "Small"),
+            ("normal", "Normal"),
+            ("large", "Large"),
         ],
         "hdmiStyle" => vec![("dark", "Dark"), ("glass", "Liquid Glass")],
         "inputPickerTheme" => vec![
@@ -166,7 +176,7 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
     let labels = &spec()[group]["labels"];
     let mut ids = if p == Television {
         vec![
-            "picture", "sound", "network", "sources", "general", "privacy",
+            "picture", "motion", "sound", "network", "sources", "gaming", "general", "pointer", "access", "privacy",
         ]
     } else {
         vec![
@@ -209,25 +219,25 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
         let hook=|t:&str,h:&str|Tile::new(t,Open(json!({"open":h}))).note("›");
         let lg=|t:&str,app:&str|Tile::new(t,Launch(app.into())).note("›");
         let stock=||lg("All LG settings","com.palm.app.settings");
+        let tv=|id:&str|crate::shell::tv_settings::rows(data,id);
         let inputs=||Tile::new("Inputs",Show(Inputs)).note("›");
         let items=match id{
             "appearance"=>{
-                let mut items=vec![pick("overallTheme","Overall theme","aurora"),pick("settingsDesign","Settings pages","split"),options("Restore default appearance",Section::Ask("appearance"))];
+                let mut items=vec![pick("overallTheme","Overall theme","aurora"),options("Blue Crimson",Section::Crimson),{let t=pick("settingsDesign","Settings pages","split");if crate::model::crimson(cfg,"settings"){t.note("Blue Crimson")}else{t}},options("Restore default appearance",Section::Ask("appearance"))];
                 if cfg["overallTheme"]!="glass" && !(cfg["overallTheme"]=="mylook"&&cfg["mylookBase"]=="glass"){items.push(pick("theme","Home layout","glass"));}
                 items.push(pick("glassTint","Liquid Glass tint","none"));
                 if !matches!(strv(&cfg["glassTint"]),""|"none"|"classic"){items.push(pick("glassTintStrength","Tint strength","medium"));}
-                items.extend([pick("glassClear","Glass transparency","10"),pick("screenGlass","Screen glass","30"),toggle("nativePanels","Fast panels over HDMI and apps",true),
-                    toggle("glassTvSettings","Liquid Glass TV settings",false),toggle("tvSettingsLayout","Use Launcher navigation in TV settings",true)]);
+                items.extend([pick("glassClear","Glass transparency","10"),pick("screenGlass","Screen glass","30"),toggle("nativePanels","Fast panels over HDMI and apps",true)]);
                 items.push(Tile::new("Weather location",Type(json!({"for":"weather"}))).note(place));items
             }
             "home"=>vec![options("Header tabs",Section::Tabs),pick("clockZone","Second clock",""),toggle("clockTemp","Temperature beside the clock",false),
                 pick("hdmiStyle","HDMI shortcuts","dark"),toggle("intro","“hello” greeting at start",false)],
             "quick"=>vec![pick("ccClockZone","Second clock in Quick Settings",""),toggle("ccTemp","Temperature in Quick Settings",true),
-                options("Quick settings buttons",Section::Buttons),options("Large quick settings shortcuts",Section::Grid),toggle("notifications","Notification banners",true),toggle("dnd","Do Not Disturb",false)],
+                options("Quick settings buttons",Section::Buttons),options("Large quick settings shortcuts",Section::Grid),toggle("notifications","Notification banners",true),toggle("dnd","Do Not Disturb",false),pick("uiLight","Menu brightness","100"),toggle("greenHold","Hold GREEN for menu brightness",true)],
             "inputs"=>vec![pick("inputPickerTheme","Input picker theme","overall"),pick("inputPickerSize","Liquid Glass picker size","medium"),
                 Tile::new("Preview input picker",Show(Inputs)).note("›"),Tile::new("Manage picker inputs",Show(ManageInputs)).note("›")],
             "remote"=>vec![options("Remote buttons", Section::Remote)],
-            "streaming"=>vec![pick("tvTab","TV tab","integrated"),pick("animeTab","Anime tab","integrated"),toggle("scarletTvGrid","Native TV preview",false),toggle("scarletAnimeGrid","Native Anime preview",false),Tile::new("Search & Cinema Mode",Say("Save your TMDB key as tv/tmdb.key, then deploy".into())).note(&tmdb)],
+            "streaming"=>vec![pick("tvTab","TV tab","integrated"),pick("animeTab","Anime tab","integrated"),toggle("scarletTvGrid","Native TV preview",false),toggle("scarletAnimeGrid","Native Anime preview",false),pick("youtubeThumbs","YouTube thumbnails","normal"),Tile::new("Search & Cinema Mode",Say("Save your TMDB key as tv/tmdb.key, then deploy".into())).note(&tmdb)],
             "pc"=>vec![pick("pcAppearance","PC appearance","native"),Tile::new("PC player settings",PcSettings).note("›"),lg("Open PC player","com.aurora.pcplayer")],
             "apps"=>vec![options("Hidden apps",Section::Hidden)],
             "screensaver"=>vec![pick("idleSeconds","Screensaver starts after","15"),pick("pausedIdleSeconds","After a title is paused","15"),options("Fireworks",Section::Saver)],
@@ -237,12 +247,15 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
             }v}
             "system"=>vec![toggle("startOnLauncher","Start on Aurora at power-on",true),
                 Tile::new("Home launcher",Save("scarletHome",json!(cfg["scarletHome"]!=true))).note(if data.contains_key("home-switching"){"Switching…"}else if cfg["scarletHome"]==true{"Scarlet"}else{"Aurora"}),
-                Tile::new("TV settings",Show(Television)).note("›"),advanced("Update launcher"),options("Send a report to GitHub",Section::Ask("report")),Tile::new("Aurora version",Say(format!("Aurora {version}"))).note(version)],
-            "picture"=>vec![options("Picture presets",Section::Picture),lg("Picture settings","com.webos.app.picturesettings")],
-            "sound"=>vec![lg("Sound settings","com.webos.app.soundsettings")],
+                toggle("nativeTvSettings","Native TV settings",true),Tile::new("TV settings",Show(Television)).note("›"),advanced("Update launcher"),options("Send a report to GitHub",Section::Ask("report")),Tile::new("Aurora version",Say(format!("Aurora {version}"))).note(version)],
+            "picture"=>{let mut v=vec![options("Picture presets",Section::Picture)];v.extend(tv(id));v.push(lg("LG picture settings","com.webos.app.picturesettings"));v}
+            "sound"=>{let mut v=tv(id);v.push(lg("LG sound settings","com.webos.app.soundsettings"));v}
+            "motion"|"gaming"|"pointer"|"access"=>tv(id),
             "network"=>vec![hook("Wi-Fi","wifi"),stock()],
             "sources"=>vec![inputs(),Tile::new("Manage inputs",Show(ManageInputs)).note("›")],
-            "general"=>vec![stock(),lg("TV options","com.webos.app.tvsettings"),options("Screensaver",Section::Saver)],
+            "general"=>{let mut v=tv(id);v.push(options("Screensaver",Section::Saver));
+                if get(data,"tvset")["changed"].as_u64()>Some(0){v.push(options("Undo all TV changes",Section::Ask("tvundo")))}
+                v.push(stock());v}
             "privacy" if p==Television=>vec![options("Privacy controls",Section::Privacy("main")),stock()],
             "privacy"=>vec![options("Privacy & ads",Section::Privacy("main"))],
             "power"=>vec![options("Restart the TV",Section::Ask("restart")),options("Turn off the TV",Section::Ask("off"))],
