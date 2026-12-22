@@ -696,6 +696,16 @@ impl Shell {
                 }),
             }
     }
+    /// Layout, theme and font of the catalog a phase measures.
+    #[cfg(feature = "frame-meter")]
+    pub fn metered_look(&self, phase: usize) -> String {
+        let p = METERED[phase];
+        if !p.catalog() {
+            return strv(&get(&self.data, "settings")["theme"]).into();
+        }
+        let prefs = catalog_prefs(&self.data, p);
+        ["layout", "theme", "font"].map(|k| strv(&prefs[k]).to_owned()).join(", ")
+    }
     /// Opens the page a phase of the meter measures. It only looks: nothing is played and no setting changes.
     #[cfg(feature = "frame-meter")]
     pub fn measure_page(&mut self, phase: usize) -> bool {
@@ -2967,7 +2977,10 @@ impl Shell {
                                 self.intro = intro::Intro::Done;
                             }
                             if key == "fireworks" {
-                                self.start_saver(&event)
+                                // The frame meter presses no real key, so the idle screensaver would cover what it measures.
+                                if !cfg!(feature = "frame-meter") {
+                                    self.start_saver(&event)
+                                }
                             } else if key == "stopFireworks" {
                                 self.sky = None
                             } else if !key.is_empty() {

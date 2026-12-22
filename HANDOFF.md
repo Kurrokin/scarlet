@@ -2,22 +2,36 @@
 
 _Current C4 installation · Aurora 2.6.10_
 
-## Stop point · 2026-12-22 · rounds 5 to 7 of the critics · branch Crimson
+## Stop point · 2026-12-22 · branch Crimson · after the on-screen meter and round 8 of the critics
 
-Version on the TV: Aurora 2.6.10 is Home and runs commit 5913db7. Scarlet 0.2.0 is installed and has not been opened. Nothing in this tree is deployed. Gate 9.5 is NOT passed.
+Version on the TV: Aurora 2.6.10 is Home (version number unchanged) and runs the content of commit 17874dc, deployed at 11:19 with HDMI 3 in front. `deploy.ps1` ended with exit code 1 only because the stored bug report could not be filed (GitHub label `crash-report` is missing); the install succeeded. Scarlet 0.2.0 is installed with the release binary (SHA-256 checked after the meter run). The TV was put back afterwards: Aurora Home, HDMI 3, screen off, temporary files removed. Nothing after 17874dc is deployed. Gate 9.5 is NOT passed.
 
-Scores, round 7. Layouter 2.0 (layout alone): TV, Anime, PC and launcher 9.5, title pages 9.4. Coder 2.0 (code alone): launcher and PC 9.5, scarletd 9.5 (pass), TV, Anime and this change 9.3. The defects that held the lower scores were fixed after scoring and have NOT been scored again. Both critics say on-screen smoothness is still unproven.
+Done on the screen on 2026-12-22, with the owner's OK. Home switch, driven through `POST /scarlet/home` (the Launcher settings click was not tried): switching to Scarlet installed the latest kit and opened it, and it was still Home 20 s later; Home from HDMI 3 opened Scarlet; switching back opened Aurora and closed Scarlet; Home from HDMI 3 then opened Aurora; `settings.json` was the same as before. Not tried on screen: Scarlet refusing to open, hanging or crashing (unit tests only). Frame meter on 17874dc (30 s per page, a key every 250 ms; the first 5 s of each page were not measured in that run): Home with the drawer 59.91 fps, p99 18.6 ms, 3 frames above 25 ms; TV 59.88 / 19.0 / 4; Anime 59.81 / 19.3 / 5; Settings 59.91 / 18.1 / 3; Title page 59.88 / 18.1 / 3. PC INVALID: the Plex server was unreachable and the page was empty. The meter draws each frame twice (letters pass plus real pass), so its processor times are higher than in normal use.
 
-Where work stopped: all round 4 items 1 to 12 are fixed in the tree (Home switch in `tv/aurorad.js` `swapHome` / `launchHome`; title pages in `scarlet/src/title_page.rs`; drawing in `scarlet/src/gl.rs` and `ui.frag`; scarletd tests). Nothing is half-done. Offscreen timings cannot show 60 FPS on the C4 (one 1080p pbuffer write takes about 26 ms), so only the on-screen meter counts. One long first title page (up to 199 ms wall, 13 ms CPU) has not come back in the last runs; cause unknown.
+Round 8 scores (on 17874dc). Layouter: Anime 9.5 PASS; PC 9.5 HOLD (only the missing measurement); TV 9.4; Launcher 9.4; Title pages 9.4 HOLD. Coder: Launcher 9.5 PASS; Anime 9.5 PASS; PC 9.5 HOLD (measurement); TV 9.4; Title pages 9.2; this change 9.3 HOLD. Smoothness while navigating is no longer a reason to hold.
 
-Continue in this order, so finished work is not redone:
-1. With the owner's OK and the owner on the TV screen: `node scarlet/build.cjs --frame-meter` (`scarlet/src/meter.rs`, about 4 minutes, covers Home, TV, Anime, PC, Settings and a title page). It has not been run.
-2. Same session: Home switch both ways (Aurora to Scarlet and back, Launcher settings → System → Home launcher). Not yet tried on screen.
-3. Both critics once more, with the meter and Home results added.
-4. Deploy in the background with HDMI 3 in front, only after 1 to 3 pass.
-5. The owner's new tasks A to G (see [TASKS.md](TASKS.md), "New from the owner (2026-12-22), not started"). Nothing in them is started.
+Fixed after round 8: built and checked in the background, NOT deployed, NOT scored again.
+- `tv/aurorad.js` `inputNodes` / `scanInputs`: every 10 s the backend opened 19 empty `/dev/input` nodes (273 ms and 77 processes per scan on the C4). It now reads `/sys/class/input` (0.8 ms, no processes). This is the likely cause of the one late frame every 10 s seen on every page; the timing fits, but it is proven only once the meter runs again. New test `test/input-nodes.test.js` (3 tests).
+- `scarlet/src/render.rs`: TV Watched no longer cuts the next shelf's names at the bottom edge; Top 10 numerals are prepared one per frame (`Gpu::numerals`).
+- `scarlet/src/title_page.rs`: the cast shelf draws every visible face (it left out the 11th); a shelf heading no longer stands alone on the bottom edge.
+- `scarlet/src/gl.rs` `bake`: the glass uses the wallpaper drawn 60 px larger on each side, as Aurora does; `warm` also prepares the title pages' letters while idle.
+- `scarlet/src/meter.rs`: logs to `/tmp/scarlet-meter.txt` on the TV: layout, theme, font, page openings (first 5 s), and for each late frame its uptime, processor time, update time and new letters. The meter build ignores the idle screensaver.
+- `scarlet/src/shots.rs`: 14 cast members; new picture `title-cast` with an assert.
 
-Verified on the C4, from this tree: 225 of 225 JavaScript tests; 29 of 29 native checks; 7 of 7 scarletd tests (`sh scarletd/build.sh --test`); `compare` with Node gives 0 differences for /settings, /privacy and /services; 55 pictures drawn. Not verified: smoothness on screen; the frame meter; the Home switch on screen; the critics' scores after the last fixes; the deployed build (none yet).
+Checks on the C4 for this tree: 228 of 228 JavaScript tests; syntax clean; 29 of 29 native checks; 56 pictures drawn. Release packages and the meter were rebuilt. The 17874dc checks (225 JavaScript, 7 scarletd tests, `compare` with 0 differences for /settings, /privacy and /services) were not repeated after the fixes.
+
+Slow first title page: NOT gone. It took 199, 52.8, 129.5 and 24.5 ms in four runs; each time one page was read from storage in the letters pass. Not yet measured on screen; the meter now logs it.
+
+Where work stopped: no code is half-done. The fixes above are in the tree only. The late-frame cause is open until a meter run on the TV.
+
+Continue in this order (anything on the screen needs the owner's OK first; ask before each):
+1. About 6 minutes of TV screen with the owner present: deploy the tree in the background with HDMI 3 in front (`node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`). Then run the meter (see below). Check that the 10 s late frame is gone, the TV frame at step 3 (41 ms, with 19.8 ms processor time in an earlier run) and the page openings. Capture Scarlet's and Aurora's Home side by side for the glass colour. Run the PC page only if the Plex server is on.
+2. Both critics' last score, with the meter and the Home results added. Gate 9.5 needs 9.5 on the items they still hold (PC and title pages).
+3. Then the owner's tasks A to G (see [TASKS.md](TASKS.md), "New from the owner (2026-12-22), not started"). Nothing in them is started.
+
+How to run the meter (owner's OK needed): build with `node scarlet/build.cjs --frame-meter`; keep a copy of the installed `/media/developer/apps/usr/palm/applications/com.aurora.scarlet/scarlet`; close Scarlet; put `scarlet-meter` in its place under the same name; launch `com.aurora.scarlet`; wait about 4 minutes without polling; read `/tmp/scarlet-meter.txt`; then restore the release binary and compare its SHA-256.
+
+Not verified: the Launcher settings click for the Home switch; Scarlet refusing, hanging or crashing; the PC page; the late-frame cause; the first title-page frame on screen; the critics' scores after the fixes; the fixed build on the TV (not deployed).
 
 ### Earlier stop point (23:33 deploy)
 
@@ -53,7 +67,7 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Current C4 state
 
-**Background tests only. Keep the TV picture untouched.** Aurora 2.6.10 (this tree, deployed 2026-12-21 23:33) is installed and is Home. Scarlet 0.2.0 is installed and has not been opened. Both idle delays are 15 seconds. HDMI 3 was in front during the deploy. Do not launch, switch inputs, send keys, wake the set, change the idle time or start media during background testing.
+**Background tests only. Keep the TV picture untouched.** Aurora 2.6.10 is installed and is Home; its content is commit 17874dc (deployed 2026-12-22 at 11:19). Scarlet 0.2.0 is installed; it was opened on screen on 2026-12-22 for the Home switch test, and the release binary was restored afterwards. Both idle delays are 15 seconds. HDMI 3 was in front during the deploy. Do not launch, switch inputs, send keys, wake the set, change the idle time or start media during background testing.
 
 ## Latest background work
 

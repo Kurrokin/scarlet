@@ -8,7 +8,7 @@ This is a development preview. Keep Aurora as the Home target. See HANDOFF.md fo
 
 Choose **Launcher settings → Appearance → Overall theme → Midnight** for the dark background and opaque panels. The original TV and Anime palettes remain available independently. Open the matching shared launcher once so it can copy display and playback preferences into the native bridge. Per-catalog choices remain in local storage. The remote keyboard, My list, saved progress and most catalog preferences run in the native preview. The shared player remains the default.
 
-For timing builds only, run `node build.cjs --frame-meter`. The separate scarlet-meter executable drives Home and Quick Settings, TV and Anime in order. Each phase has a five-second warmup and measures 30 seconds of continuous SDL swaps. Keep the C4 active throughout and discard interrupted runs. This executable is excluded from both kits. Use it only during an approved testing window.
+For timing builds only, run `node build.cjs --frame-meter`. The separate scarlet-meter executable drives Home with the Quick Settings drawer, TV, Anime, Settings, a title page and the PC library, in that order. Each page has a five-second warmup and then 30 seconds of continuous SDL swaps, with a key every 250 ms. It writes `/tmp/scarlet-meter.txt` on the TV: layout, theme and font, the page openings in the first five seconds, and each late frame with its uptime, processor time, update time and new letters. The build draws each frame twice, so its processor times are higher than in normal use. Keep the C4 active throughout and discard interrupted runs. This executable is excluded from both kits. Use it only during an approved testing window.
 
 ## Choosing the interface
 

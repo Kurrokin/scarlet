@@ -9,6 +9,30 @@ pub struct Meter {
     phase: usize,
     invalid: bool,
     lines: Vec<String>,
+    began: f32,
+    /// Processor time of this frame: up to the end of `Shell::update`, and in all.
+    update: f32,
+    work: f32,
+    works: Vec<f32>,
+    letters: (u32, f32),
+    last: Option<Instant>,
+    /// Longest frame and frames above 25 ms in the five seconds after a page opens.
+    opening: (f32, u32),
+    late: Vec<String>,
+    detail: String,
+}
+/// Processor time of this thread in ms; a wait for the screen or the graphics driver does not count.
+fn worked(clock: i32) -> f32 {
+    extern "C" {
+        fn clock_gettime(clock: i32, time: *mut [i32; 2]) -> i32;
+    }
+    let mut t = [0; 2];
+    unsafe { clock_gettime(clock, &mut t) };
+    (t[0] % 1000) as f32 * 1000. + t[1] as f32 / 1e6
+}
+fn uptime() -> f64 {
+    let text = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
+    text.split(' ').next().and_then(|v| v.parse().ok()).unwrap_or(0.)
 }
 impl Meter {
     pub fn new() -> Self {
@@ -21,6 +45,15 @@ impl Meter {
             phase: 0,
             invalid: false,
             lines: Vec::new(),
+            began: 0.,
+            update: 0.,
+            work: 0.,
+            works: Vec::with_capacity(2400),
+            letters: (0, 0.),
+            last: None,
+            opening: (0., 0),
+            late: Vec::new(),
+            detail: String::new(),
         }
     }
     pub fn hidden(&mut self) {
@@ -35,6 +68,7 @@ impl Meter {
         if !self.report.is_empty() {
             return false;
         }
+        self.began = worked(3);
         let t = self.start.elapsed().as_millis();
         if t >= 35000 && !self.samples.is_empty() {
             self.samples.sort_unstable_by(f32::total_cmp);
@@ -56,6 +90,20 @@ impl Meter {
                 ["Home + drawer", "TV", "Anime", "PC", "Settings", "Title page"][self.phase],
                 self.report
             ));
+            self.works.sort_unstable_by(f32::total_cmp);
+            let w = &self.works;
+            self.detail.push_str(&format!(
+                "{}\n  look: {}\n  opening: longest {:.1} ms, {} above 25 ms\n  processor p50 {:.1} p99 {:.1} max {:.1} ms\n{}",
+                self.lines[self.lines.len() - 1],
+                app.metered_look(self.phase),
+                self.opening.0,
+                self.opening.1,
+                w[w.len() / 2],
+                w[w.len() * 99 / 100],
+                w[w.len() - 1],
+                self.late.concat()
+            ));
+            let _ = std::fs::write("/tmp/scarlet-meter.txt", &self.detail);
             // A page this TV does not use is left out.
             while self.phase < 5 {
                 self.phase += 1;
@@ -63,6 +111,9 @@ impl Meter {
                     self.invalid = false;
                     self.prev = None;
                     self.samples.clear();
+                    self.works.clear();
+                    self.opening = (0., 0);
+                    self.late.clear();
                     self.step = 0;
                     self.report.clear();
                     self.start = Instant::now();
@@ -100,12 +151,46 @@ impl Meter {
         }
         true
     }
-    pub fn swapped(&mut self) {
+    pub fn updated(&mut self) {
+        self.update = worked(3) - self.began
+    }
+    /// Everything of this frame has been handed over; what follows is the wait for the screen.
+    pub fn drawn(&mut self) {
+        self.work = worked(3) - self.began
+    }
+    pub fn swapped(&mut self, g: &gl::Gpu) {
         let now = Instant::now();
-        if self.report.is_empty() && self.start.elapsed().as_secs() >= 5 {
-            if let Some(prev) = self.prev.replace(now) {
-                self.samples.push((now - prev).as_secs_f32() * 1000.);
+        let letters = (g.drawn.0 - self.letters.0, g.drawn.1 - self.letters.1);
+        self.letters = g.drawn;
+        let last = self.last.replace(now);
+        if !self.report.is_empty() {
+            return;
+        }
+        let ms = last.map_or(0., |t| (now - t).as_secs_f32() * 1000.);
+        let steady = self.start.elapsed().as_secs() >= 5;
+        if steady {
+            if self.prev.replace(now).is_none() {
+                return;
             }
+            self.samples.push(ms);
+            self.works.push(self.work)
+        } else {
+            self.opening.0 = self.opening.0.max(ms);
+            self.opening.1 += (ms > 25.) as u32
+        }
+        if ms > 25. {
+            // The time since the TV started finds the same moment in the kernel log.
+            self.late.push(format!(
+                "  {} step {} at {:.2} s: {:.1} ms, processor {:.1} (update {:.1}), {} new letters {:.1} ms\n",
+                if steady { "late" } else { "opening" },
+                self.step,
+                uptime(),
+                ms,
+                self.work,
+                self.update,
+                letters.0,
+                letters.1
+            ))
         }
     }
     pub fn overlay(&self, g: &mut gl::Gpu) {

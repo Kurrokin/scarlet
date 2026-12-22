@@ -216,6 +216,10 @@ impl Shell {
         } else {
             ""
         });
+        // The large numerals of a Top 10 cost a frame when they come all at once: one per frame, before they are in view.
+        if !g.dry && self.page.catalog() && self.rows.iter().any(|r| r.key == "ranked") {
+            moving |= g.numerals()
+        }
         if liquid_catalog {
             g.tint = [0.062, 0.096, 0.153, 1.];
             g.shade = 0.72;
@@ -362,7 +366,7 @@ impl Shell {
                     g.text(text, [455., 118., 1370., 55.], 23, SUB, false);
                 } else if watched {
                     // The hero leaves as the page scrolls; nothing of it passes behind the header.
-                    g.alpha = (1. - self.vertical / 420.).clamp(0., 1.);
+                    g.alpha = (1. - self.vertical / 350.).clamp(0., 1.);
                     if g.alpha > 0. {
                         moving |= catalog::watched(
                             g,
@@ -541,7 +545,9 @@ impl Shell {
                     self.scroll_goal = if self.at <= 1 {
                         0.
                     } else {
-                        (top - 130.).max(0.)
+                        // The next shelf's names stay whole or off the screen, never cut by its edge.
+                        let above = if self.rows[self.at].key == "wide" { 200. } else { 130. };
+                        (top - above).max(0.)
                     };
                 } else if spotlight {
                     self.scroll_goal = (top - 367.).max(0.);

@@ -728,6 +728,8 @@ command toggle the overlay. `/screensaver` records which Aurora window opened or
 Aurora ignores keydown 1536/1537 (the Magic
 Remote pointer appearing / hiding), which used to close the fireworks after ~5 s.
 
+The input scan (`inputNodes` / `scanInputs` in `tv/aurorad.js`) lists devices from `/sys/class/input` (0.8 ms, no processes). The earlier version opened 19 empty `/dev/input` nodes every 10 s (273 ms and 77 processes per scan on the C4). This is in the tree, not yet deployed (2026-12-22).
+
 The red button and the round Soundbar shortcut use the same `/cmd/soundbar` handler. It checks LG's Universal Control device list
 and sends `IR_KEY_POWER` through its configured optical audio profile. The service acknowledges the command and the soundbar
 handles the toggle. The TV leaves its current sound output selected.

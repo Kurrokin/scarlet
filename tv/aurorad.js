@@ -1049,10 +1049,18 @@ function onInputChunk(buf) {
   if (press) noteActivity(wake);
   else if (pointer) noteActivity(false, true);
 }
+/* Only nodes with a device behind them (Scarlet, 2026-12-22). webOS keeps /dev/input/event0 to event31, 19 of them empty on
+   the C4. Opening an empty one makes the kernel look for a driver: every scan took 273 ms and started 77 processes, and any
+   screen in motion lost a frame. sysfs lists the devices that exist, and a remote that reconnects appears there too. */
+function inputNodes() {
+  let names;
+  try { names = fs.readdirSync('/sys/class/input'); } catch (e) {
+    try { names = fs.readdirSync('/dev/input'); } catch (err) { return []; }
+  }
+  return names.filter(function (n) { return /^event\d+$/.test(n); });
+}
 function scanInputs() {
-  let names = [];
-  try { names = fs.readdirSync('/dev/input'); } catch (e) { return; }
-  names.filter(function (n) { return /^event\d+$/.test(n); }).forEach(function (n) {
+  inputNodes().forEach(function (n) {
     const p = '/dev/input/' + n;
     if (opened.has(p)) return;
     opened.add(p);

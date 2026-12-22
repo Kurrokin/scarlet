@@ -189,7 +189,7 @@ pub struct Gpu {
     letters: Vec<u8>,
     /// How often the atlas filled up and started over.
     pub restarts: u32,
-    #[cfg(feature = "diagnostics")]
+    #[cfg(any(feature = "diagnostics", feature = "frame-meter"))]
     pub drawn: (u32, f32),
     /// Screens' worth of pixels per kind of quad (diagnostics).
     #[cfg(feature = "diagnostics")]
@@ -311,7 +311,7 @@ impl Gpu {
                 letters: vec![0; ATLAS[0] * ATLAS[1]],
                 dirty: None,
                 restarts: 0,
-                #[cfg(feature = "diagnostics")]
+                #[cfg(any(feature = "diagnostics", feature = "frame-meter"))]
                 drawn: (0, 0.),
                 #[cfg(feature = "diagnostics")]
                 areas: Default::default(),
@@ -959,7 +959,12 @@ impl Gpu {
                 }
                 if pass == 0 {
                     self.selected = self.atlas;
-                    self.base()
+                    if let Some(e) = self.wall {
+                        // Aurora's bake (app/main.js bakeGlass) draws the picture 60 px larger on every side.
+                        self.draw_image(e, [-60., -60., 2040., 1200.], 0., true)
+                    } else {
+                        self.base()
+                    }
                 } else {
                     glUseProgram(self.blur);
                     let loc = glGetUniformLocation(self.blur, c"stepSize".as_ptr().cast());
@@ -1167,10 +1172,10 @@ impl Gpu {
                 .find(|f| f.has_glyph(c))
                 .unwrap_or(&self.fonts[0])
         };
-        #[cfg(feature = "diagnostics")]
+        #[cfg(any(feature = "diagnostics", feature = "frame-meter"))]
         let begun = Instant::now();
         let (m, b) = font.rasterize(c, size as f32);
-        #[cfg(feature = "diagnostics")]
+        #[cfg(any(feature = "diagnostics", feature = "frame-meter"))]
         {
             self.drawn.0 += 1;
             self.drawn.1 += begun.elapsed().as_secs_f32() * 1000.;
@@ -1207,17 +1212,37 @@ impl Gpu {
         self.glyphs.insert((c, size, self.face), (m, uv));
         (m, uv)
     }
-    /// Prepares the launcher's usual letters a few at a time while idle, so the first settings page opens without drawing
-    /// them inside its animation. True when all are ready.
+    /// Prepares the usual letters of the launcher and of the title pages a few at a time while idle, so the first settings
+    /// page or title opens without drawing them inside its animation. True when all are ready.
     pub fn warm(&mut self, step: &mut usize) -> bool {
-        const SIZES: [u16; 10] = [15, 16, 17, 18, 20, 21, 22, 23, 24, 44];
-        let face = std::mem::replace(&mut self.face, 0);
-        for i in (*step..SIZES.len() * 95).take(24) {
-            self.glyph((32 + (i % 95) as u8) as char, SIZES[i / 95]);
+        let (page, strong) = (self.dm_sans, self.heavy[0]);
+        let sizes = [15, 16, 17, 18, 20, 21, 22, 23, 24, 44]
+            .map(|size| (0, size))
+            .into_iter()
+            .chain([18, 19, 20, 22, 25].map(|size| (page, size)))
+            .chain([21, 22, 36].map(|size| (strong, size)));
+        let face = self.face;
+        let mut left = 0;
+        for (i, (used, size)) in sizes.enumerate() {
+            self.face = used;
+            for c in (i * 95).max(*step)..((i + 1) * 95).min(*step + 24) {
+                self.glyph((32 + (c % 95) as u8) as char, size);
+            }
+            left = ((i + 1) * 95).saturating_sub(*step + 24)
         }
-        *step += 24;
         self.face = face;
-        *step >= SIZES.len() * 95
+        *step += 24;
+        left == 0
+    }
+    /// The next numeral of a Top 10 shelf; true while there are more.
+    pub fn numerals(&mut self) -> bool {
+        self.bold(|g| {
+            let next = ('1'..='9')
+                .map(|c| (c, 240))
+                .chain([('1', 150), ('0', 150)])
+                .find(|&(c, size)| !g.glyphs.contains_key(&(c, size, g.face)));
+            next.map(|(c, size)| g.glyph(c, size)).is_some()
+        })
     }
     pub fn icon(&mut self, name: &str, q: Rect, color: Color) {
         let Ok(i) = crate::icons::ICONS.binary_search(&name) else {

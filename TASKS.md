@@ -1,8 +1,8 @@
 # Tasks
 
-## Now (2026-12-22, branch Crimson, rounds 5 to 7 of the critics, Scarlet 0.2.0 on the TV, gate 9.5 NOT passed)
+## Now (2026-12-22, branch Crimson, after the on-screen meter and round 8 of the critics, Scarlet 0.2.0 on the TV, gate 9.5 NOT passed)
 
-Stop state: round 4 items 1 to 12 are fixed in the tree, not deployed. The TV still runs 5913db7. Round 7 scores are in [HANDOFF.md](HANDOFF.md). Late fixes are not re-scored.
+Stop state: the TV runs commit 17874dc (deployed 11:19). The fixes after round 8 are in the tree, not deployed, not scored. Round 8 scores and the continue order are in [HANDOFF.md](HANDOFF.md).
 
 - [x] 1. Home switch (`tv/aurorad.js` `swapHome` / `launchHome`): direct launch with a 5 s wait; refusal keeps Aurora Home and answers ok:false; otherwise `watchScarletStart()` with 15 s. Tests in `test/scarlet-home.test.js`.
 - [x] 2. Home switch: one miss no longer sets `scarletHome:false` for good; resume, `confirmFront` and the power guard use `launchHome`.
@@ -18,11 +18,12 @@ Stop state: round 4 items 1 to 12 are fixed in the tree, not deployed. The TV st
 - [x] 12. scarletd: unit tests added (7 of 7); `compare` now also checks /services.
 - [x] 13. Critics re-run, rounds 5 to 7. Round 7: Layouter 2.0 TV, Anime, PC, launcher 9.5, title pages 9.4; Coder 2.0 launcher and PC 9.5, scarletd 9.5, TV, Anime and this change 9.3. Gate 9.5 not passed.
 - [x] Checks on the final tree on the C4: 225 of 225 JavaScript tests, 29 of 29 native checks, 7 of 7 scarletd tests, `compare` 0 differences (/settings, /privacy, /services), 55 pictures drawn.
-- [ ] 14. Frame meter on the TV: `node scarlet/build.cjs --frame-meter` (`scarlet/src/meter.rs`; Home, TV, Anime, PC, Settings, a title page; about 4 min). Not run. Needs the owner's OK and the screen on.
-- [ ] 15. Home switch on the TV screen, both ways, with the owner present (`app/settings-ui.js`, `/scarlet/home` in `tv/aurorad.js`). Not yet tried.
-- [ ] 16. Both critics once more, with the meter and Home results. Gate 9.5 is not passed until they score 9.5 on smoothness.
-- [ ] 17. Open: the first long title page (up to 199 ms wall, 13 ms CPU) has not come back in the last runs; cause unknown. Watch it during 14.
-- [ ] 18. Deploy only after 14 to 17 pass, with HDMI 3 in front. The TV still runs 5913db7.
+- [x] 14. Deploy 17874dc at 11:19 with HDMI 3 in front. The install succeeded; `deploy.ps1` exit 1 only because the bug report could not be filed (label `crash-report` missing).
+- [x] 15. Frame meter on the TV, 2026-12-22, owner present (17874dc): Home with drawer 59.91 fps, TV 59.88, Anime 59.81, Settings 59.91, Title page 59.88; 3 to 5 frames above 25 ms per 30 s page. PC INVALID (Plex unreachable, page empty). The first 5 s of each page were not measured in that run. The `/tmp/scarlet-meter.txt` logging (page openings, late frames) came after 17874dc and is not in that run.
+- [x] 16. Home switch on the TV screen, both ways, through `POST /scarlet/home` with the owner present: passed (Scarlet installed, opened, stayed Home 20 s; back to Aurora; settings.json unchanged). Not tried: the Launcher settings click; Scarlet refusing, hanging or crashing.
+- [ ] 17. Both critics' last score on the measured tree. Round 8 (17874dc): Layouter Anime 9.5 PASS, PC 9.5 HOLD, TV 9.4, Launcher 9.4, Title pages 9.4 HOLD; Coder Launcher 9.5 PASS, Anime 9.5 PASS, PC 9.5 HOLD, TV 9.4, Title pages 9.2, change 9.3 HOLD. Gate 9.5 NOT passed.
+- [ ] 18. Late frame every 10 s: suspected `inputNodes` / `scanInputs` in `tv/aurorad.js` (19 empty `/dev/input` nodes per scan). Fixed in the tree (reads `/sys/class/input`, `test/input-nodes.test.js`), NOT deployed. Proof needs a meter run after the deploy.
+- [ ] 19. Deploy the post-round-8 tree (`node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`) with the owner's OK and HDMI 3 in front. Then the meter run (item 18), capture Scarlet's and Aurora's Home side by side for the glass colour (`gl.rs` bake), and the PC page only if Plex is on. Checks on the tree: 228 of 228 JavaScript tests, 29 of 29 native checks, 56 pictures.
 
 ### New from the owner (2026-12-22), not started
 
@@ -58,8 +59,8 @@ Follow the round 4 fixes above; the owner gave no other order. Nothing below is 
   - [ ] G2. Add a separate toggle for the new native TV settings (from F).
 - [x] Deploy Scarlet 0.2.0 in background with HDMI 3 in front. Installed files match the checkout by SHA-256; /privacy answers and acr2 does not start; LG Sports process not running. Aurora's version number is still 2.6.10.
 - [ ] Bug report on the TV was not filed: label `crash-report` does not exist in the repository.
-- [ ] Slow first title-page frame (23 to 595 ms CPU, cause unknown): time the dry pass in `Shell::present` in `scarlet/src/render.rs`; draw title-classic before title-page.
-- [ ] 60 FPS over HDMI: not shown (30 to 40 ms per frame with HDMI 3 in front). Run the `--frame-meter` build over HDMI only with the owner's OK.
+- [ ] Slow first title-page frame, NOT gone: 199, 52.8, 129.5 and 24.5 ms in four runs (one page read from storage in the letters pass). Not yet seen on screen; the meter logs it. Time the dry pass in `Shell::present` in `scarlet/src/render.rs`; draw title-classic before title-page.
+- [ ] 60 FPS over HDMI: measured on 2026-12-22 with the meter (17874dc) at 59.81 to 59.91 fps on five pages, with 3 to 5 frames above 25 ms per page. PC page not measured. The late frames stay open (Now item 18).
 - [x] Deploy in background: `node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`; read-only checks done for /privacy and /scarlet/home. The LG Sports stubs are mounted (14 entries in mountinfo) and sportsalarm is not running.
 - [x] Bug in `tv/privacy.js` (on-demand services folder; /privacy started acr2): fixed with a test and live on the TV since the 2026-12-21 deploy.
 - [x] Round 2 Layouter and Coder patches applied (title tabs, batched letter uploads in `Shell::present`, picker close rule).

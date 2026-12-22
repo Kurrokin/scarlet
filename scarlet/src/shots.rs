@@ -389,7 +389,8 @@ pub fn shots(g: &mut Gpu, dir: String) {
     let episodes: Vec<_> = (1..=23)
         .map(|n| json!({"n":n,"t":format!("Chapter {n}"),"date":"2026-03-14"}))
         .collect();
-    let people: Vec<_> = ["Ida Berg", "Tom Vale", "Mira Quist", "Jon Aas", "Lea Holm", "Per Lund", "Ana Reis"]
+    let people: Vec<_> = ["Ida Berg", "Tom Vale", "Mira Quist", "Jon Aas", "Lea Holm", "Per Lund", "Ana Reis",
+        "Odd Lie", "Eva Moe", "Nils Aune", "Siri Vik", "Kai Foss", "Una Dahl", "Leif Ness"]
         .iter()
         .map(|n| json!({"name":n,"role":"Lead"}))
         .collect();
@@ -454,6 +455,13 @@ pub fn shots(g: &mut Gpu, dir: String) {
         s.press(Key::Down)
     }
     cam.shot(&mut s, g, "title-shelves");
+    // Eleven faces fit beside each other while the shelf is scrolled.
+    for _ in 0..8 {
+        s.press(Key::Right)
+    }
+    cam.shot(&mut s, g, "title-cast");
+    let faces = s.hits.iter().filter(|h| matches!(h.1, Focus::Option(1, 11))).count();
+    assert_eq!(faces, 1, "the cast shelf leaves out its last visible face");
     let mut film = detail.clone();
     film["result"]["title"]["format"] = json!("Movie");
     film["result"]["title"]["cast"] = json!(["Alexandra Bergström", "Christopher Valentine", "Maria Quistgaard"]);

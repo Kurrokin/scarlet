@@ -514,7 +514,11 @@ impl TitlePage<'_> {
                 break;
             }
             if top + height > 0. {
+                // A heading shows with its shelf, not alone on the bottom edge.
+                let a = g.alpha;
+                g.alpha = a * ((1012. - top) / 20.).clamp(0., 1.);
                 g.title(&row.title, [100., top, 1420., 64.], 36, WHITE, false);
+                g.alpha = a;
                 let max = (row.items.len() as f32 * pitch - 1720.).max(0.);
                 row.target = (row.at as f32 * pitch - 1100.).clamp(0., max);
                 moving |= glide(&mut row.scroll, &mut row.speed, row.target, self.motion.dt);
@@ -525,7 +529,6 @@ impl TitlePage<'_> {
                     .iter()
                     .enumerate()
                     .skip(((row.scroll - 100. - edge) / pitch + 1.).max(0.) as usize)
-                    .take(10)
                 {
                     let x = 100. + j as f32 * pitch - row.scroll;
                     let q = [x, top + 82., edge, if cast { 240. } else { edge * 1.45 }];

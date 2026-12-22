@@ -234,6 +234,8 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
         }
         let sleeping = app.sleeping();
         draw |= app.update(&mut gpu)?;
+        #[cfg(feature = "frame-meter")]
+        meter.updated();
         if app.panel_finished() {
             return Ok(());
         }
@@ -254,10 +256,12 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
             #[cfg(feature = "frame-meter")]
             meter.overlay(&mut gpu);
             gpu.flush();
+            #[cfg(feature = "frame-meter")]
+            meter.drawn();
             SDL_GL_SwapWindow(window);
             app.panel_swapped();
             #[cfg(feature = "frame-meter")]
-            meter.swapped();
+            meter.swapped(&gpu);
             draw = false;
             if !sync {
                 let period = std::time::Duration::from_micros(16667);
