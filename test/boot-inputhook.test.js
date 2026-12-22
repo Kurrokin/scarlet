@@ -13,6 +13,7 @@ const SERVICE = 'org.webosbrew.inputhook.service';
 
 function fakeTv({ installed = true, lginput2 = true, startWorks = true, loaded = false, bootScript = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-hook-'));
+  process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
   fs.mkdirSync(path.join(root, 'init.d'));
