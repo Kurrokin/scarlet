@@ -190,7 +190,8 @@ impl Menu {
         &self.groups[self.group]
     }
     fn refresh(&mut self, d: &Data) {
-        if self.reordering {
+        // The keys never change while the keyboard is open, and Caps is kept in them.
+        if self.reordering || self.kind == Keyboard {
             return;
         }
         self.wrapped.ready = false;
@@ -286,6 +287,8 @@ pub struct Shell {
     panel: Option<panel::Window>,
     writing_progress: bool,
     caption_keep: Option<String>,
+    /// A stream that broke: when, the episode, where it was and its source (player.rs recover).
+    broken: Option<(Instant, Value, u64, Value)>,
     final_position: Option<Value>,
     pc: pc::State,
     intro: intro::Intro,
@@ -389,6 +392,7 @@ impl Shell {
             panel: None,
             writing_progress: false,
             caption_keep: None,
+            broken: None,
             final_position: None,
             pc: pc::State::default(),
             intro: intro::Intro::Waiting,
@@ -2695,7 +2699,11 @@ impl Shell {
         if !self.panel_mode() {
             dirty |= self.update_clock(false);
         } else {
-            self.panel_tick()
+            self.panel_tick();
+            // The waiting panel sleeps for hours: panel_event sets the time when it opens, and here it goes on while it is open.
+            if !self.panel_parked() {
+                dirty |= self.update_clock(false)
+            }
         }
         // Workers push an SDL wake when publishing a reply. Several wakes can
         // coalesce before drawing, so recheck once after each texture upload.

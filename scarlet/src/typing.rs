@@ -24,9 +24,12 @@ pub(super) fn limit(purpose: &Value) -> usize {
         _ => 48,
     }
 }
-/// A name starts each word with a capital, so the field shows exactly what will be saved.
-pub(super) fn push(draft: &mut String, key: &str) {
-    if draft.is_empty() || draft.ends_with(' ') {
+/// A name starts each word with a capital, and Caps (Aurora 2.5.3) keeps them on. The keys show the case they type.
+pub(super) fn capital(draft: &str, caps: bool) -> bool {
+    caps || draft.is_empty() || draft.ends_with(' ')
+}
+pub(super) fn push(draft: &mut String, key: &str, caps: bool) {
+    if capital(draft, caps) {
         draft.push_str(key)
     } else {
         draft.push_str(&key.to_lowercase())

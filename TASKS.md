@@ -1,8 +1,8 @@
 # Tasks
 
-## Now (2026-12-22 evening, branch Crimson, deployed at 19:18, nothing committed)
+## Now (2026-12-22 evening, Aurora 2.7.0 and Scarlet on `main`)
 
-Stop state: all owner tasks A to M are built, checked offline and deployed. Nothing of it has been looked at on the TV screen yet. Details in [HANDOFF.md](HANDOFF.md).
+Stop state: all owner tasks A to M are built, checked offline and deployed. The panels over HDMI, tints, Blue Crimson panels, menu brightness and Bluetooth were seen on the TV; Scarlet's own pages, the frame meter, YouTube and the visible TV settings not yet. Details in [HANDOFF.md](HANDOFF.md).
 
 - Next: look at it on the screen with the owner, with the frame meter.
 - Re-score of the two small changes not done yet: `tv/bluetooth.js` (sound routing) and the Recents clock fade (file not named in the round notes).

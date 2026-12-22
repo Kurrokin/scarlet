@@ -1,6 +1,8 @@
 //! The keyboard belongs to the GLES surface. No system keyboard or separate app.
 use super::*;
 const COLS: usize = 10;
+/// The Caps key: only where a name is typed, beside the title. Its note is "On" while capitals stay on.
+const CAPS: usize = 40;
 pub(crate) fn keyboard(data: &Data) -> Row {
     let naming = data.get("keyboard-for");
     let mut keys: Vec<_> = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -9,6 +11,9 @@ pub(crate) fn keyboard(data: &Data) -> Row {
         .collect();
     for label in ["Space", "Erase", "Clear", if naming.is_some() { "Done" } else { "Search" }] {
         keys.push(Tile::new(label, TypeKey))
+    }
+    if naming.is_some() {
+        keys.push(Tile::new("Caps", TypeKey))
     }
     Row::new(naming.map_or("Search", typing::title), keys)
 }
@@ -23,7 +28,7 @@ pub(super) fn draw(
     g.glass([238., y, 1444., 616.], 38.);
     hits.push(([238., y, 1444., 616.], Focus::Card));
     g.text(&r.title, [295., y + 28., 1300., 66.], 40, WHITE, false);
-    g.rect([295., y + 110., 1330., 78.], 24., SOFT);
+    g.rect([295., y + 110., 1328., 78.], 24., SOFT);
     let mut tail = query;
     while !tail.is_empty() && g.measure(tail, 31) > 1250. {
         tail = &tail[tail.chars().next().unwrap().len_utf8()..]
@@ -39,26 +44,37 @@ pub(super) fn draw(
         if query.is_empty() { SUB } else { WHITE },
         false,
     );
+    let caps = r.items.get(CAPS).map(|t| t.note == "On");
+    let small = caps.is_none_or(|caps| !typing::capital(query, caps));
     for (i, t) in r.items.iter().enumerate() {
-        let rect = [
-            295. + (i % COLS) as f32 * 134.,
-            y + 222. + (i / COLS) as f32 * 92.,
-            122.,
-            78.,
-        ];
+        let rect = if i == CAPS {
+            [1501., y + 28., 122., 66.]
+        } else {
+            [
+                295. + (i % COLS) as f32 * 134.,
+                y + 222. + (i / COLS) as f32 * 92.,
+                122.,
+                78.,
+            ]
+        };
         let on = r.at == i;
         if on {
             g.focus(rect, 20.)
         } else {
             g.leaf(rect, 20.)
         }
+        let lower = (small && i < 26).then(|| t.title.to_lowercase());
         g.text(
-            &t.title,
+            lower.as_deref().unwrap_or(&t.title),
             rect,
             if i < 36 { 30 } else { 22 },
             if on { INK } else { WHITE },
             true,
         );
+        // A line under Caps while it is on: a second white key would look like a second focus.
+        if i == CAPS && caps == Some(true) {
+            g.rect([rect[0] + 38., rect[1] + 52., 46., 4.], 2., if on { INK } else { WHITE })
+        }
         hits.push((rect, Focus::Option(0, i)))
     }
 }
@@ -67,9 +83,16 @@ impl Shell {
         let row = &mut self.menus.last_mut().unwrap().groups[0];
         let at = row.at;
         match k {
+            Key::Down if at == CAPS => row.at = COLS - 1,
+            Key::Left | Key::Right | Key::Up if at == CAPS => {}
+            Key::Up if at < COLS && row.items.len() > CAPS => row.at = CAPS,
+            Key::Ok if at == CAPS => {
+                let caps = &mut row.items[CAPS].note;
+                *caps = if caps.is_empty() { "On".into() } else { String::new() }
+            }
             Key::Left if !at.is_multiple_of(COLS) => row.at -= 1,
             Key::Right if at % COLS + 1 < COLS => row.at += 1,
-            Key::Down if at + COLS < row.items.len() => row.at += COLS,
+            Key::Down if at + COLS < CAPS => row.at += COLS,
             Key::Up if at >= COLS => row.at -= COLS,
             Key::Back => self.back(),
             Key::Ok if at == 39 && self.data.contains_key("keyboard-for") => self.typed(),
@@ -103,7 +126,7 @@ impl Shell {
                     38 => q.clear(),
                     _ if q.chars().count() >= naming.unwrap_or(90) => return,
                     36 => q.push(' '),
-                    _ if naming.is_some() => typing::push(&mut q, &row.items[at].title),
+                    _ if naming.is_some() => typing::push(&mut q, &row.items[at].title, row.items[CAPS].note == "On"),
                     _ => q.push_str(&row.items[at].title.to_lowercase()),
                 }
                 self.data.insert(field.into(), json!(q));

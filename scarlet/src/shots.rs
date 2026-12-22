@@ -480,6 +480,14 @@ pub fn shots(g: &mut Gpu, dir: String) {
     s.back();
     s.act(Type(json!({"for":"profile"})));
     cam.shot(&mut s, g, "profile-name");
+    s.data.insert("name-draft".into(), json!("TV r"));
+    s.menus.last_mut().unwrap().groups[0].at = 1;
+    cam.shot(&mut s, g, "profile-name-small");
+    s.menus.last_mut().unwrap().groups[0].items[40].note = "On".into();
+    s.menus.last_mut().unwrap().groups[0].at = 9;
+    cam.shot(&mut s, g, "profile-name-caps");
+    s.press(Key::Up);
+    cam.shot(&mut s, g, "profile-name-caps-on");
     s.go(Home);
     s.show(Launcher);
     cam.shot(&mut s, g, "settings-list");

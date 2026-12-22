@@ -1,6 +1,6 @@
 {
   "assets": {
-    "app/appinfo.json": "49a4813d6cd6ee66ba43bf5b84f0e08618af0de9a166604c57c74d97db1d81c0",
+    "app/appinfo.json": "e9381224db4dd2d49a1b84a1067ab96b4f75abb59149d04ad98bff8fecffd527",
     "app/catalog/DMSans-LICENSE.txt": "2af94f4fb533be8fa23282eb33e08ca311ddf47c2f32777e2040b282deeec65c",
     "app/catalog/Outfit-LICENSE.txt": "0e5fcef5d93bfcae273c11c00f0bb453d3b5491860e1ac8b658767b7577c938f",
     "app/catalog/anime.css": "703a168c855f93f253a1685fa984e2f7de915d66583a071327a0416d1c470824",
@@ -10,7 +10,7 @@
     "app/catalog/tv.css": "0d74e16636fb032d94628d0c83c631052cf070f058354d65602d60fe09ea1c3c",
     "app/fireworks.js": "55925434b417f25e25f9ff5627d39544b9e2262365b71383096afd1b5677ecca",
     "app/icon.png": "0025517086f1f0f11245aaa2a6736cd9afb9f07c2ac944b945cef7d7c1422235",
-    "app/index.html": "dcf4364c1f2a665d0603114957cd43d2aebf6f19503a848e329f2bc6bc992a13",
+    "app/index.html": "96cadccf958d3ad7b0ef993b4b37204f20c7dbd5d91c6beb5c31d9c8e370b9d1",
     "app/largeIcon.png": "197313e6a73f7c8dcd405e18a7eb5a16a0be565ec0323dc122bf0a208403ee9f",
     "app/media.js": "bb46f784f673bb0ff7d06bcde6a46c1fb095cff282a2bf46639eb9d1845e4653",
     "app/pc-appearance.css": "2f66e1379b301ec93eb81e24d36d7fde880617306f4f63d90c298ade75de3c0b",

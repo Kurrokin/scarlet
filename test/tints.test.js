@@ -1,8 +1,14 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),{join}=require('node:path');
 const css=readFileSync(join(__dirname,'../app/themes.css'),'utf8');
-const table=JSON.parse(readFileSync(join(__dirname,'../scarlet/assets/tints.json'),'utf8'));
-const {strength,...tints}=table;
+// Scarlet's table lies in its own repository. Without it the colours are read from the stylesheet and only checked for contrast.
+let table=null;
+try{table=JSON.parse(readFileSync(join(__dirname,'../scarlet/assets/tints.json'),'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
+const own={strength:Object.fromEntries([...css.matchAll(/body\[data-glass-strength="(\w+)"\] \{ --td: (\.\d+)/g)].map(m=>[m[1],+m[2]]))};
+const rgb=s=>s.split(', ').map(Number);
+for(const m of css.matchAll(/body\[data-glass-tint="(\w+)"\] \{ --te: ([\d, ]+); --ton: ([\d, ]+); \}/g))own[m[1]]={line:rgb(m[2]),on:rgb(m[3])};
+for(const m of css.matchAll(/body\[data-glass-tint="(\w+)"\]\[data-glass-strength="(\w+)"\] \{ --ta: ([\d, ]+); --tk: ([\d, ]+); --tf: ([\d, ]+); \}/g))own[m[1]][m[2]]=[rgb(m[3]),rgb(m[4]),rgb(m[5])];
+const {strength,...tints}=table||own;
 const c=a=>a.join(', ');
 test('Aurora and Scarlet use the same eight glass colours',()=>{
   assert.equal(Object.keys(tints).length,8);

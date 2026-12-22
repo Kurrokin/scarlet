@@ -16,7 +16,7 @@ The shared launcher mirrors a fixed set of presentation and playback options fro
 
 Midnight skips wallpaper rendering and uses opaque panels. Other themes apply wallpaper dimming in the wallpaper pass and saturation in the final 160 × 90 blur pass. The static AArch64 worker reuses compressed image storage up to 512 KiB. Larger allocations are released after each decode. The ARMv7 process retains the compatible SDL, GLES and webOS bindings and local image fallback.
 
-The loopback catalog-list endpoint stores a compact My list per catalog and an edit queue in scarlet-list-tv.json and scarlet-list-anime.json. The service rejects stale revisions. The launcher merges pending edits into the current local list and acknowledges them after storage succeeds. Recent progress and release shelves stay in memory. A pending history removal stores the title ID and position until acknowledged so it cannot erase a newer playback position. Stream URLs and account data are excluded. Explicit catalog exit waits up to 2.8 seconds for synchronization and checks visibility, navigation version and the foreground layer before returning to Scarlet.
+The loopback catalog-list endpoint stores a compact My list per catalog and an edit queue in scarlet-list-tv.json and scarlet-list-anime.json. The service rejects stale revisions. The launcher merges pending edits into the current local list and acknowledges them after storage succeeds. Recent progress and release shelves stay in memory, with a copy in `/tmp` so an aurorad restart keeps them. A pending history removal stores the title ID and position until acknowledged so it cannot erase a newer playback position. Stream URLs and account data are excluded. Explicit catalog exit waits up to 2.8 seconds for synchronization and checks visibility, navigation version and the foreground layer before returning to Scarlet.
 
 The native search keyboard accepts letters, digits and spaces. TV keeps up to 1,400 visited cards for the session. Anime sends queries through the existing provider reader. A fully open Watched or Title page skips drawing the wallpaper and underlying shelves. Only the visible portion of the episode grid requests images.
 
@@ -443,12 +443,14 @@ second press removes only the picker); the overlay app keeps its own behaviour. 
 `ccClockZone`, `ccTemp` (Quick Settings clock: `#ccZone`, `#ccTemp`). `CLOCK_ZONES` lists 21 cities; `zoneTime` uses Intl and
 falls back to a table with the EU, US, Israel, Sydney and Auckland summer-time rules. aurorad validates the zone names.
 
-**Native TV settings, Bluetooth, menu brightness and GREEN (built 2026-12-22, not seen on the TV yet).** Native TV settings
+**Native TV settings, Bluetooth, menu brightness and GREEN (2026-12-22).** Native TV settings
 (`tv/tv-settings.js`, `scarlet/src/tv_settings.rs`) replace LG's settings screens in our own style; the visible and audible
 settings are not verified yet. Bluetooth (`tv/bluetooth.js`, GET/POST `/bluetooth`) lists paired devices from the Quick Settings
 shortcut; a press on a name connects or disconnects it, and sound moves to Bluetooth and back. Menu brightness is setting
 `uiLight` (30, 50, 100 %). A held GREEN (0.6 s, `greenKey` in `tv/aurorad.js`, setting `greenHold`) steps it; players keep
 their own GREEN hold.
+
+**A broken stream (Scarlet, 2026-12-23).** `recover()` in `scarlet/src/player.rs` asks for a new stream and goes on from the same place, with the same server, soundtrack and subtitles. It waits 5 s because aurorad and its relay need three to four after a restart, tries once a minute and never starts a paused film. The Caps key (`scarlet/src/search.rs`, `typing.rs`) exists only where a name is typed.
 
 **Magic Remote and Blue Crimson (Scarlet, built 2026-12-22).** The Magic Remote keys are handled in Scarlet (`scarlet/src/magic.rs`).
 Setting `crimson` switches each screen (theme, Home, Quick Settings, picker, Recents, TV, Anime, PC, settings) to Blue Crimson

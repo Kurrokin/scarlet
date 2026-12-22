@@ -2734,7 +2734,7 @@
     stopFireworks();
     // GREEN held: the menus one step brighter. In a player it is the player's own button.
     if (p.uiLight) return document.documentElement.classList.contains('uiPlaying') || document.querySelector('.plexPlayer') ? undefined : hook('uiLight');
-    if (p.readSettings) return A.readSettings();   // changed by a button of the remote
+    if (p.readSettings) return window.Aurora.readSettings();   // changed by a button of the remote
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
       paramsAt = Date.now();
       if (S.cc) {

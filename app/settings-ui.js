@@ -2,6 +2,8 @@
 (function (A) {
   'use strict';
   var S = A.S, cfg = A.cfg, hooks = A.hooks, el = A.el, button = A.button;
+  // Scarlet is here as a kit, as an installed app or as Home; without it its own settings are hidden.
+  function hasScarlet() { return cfg.scarletKit !== false || cfg.scarletHome === true || !!(A.S.apps && A.S.apps['com.aurora.scarlet']); }
   var swapping = false;   // one Home launcher switch at a time
   var { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, SCREEN_GLASS, save, applyTheme, applyTint, setTheme, overallBase,
     chooseMyLook, rememberInProfile, setDnd, applyProfiles, activeProfile, profilePanel,
@@ -322,7 +324,7 @@
             resetAppearance(id, function () { close(); draw('Overall theme'); });
           }, cfg.mylookBase ? 'Hold OK on Default to copy a theme style.' : 'Hold OK on a theme to restore its default appearance.');
         }, function () { resetAppearance(DEFAULTS.overallTheme, function () { draw('Overall theme'); }); }],
-        ['Blue Crimson', '›', crimsonPanel],
+        hasScarlet() && ['Blue Crimson', '›', crimsonPanel],
         ['Liquid Glass tint', GLASS_TINTS[cfg.glassTint] || 'None', function () {
           settingChoices('Liquid Glass tint', GLASS_TINTS, GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none', function (id) {
             save({ glassTint: id }); applyTint(); draw('Liquid Glass tint');
@@ -344,7 +346,7 @@
           }, null, 'Quick Settings and the input picker blur a snapshot of the screen behind them. Choose how much shows through. 30% matches the original input picker. Off skips the snapshot.');
         }, function () { resetOption('Screen glass', function () { save({ screenGlass: '30' }); applyTint(); draw('Screen glass'); }); }],
         // Scarlet's native panel instead of the web overlay; the web overlay stays as the fallback.
-        ['Fast panels over HDMI and apps', onOff(cfg.nativePanels !== false), function () {
+        cfg.scarletKit !== false && ['Fast panels over HDMI and apps', onOff(cfg.nativePanels !== false), function () {
           save({ nativePanels: cfg.nativePanels === false });
         }],
         ['Settings pages', SETTINGS_DESIGNS[design()], function () {
@@ -480,7 +482,7 @@
           save({ startOnLauncher: cfg.startOnLauncher === false });
         }],
         // Swap Home between Aurora and Scarlet. The backend installs Scarlet from its kit the first time, makes it Home and opens it.
-        ['Home launcher', swapping ? 'Switching…' : cfg.scarletHome ? 'Scarlet' : 'Aurora', function () {
+        hasScarlet() && ['Home launcher', swapping ? 'Switching…' : cfg.scarletHome ? 'Scarlet' : 'Aurora', function () {
           if (swapping) return A.toast('Switching…');
           var on = !cfg.scarletHome;
           swapping = true;

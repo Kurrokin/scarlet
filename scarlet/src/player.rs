@@ -5,6 +5,8 @@ use crate::ums::{Control, Event, Session};
 
 const HIDE: Duration = Duration::from_secs(4);
 const HOLD_GREEN: Duration = Duration::from_millis(650);
+/// aurorad and its relay are back three to four seconds after a restart.
+const RELAY_BACK: Duration = Duration::from_secs(5);
 const SEEK_SETTLE: Duration = Duration::from_millis(180);
 #[derive(Default)]
 pub(super) struct Player {
@@ -818,8 +820,8 @@ impl Shell {
             return;
         }
         // The last checkpoint is still being written: wait for it (update_video), never fall back to the web player.
-        if self.wait.contains("list-tv") {
-            self.player.transition = Some((Instant::now(), false, route));
+        if self.wait.contains("list-tv") || self.relay_away() {
+            self.player.transition = Some((self.relay_back(), false, route));
             return;
         }
         let seq = self.player.seq + 1;
@@ -854,6 +856,12 @@ impl Shell {
         } else {
             0
         };
+        // After a broken stream: from where it was, also when the last checkpoint could not be written.
+        let clock = self
+            .broken
+            .as_ref()
+            .filter(|(at, was, ..)| at.elapsed() < Duration::from_secs(12) && *was == route)
+            .map_or(clock, |v| v.2);
         let title = strv(&selected["title"]).to_owned();
         let poster = [&selected["banner"], &selected["cover"]]
             .into_iter()
@@ -982,6 +990,14 @@ impl Shell {
         self.player.captions = captions;
         self.player.sources = sources;
         self.player.selected = selected;
+        // After a broken stream: the server and soundtrack the viewer had chosen.
+        if let Some((at, route, _, was)) = &self.broken {
+            if at.elapsed() < Duration::from_secs(60) && *route == self.player.route {
+                let same = |v: &Value| ["language", "name", "quality"].iter().all(|k| v[*k] == was[*k]);
+                let p = &mut self.player;
+                p.selected = p.sources.iter().position(same).unwrap_or(p.selected)
+            }
+        }
         self.start_source();
         if let Some(label) = self.caption_keep.take().filter(|_| self.player.session.is_some()) {
             self.player.seq += 1;
@@ -1017,6 +1033,33 @@ impl Shell {
             self.full_player();
         }
     }
+    /// The stream broke while it played (aurorad and its relay restarted, or the server dropped it): ask for a new one and
+    /// go on from the same place, once a minute. A second failure ends as before.
+    fn recover(&mut self) -> bool {
+        let p = &self.player;
+        // Where the viewer is going, not where the picture still was: a jump may be what broke it.
+        let at = p.seek_to.map_or(p.clock, |(t, _)| t);
+        if !p.playing
+            || p.confirm.is_some()
+            || at < 1000
+            || at.saturating_add(20000) >= p.duration
+            || self.broken.as_ref().is_some_and(|v| v.0.elapsed() < Duration::from_secs(60))
+        {
+            return false;
+        }
+        let route = p.route.clone();
+        let source = p.sources.get(p.selected).cloned().unwrap_or(Value::Null);
+        self.broken = Some((Instant::now(), route.clone(), at, source));
+        self.transition_video(route, false);
+        true
+    }
+    fn relay_away(&self) -> bool {
+        self.broken.as_ref().is_some_and(|v| v.0.elapsed() < RELAY_BACK)
+    }
+    /// When a change of stream starts to count: once the relay is back.
+    fn relay_back(&self) -> Instant {
+        self.broken.as_ref().map_or_else(Instant::now, |v| Instant::now().max(v.0 + RELAY_BACK))
+    }
     fn full_player(&mut self) {
         let route = self.player.route.clone();
         self.transition_video(route, true);
@@ -1048,14 +1091,14 @@ impl Shell {
         if !route.is_object() {
             return;
         }
-        if !crate::ums::busy() && !self.wait.contains("list-tv") {
+        if !crate::ums::busy() && !self.wait.contains("list-tv") && !self.relay_away() {
             if shared {
                 self.aurora(route)
             } else {
                 self.open_episode(route)
             }
         } else {
-            self.player.transition = Some((Instant::now(), shared, route));
+            self.player.transition = Some((self.relay_back(), shared, route));
         }
     }
     fn record_video(&mut self) {
@@ -1173,7 +1216,7 @@ impl Shell {
                 self.say("Player still closing. Please try again.");
                 return true;
             }
-            if self.wait.contains("list-tv") || crate::ums::busy() {
+            if self.wait.contains("list-tv") || crate::ums::busy() || self.relay_away() {
                 return false;
             }
             let (_, shared, route) = self.player.transition.take().unwrap();
@@ -1234,7 +1277,9 @@ impl Shell {
                         p.waiting = None
                     }
                     if !p.accept_time(t) {
-                        self.playback_failed();
+                        if !self.recover() {
+                            self.playback_failed()
+                        }
                         return true;
                     }
                     if p.seek_to.is_none() {
@@ -1259,7 +1304,9 @@ impl Shell {
                 Event::Length(t) => p.duration = t,
                 Event::Size(..) => {}
                 Event::Error => {
-                    if p.started && p.waiting.is_none() {
+                    if p.started && p.waiting.is_none() && self.recover() {
+                        // Goes on by itself.
+                    } else if self.player.started && self.player.waiting.is_none() {
                         self.stop_video();
                         self.say("Playback stopped. Open the full player to retry.")
                     } else {
@@ -1274,7 +1321,9 @@ impl Shell {
                     if p.confirm.is_some() {
                         self.stop_video()
                     } else if !genuine {
-                        self.playback_failed()
+                        if !self.recover() {
+                            self.playback_failed()
+                        }
                     } else if let Some(route) =
                         p.next.take().filter(|_| p.auto_next && !p.cancelled_next)
                     {
@@ -1914,6 +1963,42 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
         selected: 1,
         ..Default::default()
     };
+    // A stream that breaks while it plays goes on from there, once; a paused one never starts by itself.
+    s.player.route = original.route.clone();
+    s.player.duration = 3600000;
+    s.player.playing = false;
+    assert!(!s.recover());
+    s.player.playing = true;
+    let playing = std::mem::take(&mut s.player);
+    s.player = Player {
+        started: true,
+        playing: true,
+        clock: 93000,
+        checkpoint: 93000,
+        duration: 3600000,
+        seq: 900,
+        route: playing.route.clone(),
+        sources: original.sources.clone(),
+        selected: 2,
+        ..Default::default()
+    };
+    s.player.confirm = Some(false);
+    assert!(!s.recover(), "never under the leave question");
+    s.player.confirm = None;
+    s.player.seek_to = Some((1200000, Instant::now()));
+    assert!(s.recover() && s.player.active() && s.player.transition.is_some());
+    assert!(!s.update_video() && s.player.transition.is_some(), "it waits until the relay is back");
+    assert_eq!(s.broken.as_ref().map(|v| v.2), Some(1200000), "a jump that broke it is kept");
+    s.broken.as_mut().unwrap().0 -= Duration::from_secs(6);
+    s.update_video();
+    let key = s.player.pending.clone().expect("Scarlet asks for a new stream, not Aurora");
+    assert_eq!(key, "stream-901");
+    assert_eq!(s.player.clock, 1200000);
+    assert_eq!(s.broken.as_ref().unwrap().3["quality"], "1080");
+    s.wait.remove(&key);
+    s.player = playing;
+    assert!(!s.recover(), "once a minute");
+    s.broken = None;
     s.player.sources[0]["language"] = json!("ja");
     s.remote_color(Key::Full);
     assert!(s.player.started && s.player.captions.label() == "Unavailable");

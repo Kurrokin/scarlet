@@ -2,13 +2,26 @@
 // Keep progress and new releases in memory. Persist only My list and pending
 // edits. Never copy stream URLs, credentials or provider configuration.
 const shelves=new Map();
-const fs=require('node:fs'), path=require('node:path');
+const fs=require('node:fs'), path=require('node:path'), os=require('node:os'), crypto=require('node:crypto');
+// The copy in /tmp is memory too: an aurorad restart finds the positions again, a power-off does not.
+const ram=file=>path.join(os.tmpdir(),'aurora-shelves-'+crypto.createHash('sha1').update(file).digest('hex').slice(0,12)+'.json');
+function shelf(file){
+  if(!shelves.has(file))try{
+    const old=JSON.parse(fs.readFileSync(ram(file),'utf8'));
+    if(Array.isArray(old.recent)&&Array.isArray(old.releases))shelves.set(file,{recent:old.recent,releases:old.releases});
+  }catch(e){/* first start */}
+  return shelves.get(file);
+}
+function keep(file,next){
+  shelves.set(file,next);
+  try{const to=ram(file);fs.rmSync(to+'.tmp',{force:true});fs.writeFileSync(to+'.tmp',JSON.stringify(next),{mode:0o600,flag:'wx'});fs.renameSync(to+'.tmp',to)}catch(e){/* the memory copy is enough */}
+}
 function update(base,kind,body){
   if(!['tv','anime'].includes(kind))throw Error('Unknown catalog');
   const file=path.join(base,'scarlet-list-'+kind+'.json');
   let state={revision:0,items:[],edits:[],ready:false};
   try{state=JSON.parse(fs.readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
-  const view=()=>({...state,...shelves.get(file)});
+  const view=()=>({...state,...shelf(file)});
   if(body===undefined)return view();
   const field=kind==='tv'?'key':'anime_id';
   const valid=kind==='tv'?/^(tv|movie)-[0-9]{1,12}$/:/^[a-z0-9-]{2,260}$/;
@@ -54,12 +67,12 @@ function update(base,kind,body){
     }
     if(state.ready&&!state.edits.length&&JSON.stringify(items)===JSON.stringify(state.items)&&
        Object.keys(marks).every(k=>JSON.stringify(marks[k])===JSON.stringify(state[k]))){
-      if(next)shelves.set(file,next);
+      if(next)keep(file,next);
       return view();
     }
     state={revision:state.revision+1,items,edits:[],ready:true,...marks};
   }else if(body.progress){
-    const old=shelves.get(file),p=body.progress,before=body.previous;
+    const old=shelf(file),p=body.progress,before=body.previous;
     if(kind!=='tv'||!state.ready||!old||!before||typeof before!=='object')throw Error('Open the shared catalog first');
     const card=compact(p),id=card.key,current=old.recent.find(x=>x.key===id);
     for(const k of ['season','n','time'])if(current?.[k]!==before[k])throw Error('Playback changed. Refresh and try again.');
@@ -91,7 +104,7 @@ function update(base,kind,body){
     state.edits.push({mark:{field,id,value,before,applied}});
     state.revision++;
   }else if(typeof body.removeRecent==='string'){
-    const old=shelves.get(file),id=body.removeRecent;
+    const old=shelf(file),id=body.removeRecent;
     const card=old?.recent.find(x=>x[field]===id);
     if(!card||card.n!==body.n||card.time!==body.time||card.season!==body.season)throw Error('Playback changed. Refresh and try again.');
     next={...old,recent:old.recent.filter(x=>x[field]!==id)};
@@ -110,7 +123,7 @@ function update(base,kind,body){
   if(Buffer.byteLength(data)>950000)throw Error('Library is too large to mirror');
   fs.writeFileSync(file+'.tmp',data,{mode:0o600});
   fs.renameSync(file+'.tmp',file);
-  if(next)shelves.set(file,next);
+  if(next)keep(file,next);
   return view();
 }
 

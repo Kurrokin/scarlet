@@ -1009,6 +1009,25 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(get(&s.data, "name-draft"), "Zebra Bee", "the field shows what is saved");
     type_keys(&mut s, &[0; 12]);
     assert_eq!(strv(get(&s.data, "name-draft")).len(), 16);
+    // Caps: capitals stay on, and Up from the first row reaches the key.
+    type_keys(&mut s, &[38, 9]);
+    s.press(Key::Up);
+    s.press(Key::Up);
+    s.press(Key::Right);
+    assert_eq!(s.menus.last().unwrap().current().at, 40);
+    s.press(Key::Ok);
+    s.press(Key::Down);
+    assert_eq!(s.menus.last().unwrap().current().at, 9);
+    frame(&mut s, g);
+    // A reply that rebuilds the menus leaves Caps on.
+    let data = std::mem::take(&mut s.data);
+    s.menus.last_mut().unwrap().refresh(&data);
+    s.data = data;
+    type_keys(&mut s, &[19, 21, 40, 0]);
+    assert_eq!(get(&s.data, "name-draft"), "JTVa");
+    frame(&mut s, g);
+    type_keys(&mut s, &[38, 25, 4, 1, 17, 0, 36, 1, 4, 4]);
+    type_keys(&mut s, &[0; 12]);
     type_keys(&mut s, &[37; 7]);
     assert!(get(&s.data, "query").is_null(), "the search text is untouched");
     type_keys(&mut s, &[39]);
@@ -1745,6 +1764,11 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         let job = jobs.try_recv().unwrap();
         if job.key == "list-tv" {
             break job;
+        }
+        // The new stream after a broken one (check_controls).
+        if matches!(job.key.as_str(), "stream-901" | "sequel-901") {
+            assert_eq!(job.url, "/catalog/tv");
+            continue;
         }
         assert!(matches!(
             job.key.as_str(),

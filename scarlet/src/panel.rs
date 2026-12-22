@@ -221,6 +221,8 @@ impl Shell {
             self.context_menu = None;
             self.closing = false;
             self.slide = 0.;
+            // The first picture already has the right time, and the drawer is drawn once.
+            self.update_clock(true);
             self.show(target);
         }
         if key == "settings" && event["settings"].is_object() {
@@ -305,6 +307,7 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
         ))
         .unwrap();
         shell.update(g).unwrap();
+        assert!(!shell.clock.time.is_empty(), "the first picture has the time");
         assert!(!shell.wait.contains("panel"));
         for _ in 0..28 {
             shell.frame(g, 0.016);

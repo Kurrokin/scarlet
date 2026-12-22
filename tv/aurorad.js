@@ -360,7 +360,8 @@ const savedMyLook = readJSON(MYLOOK_FILE, null);
 const mylookTheme = ['aurora', 'glass', 'midnight'].includes(savedMyLook?.appearance?.overallTheme) &&
   /^\d{8}-mylook$/.test(savedMyLook?.wallpaper?.id || '') ? savedMyLook : null;
 function settingsResponse() {
-  const result = { ...settings, scarlet: true, tvTab: settings.tvTab || 'integrated', animeTab: settings.animeTab || 'integrated', blockLiveTv: liveTvDisabled };
+  // scarletKit: this TV has Scarlet's package or its panel; without them the launchers hide what only Scarlet draws.
+  const result = { ...settings, scarlet: true, scarletKit: !!scarletKit() || fs.existsSync(PANEL_FILE), tvTab: settings.tvTab || 'integrated', animeTab: settings.animeTab || 'integrated', blockLiveTv: liveTvDisabled };
   if (mylookTheme) result.mylookBase = mylookTheme.appearance.overallTheme;
   return result;
 }

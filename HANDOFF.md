@@ -1,16 +1,22 @@
 # Handoff for Scarlet
 
-_Current C4 installation · Aurora 2.6.10_
+_Current C4 installation · Aurora 2.7.0, Scarlet 0.2.0 (build of 2026-12-23)_
 
-## Stop point · 2026-12-22, evening · branch Crimson · deployed at 19:18 with the owner's OK, nothing committed
+## Stop point · 2026-12-22, evening · branch Crimson · Aurora 2.7.0, on `main`
 
-Version on the TV: Aurora 2.6.10 (Home). This round was deployed in the background at 19:18 with HDMI 3 in front, which stayed in front. Checked read-only afterwards: 66 of 66 installed files match the checkout (`install.sh` is not installed, by design); /settings, /tv-settings, /bluetooth, /privacy and /scarlet/home answer; one waiting `scarlet-panel` of the new build; the launcher settings are unchanged except the three retired keys. Copy of the launcher settings from before: `backups/settings-before-2026-12-22-evening.json` in Aurora's folder on the TV. `deploy.ps1` bundles all of `dist/`: move `dist/private` out first and back afterwards. The release packages are built in `dist/` (ignored by Git). Keep the TV on after tests (RULES.md 8).
+Version on the TV: Aurora 2.7.0 (Home) and the newest Scarlet, installed on 2026-12-23 at 01:07 with HDMI 3 in front, which stayed in front. The launcher's and the service's files match the checkout, `/scarlet/home` says `latest: true`, and 255 of 255 JavaScript tests pass on the C4. Launcher settings from before: `backups/settings-before-2.7.0.json`. The first deploy of this round was on 2026-12-22 at 19:18. Checked read-only afterwards: 66 of 66 installed files match the checkout (`install.sh` is not installed, by design); /settings, /tv-settings, /bluetooth, /privacy and /scarlet/home answer; one waiting `scarlet-panel` of the new build; the launcher settings are unchanged except the three retired keys. Copy of the launcher settings from before: `backups/settings-before-2026-12-22-evening.json` in Aurora's folder on the TV. `deploy.ps1` bundles all of `dist/`: move `dist/private` out first and back afterwards. The release packages are built in `dist/` (ignored by Git). Keep the TV on after tests (RULES.md 8).
 
 Checked: 252 of 252 JavaScript tests on the C4 (Node 20.12.2) and on the PC; all native checks pass offscreen on the C4 (exit 0). Critics, final round: Layouter 2.0 gives every part 9.5 or more (Home 9.7, tints 9.6, Blue Crimson theme 9.6, Quick Settings, picker, Recents, TV, Anime, PC 9.6, settings 9.5). Coder 2.0 gives 9.6 overall and PASS (Bluetooth 9.5, code only). After those scores two small changes were made and tested, not re-scored: safer sound routing in `tv/bluetooth.js`, and the clock's fade under Recents.
 
-Where work stopped: nothing is half-done in the code, and nothing is committed. Nothing from this round has been seen on the TV screen. Still open:
+Seen on the TV (2026-12-22, 19:21 to 19:29, pictures of the menu layer over HDMI 3 and in Aurora): Quick Settings, picker and Recents with a tint and in Blue Crimson; Screen glass 10, 30, 100 %; menu brightness 30, 50, 100 % live in an open panel; Aurora Home and the picker with the blue tint. The Bluetooth list showed a real pair of earbuds; the owner connected them with OK, the sound went to them, and back to Optical when they left. A search ended with BACK.
+Found there and fixed: the clock in the waiting panel stood still (`shell.rs`, `update_clock` in panel mode); Aurora threw an error when it should read its settings again (`app/main.js`, `readSettings`); the Bluetooth tile in Aurora still said "TV settings". Aurora 2.7.0 also hides Fast panels, Blue Crimson and Home launcher where Scarlet's package is missing (`scarletKit` in `settingsResponse`).
+
+Aurora's release notes from 2.5.3 to 2.6.10 were compared with Scarlet's own screens (2026-12-22). Two fixes were missing and are in now: the Caps key for names, and a stream that breaks goes on from the same place. Aurora's `main` had no fix that the shared code lacks. Reviews: coder 9.6; layouter 9.3 for the Caps key, 9.6 expected with its fix, which is in (not scored again).
+A real break during playback has not been seen on the TV.
+
+Where work stopped: nothing is half-done in the code. Still open:
 - Frame meter on screen: Home, an open Anime card, PC, settings in columns, the deck opening, a Recents row closing.
-- Bluetooth: no real device was connected or disconnected.
+- Bluetooth: disconnecting by name was not tried; the earbuds left by themselves.
 - F2 and F3: the visible and audible TV settings (picture, motion, sound, HDMI, pointer) are not verified. Ask the owner first. F3 is the restore from the backup.
 - YouTube thumbnail size and GREEN on the real TV. In YouTube a held GREEN also opens the YouTube app's own options.
 

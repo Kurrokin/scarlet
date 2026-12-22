@@ -2,6 +2,10 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+// The service keeps a copy of the positions in the temporary folder: these tests use their own.
+const temp=fs.mkdtempSync(path.join(os.tmpdir(),'catalog-test-'));
+for(const k of ['TMPDIR','TEMP','TMP'])process.env[k]=temp;
+process.on('exit',()=>fs.rmSync(temp,{recursive:true,force:true}));
 const {update}=require('../tv/catalog-list');
 test('List bridge separates catalogs and rejects conflicting acknowledgements',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'catalog-list-'));
@@ -166,4 +170,17 @@ test('TV search cache survives restart, keeps fresh results and excludes playbac
   assert.equal(saved[0].season_year,2024);
   assert.deepEqual(saved[1399].genres,['Drama']);
   assert.equal(JSON.stringify(saved).includes('secret'),false);
+});
+
+test('Positions survive a restart of the service',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'catalog-restart-'));
+  const card={key:'tv-7',title:{english:'Show'},season:1,n:2,time:60,durationSec:1500};
+  update(dir,'tv',{revision:0,items:[],recent:[card],releases:[]});
+  const at=require.resolve('../tv/catalog-list');
+  delete require.cache[at];
+  const again=require(at).update;
+  assert.equal(again(dir,'tv').recent[0].time,60);
+  const saved=again(dir,'tv',{revision:1,progress:{...card,time:75},previous:{season:1,n:2,time:60}});
+  assert.equal(saved.recent[0].time,75);
+  assert.equal(fs.readFileSync(path.join(dir,'scarlet-list-tv.json'),'utf8').includes('"recent"'),false);
 });
