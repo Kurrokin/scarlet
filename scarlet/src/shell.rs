@@ -314,6 +314,8 @@ pub struct Shell {
     saving_settings: bool,
     reconnect: Option<Instant>,
     start: Instant,
+    #[cfg(feature = "frame-meter")]
+    stand_in: bool,
 }
 #[cfg(feature = "frame-meter")]
 const METERED: [Page; 6] = [Home, Tv, Anime, Pc, Home, Tv];
@@ -330,6 +332,8 @@ impl Shell {
     fn with_data(svc: Service, data: Data) -> Self {
         let now = Instant::now();
         Self {
+            #[cfg(feature = "frame-meter")]
+            stand_in: false,
             player: player::Player::default(),
             panel: None,
             writing_progress: false,
@@ -701,7 +705,8 @@ impl Shell {
     pub fn metered_look(&self, phase: usize) -> String {
         let p = METERED[phase];
         if !p.catalog() {
-            return strv(&get(&self.data, "settings")["theme"]).into();
+            let theme = strv(&get(&self.data, "settings")["theme"]);
+            return format!("{theme}{}", if self.stand_in { ", stand-in posters" } else { "" });
         }
         let prefs = catalog_prefs(&self.data, p);
         ["layout", "theme", "font"].map(|k| strv(&prefs[k]).to_owned()).join(", ")
@@ -720,7 +725,26 @@ impl Shell {
         if p == Pc && get(&self.data, "settings")["pcAppearance"] != "previous" {
             return false;
         }
+        // Without a Plex server the library is empty: the posters of the page before stand in for it.
+        let posters: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|r| p == Pc && r.key.is_empty())
+            .flat_map(|r| &r.items)
+            .filter(|t| matches!(t.action, Detail(_)) && !t.icon.is_empty())
+            .take(48)
+            .enumerate()
+            .map(|(i, t)| json!({"key":(i + 1).to_string(),"type":"movie","title":t.title,"year":2020,"poster":t.icon}))
+            .collect();
         self.go(p);
+        self.stand_in = posters.len() > 20;
+        if self.stand_in {
+            self.pc.cancel();
+            self.data.insert("pc-sections".into(), json!([{"key":"1","title":"Stand-in"},{"key":"2","title":"Series"}]));
+            self.data.insert("pc-library".into(), json!("1"));
+            self.data.insert("pc-items".into(), json!(posters));
+            self.rebuild()
+        }
         if phase == 4 {
             self.show(Launcher)
         }
@@ -1071,17 +1095,34 @@ impl Shell {
             self.request("volume", "/volume", None)
         }
         if p == Recent {
-            self.recent_lane = 0;
-            self.request("recent", "/recent", None)
+            self.recent_lane = 0
+        }
+        if p == Quick {
+            self.drawer = drawer::Drawer::default();
+            self.refresh_drawer();
+            self.drawer.offset = self.drawer.goal
+        }
+        // A panel over another application comes first; what it shows arrived with the button and is read again after that.
+        if !self.read_later(p) {
+            self.read_for(p)
+        }
+    }
+    /// What Recently opened, the inputs and Quick Settings show.
+    fn read_for(&mut self, p: Panel) {
+        if p == Recent {
+            self.request("recent", "/recent", None);
+            // The waiting panel lives for weeks: an app installed since then has no name or picture here yet.
+            let apps = list(&get(&self.data, "apps")["apps"]);
+            let new = |id: &Value| !strv(id).starts_with("com.webos.app.hdmi") && !apps.iter().any(|a| a["id"] == *id);
+            if self.panel.is_some() && list(&get(&self.data, "recent")["recent"]).iter().any(new) {
+                self.request("apps", "/apps?home=1", None)
+            }
         }
         if matches!(p, Inputs | ManageInputs) {
             self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
             self.request("inputs", "/inputs", None)
         }
         if p == Quick {
-            self.drawer = drawer::Drawer::default();
-            self.refresh_drawer();
-            self.drawer.offset = self.drawer.goal;
             for (key, url) in [
                 ("status", "/status"),
                 ("pixel", "/pixel-cleaning"),
@@ -1089,8 +1130,6 @@ impl Shell {
             ] {
                 self.request(key, url, None)
             }
-        }
-        if p == Quick {
             self.controls()
         }
     }
@@ -2529,6 +2568,8 @@ impl Shell {
         }
         if !self.panel_mode() {
             dirty |= self.update_clock(false);
+        } else {
+            self.panel_tick()
         }
         // Workers push an SDL wake when publishing a reply. Several wakes can
         // coalesce before drawing, so recheck once after each texture upload.
@@ -2544,7 +2585,16 @@ impl Shell {
                     if let Some(p) = &mut self.panel {
                         p.writes.remove(&k);
                     }
+                    if k == "panel-idle" {
+                        self.idle_event(result);
+                        dirty = true;
+                        continue;
+                    }
                     if k == "panel" {
+                        // The answer to a session that ended meanwhile says nothing about the next one.
+                        if self.panel_parked() {
+                            continue;
+                        }
                         self.panel_event(result.as_ref().unwrap_or(&Value::Null));
                         dirty = true;
                         continue;

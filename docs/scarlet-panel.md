@@ -1,18 +1,41 @@
-# Native panel preview
+# Native panels over HDMI and other apps
 
-Scarlet can build a separate ARMv7 SDL application for Quick Settings, Inputs and Recently opened. Its app ID is `com.aurora.scarlet.panel`. The native preview kit places it in `optional/`, outside the installer’s package directory. The regular webOS overlay remains installed. Neither a normal bundle build nor the diagnostics launch this application.
+Quick Settings, the input picker and Recently opened run as a native panel on the C4, not as the web overlay `com.aurora.cc`. The panel is the `scarlet` binary under the name `scarlet-panel`, installed in `/media/developer/aurora/panel`. `tv/install.sh` copies it from `dist/panel` (built by `build.sh`). It is not a webOS app: webOS ends every overlay app when another app comes forward, so `tv/aurorad.js` `startPanel` runs it as its own child process, and it ends with aurorad. The panel process already runs the newest build from the last deploy.
 
-## Runtime
+The setting `nativePanels` (Launcher settings > Appearance > "Fast panels over HDMI and apps", also in Scarlet's settings) is on by default. The web overlay stays as the fallback and still draws the fireworks.
 
-The preview requires both the optional package and `scarletOverlay` set to boolean true in the service config. Leave it disabled until an approved foreground test. The installed C4 configuration has not been changed. The service handles shortcuts in Scarlet itself through the Home listener. Over an external input or application, a new panel gets its own session, separate from Home and the shared overlay.
+## How it runs
 
-1. The service optionally acquires the existing 480 × 270 screen glass snapshot. Midnight and Off skip capture. A repeated press cancels opening.
-2. A single native process requests the pending panel, then acknowledges its first SDL swap by polling with its session and version. It never registers for Home events. Changing shortcuts replaces the panel, keeping a single window. Back cancels an unconfirmed launch or dismisses the current child menu before closing the window. The panel reports its session on exit and allows up to two seconds for queued writes.
-3. The GPU clears to transparent black. A two-pass blur uses the existing 160 × 90 render targets. Missing snapshots use a dark panel. Only the panel pixels should cover the underlying picture.
-4. The service falls back to the shared overlay on a failed start while the original input remains selected. A different foreground application invalidates the pending session. If a presented panel stops polling for 12 seconds, the service requests closure of the optional panel alone. A normal long poll returns within seven seconds. Fireworks still use the existing overlay outside Scarlet.
+1. The panel process starts once and waits with no window. It sleeps on a condition variable (36 wakeups in 10 s, no processor ticks, about 75 MB PSS). It drops root to the app user with the groups it needs (input, audio, video, compositor).
+2. `tv/scarlet-panel.js` keeps the waiting poll `GET /scarlet/panel?resident=1`. A button press opens a session. The known data (the shortcut and its current values) travels with the button; the rest is read about 0.3 s later.
+3. `scarlet/src/surface.rs` sets the overlay window type through SDL 2.0.14's own Wayland objects. Other SDL versions are refused, and the web overlay is used. Hiding attaches no buffer.
+4. The entrance waits for steady frames (at most 0.1 s). Recently opened darkens the picture by 55 % instead of hiding it.
+5. A panel that stops answering is closed after a farewell limit of 4.5 s (`gone()` when the process dies). Two failed openings in a row switch to the web overlay until aurorad restarts or the setting is changed.
+
+Screen glass, when on, captures the screen before the panel opens. That capture takes about 245 ms, so the panel appears later (see the measurements).
+
+## Measured on the C4 (2026-12-22, on screen, Aurora Home and HDMI 3 in front, 4K 120 Hz picture)
+
+- Screen glass off: the panel starts to show 83 to 140 ms after the button, is fully shown at 243 to 300 ms, closes at 16 to 17 ms a frame, and focus moves at 58 to 60 fps.
+- Recently opened loses 1 to 5 frames (2 on average) as it comes in. A test showed this is not caused by its darkening.
+- Screen glass 30 %: 344 to 403 ms to appear.
+- The previous web overlay for comparison (`tools/measure-panels.js`): 104 to 1783 ms to appear, 1.3 to 46 fps in the first second, freezes of 200 to 766 ms.
+
+Tested on screen: a frozen process (SIGSTOP) with Home; a killed process; a binary that cannot start; five quick presses; the setting switched off and on; the screensaver (idle and the Movies button); screen off with a panel open.
+
+Not tried on the TV: full standby with a panel open, a memory shortage, another SDL version.
+
+## Looks
+
+Round buttons are true circles everywhere (a radius clamp in `scarlet/src/gl.rs`). The picker and Manage inputs are as tall as their rows. The glass follows the Liquid Glass tint. The drawer no longer shows through its own panels.
+
+## Open
+
+- Screen glass delays the panels by about 0.25 s. Idea: bring up the empty window during the capture.
+- Recently opened loses 1 to 5 frames over HDMI 3. Idea: a 0.26 s slide as in Aurora.
+- The Picture mode panel is not yet as tall as its rows; Quick Settings could start on Picture mode instead of Soundbar.
+- Screen glass levels 10, 50 and 100 % and Midnight are not yet checked over HDMI 3.
 
 ## Verification
 
-Run `node --test test/scarlet-panel.test.js` in an isolated copy for the dispatcher. The diagnostics build exercises the renderer and navigation using a private EGL buffer, simulated shortcuts and synthetic images. No diagnostic launches an app, takes a screen capture or injects a remote key.
-
-The compositor and input focus need an approved on-screen test. Check that HDMI playback, audio, foreground identity and Back survive repeated opening, closing, input changes, interruptions and failed requests. Test screen glass Off, 10%, 30%, 50%, 100% and Midnight. Compare capture latency, open animation and fast reversal with the existing web overlay. Disable the preview if the compositor treats it as a foreground card. The [webOS Homebrew app metadata reference](https://www.webosbrew.org/pages/appinfojson) describes overlay behavior for web applications. It does not establish native window behavior on this firmware.
+Dispatcher tests: `node --test test/scarlet-panel.test.js` in an isolated copy. The diagnostics build draws the renderer and navigation in a private EGL buffer with simulated shortcuts. No diagnostic launches an app, takes a screen capture or injects a remote key. On-screen checks are the ones listed above. Record panel openings in `/tmp/scarlet-panel.txt` on the TV.

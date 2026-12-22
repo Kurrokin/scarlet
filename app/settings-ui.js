@@ -318,6 +318,10 @@
             save({ screenGlass: id }); applyTint(); draw('Screen glass');
           }, null, 'Quick Settings and the input picker blur a snapshot of the screen behind them. Choose how much shows through. 30% matches the original input picker. Off skips the snapshot.');
         }, function () { resetOption('Screen glass', function () { save({ screenGlass: '30' }); applyTint(); draw('Screen glass'); }); }],
+        // Scarlet's native panel instead of the web overlay; the web overlay stays as the fallback.
+        ['Fast panels over HDMI and apps', onOff(cfg.nativePanels !== false), function () {
+          save({ nativePanels: cfg.nativePanels === false });
+        }],
         ['Use Launcher navigation in TV settings', onOff(cfg.tvSettingsLayout !== false), function () {
           save({ tvSettingsLayout: cfg.tvSettingsLayout === false });
         }],

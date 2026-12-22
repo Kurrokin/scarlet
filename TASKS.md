@@ -1,8 +1,8 @@
 # Tasks
 
-## Now (2026-12-22, branch Crimson, after the on-screen meter and round 8 of the critics, Scarlet 0.2.0 on the TV, gate 9.5 NOT passed)
+## Now (2026-12-22, branch Crimson, gate PASSED, native panels on the C4, Aurora 2.6.10 Home)
 
-Stop state: the TV runs commit 17874dc (deployed 11:19). The fixes after round 8 are in the tree, not deployed, not scored. Round 8 scores and the continue order are in [HANDOFF.md](HANDOFF.md).
+Stop state: the round is deployed on the C4 and will be committed after this records pass. The TV is under the agent's control until the owner asks for it back. Scarlet 0.2.0 on the TV is one build older than the last kit (`/scarlet/home` latest false); the next Home switch installs the newest kit. Details in [HANDOFF.md](HANDOFF.md).
 
 - [x] 1. Home switch (`tv/aurorad.js` `swapHome` / `launchHome`): direct launch with a 5 s wait; refusal keeps Aurora Home and answers ok:false; otherwise `watchScarletStart()` with 15 s. Tests in `test/scarlet-home.test.js`.
 - [x] 2. Home switch: one miss no longer sets `scarletHome:false` for good; resume, `confirmFront` and the power guard use `launchHome`.
@@ -21,9 +21,15 @@ Stop state: the TV runs commit 17874dc (deployed 11:19). The fixes after round 8
 - [x] 14. Deploy 17874dc at 11:19 with HDMI 3 in front. The install succeeded; `deploy.ps1` exit 1 only because the bug report could not be filed (label `crash-report` missing).
 - [x] 15. Frame meter on the TV, 2026-12-22, owner present (17874dc): Home with drawer 59.91 fps, TV 59.88, Anime 59.81, Settings 59.91, Title page 59.88; 3 to 5 frames above 25 ms per 30 s page. PC INVALID (Plex unreachable, page empty). The first 5 s of each page were not measured in that run. The `/tmp/scarlet-meter.txt` logging (page openings, late frames) came after 17874dc and is not in that run.
 - [x] 16. Home switch on the TV screen, both ways, through `POST /scarlet/home` with the owner present: passed (Scarlet installed, opened, stayed Home 20 s; back to Aurora; settings.json unchanged). Not tried: the Launcher settings click; Scarlet refusing, hanging or crashing.
-- [ ] 17. Both critics' last score on the measured tree. Round 8 (17874dc): Layouter Anime 9.5 PASS, PC 9.5 HOLD, TV 9.4, Launcher 9.4, Title pages 9.4 HOLD; Coder Launcher 9.5 PASS, Anime 9.5 PASS, PC 9.5 HOLD, TV 9.4, Title pages 9.2, change 9.3 HOLD. Gate 9.5 NOT passed.
-- [ ] 18. Late frame every 10 s: suspected `inputNodes` / `scanInputs` in `tv/aurorad.js` (19 empty `/dev/input` nodes per scan). Fixed in the tree (reads `/sys/class/input`, `test/input-nodes.test.js`), NOT deployed. Proof needs a meter run after the deploy.
-- [ ] 19. Deploy the post-round-8 tree (`node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`) with the owner's OK and HDMI 3 in front. Then the meter run (item 18), capture Scarlet's and Aurora's Home side by side for the glass colour (`gl.rs` bake), and the PC page only if Plex is on. Checks on the tree: 228 of 228 JavaScript tests, 29 of 29 native checks, 56 pictures.
+- [x] 17. Critics: GATE PASSED. Layouter 2.0: TV, Anime, Launcher, Title pages, PC, Quick Settings / input picker / Recents over HDMI 3 all 9.5. Coder 2.0: TV 9.6, PC 9.6, Launcher 9.6, Anime 9.6, Title pages 9.5, native panels 9.5, whole change 9.5.
+- [x] 18. Late frame every 10 s: gone. Cause proven: 19 empty `/dev/input` nodes opened every 10 s (`tv/aurorad.js` `scanInputs`); now `/sys/class/input`. Test `test/input-nodes.test.js`.
+- [x] 19. Meter on screen (30 s per page): Home 59.95 fps, TV 59.94, Anime 59.91 to 59.94, Settings 59.95, Title page 59.95, PC 59.95 (stand-in posters, Plex off); 0 to 2 late frames a page. Scarlet's own start 47 to 50 ms; Scarlet dying returns Aurora in about 3 s; Scarlet unable to start, Aurora Home after 15 s.
+- [x] 20. Native panels over HDMI 3 and other apps (`scarlet/src/surface.rs`, `panel.rs`, `lib.rs`, `tv/scarlet-panel.js`, `startPanel` in `tv/aurorad.js`, setting `nativePanels`, default on): Quick Settings, input picker and Recently opened, tested on screen. Details in [docs/scarlet-panel.md](docs/scarlet-panel.md). Not tried: full standby with a panel open, memory shortage, another SDL version.
+- [x] 21. YouTube screensaver: a preview is never interrupted; the screensaver starts after it ends (`loadedConfirmation` in `tv/idle.js`, `pausedScreensaver` in `tv/aurorad.js`). Stuck "loaded" case: unit test only.
+- [x] 22. Checks: 238 of 238 JavaScript tests on the C4 (before the last two-line change) and on the PC after it; 29 of 29 native checks; 63 pictures.
+- [ ] 23. Slow first title page: not seen on screen (longest opening frame 19.5 ms). Keep watching.
+- [ ] 24. Open: screen glass delays the panels by about 0.25 s (idea: bring up the empty window during the capture); Recently opened loses 1 to 5 frames over HDMI 3 (idea: a 0.26 s slide as in Aurora); PC page with the real Plex server; Picture mode panel as tall as its rows; Quick Settings starting on Picture mode instead of Soundbar; screen glass 10, 50, 100 % and Midnight over HDMI 3 not yet checked.
+- [ ] 25. GitHub label `crash-report` is missing; `deploy.ps1` cannot file the TV's bug report.
 
 ### New from the owner (2026-12-22), not started
 
@@ -46,7 +52,7 @@ Follow the round 4 fixes above; the owner gave no other order. Nothing below is 
   - [ ] C2. Every playback wheel option works.
 - [ ] D. Improve all the old themes; they look bad now.
 - [ ] E. Critics audit and fix Screen glass, Glass transparency and Liquid Glass tint. The owner reports all three as buggy; make them work correctly and better.
-  - [ ] E1. Screen glass.
+  - [ ] E1. Screen glass. Note 2026-12-22: it delays the native panels by about 0.25 s; idea: bring up the empty window during the capture.
   - [ ] E2. Glass transparency.
   - [ ] E3. Liquid Glass tint.
 - [ ] F. Replace the LG TV settings with native TV settings in our own style, following RULES.md. Fast, smooth, and every setting works and is verified.
@@ -59,8 +65,8 @@ Follow the round 4 fixes above; the owner gave no other order. Nothing below is 
   - [ ] G2. Add a separate toggle for the new native TV settings (from F).
 - [x] Deploy Scarlet 0.2.0 in background with HDMI 3 in front. Installed files match the checkout by SHA-256; /privacy answers and acr2 does not start; LG Sports process not running. Aurora's version number is still 2.6.10.
 - [ ] Bug report on the TV was not filed: label `crash-report` does not exist in the repository.
-- [ ] Slow first title-page frame, NOT gone: 199, 52.8, 129.5 and 24.5 ms in four runs (one page read from storage in the letters pass). Not yet seen on screen; the meter logs it. Time the dry pass in `Shell::present` in `scarlet/src/render.rs`; draw title-classic before title-page.
-- [ ] 60 FPS over HDMI: measured on 2026-12-22 with the meter (17874dc) at 59.81 to 59.91 fps on five pages, with 3 to 5 frames above 25 ms per page. PC page not measured. The late frames stay open (Now item 18).
+- [ ] Slow first title-page frame: 199, 52.8, 129.5 and 24.5 ms in four runs earlier (one page read from storage in the letters pass). Not seen on screen on 2026-12-22 (longest opening frame 19.5 ms). Still open; time the dry pass in `Shell::present` in `scarlet/src/render.rs` if it returns.
+- [x] 60 FPS over HDMI, with Quick Settings, input picker and Recents, 2026-12-22: panels now native. Quick Settings and the picker appear in 83 to 140 ms and are fully shown at 243 to 300 ms with screen glass off (58 to 60 fps focus); Recents loses 1 to 5 frames. Home, TV, Anime, Settings, Title page and PC at 59.9 fps (Now item 19). PC with the real Plex server still open.
 - [x] Deploy in background: `node scarlet/build.cjs`, `sh build.sh`, `.\deploy.ps1`; read-only checks done for /privacy and /scarlet/home. The LG Sports stubs are mounted (14 entries in mountinfo) and sportsalarm is not running.
 - [x] Bug in `tv/privacy.js` (on-demand services folder; /privacy started acr2): fixed with a test and live on the TV since the 2026-12-21 deploy.
 - [x] Round 2 Layouter and Coder patches applied (title tabs, batched letter uploads in `Shell::present`, picker close rule).
@@ -80,7 +86,7 @@ Direction: [docs/scarlet-architecture.md](docs/scarlet-architecture.md). Migrati
 - [ ] scarletd takes the read-heavy endpoints one at a time behind the same paths (`/settings`, `/apps`, `/inputs`, `/status`, `/privacy`), then the writes. aurorad keeps BACK, the input hook and the overlay until each replacement is verified (RULES.md 7).
 - [ ] Catalog processing in Rust: page parsing, the 1,400-title index, search and schedule.
 - [ ] Native playback paths for hosted TV and Anime where a direct stream exists; the provider page stays only as a fallback.
-- [ ] Native HDMI overlay once its transparency and compositor behaviour are verified on the C4.
+- [x] Native HDMI overlay: done on the C4 on 2026-12-22 for Quick Settings, the input picker and Recently opened (`scarlet-panel`, see [docs/scarlet-panel.md](docs/scarlet-panel.md)). Screen glass levels 10, 50, 100 % and Midnight over HDMI 3 still open.
 - [ ] Retire the web launcher and overlay from the Scarlet kit when every screen is native and measured at 60 FPS.
 - [ ] Remaining web hand-offs in native screens (plan audit 2026-12-21): the `advanced(...)` rows Restore default appearance, Weather location, Search and Cinema Mode, PC player settings, Open PC player, Update launcher, Send a report and Restart the TV.
 - [ ] Wi-Fi screen still hands off to the web.
@@ -146,7 +152,7 @@ Use the physical C4 for runtime checks. No emulator. Check each item only after 
 - [x] Exercise Watched featured rotation, opening cancellation and providers. Check edited search filters and Surprise me candidate selection. Exercise Up Next focus, pointer cancellation and seeking back.
 - [ ] Verify a real decoder and audio with the external caption relay. Check language coverage, full player handoff, embedded tracks, caption size, Up Next and paused resume.
 - [ ] Compare the featured area, provider rail, card artwork, title logos, badges and animated scrolling with Aurora on the same content.
-- [ ] Confirm the optional panel stays above the original input without replacing it. Verify real transparency, shortcut switching and focus recovery on HDMI, PC playback and hosted TV playback. Repeat with screen glass off, every strength and Midnight. Verify automatic fallback if the panel fails before presenting.
+- [x] (2026-12-22, partly) Confirm the optional panel stays above the original input without replacing it: checked over HDMI 3 for the three panels; screen glass levels 10, 50, 100 % and Midnight still open. Verify real transparency, shortcut switching and focus recovery on HDMI, PC playback and hosted TV playback. Repeat with screen glass off, every strength and Midnight. Verify automatic fallback if the panel fails before presenting.
 - [ ] Complete hosted player and advanced option parity. Preserve the shared player and authentication until each native path is verified.
 
 ### December 20 · Native playback and review

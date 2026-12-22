@@ -1,21 +1,49 @@
 'use strict';
-// Single-use native overlay. Keep the existing web overlay for older installations.
-// Each process claims one session. Closing a previous process cannot dismiss a new one.
+// Native overlay for Quick Settings, inputs and Recently opened. Keep the existing web overlay for older installations.
+// One process stays running out of sight and waits here for the next button (resident); each opening is its own session, so
+// ending an earlier one cannot dismiss a new one. Without a waiting process the button starts one.
 const ID = 'com.aurora.scarlet.panel';
-function create({ launch, close, foreground, capture, glass, send, timeout = 3200, heartbeat = 12000 }) {
-  let current, serial = 0;
+function create({ launch, close, foreground, capture, glass, send, data = () => undefined, shown = () => {},
+  timeout = 3200, heartbeat = 12000, farewell = 4500 }) {
+  let current, serial = 0, leaving = 0;
+  let idle = null, idleSeen = -Infinity, starting = -Infinity;
+  const now = () => performance.now();
+  // The waiting process asks again at least every 7 s; between two questions it is still there.
+  const alive = () => !!idle || now() - idleSeen < 1500;
+  function wait(res) {
+    if (idle) idle({ key:'exit' });
+    const timer = setTimeout(() => reply({ key:'wait' }), 7000);
+    function clear() { clearTimeout(timer); if (idle === reply) { idle = null; idleSeen = now(); } }
+    function reply(data) { clear(); if (!res.destroyed && !res.writableEnded) send(res, 200, data); }
+    idle = reply;
+    res.once('close', () => { if (idle === reply) { clear(); idleSeen = -Infinity; } });
+  }
+  /** Starts the process ahead of the first button. It draws nothing until it is told to. */
+  async function prepare() {
+    if (current || alive() || now() - starting < 4000) return false;
+    starting = now();
+    const result = await launch(ID, { prepare:true }, 5000).catch(() => null);
+    return !!result?.returnValue;
+  }
+  /** An app was installed or removed: the waiting process reads the list before the next button. */
+  function refresh() { if (idle) idle({ key:'refresh' }); }
+  function end(why) { clearTimeout(leaving); close(ID, why); }
   function finish(state, ready) {
     if (current !== state) return;
     clearTimeout(state.timer);
     current = null;
+    // Told to go, the panel asks for the next button within 2 s. A hung one would stay over everything, Home included.
+    if (state.claimed) {
+      clearTimeout(leaving);
+      leaving = setTimeout(() => end('native panel did not leave the screen'), farewell);
+      leaving.unref?.();
+    }
     if (state.pending) state.pending({ key: 'exit' });
     state.resolve(!ready && state.key !== state.first ? state.key : ready);
   }
   function stop() {
-    if (!current) return;
-    const unclaimed = current.started && !current.claimed;
-    finish(current, true);
-    if (unclaimed) close(ID, 'cancelled native panel');
+    // A process that is still starting asks for a session, finds none and waits out of sight.
+    if (current) finish(current, true);
   }
   function change(id) {
     if (current && id && id !== ID && id !== current.origin) stop();
@@ -42,7 +70,7 @@ function create({ launch, close, foreground, capture, glass, send, timeout = 320
     return true;
   }
   function event(s) {
-    return { key:s.key, session:s.id, version:s.version, glass:s.glass };
+    return { key:s.key, session:s.id, version:s.version, glass:s.glass, data:data() };
   }
   function open(key) {
     if (toggle(key)) return Promise.resolve(true);
@@ -62,8 +90,14 @@ function create({ launch, close, foreground, capture, glass, send, timeout = 320
           if (current !== s) return;
           const same = foreground() === origin;
           finish(s, !same);
-          close(ID, 'native panel did not acknowledge');
+          end('native panel did not acknowledge');
         }, timeout);
+        if (alive()) {
+          // Its next question, or the one that is open now, gets this session.
+          if (idle) { s.claimed = true; idle(event(s)); }
+          return;
+        }
+        starting = now();
         const result = await launch(ID, {}, timeout);
         if (current === s && !s.claimed && !result?.returnValue) finish(s, foreground() !== origin);
       }
@@ -72,9 +106,11 @@ function create({ launch, close, foreground, capture, glass, send, timeout = 320
       });
     });
   }
-  function poll(res, session, version) {
+  function poll(res, session, version, resident) {
     const s = current;
     const reply = event => send(res, 200, event);
+    if (resident && !session) clearTimeout(leaving);
+    if (resident && !session && !(s?.started && !s.claimed)) return wait(res);
     if (!s?.started || (session ? session !== s.id || !s.claimed : s.claimed)) return reply({key:'exit'});
     if (!session) {
       s.claimed = true;
@@ -85,9 +121,9 @@ function create({ launch, close, foreground, capture, glass, send, timeout = 320
       // A hung renderer cannot receive an exit event. Only retire its own window.
       if (current !== s) return;
       finish(s,true);
-      close(ID, 'native panel stopped polling');
+      end('native panel stopped polling');
     }, heartbeat);
-    s.ready = true;
+    if (!s.ready) { s.ready = true; shown(); }
     s.resolve(true);
     if (s.pending) s.pending({key:'exit'});
     if (version !== s.version) return reply(event(s));
@@ -108,11 +144,18 @@ function create({ launch, close, foreground, capture, glass, send, timeout = 320
       finish(s,true);
     });
   }
+  /** The process ended: nobody will answer this session any more. */
+  function gone() {
+    clearTimeout(leaving);
+    idleSeen = starting = -Infinity;
+    if (current?.started) finish(current, current.ready || foreground() !== current.origin);
+    clearTimeout(leaving);
+  }
   function retire(session) {
     if (!current || current.id !== session || !current.claimed) return false;
     finish(current,true);
     return true;
   }
-  return {open, poll, change, stop, toggle, back, retire, active:() => !!current};
+  return {open, poll, change, stop, toggle, back, retire, gone, prepare, refresh, alive, active:() => !!current};
 }
 module.exports = { create, ID };

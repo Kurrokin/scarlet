@@ -34,6 +34,11 @@ fn uptime() -> f64 {
     let text = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
     text.split(' ').next().and_then(|v| v.parse().ok()).unwrap_or(0.)
 }
+/// The last page to measure: /tmp/scarlet-meter.last on the TV holds its number (0 Home to 5 Title page), else all.
+fn last_phase() -> usize {
+    let text = std::fs::read_to_string("/tmp/scarlet-meter.last").unwrap_or_default();
+    text.trim().parse().map_or(5, |n: usize| n.min(5))
+}
 impl Meter {
     pub fn new() -> Self {
         Self {
@@ -105,7 +110,7 @@ impl Meter {
             ));
             let _ = std::fs::write("/tmp/scarlet-meter.txt", &self.detail);
             // A page this TV does not use is left out.
-            while self.phase < 5 {
+            while self.phase < last_phase() {
                 self.phase += 1;
                 if app.measure_page(self.phase) {
                     self.invalid = false;
@@ -150,6 +155,12 @@ impl Meter {
             }
         }
         true
+    }
+    pub fn frame(&mut self) {
+        self.began = worked(3)
+    }
+    pub fn work(&self) -> f32 {
+        self.work
     }
     pub fn updated(&mut self) {
         self.update = worked(3) - self.began
@@ -207,5 +218,66 @@ impl Meter {
                 );
             }
         }
+    }
+}
+/// How a panel comes over another application: from the button's arrival to the first picture, then two seconds of frames.
+#[derive(Default)]
+pub struct Opening {
+    begun: Option<(Instant, u128)>,
+    first: f32,
+    last: Option<Instant>,
+    gaps: Vec<(f32, f32)>,
+    /// From the button until the entrance began: what came before was an empty window.
+    visible: f32,
+    closing: Vec<f32>,
+}
+impl Opening {
+    pub fn begin(&mut self) {
+        let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        *self = Self { begun: Some((Instant::now(), clock)), ..Self::default() }
+    }
+    /// The entrance has begun.
+    pub fn entered(&mut self) {
+        if let (Some((begun, _)), true) = (self.begun, self.visible == 0.) {
+            self.visible = begun.elapsed().as_secs_f32() * 1000.
+        }
+    }
+    /// The panel left the screen: the last frames, its exit among them.
+    pub fn left(&mut self) {
+        let from = self.closing.len().saturating_sub(12);
+        self.write(&format!("{{\"closing\":{:?}}}", &self.closing[from..]));
+        self.closing.clear()
+    }
+    fn write(&self, line: &str) {
+        use std::io::Write;
+        if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/scarlet-panel.txt") {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    pub fn running(&self) -> bool {
+        self.begun.is_some()
+    }
+    pub fn swapped(&mut self, work: f32) {
+        let now = Instant::now();
+        let Some((begun, clock)) = self.begun else {
+            // Standing still draws nothing, so only frames that follow each other count.
+            if let Some(last) = self.last.replace(now) {
+                self.closing.push(((now - last).as_secs_f32() * 10000.).round() / 10.)
+            }
+            return;
+        };
+        match self.last.replace(now) {
+            None => self.first = (now - begun).as_secs_f32() * 1000.,
+            Some(last) => self.gaps.push(((now - last).as_secs_f32() * 1000., work)),
+        }
+        if begun.elapsed().as_secs_f32() < 2.1 {
+            return;
+        }
+        self.begun = None;
+        let gaps: Vec<_> = self.gaps.iter().map(|g| [g.0, g.1].map(|v| (v * 10.).round() / 10.)).collect();
+        self.write(&format!(
+            "{{\"at\":{clock},\"first\":{:.1},\"visible\":{:.1},\"gaps\":{gaps:?}}}",
+            self.first, self.visible
+        ))
     }
 }

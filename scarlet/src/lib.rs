@@ -19,6 +19,7 @@ mod pipeline;
 mod service;
 mod settings;
 mod shell;
+mod surface;
 mod ums;
 use shell::{Key, Shell};
 use std::{
@@ -50,7 +51,11 @@ extern "C" {
 struct Event([i32; 16]);
 // Wake the idle display loop as soon as a remote shortcut or worker reply arrives.
 static EVENT_LOOP: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+/// Rung with every wake: the hidden panel sleeps on it, because SDL 2.0.14 waits by looking every millisecond.
+static BELL: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
 fn wake() {
+    *BELL.0.lock().unwrap() = true;
+    BELL.1.notify_one();
     let alive = EVENT_LOOP.lock().unwrap();
     if *alive {
         let mut event = Event::default();
@@ -93,7 +98,7 @@ unsafe fn error() -> String {
         .to_string_lossy()
         .into_owned()
 }
-unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
+unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Result<(), String> {
     let (mut dw, mut dh, mut ww, mut wh) = (0, 0, 0, 0);
     SDL_GL_GetDrawableSize(window, &mut dw, &mut dh);
     SDL_GetWindowSize(window, &mut ww, &mut wh);
@@ -103,22 +108,33 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
     let sync = SDL_GL_SetSwapInterval(1) == 0;
     let mut gpu = gl::Gpu::new([dw, dh])?;
     let mut app = Shell::new(panel);
+    app.keep_panel(over.is_some());
     let mut visible = true;
     let mut draw = true;
     let mut motion = false;
     let mut last = Instant::now();
     #[cfg(feature = "frame-meter")]
-    let mut meter = meter::Meter::new();
+    let (mut meter, mut opening) = (meter::Meter::new(), meter::Opening::default());
     let mut ev = Event::default();
     let (mut warm, mut letters) = (false, 0);
+    // The panel's window is out of sight while the chosen application opens.
+    let mut away = false;
     // Read once here, not inside the first settings or drawer animation.
     let _ = (settings::spec(), customize::spec());
     loop {
         #[cfg(feature = "frame-meter")]
-        if visible && meter.report_pending() {
+        if visible && if panel { opening.running() } else { meter.report_pending() } {
             draw = true;
         }
-        let wait = if visible && (draw || motion) {
+        let parked = app.panel_parked();
+        let wait = if parked || away {
+            if warm || away {
+                let rung = BELL.0.lock().unwrap();
+                let time = std::time::Duration::from_millis(500);
+                *BELL.1.wait_timeout_while(rung, time, |rung| !*rung).unwrap().0 = false
+            }
+            0
+        } else if visible && (draw || motion) {
             0
         } else if !visible {
             500
@@ -221,7 +237,12 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
             ready = SDL_PollEvent(&mut ev) > 0;
         }
         if panel && !visible {
-            return Ok(());
+            if over.is_none() {
+                return Ok(());
+            }
+            // Another window took the screen: this one goes out of sight and waits for the next button.
+            app.drop_panel();
+            visible = true
         }
         if !visible {
             #[cfg(feature = "frame-meter")]
@@ -230,14 +251,50 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
         }
         #[cfg(feature = "frame-meter")]
         {
-            draw |= meter.drive(&mut app);
+            meter.frame();
+            draw |= !panel && meter.drive(&mut app);
         }
         let sleeping = app.sleeping();
         draw |= app.update(&mut gpu)?;
         #[cfg(feature = "frame-meter")]
         meter.updated();
         if app.panel_finished() {
-            return Ok(());
+            // Told to end, or without a backend for a minute: this process is not needed any more.
+            let Some(over) = over.as_ref().filter(|_| app.panel_stays()) else { return Ok(()) };
+            if !std::mem::take(&mut away) {
+                over.hide()
+            }
+            #[cfg(feature = "frame-meter")]
+            opening.left();
+            app.park(&mut gpu)?;
+            (draw, motion) = (false, false);
+            continue;
+        }
+        if app.panel_parked() {
+            if !warm {
+                warm = gpu.warm(&mut letters)
+            }
+            draw = false;
+            continue;
+        }
+        if app.panel_launching() {
+            // webOS ends an overlay that is on screen when another application comes forward, so this one leaves first. It
+            // comes back only to say that the launch failed.
+            if let (Some(over), false) = (&over, away) {
+                over.hide();
+                away = true
+            }
+            draw = false;
+            motion = false;
+            continue;
+        }
+        let parked = parked || std::mem::take(&mut away);
+        if parked {
+            // Out of sight the compositor may never have confirmed the last picture: the first one does not wait for that.
+            SDL_GL_SetSwapInterval(0);
+            draw = true;
+            #[cfg(feature = "frame-meter")]
+            opening.begin()
         }
         if !sleeping && app.sleeping() {
             SDL_ShowCursor(0);
@@ -259,9 +316,20 @@ unsafe fn run(window: Handle, panel: bool) -> Result<(), String> {
             #[cfg(feature = "frame-meter")]
             meter.drawn();
             SDL_GL_SwapWindow(window);
+            if parked {
+                SDL_GL_SetSwapInterval(1);
+            }
             app.panel_swapped();
+            motion |= app.panel_arriving();
             #[cfg(feature = "frame-meter")]
-            meter.swapped(&gpu);
+            if panel {
+                opening.swapped(meter.work());
+                if !app.panel_arriving() {
+                    opening.entered()
+                }
+            } else {
+                meter.swapped(&gpu)
+            }
             draw = false;
             if !sync {
                 let period = std::time::Duration::from_micros(16667);
@@ -277,7 +345,8 @@ unsafe fn startup() -> Result<(), String> {
     std::env::set_var("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
     let panel = std::env::current_exe().is_ok_and(|p| p.ends_with("scarlet-panel"));
     if panel {
-        std::env::set_var("SDL_HINT_WEBOS_WINDOW_GROUP_TYPE", "overlay");
+        surface::drop_rights()?;
+        std::env::set_var("SDL_WEBOS_CURSOR_SLEEP_TIME", "5");
     }
     if SDL_Init(0x20) != 0 {
         return Err(error());
@@ -299,12 +368,17 @@ unsafe fn startup() -> Result<(), String> {
     if w.is_null() {
         return Err(error());
     }
+    let over = if panel { surface::Surface::overlay(w) } else { None };
+    if panel && over.is_none() {
+        // As an ordinary window it would replace the picture it should lie over.
+        return Err("No overlay window on this TV".into());
+    }
     let c = SDL_GL_CreateContext(w);
     if c.is_null() {
         return Err(error());
     }
     *EVENT_LOOP.lock().unwrap() = true;
-    let result = run(w, panel);
+    let result = run(w, panel, over);
     *EVENT_LOOP.lock().unwrap() = false;
     SDL_GL_DeleteContext(c);
     SDL_DestroyWindow(w);

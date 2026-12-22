@@ -728,7 +728,11 @@ command toggle the overlay. `/screensaver` records which Aurora window opened or
 Aurora ignores keydown 1536/1537 (the Magic
 Remote pointer appearing / hiding), which used to close the fireworks after ~5 s.
 
-The input scan (`inputNodes` / `scanInputs` in `tv/aurorad.js`) lists devices from `/sys/class/input` (0.8 ms, no processes). The earlier version opened 19 empty `/dev/input` nodes every 10 s (273 ms and 77 processes per scan on the C4). This is in the tree, not yet deployed (2026-12-22).
+The input scan (`inputNodes` / `scanInputs` in `tv/aurorad.js`) lists devices from `/sys/class/input` (0.8 ms, no processes). The earlier version opened 19 empty `/dev/input` nodes every 10 s (273 ms and 77 processes per scan on the C4). Deployed on the C4 on 2026-12-22; the late frame every 10 s is gone.
+
+**Native panels over HDMI and other apps (2026-12-22).** Quick Settings, the input picker and Recently opened run as the `scarlet` binary under the name `scarlet-panel` (`/media/developer/aurora/panel`, started by `startPanel` in `tv/aurorad.js` as its own child, not a webOS app). It waits with no window and opens on a button press; the web overlay `com.aurora.cc` is the fallback and still draws the fireworks. Setting `nativePanels`, on by default. Details and measurements: [native panels](scarlet-panel.md).
+
+**YouTube and the screensaver.** A preview is never interrupted. The screensaver starts only after the preview ends: `loadedConfirmation` in `tv/idle.js` and `pausedScreensaver` in `tv/aurorad.js`. A preview stuck at "loaded" for 8 s counts as not playing after a full idle time.
 
 The red button and the round Soundbar shortcut use the same `/cmd/soundbar` handler. It checks LG's Universal Control device list
 and sends `IR_KEY_POWER` through its configured optical audio profile. The service acknowledges the command and the soundbar

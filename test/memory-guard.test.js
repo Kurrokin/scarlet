@@ -8,7 +8,7 @@ function harness() {
   const closed = [], launches = [];
   const scope = {
     BROWSER: 'browser', CC_APP: 'overlay', HEAVY_BACKGROUND: ['browser', 'movie', 'music'],
-    actualForeground: 'hdmi', fgApp: 'hdmi', overlayIdle: true, overlayVisible: false, fwApp: '',
+    actualForeground: 'hdmi', fgApp: 'hdmi', PANEL_ID: 'panel', nativePanel: undefined, overlayIdle: true, overlayVisible: false, fwApp: '',
     performance: { now: () => 1000 }, lowMemoryLoggedAt: -Infinity, memoryGuardAt: -Infinity,
     siteTrip: null, log() {}, fs: { readFileSync: () => scope.info },
     runningApps: async () => ['overlay','browser','movie','music'],
@@ -59,5 +59,17 @@ test('only a confirmed critical foreground browser can trigger the last-resort r
     await h.check();
     assert.deepEqual(h.closed, mode === 'critical' || mode === 'refused' ? ['browser'] : []);
     assert.deepEqual(h.launches, mode === 'critical' ? ['home'] : []);
+  }
+});
+test('the waiting panel is released before a player, and an open one is left alone', async () => {
+  for (const open of [false, true]) {
+    const h = harness();
+    h.memory(210, 48);
+    h.scope.overlayIdle = false;
+    h.scope.nativePanel = { alive: () => true, active: () => open };
+    h.scope.closeApp = async id => { h.closed.push(id); h.memory(260, 80); };
+    h.scope.endPanel = async () => { h.closed.push('panel'); h.memory(260, 80); };
+    await h.check();
+    assert.deepEqual(h.closed, [open ? 'browser' : 'panel']);
   }
 });

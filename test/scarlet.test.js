@@ -68,7 +68,7 @@ test('Catalog handoff preserves explicit episode and season without constructing
 test('Home choice is opt-in and falls back when Scarlet is unavailable', async () => {
   const sourceCode = source('tv/aurorad.js');
   const calls = [];
-  const env = { cfg:{}, homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
+  const env = { nativePanelOn: () => false, cfg:{}, homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
     noteActivity() {}, log() {}, setTimeout: () => 0, userActivity: 0, scarletSeen: -1, scarletTrial: null, scarletMisses: 0, isPictureOff: () => false, scarletKey: () => false,
     SCARLET: 'scarlet', launcherId: () => 'aurora', launch: async id => {
       calls.push(id);
@@ -236,7 +236,7 @@ test('weather icon and temperature share location, cache and visibility settings
 test('the foreground native screensaver requires a capable listener and recovers a missed stop',async()=>{
   const code=source('tv/aurorad.js'),launches=[],env={
     actualForeground:'com.aurora.scarlet',fgApp:'com.aurora.scarlet',overlayVisible:false,
-    CC_APP:'overlay',settings:{fwSpeed:'calm'},isLauncher:id=>id==='aurora',cfg:{},userActivity:3,
+    CC_APP:'overlay',nativePanel:undefined,settings:{fwSpeed:'calm'},isLauncher:id=>id==='aurora',cfg:{},userActivity:3,
     crypto:{randomBytes:()=>Buffer.from('12345678')},performance:{now:()=>100},
     setTimeout,clearTimeout,resetIdle(){},launch:async id=>{launches.push(id);return {returnValue:true}},
     send(res,status,body){res.body=body}

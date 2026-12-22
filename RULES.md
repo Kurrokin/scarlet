@@ -22,6 +22,8 @@ Read this before doing anything in this project, together with [HANDOFF.md](HAND
    restarting (`tvctl.sh back` sends it then).
 8. Nothing is deleted on the TV without asking (apps, settings, files outside `/media/developer/aurora`). Changes to TV settings are
    reversible and remembered (for example `state.json` → `lgScreensaverWas`).
+   After a test the TV stays on (the owner, 2026-12-22): never power it off. When the screen should be dark, use the screen-off
+   feature (`tvctl.sh screen-off`), and only when nobody is using the TV.
 
 ## Code and checks
 

@@ -10,6 +10,16 @@ pub(super) struct Window {
     needs_poll: bool,
     pub writes: HashSet<String>,
     draining: Option<Instant>,
+    /// Stays running out of sight between two buttons.
+    pub resident: bool,
+    /// Since when the backend has not answered the hidden panel, and when to ask again.
+    lost: Option<Instant>,
+    retry: Option<Instant>,
+    /// The panel whose data is read once it stands.
+    later: Option<(Panel, Instant)>,
+    /// The window coming back: since when, its last picture, and how many followed each other in time.
+    arriving: Option<(Instant, Instant, u8)>,
+    standing: bool,
 }
 impl Shell {
     pub fn panel_mode(&self) -> bool {
@@ -20,13 +30,129 @@ impl Shell {
             p.exit || self.menus.is_empty() || self.closing || self.wait.contains("launch")
         })
     }
+    pub fn keep_panel(&mut self, resident: bool) {
+        if let Some(p) = &mut self.panel {
+            p.resident = resident
+        }
+    }
+    /// Waiting out of sight for a button.
+    /// The window is coming back: keep drawing until the entrance has begun.
+    pub fn panel_arriving(&self) -> bool {
+        self.panel.as_ref().is_some_and(|p| p.resident && p.shown && !p.standing)
+    }
+    pub fn panel_stays(&self) -> bool {
+        self.panel.as_ref().is_some_and(|p| p.resident)
+    }
+    pub fn panel_parked(&self) -> bool {
+        self.panel.as_ref().is_some_and(|p| p.resident && !p.shown && !p.exit)
+    }
+    /// An input or app was chosen and is being opened.
+    pub fn panel_launching(&self) -> bool {
+        self.panel.as_ref().is_some_and(|p| p.resident && p.shown && !p.exit) && self.wait.contains("launch")
+    }
+    /// The window lost the screen: end this session at once.
+    pub fn drop_panel(&mut self) {
+        if let Some(p) = self.panel.as_mut().filter(|p| p.shown) {
+            p.exit = true
+        }
+    }
+    /// Back out of sight: the next button starts from a clean panel with the data already read.
+    pub fn park(&mut self, g: &mut Gpu) -> Result<(), String> {
+        self.panel = Some(Window { resident: true, ..Window::default() });
+        self.cancel_press();
+        self.menus.clear();
+        self.context_menu = None;
+        self.notice = None;
+        self.closing = false;
+        self.slide = 0.;
+        self.wait.remove("launch");
+        if !self.wall.is_empty() {
+            self.wall.clear();
+            self.loaded.clear();
+            g.clear_wall()?
+        }
+        self.ask_idle();
+        Ok(())
+    }
+    fn ask_idle(&mut self) {
+        self.request("panel-idle", "/scarlet/panel?resident=1", None)
+    }
+    /// The backend's answer to a hidden panel: a button, a change of settings, or nothing yet.
+    pub(super) fn idle_event(&mut self, result: Result<Value, String>) {
+        if !self.panel_parked() {
+            return;
+        }
+        let state = self.panel.as_mut().unwrap();
+        let Ok(event) = result else {
+            // The backend restarts after an update: keep asking for a while.
+            let since = *state.lost.get_or_insert_with(Instant::now);
+            state.retry = Some(Instant::now() + Duration::from_secs(1));
+            state.exit = since.elapsed() > Duration::from_secs(60);
+            state.resident &= !state.exit;
+            return;
+        };
+        state.lost = None;
+        match strv(&event["key"]) {
+            "wait" => self.ask_idle(),
+            "refresh" => {
+                self.read_panel();
+                self.ask_idle()
+            }
+            "exit" => {
+                state.exit = true;
+                state.resident = false
+            }
+            _ => {
+                if let Some(known) = event["data"].as_object() {
+                    self.data.extend(known.iter().map(|(k, v)| (k.clone(), v.clone())))
+                }
+                self.panel_event(&event)
+            }
+        }
+    }
+    pub(super) fn read_later(&mut self, kind: Panel) -> bool {
+        let Some(p) = self.panel.as_mut().filter(|p| p.resident) else { return false };
+        // A page opened inside the panel has nothing to read here and must not take Quick Settings' place.
+        if !matches!(kind, Quick | Inputs | ManageInputs | Recent) {
+            return true;
+        }
+        // The entrance takes 0.16 s. Each read costs the TV a process, and those took its frames.
+        p.later = Some((kind, Instant::now() + Duration::from_millis(300)));
+        true
+    }
+    pub(super) fn panel_tick(&mut self) {
+        let now = Instant::now();
+        let Some(p) = self.panel.as_mut() else { return };
+        let ask = p.retry.take_if(|t| *t <= now).is_some();
+        let later = p.later.take_if(|(_, at)| *at <= now);
+        if ask {
+            self.ask_idle()
+        }
+        if let Some((kind, _)) = later {
+            if self.menus.iter().any(|m| m.kind == kind) {
+                self.read_for(kind)
+            }
+        }
+    }
+    fn read_panel(&mut self) {
+        for (k, u) in [
+            ("settings", "/settings"),
+            ("apps", "/apps?home=1"),
+            ("config", "/config"),
+            ("inputs", "/inputs"),
+            ("picture", "/picture"),
+            ("status", "/status"),
+        ] {
+            self.request(k, u, None)
+        }
+    }
     pub fn panel_finished(&mut self) -> bool {
         let Some(p) = self.panel.as_mut() else {
             return false;
         };
         if !(p.exit
             || (p.shown && self.menus.is_empty())
-            || (!p.shown && self.start.elapsed() > Duration::from_secs(4)))
+            || (!p.shown && !p.resident && self.start.elapsed() > Duration::from_secs(4)))
         {
             return false;
         }
@@ -49,10 +175,8 @@ impl Shell {
     pub(super) fn open_panel(&mut self) {
         self.panel = Some(Window::default());
         self.intro = intro::Intro::Done;
-        self.request("panel", "/scarlet/panel", None);
-        self.request("settings", "/settings", None);
-        self.request("apps", "/apps?home=1", None);
-        self.request("config", "/config", None);
+        self.request("panel-idle", "/scarlet/panel?resident=1", None);
+        self.read_panel()
     }
     pub(super) fn panel_event(&mut self, event: &Value) {
         let Some(state) = self.panel.as_mut() else {
@@ -120,7 +244,22 @@ impl Shell {
         }
     }
     pub fn panel_swapped(&mut self) {
-        self.start_entrances();
+        // Bringing a hidden window back costs the compositor one or two pictures of 30 to 50 ms. The entrance waits for two in
+        // time, at most 0.1 s, so none of it is lost.
+        let now = Instant::now();
+        if let Some(p) = self.panel.as_mut().filter(|p| p.resident && !p.standing) {
+            let (since, last, steady) = p.arriving.unwrap_or((now, now, 0));
+            let gap = (now - last).as_secs_f32();
+            let steady = if (0.012..0.022).contains(&gap) { steady + 1 } else { 0 };
+            p.arriving = Some((since, now, steady));
+            p.standing = steady >= 2 || now - since > Duration::from_millis(100);
+            for m in self.menus.iter_mut().filter(|m| !m.shown) {
+                m.opened = now
+            }
+        }
+        if !self.panel_arriving() {
+            self.start_entrances()
+        }
         let Some(state) = self.panel.as_mut() else {
             return;
         };
@@ -142,15 +281,19 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
     let (svc, jobs, tx) = Service::isolated();
     let mut shell = Shell::with_data(svc, d.clone());
     shell.open_panel();
-    assert_eq!(jobs.try_recv().unwrap().url, "/scarlet/panel");
+    shell.keep_panel(true);
+    assert_eq!(jobs.try_recv().unwrap().url, "/scarlet/panel?resident=1");
+    assert!(shell.panel_parked());
     assert!(shell.panel_mode() && !shell.panel_finished());
     for (version, key, panel) in [
         (1, "quick", Quick),
         (2, "inputs", Inputs),
         (3, "recents", Recent),
     ] {
+        // The first button wakes the hidden panel, the next ones change the panel on screen.
+        let ask = if version == 1 { "panel-idle" } else { "panel" };
         tx.send(Reply::Data(
-            "panel".into(),
+            ask.into(),
             Ok(json!({"key":key,"session":"12-3","version":version,"glass":false})),
         ))
         .unwrap();
@@ -263,5 +406,18 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
     let launch = jobs.try_recv().unwrap();
     assert_eq!(launch.url, "/launch");
     assert_eq!(launch.body.unwrap()["params"]["view"], Apps.kind());
+    // Out of sight, then the next button in a new session; late answers of the old one change nothing.
+    shell.wait.remove("panel");
+    shell.park(g).unwrap();
+    assert!(shell.panel_parked() && !shell.panel_finished());
+    assert!(jobs.try_iter().any(|j| j.url == "/scarlet/panel?resident=1"));
+    tx.send(Reply::Data("panel".into(), Ok(json!({"key":"exit"})))).unwrap();
+    tx.send(Reply::Data("panel-idle".into(), Err("Unavailable".into()))).unwrap();
+    shell.update(g).unwrap();
+    assert!(shell.panel_parked() && shell.panel.as_ref().unwrap().retry.is_some());
+    tx.send(Reply::Data("panel-idle".into(), Ok(json!({"key":"inputs","session":"12-4","version":1}))))
+        .unwrap();
+    shell.update(g).unwrap();
+    assert!(!shell.panel_parked() && shell.menus[0].kind == Inputs);
     println!("Transparent native panel, Quick, Inputs, Recents and Back without Home OK");
 }

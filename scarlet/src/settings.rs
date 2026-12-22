@@ -216,7 +216,7 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
                 if cfg["overallTheme"]!="glass" && !(cfg["overallTheme"]=="mylook"&&cfg["mylookBase"]=="glass"){items.push(pick("theme","Home layout","glass"));}
                 items.push(pick("glassTint","Liquid Glass tint","none"));
                 if !matches!(strv(&cfg["glassTint"]),""|"none"|"classic"){items.push(pick("glassTintStrength","Tint strength","medium"));}
-                items.extend([pick("glassClear","Glass transparency","10"),pick("screenGlass","Screen glass","30"),
+                items.extend([pick("glassClear","Glass transparency","10"),pick("screenGlass","Screen glass","30"),toggle("nativePanels","Fast panels over HDMI and apps",true),
                     toggle("glassTvSettings","Liquid Glass TV settings",false),toggle("tvSettingsLayout","Use Launcher navigation in TV settings",true)]);
                 items.push(Tile::new("Weather location",Type(json!({"for":"weather"}))).note(place));items
             }

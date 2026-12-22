@@ -386,6 +386,26 @@ pub fn shots(g: &mut Gpu, dir: String) {
             cam.shot(&mut s, g, &format!("{name}-shelf"));
         }
     }
+    // A Top 10 above posters, and posters above wide cards: the text of the shelf below is whole or off the screen.
+    let usual = s.data["tv"].clone();
+    let mut ranked = usual.clone();
+    let lists = ranked["result"]["rows"].as_array_mut().unwrap();
+    let mut top = lists[1].clone();
+    top["title"] = json!("Top 10 this week");
+    lists.insert(0, top);
+    s.data.insert("tv".into(), ranked);
+    s.data.insert("settings".into(), settings("glass", "aurora", json!({"scarletTvPrefs":{"layout":"Watched"}})));
+    s.go(Home);
+    s.go(Tv);
+    while s.rows[s.at].key != "ranked" {
+        let from = s.at;
+        s.press(Key::Down);
+        assert!(s.at > from, "no Top 10 shelf")
+    }
+    cam.shot(&mut s, g, "tv-watched-top10");
+    s.press(Key::Down);
+    cam.shot(&mut s, g, "tv-watched-posters");
+    s.data.insert("tv".into(), usual);
     let episodes: Vec<_> = (1..=23)
         .map(|n| json!({"n":n,"t":format!("Chapter {n}"),"date":"2026-03-14"}))
         .collect();
@@ -509,6 +529,13 @@ pub fn shots(g: &mut Gpu, dir: String) {
         s.rebuild();
         s.at = usize::from(overall != "midnight");
         cam.shot(&mut s, g, name);
+        if name == "pc-cinema" {
+            s.press(Key::Right);
+            for _ in 0..4 {
+                s.press(Key::Down)
+            }
+            cam.shot(&mut s, g, "pc-cinema-lower")
+        }
         if theme == "showcase" {
             s.press(Key::Down);
             s.press(Key::Right);
@@ -580,6 +607,33 @@ pub fn shots(g: &mut Gpu, dir: String) {
         }
         took.sort_by(f32::total_cmp);
         println!("frame {layers} full layers: {:.1} ms (fastest {:.1})", took[15], took[0]);
+    }
+    // The panels over HDMI, on a clear background: the picture's fourth channel says what shows through.
+    let (svc, _panel_jobs, _panel_replies) = Service::isolated();
+    let mut p = Shell::with_data(svc, s.data.clone());
+    p.data.insert("settings".into(), settings("glass", "aurora", json!({"screenGlass":"0"})));
+    p.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi2","app-0","app-1","com.webos.app.hdmi1","com.webos.app.hdmi3"]}));
+    p.open_panel();
+    p.keep_panel(true);
+    for (i, key) in ["quick", "inputs", "recents"].into_iter().enumerate() {
+        g.clear_wall().unwrap();
+        p.idle_event(Ok(json!({"key":key,"session":format!("9-{i}"),"version":1})));
+        for _ in 0..8 {
+            p.frame(g, 1. / 60.);
+            g.flush();
+            p.panel_swapped();
+            std::thread::sleep(Duration::from_millis(16))
+        }
+        cam.shot(&mut p, g, &format!("panel-{key}"));
+        if key == "quick" {
+            p.data.insert("settings".into(), settings("glass", "aurora", json!({"screenGlass":"0","glassTint":"teal","glassTintStrength":"medium"})));
+            g.drawer_valid = false;
+            cam.shot(&mut p, g, "panel-quick-teal");
+            p.data.insert("settings".into(), settings("glass", "aurora", json!({"screenGlass":"0"})));
+            g.drawer_valid = false
+        }
+        cam.time(&mut p, g, &format!("Panel {key}"), &[Key::Right, Key::Left]);
+        p.park(g).unwrap()
     }
     pictures(g);
     s.data.insert("settings".into(), settings("glass", "aurora", json!({})));

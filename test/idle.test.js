@@ -103,3 +103,22 @@ test('a reply that says no pipeline exists is an empty list, a failed reply is n
   assert.strictEqual(mediaIdle(empty, { returnValue: true, data: 'pipeline empty' }, 'com.apple.appletv'), true);
   assert.strictEqual(mediaIdle.pipelineList({ returnValue: false, errorText: 'timeout' }), null);
 });
+
+test('a YouTube preview that stays loaded without playing does not keep the screensaver away; a playing one does', () => {
+  let now = 0;
+  const check = mediaIdle.loadedConfirmation(() => now), yt = 'youtube.leanback.v4';
+  const say = (playState, mediaId = 'a', appId = yt) => ({ returnValue: true, foregroundAppInfo: [{ appId, playState, mediaId }] });
+  assert.equal(check(say('loaded'), yt), false);
+  now = 4000; assert.equal(check(say('loaded'), yt), false);
+  now = 8000; assert.equal(check(say('loaded'), yt), true);
+  assert.equal(check(say('playing'), yt), false);                 // it started after all: the wait begins again
+  now = 9000; assert.equal(check(say('loaded'), yt), false);
+  now = 16000; assert.equal(check(say('loaded', 'b'), yt), false); // the next preview
+  now = 24000; assert.equal(check(say('loaded', 'b'), yt), true);
+  for (const app of ['netflix', 'com.webos.app.hdmi3']) {
+    check(say('loaded', 'c', app), app); now += 9000;
+    assert.equal(check(say('loaded', 'c', app), app), false);
+  }
+  assert.equal(check(null, yt), false);
+  assert.equal(mediaIdle.mediaActive(say('playing')), true);
+});

@@ -116,7 +116,23 @@ function mediaActive(media) {
     media.foregroundAppInfo.some(item => item && (item.playing === true || active.test(playbackState(item))));
 }
 
+/* YouTube can leave a preview "loaded" that never starts (C4, 2026-12-22: 10 s and longer in its menus, its decoders held), and
+   no screensaver came. The same loaded media 8 s later is not playing. A preview or video that plays says "playing" and keeps
+   the screensaver away until it ends (the owner's rule). */
+function loadedConfirmation(clock = () => performance.now()) {
+  let seen = null;
+  return (media, foreground) => {
+    const list = media?.returnValue === true && Array.isArray(media.foregroundAppInfo) ? media.foregroundAppInfo.filter(Boolean) : [];
+    const item = list.length === 1 && /^youtube\./.test(foreground || '') ? list[0] : null;
+    if (!item || item.appId !== foreground || item.playing === true || !/^loaded$/i.test(playbackState(item))) { seen = null; return false; }
+    const id = foreground + ' ' + pipelineId(item), now = clock();
+    if (!seen || seen.id !== id) { seen = { id, at: now }; return false; }
+    return now - seen.at >= 8000;
+  };
+}
+
 module.exports = mediaIdle;
+module.exports.loadedConfirmation = loadedConfirmation;
 module.exports.mediaPaused = mediaPaused;
 module.exports.mediaActive = mediaActive;
 module.exports.isInput = isInput;

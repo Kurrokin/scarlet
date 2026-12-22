@@ -217,7 +217,7 @@ impl Shell {
             ""
         });
         // The large numerals of a Top 10 cost a frame when they come all at once: one per frame, before they are in view.
-        if !g.dry && self.page.catalog() && self.rows.iter().any(|r| r.key == "ranked") {
+        if !g.dry && self.page.catalog() && self.menus.is_empty() && self.rows.iter().any(|r| r.key == "ranked") {
             moving |= g.numerals()
         }
         if liquid_catalog {
@@ -310,7 +310,10 @@ impl Shell {
             .enumerate()
             .any(|(i, m)| covers(m.kind) && (i == 0 || entered(m.opened) >= 1.));
         if self.panel.is_some() {
-            g.video();
+            // Recently opened darkens what is on screen (Aurora's overlay does too); the other panels leave it as it is.
+            let recent = self.menus.iter().rev().find(|m| m.kind == Recent);
+            let last = self.menus.last().is_some_and(|m| m.kind == Recent);
+            g.video_dimmed(recent.map_or(0., |m| 0.55 * if last { self.slide / 100. * entered(m.opened) } else { 1. }));
             let strength = match strv(&cfg["screenGlass"]) {
                 "0" => 0.,
                 "10" => 0.10,
@@ -324,7 +327,10 @@ impl Shell {
                 1. - strength
             };
             if g.shade == 1. {
-                g.tint = [0.09, 0.10, 0.13, 0.94];
+                // Aurora's graphite with the viewer's own tint, dense enough to read over a bright picture.
+                let (tint, amount) = material(cfg, 34., 1.);
+                let rest = 34. / 255. * (1. - amount);
+                g.tint = [tint[0] + rest, tint[1] + rest, tint[2] + rest, 0.94];
             }
         } else if self.player.active() {
             self.player.draw(g)
@@ -546,7 +552,11 @@ impl Shell {
                         0.
                     } else {
                         // The next shelf's names stay whole or off the screen, never cut by its edge.
-                        let above = if self.rows[self.at].key == "wide" { 200. } else { 130. };
+                        let above = match self.rows[self.at].key {
+                            "wide" => 200.,
+                            "services" => 130.,
+                            _ => 180.,
+                        };
                         (top - above).max(0.)
                     };
                 } else if spotlight {
@@ -987,7 +997,9 @@ impl Shell {
                             remote::draw(g, m.current(), &self.data, &mut self.idle_hits)
                         }
                         Recent => {
-                            veil(g, cfg, glass);
+                            if self.panel.is_none() {
+                                veil(g, cfg, glass)
+                            }
                             moving |= overlays::recent(
                                 g,
                                 &mut images,
@@ -1021,15 +1033,23 @@ impl Shell {
                             .draw(g, &mut images, &mut self.idle_hits);
                         }
                         Quick => {
-                            quick::draw(
-                                g,
-                                &mut images,
-                                &mut self.drawer,
-                                &self.clock,
-                                slide,
-                                0.,
-                                &mut self.idle_hits,
-                            );
+                            // Over another application the glass is see-through: the drawer leaves as its panel comes in.
+                            let stays = if self.panel.is_some() && !dialog::is(top[0].kind) { 1. - enter } else { 1. };
+                            if stays > 0. {
+                                quick::draw(
+                                    g,
+                                    &mut images,
+                                    &mut self.drawer,
+                                    &self.clock,
+                                    slide * stays,
+                                    0.,
+                                    &mut self.idle_hits,
+                                );
+                            }
+                        }
+                        Inputs if enter < 1. => {
+                            g.alpha = slide * (1. - enter);
+                            overlays::picker(g, cfg, m, slide, false, &mut self.idle_hits)
                         }
                         _ => {}
                     }
@@ -1057,7 +1077,7 @@ impl Shell {
             self.hits.clear();
             let progress = self.slide / 100. * enter;
             g.alpha = progress;
-            if matches!(m.kind, Recent | Options(Section::Remote)) {
+            if matches!(m.kind, Recent | Options(Section::Remote)) && !(self.panel.is_some() && m.kind == Recent) {
                 veil(g, cfg, glass)
             }
             if m.kind == Article {

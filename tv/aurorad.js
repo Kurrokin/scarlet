@@ -87,7 +87,7 @@ function log() {
    also kept in BASE/logs/aurorad.log (2.5.4), which survives a restart: two files of 256 KB at most (aurorad.log and
    aurorad.log.1), written in the background, at most a few lines a minute. */
 const KEEP_LOG = path.join(BASE, 'logs', 'aurorad.log');
-const KEEP_LINES = /^(?:network:|LAN:|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|TV player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
+const KEEP_LINES = /^(?:network:|LAN:|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |nothing plays|no screensaver|idle \d|screensaver|closing LG screensaver|PC player|TV player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
 let keepQueue = [], keepWriting = false, keepWritten = 0;
 function keepLine(text, line) {
   if (!KEEP_LINES.test(text) || keepQueue.length > 200) return;
@@ -249,6 +249,10 @@ async function memoryGuard(sample) {
     await closeApp(CC_APP, 'release hidden drawer under memory pressure');
     if (!memorySample().short) return;
   }
+  if (nativePanel?.alive() && !nativePanel.active()) {
+    await endPanel('memory short');
+    if (!memorySample().short) return;
+  }
   for (const id of HEAVY_BACKGROUND) {
     if (!running.includes(id) || id === front || id === actualForeground || id === fgApp) continue;
     if (!actualForeground) return;
@@ -305,7 +309,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string', tvTab: 'string', animeTab: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
-  tvSettingsOrder: 'object', tvSettingsLayout: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', scarletTvGrid: 'boolean', scarletAnimeGrid: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
+  tvSettingsOrder: 'object', tvSettingsLayout: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', nativePanels: 'boolean', scarletTvGrid: 'boolean', scarletAnimeGrid: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
@@ -337,7 +341,7 @@ function settingsResponse() {
   return result;
 }
 function saveSettings(change) {
-  const oldHome = settings.scarletHome, oldPower = settings.startOnLauncher;
+  const oldHome = settings.scarletHome, oldPower = settings.startOnLauncher, oldPanels = settings.nativePanels;
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
@@ -384,6 +388,7 @@ function saveSettings(change) {
   else delete settings.pictureHidden;
   writeJSON(SETTINGS_FILE, settings);
   if (oldHome !== settings.scarletHome || oldPower !== settings.startOnLauncher) refreshBootActivity();
+  if (oldPanels !== settings.nativePanels) { panelMisses = 0; if (settings.nativePanels === false) endPanel('turned off'); else prepareOnInput(); }
   return settings;
 }
 // A weather place from the launcher: {city, lat, lon}
@@ -710,6 +715,13 @@ let prepareTimer, overlayRequested = 0, overlayIdle = false, preparingOverlay = 
 function prepareOnInput() {
   clearTimeout(prepareTimer);
   const input = actualForeground, request = overlayRequested;
+  if (nativePanelOn()) {
+    // One waiting process serves every app and input. It is started again here after a memory shortage.
+    if (!panelProcess && tvPower === 'Active') prepareTimer = setTimeout(() => {
+      if (tvPower === 'Active' && memAvailableMB() >= 260 && swapFreeMB() >= 64) panelService()?.prepare().catch(() => {});
+    }, 1800);
+    return;
+  }
   if (prepareDisabled || tvPower !== 'Active' || !INPUT_ID.test(input)) return;
   const eligible = () => !prepareDisabled && request === overlayRequested && tvPower === 'Active' &&
     actualForeground === input && !fwApp && memAvailableMB() >= 300 && swapFreeMB() >= 128;
@@ -902,7 +914,7 @@ async function launchHome() {
 }
 function openHome() {
   if (homeRequest) return homeRequest;
-  if (cfg.scarletOverlay === true) nativePanel?.stop();
+  if (nativePanelOn()) nativePanel?.stop();
   noteActivity();
   const started = performance.now();
   const ready = panelRequest || isPictureOff(tvPower) ? restorePicture() : Promise.resolve();
@@ -926,6 +938,8 @@ function clearFireworks() {
 async function startScreensaver(automatic = false) {
   if (fwApp || ssStarting) return { returnValue: true };
   ssStarting = true;
+  // The web overlay closes its panels for the screensaver; the native panel is a window of its own and has to be told.
+  nativePanel?.stop();
   const app = isLauncher(actualForeground) ? actualForeground : CC_APP;
   const previous = actualForeground;
   const activity = userActivity;
@@ -1109,26 +1123,70 @@ function openRecentsFromHold() {
 // current web overlay as the default, including when a native launch fails.
 let nativePanel;
 const PANEL_ID='com.aurora.scarlet.panel';
-async function routePanel(key) {
-  if (cfg.scarletOverlay !== true) return false;
-  if (nativePanel?.toggle(key)) return true;
-  if (!actualForeground || actualForeground === SCARLET || isLauncher(actualForeground) ||
-      fwApp || overlayVisible || actualForeground === CC_APP || actualForeground === PANEL_ID) return false;
+const PANEL_DIR = path.join(BASE, 'panel'), PANEL_FILE = PANEL_DIR + '/scarlet-panel';
+/* Scarlet's panel is a process of this backend, not a webOS app: webOS ends every overlay app, also a hidden one, as soon as
+   another app comes forward, and starting it again took 1.7 s. It gives up root first (scarlet/src/surface.rs); the groups are
+   those webOS gives its own native apps: input, audio, video and the compositor's socket. */
+let panelProcess = null;
+function panelUser() {
+  for (const id of [PANEL_ID, SCARLET]) try { const st = fs.statSync('/var/palm/jail/' + id); if (st.uid > 1000) return st.uid; } catch (_) {}
+  return 65534;
+}
+function startPanel() {
+  if (panelProcess) return Promise.resolve({ returnValue: true });
+  const child = panelProcess = require('child_process').spawn(PANEL_FILE, [], { cwd: PANEL_DIR, stdio: 'ignore', env: {
+    APPID: PANEL_ID, HOME: PANEL_DIR, LANG: 'C', PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: '/tmp/xdg', SDL_VIDEODRIVER: 'wayland',
+    SDL_HINT_WEBOS_REGISTER_APP: 'false', LD_LIBRARY_PATH: '/mnt/bsppart/bsp/lib:/mnt/bsppart/bsp/usr/lib:/usr/lib',
+    SCARLET_USER: panelUser() + ' 5000 15,19,29,44,505,509,511,777' } });
+  const ended = why => { if (panelProcess !== child) return; panelProcess = null; log('native panel ended:', why); nativePanel?.gone(); };
+  child.on('error', err => ended(err.message));
+  child.on('exit', (code, signal) => ended(signal || 'code ' + code));
+  return Promise.resolve({ returnValue: true });
+}
+function endPanel(why) {
+  const child = panelProcess;
+  if (!child) return Promise.resolve(false);
+  panelProcess = null;
+  log('closed the native panel (' + why + ')');
+  child.kill('SIGKILL');
+  nativePanel?.gone();
+  return Promise.resolve(true);
+}
+let panelMisses = 0;
+/* Present, not turned off in Launcher settings (Fast panels), and not failing: after two misses in a row the web overlay
+   opens at once until aurorad starts again. */
+const nativePanelOn = () => settings.nativePanels !== false && panelMisses < 2 && fs.existsSync(PANEL_FILE);
+function panelService() {
   if (!nativePanel) {
     try {
       nativePanel = require('./scarlet-panel').create({
-        launch, close:closeApp, foreground:()=>actualForeground, glass:screenGlassOn,
-        capture:async()=>{await captureGlass(); return glassShotAt > 0;}, send
+        launch:startPanel, close:(id, why)=>endPanel(why), foreground:()=>actualForeground, glass:screenGlassOn, shown:()=>{ panelMisses = 0; },
+        capture:async()=>{await captureGlass(); return glassShotAt > 0;}, send,
+        // What is known without asking the TV, so the panel's first picture is right.
+        data:()=>({ settings:settingsResponse(), features:connections.cachedStatus(), pixel:pixelCleaning.status(), recent:{ recent },
+          ...(lastConn?.wifi?.state === 'connected' ? { status:connectionStatus(lastConn) } : {}) })
       });
-    } catch (err) { log('native overlay unavailable:',err.message); return false; }
+    } catch (err) { log('native overlay unavailable:',err.message); }
   }
+  return nativePanel;
+}
+async function routePanel(key) {
+  if (!nativePanelOn()) return false;
+  if (nativePanel?.toggle(key)) return true;
+  if (!actualForeground || actualForeground === SCARLET || isLauncher(actualForeground) ||
+      fwApp || overlayVisible || actualForeground === CC_APP || actualForeground === PANEL_ID) return false;
+  if (!panelService()) return false;
+  const pressed = performance.now();
   const outcome = await nativePanel.open(key);
+  if (outcome !== true) panelMisses++;
   if (typeof outcome === 'string') {
     const params = outcome === 'quick' ? {controlCenter:true} : outcome === 'inputs' ? {inputs:true} :
       {recents:true,recent:recent.slice(),returnTo:fgApp};
+    log('native panel did not open:', key, panelMisses > 1 ? '- using the web overlay from now on' : '');
     await launch(CC_APP,params);
     return true;
   }
+  log('native panel', key, outcome ? 'on screen after ' + Math.round(performance.now() - pressed) + 'ms' : 'did not open');
   return outcome;
 }
 async function openRecents(hold) {
@@ -1507,7 +1565,7 @@ setTimeout(function () { lgScreensaver().catch(function () {}); }, 8000);
 setInterval(function () { lgScreensaver().catch(function () {}); }, 30 * 60000);
 
 let idleBusy = false;
-const confirmEmptyMedia = mediaIdle.emptyConfirmation();
+const confirmEmptyMedia = mediaIdle.emptyConfirmation(), stuckLoaded = mediaIdle.loadedConfirmation();
 function idleDue(app) {
   return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
     idleSecs() > 0 && performance.now() - lastInput >= idleSecs() * 1000;
@@ -1522,7 +1580,7 @@ function pausedSecs() {
 }
 // 0 (2.5.4: "Same as Screensaver starts after" in the launcher): a paused title waits the general idle time
 function pausedWait() { return pausedSecs() || idleSecs(); }
-let pausedCheckAt = -Infinity;
+let pausedCheckAt = -Infinity, playedAt = -Infinity;
 /* Why the screensaver did not start although nobody pressed a key (2.5.3): once per app every 5 minutes, what the TV's
    media report and pipelines said. Owner report of 2026-12-10: no screensaver in Apple TV and YouTube while browsing or
    paused. The lines show whether an app keeps a preview or a paused pipeline busy. */
@@ -1545,7 +1603,7 @@ function noScreensaver(app, why, media, pipelines) {
 function pausedDue(app) {
   return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
     idleSecs() > 0 && performance.now() - lastPress >= pausedWait() * 1000 &&
-    performance.now() - pausedCheckAt >= 4000;
+    (performance.now() - pausedCheckAt >= 4000 || idleDue(app));
 }
 // true when it acted (the screensaver started, or playback was seen and the wait restarted)
 async function pausedScreensaver(expected) {
@@ -1553,10 +1611,13 @@ async function pausedScreensaver(expected) {
   const revision = pressRevision;     // pointer motion does not count here (see lastPress)
   const [power, media] = await Promise.all([luna(POWER_URI, {}, 3000), luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000)]);
   if (pressRevision !== revision || actualForeground !== expected) return true;
-  if (mediaIdle.mediaActive(media)) { resetIdle(); return true; }
-  if (!power || power.returnValue !== true || power.state !== 'Active' || !mediaIdle.mediaPaused(media, expected)) return false;
+  if (mediaIdle.mediaActive(media)) { playedAt = performance.now(); resetIdle(); return true; }
+  // A menu, not a paused title: the viewer's own idle time counts, from the last press and from the last thing that played (the
+  // next video of a list may take a while to load).
+  const stuck = stuckLoaded(media, expected) && performance.now() - Math.max(playedAt, lastPress) >= idleSecs() * 1000;
+  if (!power || power.returnValue !== true || power.state !== 'Active' || !(stuck || mediaIdle.mediaPaused(media, expected))) return false;
   if (await readForeground() !== expected || pressRevision !== revision || fwApp || ssStarting) return true;
-  log('paused ' + pausedWait() + 's in ' + expected + ' -> screensaver');
+  log((stuck ? 'nothing plays, ' : 'paused ') + pausedWait() + 's in ' + expected + ' -> screensaver');
   await startScreensaver(true);
   return true;
 }
@@ -1750,7 +1811,7 @@ async function uninstallApp(id) {
       await new Promise(function (resolve) { setTimeout(resolve, 600); });
       const current = await luna('luna://com.webos.applicationManager/listApps', {}, 3000);
       if (!current.returnValue || !Array.isArray(current.apps) || current.apps.some(function (app) { return app.id === id; })) continue;
-      appListRevision++; appsCache = null; appsRead = null;
+      appListRevision++; nativePanel?.refresh(); appsCache = null; appsRead = null;
       const dock = readJSON(DOCK_FILE, null);
       if (Array.isArray(dock)) writeJSON(DOCK_FILE, dock.filter(function (item) { return item !== id; }));
       if (Array.isArray(settings.ccApps)) saveSettings({ ccApps: settings.ccApps.filter(function (item) { return item !== id; }) });
@@ -2658,8 +2719,8 @@ const server = http.createServer(async function (req, res) {
       return send(res,200,{retired:!!nativePanel?.retire(u.searchParams.get('session'))});
     }
     if (u.pathname === '/scarlet/panel' && req.method === 'GET' && !req.headers.origin) {
-      if (!nativePanel) return send(res,200,{key:'exit'});
-      return nativePanel.poll(res,u.searchParams.get('session'),Number(u.searchParams.get('version')));
+      if (!nativePanelOn() || !panelService()) return send(res,200,{key:'exit'});
+      return nativePanel.poll(res,u.searchParams.get('session'),Number(u.searchParams.get('version')),u.searchParams.get('resident')==='1');
     }
     if (u.pathname === '/scarlet/home' && req.method === 'GET') {
       const kit = scarletKit(), installed = await scarletInstalled();
@@ -2857,7 +2918,8 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     clearTimeout(wakeTimer);
     checkSsh();
     if (before === 'Active' && tvPower !== 'Active') armBootLaunch();
-    if (tvPower !== 'Active') return;
+    // A panel left open must not lie over the picture after the next power-on.
+    if (tvPower !== 'Active') { nativePanel?.stop(); return; }
     checkPlexRoute();
     wallpapers.checkDaily().catch(err => log('daily wallpaper:', err.message));
     if (!liveTvBlocked) enforceLiveTv();

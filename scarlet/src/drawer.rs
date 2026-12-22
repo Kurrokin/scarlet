@@ -60,7 +60,12 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     let status = get(data, "status");
     let feature = &get(data, "features")[id];
     let mut title = strv(&spec["names"][id]).to_owned();
-    let mut hint = strv(&spec["hints"][id]).to_owned();
+    // At a size that reads from the sofa, Aurora's sentence is wider than the panel.
+    let mut hint = match id {
+        "pictureCycle" => "◀ ▶ changes it · OK opens · hold OK to move",
+        _ => strv(&spec["hints"][id]),
+    }
+    .to_owned();
     let mut art = String::new();
     if let Some(app) = id.strip_prefix("app:") {
         if let Some(v) = list(&get(data, "apps")["apps"])

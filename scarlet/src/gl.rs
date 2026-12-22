@@ -402,8 +402,12 @@ impl Gpu {
         self.vertices.clear()
     }
     /// A large rounded shape goes out in five pieces: only its edges need the rounding, which costs four times as much a pixel.
-    fn quad(&mut self, rect: Rect, uv: Rect, color: Color, params: Rect, tex: Id) {
+    fn quad(&mut self, rect: Rect, uv: Rect, color: Color, mut params: Rect, tex: Id) {
         let [x, y, w, h] = rect;
+        // A radius over half the side is a circle, as in CSS. The shader's formula would bulge into a lens.
+        if params[0] > 0. {
+            params[0] = params[0].min(w.min(h) * 0.5)
+        }
         let [r, mode, rim, _] = params;
         // The soft edge is 1 px wide, a hairline 2.5 px.
         let k = if rim > 0. { 3. } else { 1. };
@@ -753,10 +757,14 @@ impl Gpu {
         )
     }
     pub fn video(&mut self) {
+        self.video_dimmed(0.)
+    }
+    /// The video or application below, darkened by this much. The clear does it, so it costs nothing.
+    pub fn video_dimmed(&mut self, amount: f32) {
         self.flush();
         self.begin_opaque();
         unsafe {
-            glClearColor(0., 0., 0., 0.);
+            glClearColor(0., 0., 0., amount);
             glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
             glClear(0x4000)
         }

@@ -394,7 +394,7 @@ impl Service {
             cancel = Some(Arc::new(AtomicBool::new(false)));
             self.cancel.replace(cancel.clone());
             &self.stream
-        } else if matches!(key, "keys" | "panel") {
+        } else if matches!(key, "keys" | "panel" | "panel-idle") {
             &self.events
         } else if matches!(url, "/launch" | "/screensaver") {
             &self.launch

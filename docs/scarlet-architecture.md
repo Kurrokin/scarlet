@@ -49,7 +49,7 @@ sysroot are ARMv7 only. So:
    BACK, the input hook and the overlay (RULES.md 7). It replaces Node in one step, with aurorad kept as the fallback.
 3. **Catalog processing in Rust** (page parsing, the 1,400-title index, search, schedule).
 4. **Native playback paths** for hosted TV and Anime where a direct stream exists; the provider page stays only as a fallback.
-5. **Native HDMI overlay** (the optional panel) once its transparency and compositor behaviour are verified on the C4.
+5. **Native HDMI overlay**: done on the C4 on 2026-12-22 for Quick Settings, the input picker and Recently opened, as a native panel process (`scarlet-panel`, see [native panels](scarlet-panel.md)). Screen glass levels 10, 50 and 100 % and Midnight over HDMI 3 are still open.
 6. Retire the web launcher and overlay from the Scarlet kit when every screen is native and measured at 60 FPS.
 
 Every step is reviewed by `coder-2.0` and `layouter-2.0` (9.5 or better), measured on the C4 (frame times, memory, start time) and keeps the

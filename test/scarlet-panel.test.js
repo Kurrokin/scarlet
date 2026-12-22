@@ -12,7 +12,7 @@ function setup(extra={}) {
     send:(r,status,data)=>{assert.equal(status,200);r.event=data;}, ...extra });
   function poll(event={}) {
     const r=new EventEmitter();
-    panel.poll(r,event.session,event.version);
+    panel.poll(r,event.session,event.version,event.resident);
     return r;
   }
   return {panel,poll,calls};
@@ -138,4 +138,109 @@ test('a frozen panel is closed when it stops polling after presentation',async()
   assert.equal(waiting.event.key,'exit');
   assert.equal(h.panel.active(),false);
   assert.deepEqual(h.calls,[ID,'close '+ID]);
+});
+
+test('a waiting panel gets the button without a new launch and waits again afterwards', async()=>{
+  const {panel,poll,calls}=setup();
+  const hidden=poll({resident:true});
+  assert.equal(hidden.event,undefined);
+  const opened=panel.open('quick');
+  await new Promise(setImmediate);
+  assert.equal(hidden.event.key,'quick');
+  const shown=poll(hidden.event);
+  assert.equal(await opened,true);
+  panel.toggle('quick');
+  assert.equal(shown.event.key,'exit');
+  const again=poll({resident:true});
+  assert.equal(again.event,undefined);
+  const next=panel.open('inputs');
+  await new Promise(setImmediate);
+  assert.equal(again.event.key,'inputs');
+  assert.notEqual(again.event.session,hidden.event.session);
+  poll(again.event);
+  assert.equal(await next,true);
+  assert.deepEqual(calls,[]);
+  panel.stop();
+});
+test('a button between two questions of the waiting panel is not lost', async()=>{
+  const {panel,poll,calls}=setup();
+  poll({resident:true});
+  panel.refresh();                       // answered: the panel reads the settings and asks again a moment later
+  const opened=panel.open('recents');
+  await new Promise(setImmediate);
+  const r=poll({resident:true});
+  assert.equal(r.event.key,'recents');
+  poll(r.event);
+  assert.equal(await opened,true);
+  assert.deepEqual(calls,[]);
+  panel.stop();
+});
+test('the panel is prepared once, and a lost one is started again', async()=>{
+  const {panel,poll,calls}=setup();
+  assert.equal(await panel.prepare(),true);
+  assert.equal(await panel.prepare(),false);
+  const hidden=poll({resident:true});
+  assert.equal(panel.alive(),true);
+  hidden.emit('close');                  // the process ended
+  assert.equal(panel.alive(),false);
+  const opened=panel.open('quick');
+  await new Promise(setImmediate);
+  poll(poll({resident:true}).event);
+  assert.equal(await opened,true);
+  assert.deepEqual(calls,[ID,ID]);
+  panel.stop();
+});
+
+test('a panel that is told to go but hangs is ended, also after Home or another input', async()=>{
+  for (const leave of ['stop','change']) {
+    const h=setup({farewell:20}), hidden=h.poll({resident:true}), opened=h.panel.open('quick');
+    await new Promise(setImmediate);
+    const shown=h.poll(hidden.event);
+    await opened;
+    if (leave==='stop') h.panel.stop(); else h.panel.change('hdmi1');
+    assert.equal(shown.event.key,'exit');
+    await new Promise(resolve=>setTimeout(resolve,50));
+    assert.deepEqual(h.calls,['close '+ID]);
+  }
+});
+test('a panel that leaves in time stays, and pressing twice during its start does not end it', async()=>{
+  const h=setup({farewell:20}), hidden=h.poll({resident:true}), opened=h.panel.open('quick');
+  await new Promise(setImmediate);
+  h.poll(hidden.event); await opened;
+  h.panel.toggle('quick'); h.poll({resident:true});
+  await new Promise(resolve=>setTimeout(resolve,50));
+  assert.deepEqual(h.calls,[]);
+  const s=setup(); s.panel.open('quick'); await new Promise(setImmediate); s.panel.open('quick'); await new Promise(setImmediate);
+  assert.deepEqual(s.calls,[ID]);
+});
+test('a panel process that dies answers at once and does not keep Back', async()=>{
+  const h=setup({timeout:60000}); h.poll({resident:true});
+  const opened=h.panel.open('quick');
+  await new Promise(setImmediate);
+  h.panel.gone();
+  assert.equal(await opened,false);
+  assert.equal(h.panel.back(),false);
+  assert.equal(h.panel.alive(),false);
+});
+test('two openings in a row that fail leave the panels to the web overlay', async()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../tv/aurorad.js'),'utf8').replace(/\r/g,'');
+  const code=src.slice(src.indexOf('let panelMisses = 0;'),src.indexOf('async function openRecents(hold)'));
+  let answer=false, asked=0;
+  const env={settings:{},fs:{existsSync:()=>true},PANEL_FILE:'x',PANEL_ID:ID,SCARLET:'s',CC_APP:'cc',actualForeground:'hdmi3',isLauncher:()=>false,
+    fwApp:'',overlayVisible:false,performance,recent:[],fgApp:'hdmi3',launch:async()=>{},log(){},
+    nativePanel:{toggle:()=>false,open:async()=>{asked++;return answer;}}};
+  const vm=require('node:vm'); vm.createContext(env); vm.runInContext(code+';this.route=routePanel;',env);
+  for(let i=0;i<4;i++) assert.equal(await env.route('quick'),false);
+  assert.equal(asked,2);
+});
+
+test('the screensaver sends an open panel away first', async()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../tv/aurorad.js'),'utf8').replace(/\r/g,'');
+  const code=src.slice(src.indexOf('let ssActive = false, ssStarting'),src.indexOf('// A button the hook takes for itself never reaches'));
+  const calls=[], vm=require('node:vm');
+  const env={actualForeground:'app',userActivity:0,isLauncher:()=>false,CC_APP:'cc',SCARLET:'s',cfg:{screensaver:'aurora'},settings:{},crypto:require('node:crypto'),
+    performance,scarletKey:()=>false,log(){},nativePanel:{stop(){calls.push('panel');}},launch:async id=>{calls.push(id);return {returnValue:true};}};
+  vm.createContext(env); vm.runInContext(code+';this.start=startScreensaver;',env);
+  await env.start(true);
+  assert.deepEqual(calls,['panel','cc']);
 });

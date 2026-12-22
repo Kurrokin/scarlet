@@ -31,6 +31,10 @@ pub(super) fn picker(
     } else {
         (465., 480., if theme == "regular" { 16. } else { 34. })
     };
+    // As tall as its inputs need, up to Aurora's height: no empty glass below a short list.
+    let rows = menu.current().items.len().max(1) as f32;
+    let empty = if menu.current().items.len() <= usize::from(!manage) { 58. } else { 0. };
+    let h: f32 = if manage { f32::min(h, 102. + rows * 70.) } else { f32::min(h, 109. + empty + rows * if glass { 74. } else { 70. }) };
     let x = 1892. - w + (1. - progress) * 40.;
     let rect = [x, 28., w, h];
     g.shadow(rect, r, 18., 48., 0.30);
@@ -204,7 +208,9 @@ pub(super) fn recent(
             if on {
                 g.rect(grow(q, 4.), radius + 4., WHITE)
             }
-            g.rect(q, radius, t.background);
+            // The inputs' own dark grey is the panel's: the tile would have no shape.
+            let [red, green, blue, _] = g.tint.map(|v| v + 0.09);
+            g.rect(q, radius, if glass { [red, green, blue, 1.] } else { t.background });
             let icon = [cx - 40., top + 22. + h / 2., 80., 80.];
             if !g.image(&t.icon, icon, 0., false) {
                 images.want(&t.icon, 96, 96);
@@ -225,9 +231,9 @@ pub(super) fn recent(
     }
     g.clip(None);
     g.text(
-        "OK opens · ▲ to the × closes an app · BACK goes back · hold BACK in any app to come here",
-        [left, top + h + 125., width, 22.],
-        15,
+        "OK opens · ▲ closes an app · hold BACK in any app to come here",
+        [left, top + h + 123., width, 26.],
+        18,
         SUB,
         true,
     );

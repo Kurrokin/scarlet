@@ -177,7 +177,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
     let hint = if d.moving {
         "◀ ▶ ▲ ▼ move  ·  OK puts it here"
     } else if d.adjusting {
-        "◀ ▶ changes wallpaper · OK opens gallery · Back cancels adjustment"
+        "◀ ▶ changes it · OK opens gallery · Back ends"
     } else {
         &d.buttons[d.at].hint
     };

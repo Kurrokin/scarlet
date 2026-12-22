@@ -194,6 +194,15 @@ const instance = home();
 fs.writeFileSync(base + '/home-app/appinfo.json', JSON.stringify(instance.manifest(), null, 2) + '\n');
 NODE
 fi
+# Scarlet's panel (2026-12-22): Quick Settings, inputs and Recently opened over HDMI and other apps. aurorad runs it as its own
+# process (tv/aurorad.js startPanel), so it is copied, not installed as an app. Launcher settings can turn it off.
+if [ -f "$SRC/dist/panel/scarlet-panel" ]; then
+  mkdir -p "$BASE/panel"
+  for FILE in "$SRC"/dist/panel/*; do
+    cp "$FILE" "$BASE/panel/.new" && chmod 755 "$BASE/panel/.new" && mv "$BASE/panel/.new" "$BASE/panel/$(basename "$FILE")"
+  done
+  chmod 755 "$BASE/panel"
+fi
 # Scarlet is kept, not installed: Launcher settings > System > Home launcher installs it when the viewer chooses it.
 mkdir -p "$BASE/kits"
 for KIT in "$SRC"/dist/optional/com.aurora.scarlet_*_arm.ipk; do

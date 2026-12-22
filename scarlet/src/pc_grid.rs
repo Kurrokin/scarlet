@@ -116,13 +116,15 @@ pub(super) fn draw(
     let h = w * 1.5;
     let stride = h + 66. + space;
     let radius = if g.liquid { 24. } else { 18. };
-    let max = (rows.len().saturating_sub(2) as f32 * stride + 62. - space - height).max(0.);
+    let max = (rows.len().saturating_sub(2) as f32 * stride + if cinema { 86. } else { 62. } - space - height).max(0.);
+    // Beside the sidebar the grid starts higher: the names of the row that left are off its edge, never cut by it.
+    let below = if cinema { 130. } else { 90. };
     if at >= 2 {
         let y = 22. + (at - 2) as f32 * stride;
         if y < state.goal + 24. {
             state.goal = y - 24.
-        } else if y + h + 90. > state.goal + height {
-            state.goal = y + h + 90. - height;
+        } else if y + h + below > state.goal + height {
+            state.goal = y + h + below - height;
         }
     }
     state.goal = state.goal.clamp(0., max);

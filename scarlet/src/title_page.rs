@@ -516,7 +516,7 @@ impl TitlePage<'_> {
             if top + height > 0. {
                 // A heading shows with its shelf, not alone on the bottom edge.
                 let a = g.alpha;
-                g.alpha = a * ((1012. - top) / 20.).clamp(0., 1.);
+                g.alpha = a * ((1009. - top) / 18.).clamp(0., 1.);
                 g.title(&row.title, [100., top, 1420., 64.], 36, WHITE, false);
                 g.alpha = a;
                 let max = (row.items.len() as f32 * pitch - 1720.).max(0.);

@@ -98,7 +98,7 @@ rm -rf "$W"
 
 # Scarlet (2026-12-21): the native launcher is not installed by a deploy. Its package rides along in dist/optional and
 # install.sh keeps it in kits/, where Launcher settings > System > Home launcher installs it when the viewer chooses Scarlet.
-rm -rf dist/optional
+rm -rf dist/optional dist/panel
 NATIVE=scarlet/dist/com.aurora.scarlet_$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' scarlet/appinfo.json)_arm.ipk
 if [ -f "$NATIVE" ]; then
   if [ -n "$(find scarlet/src scarlet/Cargo.toml scarlet/appinfo.json scarlet/assets -newer "$NATIVE" -print -quit)" ]; then
@@ -107,4 +107,10 @@ if [ -f "$NATIVE" ]; then
   mkdir -p dist/optional
   cp "$NATIVE" dist/optional/
   echo "kept $(basename "$NATIVE") for the Home launcher switch"
+  # The panel over HDMI and other apps is the same binary under another name (tv/aurorad.js startPanel).
+  mkdir -p dist/panel
+  R=scarlet/target
+  cp "$R/armv7-unknown-linux-gnueabi/release/scarlet" dist/panel/scarlet-panel
+  cp "$R/aarch64-unknown-linux-musl/release/scarlet-images" scarlet/assets/OFL.txt app/catalog/Outfit-LICENSE.txt dist/panel/
+  cp "$R/notices/DEPENDENCIES.txt" dist/panel/
 fi
