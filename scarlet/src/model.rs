@@ -418,7 +418,7 @@ fn catalog_header(prefs: &Value, page: Page, section: &str, tab: usize, provider
         t
     };
     let mut items = vec![
-        icon("Back to Aurora", "media-back", Go(Home)),
+        icon("Back to Home", "media-back", Go(Home)),
         Tile::new("Home", Go(page)),
     ];
     for name in if page == Tv {

@@ -55,7 +55,7 @@ pub(crate) fn choices(data: &Data, id: usize) -> Row {
         .filter_map(Value::as_str)
         .map(|action| {
             let label = state["actions"][action].as_str().unwrap_or(action);
-            let mut t = Tile::new(label, Remap(json!({"code":code,"action":action})));
+            let mut t = Tile::new(&label.replace("Aurora", crate::settings::home(data)), Remap(json!({"code":code,"action":action})));
             if b["presetAction"] == action {
                 t.note = "Preset".into();
             }
@@ -236,23 +236,24 @@ pub(super) fn draw(g: &mut Gpu, r: &Row, data: &Data, hits: &mut Vec<(Rect, Focu
     let current = &r.items[r.at];
     let code = keys().get(r.at).map(|k| strv(&k["code"])).unwrap_or("");
     let b = binding(data, code);
+    let (brand, home) = (crate::settings::brand(data), crate::settings::home(data));
     let status = if state.is_null() {
         "Reading the remote buttons…".into()
     } else if state["available"] != true {
         "Remote buttons need the Aurora backend.".into()
     } else if r.at == len {
-        "Apply or release all Aurora presets.".into()
+        "Apply or release all presets.".into()
     } else if b.is_null() {
-        "The TV’s own. Aurora cannot change this button.".into()
+        "The TV’s own. This button cannot be changed.".into()
     } else {
-        format!("Now: {}", strv(&b["does"]))
+        format!("Now: {}", strv(&b["does"]).replace("Aurora", home))
     };
     g.text(&current.title, [796., 138., 668., 52.], 40, WHITE, false);
     g.text(&status, [796., 208., 668., 42.], 25, WHITE, false);
     if !b.is_null() {
         let note = format!(
-            "Aurora’s preset: {}{}",
-            strv(&b["preset"]),
+            "{brand}’s preset: {}{}",
+            strv(&b["preset"]).replace("Aurora", home),
             if b["on"] == true { " (as now)" } else { "" }
         );
         g.text(&note, [796., 262., 668., 36.], 21, SUB, false);

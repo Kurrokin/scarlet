@@ -176,6 +176,7 @@ impl Shell {
     }
     pub(super) fn open_panel(&mut self) {
         self.panel = Some(Window::default());
+        self.data.insert("as-panel".into(), Value::Bool(true));
         self.intro = intro::Intro::Done;
         self.request("panel-idle", "/scarlet/panel?resident=1", None);
         self.read_panel()

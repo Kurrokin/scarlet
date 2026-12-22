@@ -42,7 +42,7 @@ Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **La
 
 This C4 also blocks repeated starts of LG's legacy DVB tuner service. This optional block can prevent guide updates and TV recordings. Run `node /media/developer/aurora/broadcast.js unblock` on the TV to remove it. The Live TV app has a separate setting.
 
-**Scarlet, 2026-12-22** (Aurora 2.7.1) adds a Magic Remote control, Blue Crimson
+**Scarlet, 2026-12-22** (Aurora 2.7.2) adds a Magic Remote control, Blue Crimson
 screens (setting `crimson`), tints in both launchers, native TV settings, a Bluetooth list in Quick Settings, menu brightness
 (100 or 30 %, on the remote's Guide button), and a YouTube logo and thumbnail size option. Details: [HANDOFF.md](HANDOFF.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

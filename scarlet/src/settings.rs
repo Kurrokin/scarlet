@@ -9,6 +9,21 @@ use crate::model::{
 };
 use serde_json::{json, Value};
 use std::sync::OnceLock;
+/// Whose settings these are: Scarlet's, except in the panel over HDMI and apps while Aurora is Home.
+pub(crate) fn brand(data: &Data) -> &'static str {
+    if data.contains_key("as-panel") { home(data) } else { "Scarlet" }
+}
+/// What the Home button and the start of the TV open.
+pub(crate) fn home(data: &Data) -> &'static str {
+    if get(data, "settings")["scarletHome"] == true { "Scarlet" } else { "Aurora" }
+}
+/// The heading, the line and the icon of a row. They come from Aurora's settings, where the same row says Aurora.
+pub(crate) fn meta(title: &str) -> [std::borrow::Cow<'static, str>; 3] {
+    let all = &spec()["meta"];
+    let ours = all[title].is_null() && title.contains("Scarlet");
+    let row = if ours { &all[title.replace("Scarlet", "Aurora")] } else { &all[title] };
+    [0, 1, 2].map(|i| if ours { strv(&row[i]).replace("Aurora", "Scarlet").into() } else { strv(&row[i]).into() })
+}
 pub fn spec() -> &'static Value {
     static SETTINGS: OnceLock<Value> = OnceLock::new();
     SETTINGS.get_or_init(|| serde_json::from_str(include_str!("../assets/settings.json")).unwrap())
@@ -194,7 +209,16 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
             "system",
         ]
     };
-    let version = get(data, "update")["current"].as_str().unwrap_or("Checking…");
+    let brand = brand(data);
+    let service = get(data, "update")["current"].as_str();
+    // Scarlet has a version of its own; Aurora is the service behind it.
+    let (version, about) = if brand == "Scarlet" {
+        let own = env!("CARGO_PKG_VERSION");
+        (own, format!("Scarlet {own}{}", service.map_or(String::new(), |v| format!(" · with Aurora {v}"))))
+    } else {
+        let v = service.unwrap_or("Checking…");
+        (v, format!("Aurora {v}"))
+    };
     let place = cfg["weather"]["city"]
         .as_str()
         .or(get(data, "config")["weather"]["city"].as_str())
@@ -245,9 +269,9 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
                 let a=list(&cfg["profiles"]["list"]);let name=a.iter().find(|p|p["id"]==cfg["activeProfile"]).or_else(||a.first()).and_then(|p|p["name"].as_str()).unwrap_or("Me");
                 v.push(options("Profile",Section::Profiles).note(name))
             }v}
-            "system"=>vec![toggle("startOnLauncher","Start on Aurora at power-on",true),
+            "system"=>vec![toggle("startOnLauncher",&format!("Start on {} at power-on", home(data)),true),
                 Tile::new("Home launcher",Save("scarletHome",json!(cfg["scarletHome"]!=true))).note(if data.contains_key("home-switching"){"Switching…"}else if cfg["scarletHome"]==true{"Scarlet"}else{"Aurora"}),
-                toggle("nativeTvSettings","Native TV settings",true),Tile::new("TV settings",Show(Television)).note("›"),advanced("Update launcher"),options("Send a report to GitHub",Section::Ask("report")),Tile::new("Aurora version",Say(format!("Aurora {version}"))).note(version)],
+                toggle("nativeTvSettings","Native TV settings",true),Tile::new("TV settings",Show(Television)).note("›"),advanced("Update launcher"),options("Send a report to GitHub",Section::Ask("report")),Tile::new(&format!("{brand} version"),Say(about.clone())).note(version)],
             "picture"=>{let mut v=vec![options("Picture presets",Section::Picture)];v.extend(tv(id));v.push(lg("LG picture settings","com.webos.app.picturesettings"));v}
             "sound"=>{let mut v=tv(id);v.push(lg("LG sound settings","com.webos.app.soundsettings"));v}
             "motion"|"gaming"|"pointer"|"access"=>tv(id),

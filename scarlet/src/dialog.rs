@@ -15,7 +15,7 @@ fn ask(id: &str) -> (&'static str, &'static str, &'static str) {
         "report" => (
             "Send a report to GitHub?",
             "Send",
-            "The repository is public. The report holds Aurora's version, the TV's memory, the app in front and the recent log, with addresses, titles and keys removed. A restart after a kernel fault sends one by itself.",
+            "The repository is public. The report holds the version, the TV's memory, the app in front and the recent log, with addresses, titles and keys removed. A restart after a kernel fault sends one by itself.",
         ),
         _ => ("", "Reset", ""),
     }
@@ -69,7 +69,7 @@ pub(super) fn detail(data: &Data, kind: Panel) -> String {
             "screenGlass" => "Quick Settings and the input picker blur a snapshot of the screen behind them. Choose how much shows through. 30% matches the original input picker. Off skips the snapshot.",
             "settingsDesign" => "How each Launcher settings page looks. Classic is the look from before 2.5.5. The main Launcher settings list stays the same in all of them.",
             "youtubeThumbs" => "How large the videos on YouTube’s pages are. Also inside YouTube: press GREEN, then Thumbnail size.",
-            "tvTab" | "animeTab" => "Integrated opens inside Aurora. Choose the app to use its own library and preferences. The app must be installed.",
+            "tvTab" | "animeTab" => "Integrated opens inside the launcher. Choose the app to use its own library and preferences. The app must be installed.",
             _ => "",
         }
         .into(),

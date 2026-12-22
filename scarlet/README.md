@@ -33,7 +33,7 @@ sh scarlet/bundle.sh --native-preview
 
 The first bundle command needs only Node, Git, tar, ar and a shell. It produces Scarlet-0.1-shared-webOS.tar.gz. The other two commands build the native IPK and Scarlet-0.1-native-preview-webOS.tar.gz. Both archives are in scarlet/dist. Neither command contacts the TV. Keep the IPK with its matching service and launcher. After building both kits, run `sh scarlet/verify-kits.sh` from the repository root to compare the packaged scripts, native binaries, manifest and font notices with the checkout.
 
-Both builds check the 2.7.1 reference in aurora-ui.json. Run node scarlet/verify-ui.cjs to check the shared files and literal tags separately. The 80-glyph icon sheet is generated from Aurora’s launcher and catalog SVG declarations by node scarlet/icons.cjs with @resvg/resvg-wasm 2.6.2 available to Node. Ordinary builds check the generated sheet without requiring that dependency.
+Both builds check the 2.7.2 reference in aurora-ui.json. Run node scarlet/verify-ui.cjs to check the shared files and literal tags separately. The 80-glyph icon sheet is generated from Aurora’s launcher and catalog SVG declarations by node scarlet/icons.cjs with @resvg/resvg-wasm 2.6.2 available to Node. Ordinary builds check the generated sheet without requiring that dependency.
 
 ## Native catalog preview
 

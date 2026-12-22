@@ -48,3 +48,23 @@ test('nothing outside the list, the range or the choices reaches the TV', async 
   h.refuse = true; await assert.rejects(h.api.write('picture.backlight', 45), /refused/);
   assert.equal((await h.api.undo()).ok, false, 'a refused undo is kept for another try');
 });
+test('undo resets a factory value the TV does not take back, and only that key', async t => {
+  const h = { all: { option: { pointerShape: 'auto', pointerSize: 'medium' }, picture: { contrast: '90' } }, resets: [] };
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tvset-')); t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const api = create({ base, log() {}, luna: async (uri, p) => {
+    const name = uri.split('/').pop(), have = h.all[p.category] || {};
+    if (name === 'getSystemSettings') return p.keys.some(k => !(k in have)) ? { returnValue: false } : { returnValue: true, settings: Object.fromEntries(p.keys.map(k => [k, have[k]])) };
+    if (name === 'getSystemSettingDesc') return { returnValue: true, results: p.category === 'picture' ? [{ key: 'contrast', values: { range: { min: 0, max: 100, interval: 1 } } }] : p.keys.filter(k => k === 'pointerShape').map(key => ({ key, values: { arrayExt: ['a', 'b'].map(value => ({ value, visible: true })) } })) };
+    if (name === 'getSystemSettingFactoryValue') return { returnValue: true, settings: p.category === 'picture' ? { contrast: '85' } : { pointerShape: 'auto' } };
+    if (name === 'resetSystemSettings') { h.resets.push(p); for (const k of p.keys) have[k] = 'auto'; return { returnValue: true }; }
+    if (p.settings.pointerShape === 'auto' || p.settings.contrast === '85') return { returnValue: false, errorText: 'There is No matched extended item' };
+    Object.assign(have, p.settings); return { returnValue: true };
+  } });
+  assert.equal(item(await api.read(), 'option.pointerShape').label, 'Automatic');
+  await api.write('option.pointerShape', 'b');
+  await assert.rejects(api.write('picture.contrast', 85), /refused/);
+  assert.equal(h.resets.length, 0, 'an ordinary change never resets');
+  assert.deepEqual(await api.undo(), { ok: true, done: 2, left: 0 });
+  assert.equal(h.all.option.pointerShape, 'auto');
+  assert.deepEqual(h.resets, [{ category: 'option', keys: ['pointerShape'] }]);
+});

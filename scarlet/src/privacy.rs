@@ -272,7 +272,7 @@ pub(crate) fn help(data: &Data, page: &str) -> String {
         "promotions" if !section(st, page).is_empty() => {
             "OK hides or shows each one. Hidden means LG stops asking the TV to show it."
         }
-        "uploads" => "Some TVs switch the upload settings back on at each start. Aurora keeps your choice.",
+        "uploads" => "Some TVs switch the upload settings back on at each start. Your choice is kept.",
         "agreements" if settable_flags(st).len() > MAX_ROWS => {
             return format!("{} more: run privacyctl.sh status over ssh.", settable_flags(st).len() - MAX_ROWS)
         }

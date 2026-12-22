@@ -1,10 +1,10 @@
 # Handoff for Scarlet
 
-_Current C4 installation · Aurora 2.7.1, Scarlet 0.2.0 (build of 2026-12-23, 01:35)_
+_Current C4 installation · Aurora 2.7.2, Scarlet 0.2.0 (build of 2026-12-23)_
 
-## Stop point · 2026-12-22, evening · branch Crimson · Aurora 2.7.1, on `main`
+## Stop point · 2026-12-22, evening · branch Crimson · Aurora 2.7.2, on `main`
 
-Version on the TV: Aurora 2.7.1 and the newest Scarlet, installed on 2026-12-23 at 01:35 with HDMI 3 in front, which stayed in front. **Scarlet is Home**: the owner chose it with the Home launcher switch, which worked. The launcher's and the service's files match the checkout, `/scarlet/home` says `latest: true`, and 258 of 258 JavaScript tests pass on the C4. Launcher settings from before: `backups/settings-before-2.7.0.json`. The first deploy of this round was on 2026-12-22 at 19:18. Checked read-only afterwards: 66 of 66 installed files match the checkout (`install.sh` is not installed, by design); /settings, /tv-settings, /bluetooth, /privacy and /scarlet/home answer; one waiting `scarlet-panel` of the new build; the launcher settings are unchanged except the three retired keys. Copy of the launcher settings from before: `backups/settings-before-2026-12-22-evening.json` in Aurora's folder on the TV. `deploy.ps1` bundles all of `dist/`: move `dist/private` out first and back afterwards. The release packages are built in `dist/` (ignored by Git). Keep the TV on after tests (RULES.md 8).
+Version on the TV: Aurora 2.7.2 and the newest Scarlet, installed on 2026-12-23 with HDMI 3 in front, which stayed in front. **Scarlet is Home**: the owner chose it with the Home launcher switch, which worked. The launcher's and the service's files match the checkout, `/scarlet/home` says `latest: true`, and 259 of 259 JavaScript tests pass on the C4. Launcher settings from before: `backups/settings-before-2.7.0.json`. The first deploy of this round was on 2026-12-22 at 19:18. Checked read-only afterwards: 66 of 66 installed files match the checkout (`install.sh` is not installed, by design); /settings, /tv-settings, /bluetooth, /privacy and /scarlet/home answer; one waiting `scarlet-panel` of the new build; the launcher settings are unchanged except the three retired keys. Copy of the launcher settings from before: `backups/settings-before-2026-12-22-evening.json` in Aurora's folder on the TV. `deploy.ps1` bundles all of `dist/`: move `dist/private` out first and back afterwards. The release packages are built in `dist/` (ignored by Git). Keep the TV on after tests (RULES.md 8).
 
 Checked: 252 of 252 JavaScript tests on the C4 (Node 20.12.2) and on the PC; all native checks pass offscreen on the C4 (exit 0). Critics, final round: Layouter 2.0 gives every part 9.5 or more (Home 9.7, tints 9.6, Blue Crimson theme 9.6, Quick Settings, picker, Recents, TV, Anime, PC 9.6, settings 9.5). Coder 2.0 gives 9.6 overall and PASS (Bluetooth 9.5, code only). After those scores two small changes were made and tested, not re-scored: safer sound routing in `tv/bluetooth.js`, and the clock's fade under Recents.
 
@@ -15,11 +15,12 @@ Aurora's release notes from 2.5.3 to 2.6.10 were compared with Scarlet's own scr
 A real break during playback has not been seen on the TV.
 
 From the owner on 2026-12-23, done and used by the owner on the TV: the Magic Remote's pointer works on Scarlet's Home (the cause was `SDL_ShowCursor(0)`, see docs/ARCHITECTURE.md), and the Guide button switches the menu brightness between 100 and 30 %. Also fixed: Home from another app lands on Scarlet's Home and not on the page it was left on (`launchHome`, `scarletHomeDue`, `asked`); the Blue Crimson page in Aurora's settings opens (`test/undefined-names.test.js` finds such names in every script). Coder 2.0: 9.6, PASS.
+Scarlet's launcher settings say Scarlet, with its own version (`brand` and `meta` in `scarlet/src/settings.rs`); the version is in `scarlet/Cargo.toml`, `Cargo.lock`, `appinfo.json`, `panel.json` and the package names in `bundle.sh`: raise all together.
 
 Where work stopped: nothing is half-done in the code. Still open:
 - Frame meter on screen: Home, an open Anime card, PC, settings in columns, the deck opening, a Recents row closing.
 - Bluetooth: disconnecting by name was not tried; the earbuds left by themselves.
-- F2 and F3: the visible and audible TV settings (picture, motion, sound, HDMI, pointer) are not verified. Ask the owner first. F3 is the restore from the backup.
+- F2: 33 TV settings (picture, motion, screen, pointer, general) were changed one step on the TV, read back and undone on 2026-12-23. F3: 2,205 values compared before and after; the pointer's shape was the only one left over, was put back and is now covered by the undo (`put` in `tv/tv-settings.js`). Not tried: sound, HDMI signal (deep colour, input delay, SIMPLINK) and voice guidance, because they interrupt what is on.
 - YouTube thumbnail size on the real TV.
 
 Built, per task (not seen on the TV yet unless stated):

@@ -38,8 +38,8 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
     let [x, y, w, h] = q;
     let c = if on { INK } else { WHITE };
     let sub = if on { [0.12, 0.12, 0.12, 0.76] } else { SUB };
-    let meta = &spec()["meta"][&t.title];
-    let about = if t.about.is_empty() { strv(&meta[1]) } else { t.about.as_str() };
+    let [_, line, glyph] = crate::settings::meta(&t.title);
+    let about = if t.about.is_empty() { &*line } else { t.about.as_str() };
     let toggle = switched(t);
     let radius = if tiles { 28. } else { 20. };
     if on {
@@ -47,7 +47,7 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
     } else {
         g.leaf(q, radius)
     }
-    let icon = match strv(&meta[2]) {
+    let icon = match &*glyph {
         "" => "sliders",
         "dnd" => "moon",
         i => i,
@@ -145,7 +145,8 @@ pub(super) fn draw(
     let classic = look == "classic";
     let tv = m.kind == Television;
     let group = if tv { "tv" } else { "launcher" };
-    let heading = if tv { "TV settings" } else { "Aurora settings" };
+    let heading = if tv { "TV settings".to_owned() } else { format!("{} settings", crate::settings::brand(data)) };
+    let heading = heading.as_str();
     let glass = g.liquid;
     let dy = 32. * (1. - progress);
     veil(g, get(data, "settings"), glass);
@@ -295,9 +296,9 @@ pub(super) fn draw(
     let split = look == "split";
     let mut pos = 0f32;
     let mut target = 0.;
-    let mut prev = "";
+    let mut prev = std::borrow::Cow::from("");
     for (i, item) in row.items.iter().enumerate() {
-        let label = strv(&spec()["meta"][&item.title][0]);
+        let [label, ..] = crate::settings::meta(&item.title);
         if split && (i == 0 || label != prev) {
             pos += 48.;
             prev = label;
@@ -316,13 +317,13 @@ pub(super) fn draw(
     // The sidebar's list runs to the edge of its card, as Aurora's does.
     g.clip(Some([x - 12., y - 8., w + 24., h + if side { 32. } else { 16. }]));
     let mut top = y - m.scroll;
-    let mut prev = "";
+    let mut prev = std::borrow::Cow::from("");
     let width = (w + 18.) / columns as f32 - 18.;
     for (i, item) in row.items.iter().enumerate() {
-        let label = strv(&spec()["meta"][&item.title][0]);
+        let [label, ..] = crate::settings::meta(&item.title);
         if split && (i == 0 || prev != label) {
             g.label(
-                if label.is_empty() { &row.title } else { label },
+                if label.is_empty() { &row.title } else { &label },
                 [x + 4., top, w, 42.],
                 16,
                 [1., 1., 1., 0.58],

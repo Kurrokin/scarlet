@@ -97,7 +97,7 @@ const PAGES = [
   { id: 'pointer', title: 'Pointer & remote', items: [
     C('option.pointerSpeed', 'Pointer speed', 'Of the Magic Remote.', { 'very slow': 'Very slow', slow: 'Slow', normal: 'Normal', fast: 'Fast' }),
     C('option.pointerSize', 'Pointer size', '', { small: 'Small', medium: 'Medium', large: 'Large' }),
-    C('option.pointerShape', 'Pointer shape', '', { a: 'Shape 1', b: 'Shape 2', c: 'Shape 3', d: 'Shape 4' }),
+    C('option.pointerShape', 'Pointer shape', '', { auto: 'Automatic', a: 'Shape 1', b: 'Shape 2', c: 'Shape 3', d: 'Shape 4' }),
     S('option.pointerAlignment', 'Centre the pointer', 'It starts in the middle after a shake.'),
     S('other.cursorAutoRemover', 'Hide the pointer by itself', 'While nothing moves.'),
     C('option.longPressInterval', 'Long press', 'Seconds until a held key counts.', { basic: 'Standard', '1.5': '1.5 s', 2: '2 s', '2.5': '2.5 s', 3: '3 s', '3.5': '3.5 s', 4: '4 s', '4.5': '4.5 s', 5: '5 s' }),
@@ -183,6 +183,17 @@ module.exports = function tvSettings({ base, luna, log }) {
       items: p.items.map(i => { const f = found.get(i.id); return f ? shape(ITEMS.get(i.id), f.value, f.desc) : null; }).filter(Boolean) }))
       .filter(p => p.items.length), changed: Object.keys(readBefore()).length };
   }
+  /* Writes one value. Some factory values are not among the ones the TV takes (the pointer's shape "auto"): then exactly that
+     key is reset, which gives the same value. */
+  async function put(item, value, dimension) {
+    if (item.write) return luna(item.write[0], { [item.write[1]]: value }, 5000);
+    const [category, key] = split(item.id), where = Object.keys(dimension || {}).length ? { dimension } : {};
+    const r = await luna(SERVICE + 'setSystemSettings', Object.assign({ category, settings: { [key]: value } }, where), 5000);
+    if (r.returnValue !== false || !dimension) return r;   // only the undo resets: a change the TV refuses stays refused
+    const factory = await luna(SERVICE + 'getSystemSettingFactoryValue', Object.assign({ category, keys: [key] }, where), 4000);
+    if (!factory.settings || factory.settings[key] !== value) return r;
+    return luna(SERVICE + 'resetSystemSettings', Object.assign({ category, keys: [key] }, where), 5000);
+  }
   let queue = Promise.resolve();
   function write(id, value) {
     const run = queue.then(() => change(id, value));
@@ -192,7 +203,6 @@ module.exports = function tvSettings({ base, luna, log }) {
   async function change(id, value) {
     const item = ITEMS.get(String(id));
     if (!item) throw new Error('Not a setting this page has');
-    const [category, key] = split(item.id);
     const found = (await load([item])).get(item.id) || {}, now = shape(item, found.value, found.desc);
     if (!now) throw new Error('This TV does not have that setting');
     let next;
@@ -216,8 +226,7 @@ module.exports = function tvSettings({ base, luna, log }) {
     const place = item.id + (Object.keys(dimension).length ? '@' + JSON.stringify(dimension) : '');
     const before = readBefore();
     if (!Object.hasOwn(before, place)) { before[place] = { id: item.id, dimension, value: found.value }; keepBefore(before); }
-    const r = item.write ? await luna(item.write[0], { [item.write[1]]: next }, 5000)
-      : await luna(SERVICE + 'setSystemSettings', { category, settings: { [key]: next } }, 5000);
+    const r = await put(item, next);
     if (r.returnValue === false) { log('TV setting', item.id, 'refused:', r.errorText); throw new Error('The TV refused the change'); }
     // Some keys settle a moment later.
     let after;
@@ -237,10 +246,7 @@ module.exports = function tvSettings({ base, luna, log }) {
       for (const [place, old] of Object.entries(before)) {
         const item = ITEMS.get(old.id);
         if (!item) continue;
-        const [category, key] = split(old.id), dimension = old.dimension || {};
-        const r = item.write ? await luna(item.write[0], { [item.write[1]]: old.value }, 5000)
-          : await luna(SERVICE + 'setSystemSettings', Object.assign({ category, settings: { [key]: old.value } },
-            Object.keys(dimension).length ? { dimension } : {}), 5000);
+        const r = await put(item, old.value, old.dimension || {});
         if (r.returnValue === false) { left[place] = old; log('TV setting', place, 'not put back:', r.errorText); } else done++;
       }
       keepBefore(left);

@@ -488,8 +488,8 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, group: &str, side: bool, dy: f32)
     let plate = [x, y, 104., 104.];
     g.rect(plate, 28., [1., 1., 1., 0.10]);
     let spec = crate::settings::spec();
-    let meta = &spec["meta"][&t.title];
-    let icon = match strv(&meta[2]) {
+    let [_, line, glyph] = crate::settings::meta(&t.title);
+    let icon = match &*glyph {
         _ if side => preferences::symbol(group, row),
         "" => "sliders",
         "dnd" => "moon",
@@ -506,7 +506,7 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, group: &str, side: bool, dy: f32)
     let about = if side {
         strv(&spec["summary"][row.key])
     } else if t.about.is_empty() {
-        strv(&meta[1])
+        &*line
     } else {
         &t.about
     };

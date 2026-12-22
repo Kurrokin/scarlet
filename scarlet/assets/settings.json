@@ -236,7 +236,7 @@
     ],
     "PC appearance": [
       "PC",
-      "The PC tab: the PC player itself, or Aurora's catalog.",
+      "The PC tab: the PC player itself, or the launcher's catalog.",
       "plex"
     ],
     "PC player settings": [
@@ -306,7 +306,7 @@
     ],
     "Update launcher": [
       "Updates",
-      "Looks for a newer Aurora on GitHub.",
+      "Looks for a newer version on GitHub.",
       "sync"
     ],
     "Send a report to GitHub": [

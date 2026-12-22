@@ -1003,6 +1003,22 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             s.press(Key::Ok);
         }
     };
+    // Scarlet has its own name and version; the panel over HDMI is Aurora's while Aurora is Home.
+    assert!(include_str!("../appinfo.json").contains(&format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"))));
+    let version = |d: &Data| {
+        let rows = crate::settings::pages(d, Launcher);
+        let row = rows.into_iter().find(|r| r.key == "system").unwrap();
+        (row.items[0].title.clone(), row.items.last().map(|t| (t.title.clone(), t.note.clone())).unwrap())
+    };
+    let mut d = Data::new();
+    d.insert("update".into(), json!({"current":"2.7.2"}));
+    d.insert("settings".into(), json!({"scarletHome":true}));
+    assert_eq!(version(&d), ("Start on Scarlet at power-on".into(), ("Scarlet version".into(), env!("CARGO_PKG_VERSION").into())));
+    d.insert("as-panel".into(), json!(true));
+    assert_eq!(version(&d).1 .0, "Scarlet version");
+    d.insert("settings".into(), json!({"scarletHome":false}));
+    assert_eq!(version(&d), ("Start on Aurora at power-on".into(), ("Aurora version".into(), "2.7.2".into())));
+    assert!(crate::settings::meta("Scarlet version")[0] == "Updates" && crate::settings::meta("Start on Scarlet at power-on")[1].starts_with("Scarlet"));
     type_keys(&mut s, &[38, 39]);
     assert_eq!(s.notice.as_ref().unwrap().0, "Type a name first");
     type_keys(&mut s, &[25, 4, 1, 17, 0, 36, 1, 4, 4]);
