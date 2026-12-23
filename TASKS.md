@@ -1,6 +1,6 @@
 # Tasks
 
-## Now (Scarlet 0.3.6, service and Aurora 2.8.4, 2026-12-23; branch `Crimson`; 0.3.5 committed as 0fc8df6; 0.3.6 committed and pushed to Crimson with this record; main at 070dc15 (0.3.2), not 0.3.5 or 0.3.6; details in HANDOFF.md)
+## Now (Scarlet 0.3.6, service and Aurora 2.8.4, 2026-12-23; branch `Crimson`; 0.3.5 committed as 0fc8df6; 0.3.6 as 6e169b1; main and Crimson are the same on GitHub, on the owner's word; details in HANDOFF.md)
 
 Stop state: Scarlet 0.3.6 is on the TV, restarted about 17:56 local. Visible 10.89 s after power-on. Tests: 345 of 345 JavaScript on the PC; 331 passed, 0 failed on the TV's Node; native checks exit 0.
 
@@ -13,7 +13,7 @@ Stop state: Scarlet 0.3.6 is on the TV, restarted about 17:56 local. Visible 10.
 - [x] 25g. Cold start with 0.3.6 measured once: launch 10.21 s, process 10.32 s, visible 10.89 s after power-on (0.3.4: 10.26 s; 0.3.2: 10.51 s). Service answers at about 32 s; AirPlay and Chromecast receivers ended within about 2 s after it.
 - [x] 25h. Screen tests done (see HANDOFF.md "Seen on the real screen"): Home, PC, TV, Anime, streaming list, YouTube sizes, four tiles, AirPlay/Chromecast/Miracast/Devices on and off, ••• over HDMI and screensaver, question before LG's settings, Wi-Fi off and on, Bluetooth list and search, themes, weather banner, episode player, 26 settings changed and put back.
 - [x] 25i. Eco: three presses at once right after a start alternate.
-- [ ] 25j. A real press of ••• in a normal session (code 994 is in the hook's log; the command works).
+- [x] 25j. A real press of ••• on the remote: the owner at 17:59 local with 0.3.6; the page stood after 27 ms.
 - [ ] 25k. Until the service is up (about 32 to 49 s), the remote's Settings and ••• buttons still open LG's own panels (the button hook starts with it).
 - [ ] 25l. Small: the AirPlay page stops asking for the name after another page lies over it; a panel reopened while switches wait shows old states for a moment.
 - [ ] 25m. Bluetooth connect and disconnect: not tried (it would take the owner's headphones from their phone).

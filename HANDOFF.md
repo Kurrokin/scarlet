@@ -4,7 +4,7 @@ _Round of 2026-12-23 · service and Aurora 2.8.4, Scarlet 0.3.6 (0.3.5, 0.3.4, 0
 
 ## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.6
 
-**On the TV:** Scarlet 0.3.6, service and Aurora 2.8.4. Installed and restarted about 17:56 local (one restart). HDMI 3 was in front and stayed. Scarlet 0.3.5 (commit 0fc8df6, service 2.8.3) was before it. main stays at 070dc15 (0.3.2). Commit state: committed and pushed to Crimson with this record.
+**On the TV:** Scarlet 0.3.6, service and Aurora 2.8.4. Installed and restarted about 17:56 local (one restart). HDMI 3 was in front and stayed. Scarlet 0.3.5 (commit 0fc8df6, service 2.8.3) was before it. Committed and pushed to Crimson as 6e169b1; main fast-forwarded to Crimson with this record by git-pusher on the owner's word ("Update main").
 
 **Cold start with 0.3.6, measured once:** Scarlet launched 10.21 s after power-on, process 10.32 s, visible 10.89 s (0.3.4: 10.26 s; 0.3.2: 10.51 s). The service answers at about 32 s. AirPlay's and Chromecast's receivers ended within about 2 s after it. After the start: root there, both start scripts there, failsafe flag gone, all pages 200, ports 7000, 8008, 8009 and 8443 closed.
 
@@ -14,7 +14,7 @@ _Round of 2026-12-23 · service and Aurora 2.8.4, Scarlet 0.3.6 (0.3.5, 0.3.4, 0
 
 **Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3; the owner has said the TV is free to use for these tests):
 1. Remaining open items are listed in TASKS.md "Now". Do not redo the on-screen checks already seen (listed below).
-2. A real press of ••• (code 994 is in the hook's log from the owner's own presses; the binding loads and the command works).
+2. Done: the owner pressed ••• on the remote at 17:59 local with 0.3.6; the page stood after 27 ms and LG's panel stayed away.
 3. Until the service is up (about 32 to 49 s), the remote's Settings and ••• buttons still open LG's own panels, because the button hook starts with it. Fix if it matters.
 4. Small known issues from coder-2.0: the AirPlay page stops asking for the name after another page lies over it; a panel reopened while switches wait shows old states for a moment.
 5. Bluetooth connect and disconnect: not tried (it would take the owner's headphones from their phone).
@@ -29,7 +29,7 @@ _Round of 2026-12-23 · service and Aurora 2.8.4, Scarlet 0.3.6 (0.3.5, 0.3.4, 0
 
 **Seen on the real screen:** Home; PC with the real Plex libraries; TV; Anime; a streaming service's list and "Loading…"; YouTube Small, Normal, Large and Small from a fresh start; the four tiles; the pages of AirPlay, Chromecast, Miracast and Devices switched on and off by remote keys; ••• over HDMI and over the screensaver; the question before LG's settings; Wi-Fi off and on (connected again about 1 s after switching on); Bluetooth list and search; Tempest (Home, Quick Settings, inputs, Recently opened), Blue Crimson, Liquid Glass, Midnight; the weather banner after a start; the episode player (resume, subtitles, leave question, back to the title page, position saved). 26 sound, HDMI signal, gaming and accessibility settings changed and put back, all taken by the TV; six skipped (three not available now, three volume or speaker). Eco: three presses at once right after a start alternate. The owner's settings and Continue watching were put back and compared: the same.
 
-**Not seen:** the real ••• press in a normal session (see item 2); the starting texts and the 0.3.3 to 0.3.6 fixes were seen only in part (HDMI 3 was in front at the 0.3.4 start).
+**Not seen:** the starting texts and the 0.3.3 to 0.3.6 fixes were seen only in part (HDMI 3 was in front at the 0.3.4 start).
 
 ## Earlier stop point · 2026-12-23 · Scarlet 0.3.5 (superseded by the stop point above)
 
