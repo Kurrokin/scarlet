@@ -2,17 +2,29 @@
 
 _Round of 2026-12-23 · service and Aurora 2.8.2, Scarlet 0.3.4 (0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
 
+## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.5
+
+**What 0.3.5 / service 2.8.3 does** (owner, 2026-12-23): AirPlay, Chromecast, Miracast and device discovery are large Quick Settings tiles with a page each (switch, what to choose on the phone, LG's page; Devices lists what answers over SSDP); voice listener and webOS services can be added as tiles. All off by default. "Off" was not off: ls-hubd starts /usr/sbin/airplay and Chromecast's cell and core on demand, and ports 7000, 8008, 8009, 8443 answered. `tv/connectivity.js` now covers the programs with an empty file in RAM (`/run/aurora-cast.block`, also at the jail's path) and ends them; seen on the TV: all four ports closed, AirPlay on again within 20 s, off within 1 s. The ••• button (994) opens TV settings in Scarlet's look over any app, on a darkened live picture; `install.sh` binds it once. What the TV settings do not have asks before LG's own open (`askLgSettings`, Launcher settings > System > LG's own settings). Eco presses run one after another (21c). YouTube with small thumbnails: the first card was cut off, fixed (`settle()` in `tv/youtube-page.js`).
+
+**Checks.** 345 of 345 JavaScript tests on the PC (not run on the TV's Node for this version), native checks exit 0 on the TV. coder-2.0 8.4, then 9.6 PASS; layouter-2.0 8.8, 9.3, then 9.5 PASS. Installed about 16:27 local; 78 files the same.
+
+**Seen on the real screen:** Home, PC with the real Plex server, TV, Anime, a streaming service's list and "Loading…", YouTube sizes, the four tiles, AirPlay's page on and off, ••• over HDMI and over the screensaver, the question before LG's settings.
+
+**Still to do on the screen:** a real press of ••• on the remote; Chromecast's, Miracast's and Devices' pages on; LG's Screen Share page closed itself when opened by its id; YouTube Small after the fix from a fresh start; Eco three times right after a start; Wi-Fi switch; Bluetooth disconnect; banners; sound, HDMI-signal and voice settings; the episode player; Tempest and other themes. The ••• page takes 0.6 to 0.9 s to appear, Quick Settings 0.01 to 0.08 s: cause not found yet (start at `panel.rs` and the requests in `ask_for(Television)`). No cold start measured with 0.3.5.
+
+**Git.** Committed and pushed to Crimson with this record; main is at 070dc15 (0.3.2). Next: the list above, then README, ARCHITECTURE and the round's record in full (doco).
+
 ## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.4
 
-**On the TV:** Scarlet 0.3.4, service and Aurora 2.8.2. Scarlet 0.3.3 was on the TV from about 15:25 local to the 0.3.4 install at about 16:00 local. HDMI 3 was in front at both installs and stayed. No cold start has been measured or watched with 0.3.3 or 0.3.4 (the last measured figure, 10.51 s, was 0.3.2).
+**On the TV:** Scarlet 0.3.4, service and Aurora 2.8.2. Scarlet 0.3.3 was on the TV from about 15:25 local. 0.3.4 was restarted about 15:46 local (owner: "Restart it"). HDMI 3 was in front and stayed. Cold start with 0.3.4, measured once: launch 9.68 s, process 9.79 s, visible 10.26 s after power-on (0.3.2: 10.51 s). The owner pressed OK at 16.89 s; HDMI 3 launched at 17.09 s and was visible at 17.64 s, about 30 s before the service answered (47 to 49 s), and stayed in front. A webOS system message stood from 22.97 to 27.02 s and was answered with the remote; its text is not known.
 
-**Git.** 0.3.3 and 0.3.4 are committed together and pushed to Crimson with this record. main is at 070dc15 (0.3.2), fast-forwarded by git-pusher on the owner's word; it stays there until the owner says otherwise.
+**Git.** 0.3.3 and 0.3.4 are committed and pushed to Crimson as 100c3e2. main is at 070dc15 (0.3.2), fast-forwarded by git-pusher on the owner's word; it stays there until the owner says otherwise.
 
 **Where work stopped.** Nothing in the code is half-done. The last change (0.3.4) is the "still starting" state: until the service answers, TV, Anime and their lists show "The TV is still starting…" with a spinner instead of "No titles available" with Try again, and ask for their data again when the service answers. Changed files: `scarlet/src/shell.rs`, `model.rs`, `render.rs`, `pc.rs`, `typing.rs`, `system.rs`, `tv_settings.rs`. A change that cannot be made now says "The TV is still starting. Try again in a moment" instead of looking saved. Debugger findings of 0.3.3 (the full sweep over 27456f7..070dc15: service and web player 13, Rust 12) are fixed; the list is in the round record.
 
 **Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
 1. Done: 0.3.3 and 0.3.4 are on Crimson. main only on the owner's word.
-2. Ask the owner whether to restart onto 0.3.4 and measure the cold start. None has been measured with 0.3.3 or 0.3.4.
+2. Done: cold start with 0.3.4 measured once (visible 10.26 s). Measure again only if the owner asks.
 3. Look at the starting texts and the 0.3.3 and 0.3.4 fixes on the real screen (none seen yet). The pictures drawn hidden are `SCARLET_EARLY=1` in `scarlet/src/shots.rs` (20 pictures of the starting state).
 4. Privacy page: it reads about 7 processes at each entry. Measure with the frame meter, then cap at most every 5 s if it costs frames.
 5. Eco button (21c): still waiting on the owner.

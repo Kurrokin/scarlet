@@ -116,6 +116,17 @@
       });
     });
   }
+  /* A row YouTube laid out before this script came keeps its old places: every row is laid out once more with the factor. */
+  function settle() {
+    if (!proto || typeof proto.A !== 'function') return;
+    var s = factor();
+    each(function (list) {
+      if (list.__laid === s || (s === 1 && !list.__laid) || !list.__raw || list.__raw.layout !== 'horizontal' ||
+        !list.el || !list.el.isConnected || !list.el.closest(SECTION) || list.el.closest(PLAYER)) return;
+      list.__laid = s; list.__fit = null;
+      try { list.A(); } catch (e) { /* a shelf that just left the page */ }
+    });
+  }
   function set(next) {
     var size = SIZES[next.size] ? next.size : state.size, changed = size !== state.size;
     state = { size: size, light: next.light > 0 && next.light <= 1 ? next.light : state.light };
@@ -128,9 +139,9 @@
   function look() {
     var had = !!proto;
     if (patch() && !had) { css(); relayout(); }
-    css(); option();
+    css(); option(); settle();
     clearTimeout(timer);
-    timer = setTimeout(look, ++looks < 120 && !(proto && row) ? 250 : 5000);
+    timer = setTimeout(look, ++looks < 40 || looks < 120 && !(proto && row) ? 250 : 5000);
   }
   window.__scarletYouTube = { set: set, state: function () { return Object.assign({ patched: !!proto, broken: broken }, state); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', look); else look();

@@ -100,7 +100,10 @@ impl Client {
                     25000 as c_long
                 } else if path.starts_with("/catalog/") {
                     65000 as c_long
-                } else if matches!(path, "/connection-features" | "/plex/refresh" | "/privacy") {
+                } else if path == "/connection-features" {
+                    // While the TV starts, systemctl alone can take 12 s.
+                    45000 as c_long
+                } else if matches!(path, "/plex/refresh" | "/privacy") {
                     26000 as c_long
                 } else if path == "/wifi/power" {
                     // Switching on joins the saved network, a refused switch tries a second way: up to 95 s in aurorad.
@@ -163,7 +166,7 @@ impl Client {
 }
 /// Requests that can keep the TV busy for long. Each kind has a lane of its own, so none waits behind another and the dock, the
 /// inputs and the settings wait behind none. Reads and changes of one kind share it and keep their order.
-const SLOW: [&str; 7] = ["/wifi", "/privacy", "/tv-settings", "/update", "/apps/uninstall", "/recent", "/bluetooth"];
+const SLOW: [&str; 8] = ["/connections", "/wifi", "/privacy", "/tv-settings", "/update", "/apps/uninstall", "/recent", "/bluetooth"];
 /// A launch that goes to webOS itself, in the seconds before the service is there.
 pub const DIRECT: &str = "@launch";
 /// Answers in which `ok: false` or an `error` is part of what was asked for: how the last update went, which apps stayed open,

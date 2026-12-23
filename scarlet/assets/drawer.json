@@ -116,13 +116,7 @@
     "game",
     "plexSync",
     "soundbar",
-    "uiDim",
-    "airplay",
-    "chromecast",
-    "miracast",
-    "discovery",
-    "voice",
-    "webos"
+    "uiDim"
   ],
   "grid": [
     "pictureCycle",
@@ -131,7 +125,11 @@
     "sleep",
     "dashboard",
     "wallpaperCycle",
-    "pixelCleaningBig"
+    "pixelCleaningBig",
+    "airplayBig",
+    "chromecastBig",
+    "miracastBig",
+    "discoveryBig"
   ],
   "names": {
     "picture": "Picture mode",
@@ -167,7 +165,13 @@
     "miracast": "Miracast",
     "discovery": "Device discovery",
     "voice": "Voice listener",
-    "webos": "Optional webOS services"
+    "webos": "Optional webOS services",
+    "airplayBig": "AirPlay",
+    "chromecastBig": "Chromecast",
+    "miracastBig": "Miracast",
+    "discoveryBig": "Devices",
+    "voiceBig": "Voice listener",
+    "webosBig": "webOS services"
   },
   "hints": {
     "cinema": "Help picking something",
@@ -198,7 +202,13 @@
     "pictureCycle": "◀ ▶ changes picture mode · OK opens picture settings",
     "pixelCleaning": "Pixel Cleaning",
     "pixelCleaningBig": "Run Pixel Cleaning",
-    "uiDim": "Menus at 30% · Guide button"
+    "uiDim": "Menus at 30% · Guide button",
+    "airplayBig": "AirPlay on and off, and its page",
+    "chromecastBig": "Chromecast on and off, and its page",
+    "miracastBig": "Miracast on and off, and its page",
+    "discoveryBig": "Devices on the network",
+    "voiceBig": "OK switches it on or off",
+    "webosBig": "OK switches them on or off"
   },
   "modes": {
     "standard": "Standard",

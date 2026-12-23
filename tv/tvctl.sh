@@ -1,7 +1,7 @@
 #!/bin/sh
 # tvctl.sh <command>  - called by lginputhook "Execute" keybinds
 # commands: bright-up bright-down bright-zero screen-off eco game dashboard screensaver launcher inputs control-center recents
-#           back soundbar wallpaper-next ui-light (any of these can be put on a remote button: Launcher settings > Remote buttons)
+#           back soundbar wallpaper-next ui-light tv-settings (any of these can be put on a remote button: Launcher settings > Remote buttons)
 CMD="$1"
 URL="http://127.0.0.1:7777/cmd/$CMD"
 # BACK is kept from the TV by the hook (see "back" in tv/aurorad.js): aurorad gets 1 s to answer, otherwise BACK is sent
@@ -9,6 +9,7 @@ URL="http://127.0.0.1:7777/cmd/$CMD"
 T=5; [ "$CMD" = back ] && T=1
 [ "$CMD" = launcher ] && T=4
 [ "$CMD" = soundbar ] && T=15
+[ "$CMD" = eco ] && T=15        # right after a start a change takes seconds; the way without aurorad must not land on top of it
 if command -v curl >/dev/null 2>&1; then
   curl -sf -m $T "$URL" >/dev/null && exit 0          # -f: an older aurorad without the command counts as not answering
 elif command -v wget >/dev/null 2>&1; then
@@ -40,5 +41,6 @@ case "$CMD" in
   recents)     $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.cc","params":{"recents":true}}' ;;
   inputs)      $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.cc","params":{"inputs":true}}' ;;
   control-center) $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.cc","params":{"controlCenter":true}}' ;;
+  tv-settings) $L luna://com.webos.applicationManager/launch '{"id":"com.palm.app.settings"}' ;;
   *) echo "aurorad not running and no fallback for '$CMD'" >&2; exit 1 ;;
 esac

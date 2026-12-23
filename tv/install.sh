@@ -200,6 +200,23 @@ if (Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b && b.command ||
 }
 NODE
 fi
+# The ••• button (right of 0) was the TV's own until 2.8.2. Once: it opens TV settings, unless it does something already.
+if [ -f /home/root/.config/lginputhook/keybinds.json ] && [ ! -f "$BASE/keybinds-before-dots.json" ]; then
+  node - "$SRC/tv/keybinds.json" "$BASE" <<'NODE'
+const fs = require('fs');
+const file = '/home/root/.config/lginputhook/keybinds.json';
+let bindings;
+try { bindings = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { console.log('Remote buttons not readable: ••• unchanged'); process.exit(0); }
+if (Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b && b.command || ''))) {
+  fs.copyFileSync(file, process.argv[3] + '/keybinds-before-dots.json');
+  if (!bindings['994']) {
+    bindings['994'] = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))['994'];
+    fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode: 0o600 });
+    fs.renameSync(file + '.tmp', file);
+  }
+}
+NODE
+fi
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
 # The TV submenu's backend was removed in 2.5.5 (its watchlist, watched-library.json, is kept for the new TV submenu).

@@ -151,3 +151,104 @@ test('unavailable features are distinct from failed reloads, which can be retrie
   assert.equal(verified.airplay.applied, true);
   assert.equal(verified.webos.applied, true);
 });
+
+/* AirPlay's and Chromecast's receivers, which LG's bus starts on demand: a simulated file system with bind mounts. */
+function receiverSetup() {
+  const s = setup(), fs = s.opts.fs, mounted = new Map(), log = [];
+  const AIR = '/usr/sbin/airplay', CELL = '/cast/cell', JAIL = '/jail/cast/cell';
+  const real = { [AIR]: { ino: 1, size: 900 }, [CELL]: { ino: 2, size: 800 }, [JAIL]: { ino: 2, size: 800 } };
+  const cover = '/run/aurora-cast.block';
+  const own = file => file === cover ? s.files.has(cover) && { ino: 77, size: 0 } : real[file];
+  fs.lstatSync = file => { const at = own(mounted.get(file) || file); return at ? { dev: 1, ...at, isFile: () => true } : undefined; };
+  const read = fs.readFileSync;
+  fs.readFileSync = file => file === '/proc/self/mountinfo' ? [...mounted.keys()].map((file, i) => i + ' 1 0:1 /x ' + file + ' rw').join('\n') : read(file);
+  s.opts.receivers = { airplay: [AIR], chromecast: [CELL, JAIL] };
+  s.opts.mount = async (args, off) => { if (off) { assert.ok(mounted.delete(args[0])); } else { assert.deepEqual(args.slice(0, 2), ['--bind', cover]); mounted.set(args[2], cover); } };
+  s.opts.end = files => log.push('end ' + files[0]);
+  s.opts.wake = async id => { log.push('wake ' + id); };
+  s.opts.again = fn => { s.retry = fn; return 1; };
+  return { ...s, mounted, log, real, AIR, CELL, JAIL, retryNow: () => s.retry() };
+}
+test('off covers the receivers and ends them, on frees them and wakes them, and a second round changes nothing', async () => {
+  const s = receiverSetup(), c = s.create();
+  const result = await c.status();
+  assert.deepEqual([...s.mounted.keys()].sort(), [s.CELL, s.JAIL, s.AIR].sort());
+  assert.deepEqual([result.airplay.applied, result.chromecast.applied], [true, true]);
+  assert.deepEqual(s.log, ['end ' + s.AIR, 'end ' + s.CELL]);
+  await c.set('airplay', true);
+  assert.deepEqual([...s.mounted.keys()].sort(), [s.CELL, s.JAIL].sort());
+  assert.equal(s.log.at(-1), 'wake airplay');
+  await c.set('airplay', false);
+  assert.ok(s.mounted.has(s.AIR));
+  const again = await s.create().status();
+  assert.equal(s.mounted.size, 3);
+  assert.equal(again.chromecast.applied, true, 'covered by the service before it started again');
+});
+test('a receiver somebody else covered is left alone and said so, a missing one is no fault', async () => {
+  const s = receiverSetup();
+  s.mounted.set(s.AIR, s.CELL);
+  delete s.real[s.JAIL];
+  const result = await s.create().status();
+  assert.equal(s.mounted.get(s.AIR), s.CELL);
+  assert.deepEqual([result.airplay.applied, result.chromecast.applied], [false, true]);
+  assert.ok(!s.log.includes('end ' + s.AIR));
+});
+test('while systemctl is too slow the receivers are closed all the same, and it is asked again', async () => {
+  const s = receiverSetup(), run = s.opts.run;
+  let slow = true;
+  s.opts.run = async args => slow && args[0] === 'list-unit-files' ? null : run(args);
+  const c = s.create(), first = await c.status();
+  assert.equal(s.mounted.size, 3);
+  assert.deepEqual(first.airplay, { enabled: false, available: true, applied: false });
+  slow = false;
+  s.retryNow();
+  await c.set('voice', false);
+  assert.equal(c.cachedStatus().airplay.applied, true);
+  // What was known stays when it is slow again.
+  slow = true;
+  assert.equal((await c.set('voice', false)).miracast.available, true);
+});
+test('devices on the network: one each, with their own name, never the TV itself or a description from elsewhere', async () => {
+  const { nearby } = require('../tv/connectivity');
+  const asked = [];
+  const dgram = { createSocket() {
+    const on = {};
+    return { on: (name, fn) => { on[name] = fn; }, close() {}, bind(port, ready) { ready(); }, send(text) {
+      assert.match(text, /^M-SEARCH/);
+      const say = (address, st, location) => on.message('HTTP/1.1 200 OK\r\nST: ' + st + '\r\nLOCATION: ' + location + '\r\n\r\n', { address });
+      say('192.0.2.1', 'urn:schemas-upnp-org:device:InternetGatewayDevice:1', 'http://192.0.2.1:5000/root.xml');
+      say('192.0.2.1', 'upnp:rootdevice', 'http://192.0.2.1:5000/root.xml');
+      say('192.0.2.7', 'urn:schemas-upnp-org:device:MediaServer:1', 'http://198.51.100.9/evil.xml');
+      say('192.0.2.50', 'upnp:rootdevice', 'http://192.0.2.50/me.xml');
+    } };
+  } };
+  const devices = await nearby({ own: ['192.0.2.50'], dgram, time: 20, read: async url => { asked.push(url); return '<root><friendlyName>Home &amp; Router</friendlyName></root>'; } });
+  assert.deepEqual(devices, [{ address: '192.0.2.7', kind: 'Media server', name: '192.0.2.7' }, { address: '192.0.2.1', kind: 'Router', name: 'Home & Router' }]);
+  assert.deepEqual(asked, ['http://192.0.2.1:5000/root.xml']);
+});
+test('a device that answers slowly, endlessly or with too much never holds the list up', async () => {
+  const http = require('node:http'), { describe } = require('../tv/connectivity');
+  const server = http.createServer((req, res) => {
+    if (req.url === '/good') return res.end('<friendlyName>NAS</friendlyName>');
+    if (req.url === '/long') return res.end('x'.repeat(300000));
+    if (req.url === '/stall') return res.write('<friendlyName>Stall</friendlyName>');
+    const drip = setInterval(() => res.write('.'), 100);
+    res.on('close', () => clearInterval(drip));
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  try {
+    const at = 'http://127.0.0.1:' + server.address().port, begun = Date.now();
+    const [good, long, stall, drip] = await Promise.all(['/good', '/long', '/stall', '/drip'].map(p => describe(at + p)));
+    assert.equal(good, '<friendlyName>NAS</friendlyName>');
+    assert.ok(long.length < 200000 && /Stall/.test(stall) && /^\.+$/.test(drip));
+    assert.ok(Date.now() - begun < 3000);
+    assert.equal(await describe('http://127.0.0.1:1/none'), '');
+  } finally { server.closeAllConnections(); server.close(); }
+});
+test('the service keeps the tiles of the connections when the viewer changes their tiles', () => {
+  const source = require('node:fs').readFileSync(require.resolve('../tv/aurorad.js'), 'utf8').replace(/\r/g, '');
+  const allowed = eval(/const LARGE_SHORTCUTS = (\[[^\]]+\]);/.exec(source)[1]);
+  const drawer = require('../scarlet/assets/drawer.json');
+  for (const id of drawer.grid.concat(drawer.features.map(f => f + 'Big'))) assert.ok(allowed.includes(id), id);
+  assert.ok(!drawer.defaults.some(id => drawer.grid.includes(id + 'Big')), 'no connection is there twice');
+});

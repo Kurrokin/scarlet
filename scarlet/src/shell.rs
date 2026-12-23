@@ -105,6 +105,8 @@ struct Menu {
     sub: Vec<Row>,
     /// A panel opened from a settings page stands beside its row: its right edge and top.
     beside: Option<(f32, f32)>,
+    /// How tall Quick Settings under it is: the page covers it.
+    over: f32,
     side: bool,
     reordering: bool,
     scroll: f32,
@@ -161,6 +163,7 @@ impl Menu {
             group: 0,
             sub: vec![],
             beside: None,
+            over: 0.,
             side: matches!(kind, Launcher | Television),
             reordering: false,
             scroll: 0.,
@@ -339,6 +342,7 @@ fn concerns(kind: Panel, key: &str) -> bool {
         Options(Remote | Bind(_)) => key == "remote",
         Options(Bluetooth) => key == "bluetooth",
         Options(Wifi) => matches!(key, "wifi" | "networks"),
+        Options(Cast(_)) => matches!(key, "features" | "connection"),
         Options(AddApp | AddQuick | Hidden) => key == "apps",
         Options(Picture) => key == "picture",
         Options(Volume) => key == "volume",
@@ -391,6 +395,8 @@ pub struct Shell {
     wall_poll: Option<Instant>,
     recent_lane: u8,
     inputs_poll: Option<Instant>,
+    /// When the question about LG's own settings last came by itself.
+    lg_asked: Option<Instant>,
     scroll_goal: f32,
     last_dock: Option<String>,
     serial: u64,
@@ -607,6 +613,7 @@ impl Shell {
             wall_poll: None,
             recent_lane: 0,
             inputs_poll: None,
+            lg_asked: None,
             scroll_goal: 0.,
             last_dock: None,
         }
@@ -1325,6 +1332,18 @@ impl Shell {
             self.show(Recent);
         }
     }
+    /// The ••• button of the remote: the TV's settings, pressed again closed.
+    fn show_television(&mut self) {
+        if self.player.active() {
+            return self.video_panel(Television);
+        }
+        if self.menus.iter().any(|m| m.kind == Television) {
+            return self.dismiss(Television);
+        }
+        self.cancel_press();
+        self.context_menu = None;
+        self.show(Television)
+    }
     fn show(&mut self, p: Panel) {
         // Where the row stands that a list opens beside.
         let row = self.option_anchor([0., 128., 0., 0.]);
@@ -1391,8 +1410,10 @@ impl Shell {
             (right, row[1])
         });
         self.menus.push(Menu::new(&self.data, p));
+        let over = if self.menus.iter().any(|m| m.kind == Quick) && !self.drawer.deck && !self.drawer.card { self.drawer.height } else { 0. };
         let menu = self.menus.last_mut().unwrap();
         (menu.inside, menu.beside) = (inside, beside);
+        menu.over = over;
         if p == Options(Section::Sleep) {
             self.wheel = timer::Wheel::new(&self.data)
         }
@@ -1459,6 +1480,10 @@ impl Shell {
                 }
             }
             Options(Section::Wifi) => self.read_wifi(),
+            Options(Section::Cast(_)) => {
+                self.request("features", "/connection-features", None);
+                self.read_cast()
+            }
             Options(Section::Picture) => self.request("picture", "/picture", None),
             Options(Section::Sleep) => self.request("sleep", "/sleep", None),
             Options(Section::Volume) if self.volume_due.is_none() => self.request("volume", "/volume", None),
@@ -1896,6 +1921,8 @@ impl Shell {
             Sub(id) => self.open_page(id),
             WifiPower(on) => self.wifi_power(on),
             ReadWifi => self.read_wifi(),
+            ReadCast => self.read_cast(),
+            LgScreen(id, params, why) => self.lg_screen(id, params, why),
             DeleteApp(id, title) => self.delete_app(id, title),
             PortHome(i, on) => {
                 let mut all = get(&self.data, "settings")["homeInputs"].clone();
@@ -1910,6 +1937,7 @@ impl Shell {
                 if self.writes.contains("features") {
                     return self.say("One moment…");
                 }
+                self.data.remove("connection");
                 if let Some(f) = self.data.get_mut("features") {
                     f[&id]["enabled"] = json!(on)
                 }
@@ -2075,7 +2103,7 @@ impl Shell {
                 self.request("wallpaper", "/wallpaper", Some(json!({"id":id})))
             }
             Preset(id) => self.apply_preset(&id),
-            AdvancedPicture => self.send("com.palm.app.settings", json!({"target":"AddOptions"})),
+            AdvancedPicture => self.lg_screen("com.palm.app.settings".into(), json!({"target":"AddOptions"}), ""),
             Rotate(k, v) => {
                 let Some(w) = self.data.get_mut("walls") else {
                     return;
@@ -3108,7 +3136,7 @@ impl Shell {
                     }
                     if self.system_reply(&k, &result) {
                         dirty = true;
-                        if result.is_err() || matches!(k.as_str(), "wifi-set" | "pixel-set" | "app-remove") {
+                        if result.is_err() || k.starts_with("connection-") || matches!(k.as_str(), "wifi-set" | "pixel-set" | "app-remove") {
                             continue;
                         }
                     }
@@ -3120,6 +3148,9 @@ impl Shell {
                     if k == "tvset" && result.is_err() {
                         self.data.insert(k, json!({"failed":true}));
                         self.redraw_menus();
+                        if !self.starting() {
+                            self.ask_lg("The TV did not give its settings to Scarlet.");
+                        }
                         dirty = true;
                         continue;
                     }
@@ -3483,6 +3514,13 @@ impl Shell {
                         }
                         continue;
                     }
+                    if k == "features" && result.is_err() && changed {
+                        // Drawn ahead, and not so: the TV is asked what it has.
+                        self.refused("The TV did not switch it. Try again");
+                        self.request("features", "/connection-features", None);
+                        dirty = true;
+                        continue;
+                    }
                     if k == "settings" {
                         if let Some(body) = self.queued_settings.take() {
                             self.request("settings", "/settings", Some(body));
@@ -3597,6 +3635,7 @@ impl Shell {
                                 "quick" => self.press(Key::Quick),
                                 "inputs" => self.press(Key::Inputs),
                                 "recents" => self.show_recents(),
+                                "tvsettings" => self.show_television(),
                                 _ => continue,
                             }
                             dirty = true;
@@ -3776,6 +3815,10 @@ impl Shell {
                                 "settings" | "apps" | "picture" | "status" | "features" | "bluetooth" | "sleep" | "pixel" | "volume"
                             ) {
                                 self.refresh_drawer()
+                            }
+                            // Just switched on: who is there is read now.
+                            if k == "features" && !self.data.contains_key("connection") {
+                                self.read_cast()
                             }
                             for menu in self.menus.iter_mut().filter(|m| concerns(m.kind, &k)) {
                                 menu.refresh(&self.data)

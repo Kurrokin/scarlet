@@ -31,6 +31,7 @@ fn ask(id: &str) -> Question {
             &[("When the TV is off", "pixel-later"), ("Now", "pixel-now")],
             "It takes about ten minutes. The screen goes dark and the TV must stay plugged in.",
         ),
+        "lg" => ("Open LG’s own settings?", "Cancel", &[("Open", "lg")], "Scarlet’s TV settings do not have this."),
         "remove" => ("Delete this app?", "Cancel", &[("Delete", "remove")], "The app and what it saved on this TV go. It can be installed again from its store."),
         "skin-on" => ("Use the Blue Crimson layouts too?", "Only the colours", &[("Layouts too", "skin-on")], "Each one can be changed under Layouts."),
         "skin-off" => ("Put the ordinary layouts back too?", "Keep them", &[("Put back", "skin-off")], "Some parts still have the Blue Crimson layout."),
@@ -64,7 +65,9 @@ pub(super) fn is(kind: Panel) -> bool {
 /// The explanation under the question.
 pub(super) fn detail(data: &Data, kind: Panel) -> String {
     match kind {
+        Options(Section::Ask("lg")) if !strv(&get(data, "lg-ask")["why"]).is_empty() => strv(&get(data, "lg-ask")["why"]).into(),
         Options(Section::Ask(id)) => ask(id).3.into(),
+        Options(Section::Cast(id)) => system::cast_help(data, id),
         Options(Section::Bluetooth) => match get(data, "bluetooth") {
             v if v.is_null() => "Reading the TV’s devices…",
             v if v["on"] == false => "Bluetooth is off on this TV.",
@@ -217,6 +220,10 @@ impl Shell {
             "tvundo" => {
                 self.request("tvset-write", "/tv-settings", Some(json!({"undo":true})));
                 self.say("Putting the TV’s settings back…")
+            }
+            "lg" => {
+                let v = self.data.remove("lg-ask").unwrap_or_default();
+                self.send(strv(&v["id"]), v["params"].clone())
             }
             "report" => {
                 self.request("report", "/report", Some(json!({"kind":"report"})));

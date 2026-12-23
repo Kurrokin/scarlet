@@ -2,6 +2,7 @@
 
 ## Scarlet 0.3.4 (2026-12-23)
 
+- **Faster first picture.** One measured restart: Scarlet visible 10.3 s after power-on (0.3.2: 10.5 s).
 - **While the TV is starting.** Until the TV service answers, TV, Anime and their lists say "The TV is still starting…" with a spinner, not "No titles available". They load by themselves when it answers. A change that cannot be made yet says "The TV is still starting. Try again in a moment" instead of looking saved. News and Community load when the service answers.
 
 ## Scarlet 0.3.3 (2026-12-23)
@@ -186,7 +187,7 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | LG Channels | 1043 | Eco, pressed again Cinema (`eco`) |
 | VIVO go | 1083 | fireworks on / off (`screensaver`) |
 | Apps | 1038 | the TV's own (can be remapped in Launcher settings > Remote buttons) |
-| ••• (AD/SAP) | 994 | the TV's own (can be remapped) |
+| ••• (AD/SAP, right of 0) | 994 | TV settings, in Scarlet's own look |
 | Home | 773 | Aurora's Home tab (`launcher`; Aurora is also LG Home) |
 | Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
 | Input | 241 | Aurora's HDMI picker over whatever is on screen (`inputs`) |

@@ -92,7 +92,7 @@ function page(watch) {
   const lists = [make({ layout: 'vertical', size: 36, getSize: () => 30 }, true), make({ layout: 'horizontal', size: 80, Ga: 6.5 }, true),
     make({ layout: 'vertical', size: 39, getSize: () => 3 }, false)];
   const style = { isConnected: true, textContent: '' };
-  const env = { setTimeout() {}, clearTimeout() {}, Object, JSON, document: { readyState: 'complete', head: { appendChild() {} }, createElement: () => style,
+  const env = { setTimeout(fn) { env.look = fn; }, clearTimeout() {}, Object, JSON, document: { readyState: 'complete', head: { appendChild() {} }, createElement: () => style,
     querySelector: q => q === 'yt-virtual-list' ? lists[0] : null, querySelectorAll: () => lists } };
   env.window = env; env.top = env; env.location = { pathname: '/tv' };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../tv/youtube-page.js'), 'utf8'), env);
@@ -120,4 +120,19 @@ test('the rows under a playing title keep their size', () => {
   p.env.__scarletYouTube.set({ size: 'large' });
   assert.equal(p.lists[1].props.size, 80);
   assert.equal(p.lists[0].props.getSize({}, 0), 30);
+});
+test('a row YouTube laid out before the script came is laid out once more, and only once', () => {
+  const p = page(false), row = p.lists[1];
+  // Not in the page yet as the size arrives: that change passes it by.
+  row.el.isConnected = false;
+  p.env.__scarletYouTube.set({ size: 'small' });
+  row.laid.length = 0;
+  row.el.isConnected = true;
+  p.env.look(); p.env.look();
+  assert.deepEqual(row.laid.map(l => l.pad), [8.125]);
+  p.env.__scarletYouTube.set({ size: 'normal' });
+  row.laid.length = 0;
+  p.env.look(); p.env.look();
+  assert.deepEqual(row.laid.map(l => l.pad), [6.5]);
+  assert.equal(p.lists[2].laid.length, 0);
 });

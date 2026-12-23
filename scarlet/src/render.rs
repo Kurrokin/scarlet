@@ -538,10 +538,16 @@ impl Shell {
             .enumerate()
             .any(|(i, m)| hides(m.kind, cfg) && (i == 0 || entered(m.opened) >= 1.));
         if self.panel.is_some() {
-            // Recently opened darkens what is on screen (Aurora's overlay does too); the other panels leave it as it is.
-            let recent = self.menus.iter().rev().find(|m| m.kind == Recent);
-            let last = self.menus.last().is_some_and(|m| m.kind == Recent);
-            g.video_dimmed(recent.map_or(0., |m| 0.55 * if last { self.slide / 100. * entered(m.opened) } else { 1. }));
+            // Recently opened and the settings darken what is on screen; the other panels leave it as it is.
+            let dims = |k: Panel| match k {
+                Recent => 0.55,
+                // Enough that a page of text behind does not mix with the rows.
+                Launcher | Television => 0.9,
+                _ => 0.,
+            };
+            let under = self.menus.iter().rev().find(|m| dims(m.kind) > 0.);
+            let last = self.menus.last().is_some_and(|m| dims(m.kind) > 0.);
+            g.video_dimmed(under.map_or(0., |m| dims(m.kind) * self.slide / 100. * if last { entered(m.opened) } else { 1. }));
         } else if self.player.active() {
             moving |= self.player.animate_next();
             self.player.draw(g)

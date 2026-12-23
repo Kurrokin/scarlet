@@ -443,7 +443,7 @@ fn check_parity(g: &mut Gpu) {
     b.0.menus.last_mut().unwrap().groups[0].at = at;
     quiet(&mut b);
     b.0.press(Key::Ok);
-    assert_eq!(b.1.try_recv().unwrap().body.unwrap()["ccGridShown"], json!(["wifi", "bluetooth"]));
+    assert_eq!(b.1.try_recv().unwrap().body.unwrap()["ccGridShown"], json!(["wifi", "airplayBig", "chromecastBig", "miracastBig", "discoveryBig", "bluetooth"]));
     // Wi-Fi: a switch, with the focus beside it on the list.
     let mut b = bench(json!({}));
     b.0.show(Options(Section::Wifi));
@@ -861,6 +861,108 @@ fn check_early(g: &mut Gpu) {
         assert_eq!(b.0.rows[0].selected().unwrap().title, tab)
     }
     println!("Pages and panels opened before the service wait quietly and are read when it is there OK");
+}
+/// AirPlay and the like as tiles with a page of their own, the ••• button, and the question before LG's settings.
+fn check_cast(g: &mut Gpu) {
+    fn row(b: &Bench) -> &Row {
+        b.0.menus.last().unwrap().current()
+    }
+    let state = |on: bool| json!({"airplay":{"available":true,"enabled":on},"chromecast":{"available":true,"enabled":on},"miracast":{"available":false},"discovery":{"available":true,"enabled":on},"voice":{"available":true,"enabled":on},"webos":{"available":true,"enabled":on}});
+    // A viewer who chose their tiles before these came gets them once; taking one away keeps it away.
+    let old = json!({"ccGridShown":["wifi"],"ccFeatureButtonsManaged":true,"ccPixelButtonsManaged":true,"ccDimButtonManaged":true});
+    assert_eq!(crate::customize::shown(&old, true), ["wifi", "airplayBig", "chromecastBig", "miracastBig", "discoveryBig"].map(|v| json!(v)));
+    let mut new = old.clone();
+    for (k, v) in crate::customize::visibility(&old, true, "airplayBig").as_object().unwrap() {
+        new[k] = v.clone()
+    }
+    assert_eq!(crate::customize::shown(&new, true), ["wifi", "chromecastBig", "miracastBig", "discoveryBig"].map(|v| json!(v)));
+    for layouts in [json!({}), json!({"quick":"crimson"}), json!({"quick":"tempest"})] {
+        let mut cfg = new.clone();
+        cfg["layouts"] = layouts;
+        cfg["ccGridShown"] = json!(["wifi", "airplayBig", "discoveryBig", "voiceBig"]);
+        let mut b = bench(cfg);
+        b.0.data.insert("features".into(), state(false));
+        b.0.show(Quick);
+        b.0.frame(g, 1. / 60.);
+        quiet(&mut b);
+        let press = |b: &mut Bench, id: &str| {
+            b.0.drawer.at = b.0.drawer.buttons.iter().position(|v| v.id == id).unwrap();
+            b.0.press(Key::Ok)
+        };
+        // The voice service has no page: OK is its switch.
+        press(&mut b, "voiceBig");
+        assert_eq!(b.1.try_recv().unwrap().body.unwrap(), json!({"id":"voice","enabled":true}));
+        answer(&mut b, g, "features", Ok(state(false)));
+        quiet(&mut b);
+        press(&mut b, "airplayBig");
+        b.0.frame(g, 1. / 60.);
+        assert_eq!(b.0.menus.last().unwrap().kind, Options(Section::Cast("airplay")));
+        assert!(!b.1.try_iter().any(|j| j.url.starts_with("/connections")), "nothing to read while it is off");
+        assert!(row(&b).items[0].toggle && !row(&b).items[0].checked && row(&b).at == 1);
+        b.0.wait.clear();
+        b.0.press(Key::Ok);
+        assert_eq!(b.1.try_recv().unwrap().body.unwrap(), json!({"id":"airplay","enabled":true}));
+        answer(&mut b, g, "features", Ok(state(true)));
+        assert_eq!(b.1.try_recv().unwrap().url, "/connections?id=airplay");
+        answer(&mut b, g, "connection-airplay", Ok(json!({"id":"airplay","name":"My TV"})));
+        b.0.frame(g, 1. / 60.);
+        assert!(crate::shell::system::cast_help(&b.0.data, "airplay").contains("“My TV”") && row(&b).items[0].checked);
+        assert_eq!(row(&b).items.last().unwrap().action, Launch("airplay".into()));
+        b.0.press(Key::Back);
+        assert_eq!(b.0.menus.last().unwrap().kind, Quick);
+        quiet(&mut b);
+        press(&mut b, "discoveryBig");
+        assert!(b.1.try_iter().any(|j| j.url == "/connections?id=discovery"));
+        assert!(row(&b).items[1].title.starts_with("Looking"));
+        // The answer of a page that was left changes nothing here.
+        answer(&mut b, g, "connection-airplay", Err("Service unavailable (0/28)".into()));
+        assert!(row(&b).items[1].title.starts_with("Looking"));
+        answer(&mut b, g, "connection-discovery", Ok(json!({"id":"discovery","devices":[{"name":"Router","kind":"Router"},{"name":"NAS","kind":"Media server"}]})));
+        assert_eq!(row(&b).items.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Devices", "Router", "NAS", "LG Home Hub"]);
+        b.0.press(Key::Back);
+        b.0.press(Key::Back);
+    }
+    // The ••• button: TV settings, pressed again away. What they do not have asks before LG's own, unless that is switched off.
+    let mut b = bench(json!({}));
+    b.0.show_television();
+    b.0.frame(g, 1. / 60.);
+    assert_eq!(b.0.menus.last().unwrap().kind, Television);
+    quiet(&mut b);
+    let lg = Options(Section::Ask("lg"));
+    // A switch the TV did not take goes back, and its state is read again.
+    b.0.data.insert("features".into(), state(false));
+    b.0.act(Connection("airplay".into(), true));
+    b.1.try_recv().unwrap();
+    answer(&mut b, g, "features", Err("Service unavailable (500)".into()));
+    assert_eq!(b.1.try_recv().map(|j| (j.url, j.body.is_none())).unwrap(), ("/connection-features".into(), true));
+    assert!(b.0.notice.take().unwrap().0.contains("did not switch"));
+    quiet(&mut b);
+    answer(&mut b, g, "tvset", Err("Service unavailable (503)".into()));
+    assert_eq!(b.0.menus.last().unwrap().kind, lg);
+    b.0.press(Key::Ok);
+    b.0.frame(g, 1. / 60.);
+    assert_eq!((b.0.menus.last().unwrap().kind, b.1.try_recv().is_err()), (Television, true), "Cancel has the focus");
+    // Not again at once.
+    answer(&mut b, g, "tvset", Err("Service unavailable (503)".into()));
+    assert_eq!(b.0.menus.last().unwrap().kind, Television);
+    // Chosen by the viewer: Open has the focus.
+    b.0.act(LgScreen("com.webos.app.soundsettings".into(), json!({}), ""));
+    b.0.press(Key::Ok);
+    let opened = b.1.try_recv().unwrap();
+    assert_eq!((opened.url.as_str(), &opened.body.unwrap()["id"]), ("/launch", &json!("com.webos.app.soundsettings")));
+    quiet(&mut b);
+    b.0.data.insert("settings".into(), json!({"askLgSettings":false}));
+    b.0.act(LgScreen("com.palm.app.settings".into(), json!({}), ""));
+    assert_eq!(b.1.try_recv().unwrap().url, "/launch");
+    quiet(&mut b);
+    answer(&mut b, g, "tvset", Err("Service unavailable (503)".into()));
+    assert_eq!(b.0.menus.last().unwrap().kind, Television);
+    b.0.show_television();
+    for _ in 0..40 {
+        b.0.frame(g, 1. / 60.);
+    }
+    assert!(b.0.menus.is_empty());
+    println!("AirPlay, Chromecast and devices as tiles with their pages, the ••• button and the question before LG's settings OK");
 }
 /// The settings with the pointer and the number keys beside the arrows, the order of rows, and Privacy as it is now.
 fn check_settings_ways(g: &mut Gpu) {
@@ -2116,6 +2218,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     for page in [
         Section::Page("tabs"),
         Section::Page("quick-tiles"),
+        Section::Page("quick-cast"),
+        Section::Page("tv-page"),
         Section::Page("quick-apps"),
         Section::Hidden,
         Section::Pick("clockZone"),
@@ -2137,8 +2241,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Down);
     s.press(Key::Ok);
     let patch = confirm(&mut s, g);
-    assert_eq!(patch["ccGridShown"], json!(["pixelCleaningBig"]));
-    for id in ["input", "uiDim", "pixelCleaning", "miracast"] {
+    assert_eq!(patch["ccGridShown"], json!(["pixelCleaningBig", "airplayBig", "chromecastBig", "miracastBig", "discoveryBig"]));
+    for id in ["input", "uiDim", "pixelCleaning", "voice"] {
         assert!(crate::model::list(&patch["ccShown"])
             .iter()
             .any(|v| v == id));
@@ -3098,6 +3202,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_catalogs(g);
     check_parity(g);
     check_early(g);
+    check_cast(g);
     check_lists_left(g);
     check_settings_ways(g);
     check_unseen();

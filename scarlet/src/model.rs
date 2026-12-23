@@ -91,6 +91,7 @@ pub enum Action {
     Refresh(&'static str),
     WifiPower(bool),
     ReadWifi,
+    ReadCast,
     DeleteApp(String, String),
     /// An input on Home: which, and whether it shows.
     PortHome(usize, bool),
@@ -130,6 +131,8 @@ pub enum Action {
     Rotate(&'static str, Value),
     Preset(String),
     AdvancedPicture,
+    /// One of LG's own settings screens, with what it is opened with and why. Asks first unless the viewer switched that off.
+    LgScreen(String, Value, &'static str),
     Hide(String),
     HiddenApps,
     Restore(String),

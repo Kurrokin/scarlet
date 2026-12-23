@@ -30,6 +30,8 @@ pub enum Section {
     TvPick,
     TvBar,
     Sleep,
+    /// AirPlay, Chromecast, Miracast or device discovery.
+    Cast(&'static str),
     Privacy(&'static str),
     Ask(&'static str),
     Pick(&'static str),
@@ -37,6 +39,10 @@ pub enum Section {
     PersonDelete(usize),
 }
 use Section::*;
+/// The large tile of a connection that has a page.
+fn cast_tile(id: &str) -> Option<&'static str> {
+    ["airplayBig", "chromecastBig", "miracastBig", "discoveryBig"].into_iter().find(|t| t.strip_suffix("Big") == Some(id))
+}
 pub fn shown(cfg: &Value, grid: bool) -> Vec<Value> {
     let s = spec();
     let field = &cfg[if grid { "ccGridShown" } else { "ccShown" }];
@@ -50,7 +56,8 @@ pub fn shown(cfg: &Value, grid: bool) -> Vec<Value> {
         }
     };
     if !grid && cfg["ccFeatureButtonsManaged"] != true {
-        for id in list(&s["features"]) {
+        // Those with a large tile are not there twice.
+        for id in list(&s["features"]).iter().filter(|v| cast_tile(strv(v)).is_none()) {
             add(id)
         }
     }
@@ -60,6 +67,11 @@ pub fn shown(cfg: &Value, grid: bool) -> Vec<Value> {
         } else {
             "pixelCleaning"
         }))
+    }
+    if grid && cfg["ccCastTilesManaged"] != true {
+        for id in list(&s["features"]).iter().filter_map(|v| cast_tile(strv(v))) {
+            add(&json!(id))
+        }
     }
     if !grid && cfg["ccDimButtonManaged"] != true {
         add(&json!("uiDim"))
@@ -76,7 +88,7 @@ pub fn toggle(mut ids: Vec<Value>, id: &str) -> Value {
 }
 pub fn visibility(cfg: &Value, grid: bool, id: &str) -> Value {
     let mut v = json!({"ccShown":shown(cfg,false),"ccGridShown":shown(cfg,true),
-        "ccPixelButtonsManaged":true,"ccFeatureButtonsManaged":true,"ccDimButtonManaged":true});
+        "ccPixelButtonsManaged":true,"ccFeatureButtonsManaged":true,"ccDimButtonManaged":true,"ccCastTilesManaged":true});
     let key = if grid { "ccGridShown" } else { "ccShown" };
     v[key] = toggle(list(&v[key]).to_vec(), id);
     v
@@ -131,6 +143,7 @@ pub fn options(data: &Data, section: Section) -> Row {
             return page;
         }
         Wifi => return crate::shell::system::wifi(data),
+        Cast(id) => return crate::shell::system::cast(data, id),
         TvPick => return crate::shell::tv_settings::choices(data),
         TvBar => {
             let title = strv(&crate::shell::tv_settings::open_item(data)["title"]);

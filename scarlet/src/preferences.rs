@@ -178,7 +178,10 @@ pub(super) fn draw(
     let title = if tv { "TV settings" } else { "Launcher settings" };
     let glass = g.liquid;
     let dy = 32. * (1. - progress);
-    veil(g, crate::model::look(data, "settings"), glass);
+    // Over another app the darkened picture itself lies behind.
+    if !data.contains_key("as-panel") {
+        veil(g, crate::model::look(data, "settings"), glass);
+    }
     if look == "columns" {
         return crimson_pages::settings(g, data, m, hits, progress, dt);
     }
@@ -386,7 +389,7 @@ pub(super) fn options(
     let first = row.zoom.first().copied();
     if row.zoom.len() != row.items.len() {
         row.zoom = row.items.iter().map(|t| if t.checked { 100. } else { 0. }).collect();
-        if let (Section::Wifi, Some(first), Some(knob)) = (section, first, row.zoom.first_mut()) {
+        if let (Section::Wifi | Section::Cast(_), Some(first), Some(knob)) = (section, first, row.zoom.first_mut()) {
             // The networks come and go; its switch does not.
             *knob = first
         }
@@ -409,7 +412,7 @@ pub(super) fn options(
     let first_hit = hits.len();
     let row = &m.groups[0];
     // Wi-Fi's switch stands across from the title, not in the list.
-    let head = usize::from(section == Section::Wifi && row.items[0].toggle);
+    let head = usize::from(matches!(section, Section::Wifi | Section::Cast(_)) && row.items[0].toggle);
     let profiles = section == Section::Profiles;
     let reserve = if m.wrapped.help.is_empty() {
         0.
@@ -435,7 +438,7 @@ pub(super) fn options(
             (true, Section::Volume | Section::TvBar) => 340.,
             (true, Section::Sleep) => 752.,
             (true, _) => rows.min(960.),
-            _ => rows.clamp(780., 1024.),
+            _ => rows.clamp(m.over.clamp(780., 1024.), 1024.),
         }
     };
     let drop = match m.beside {

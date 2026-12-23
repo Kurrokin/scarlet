@@ -194,6 +194,7 @@ impl Shell {
             "quick" => Some(Quick),
             "inputs" => Some(Inputs),
             "recents" => Some(Recent),
+            "tvsettings" => Some(Television),
             "wait" | "back" | "settings" if state.shown => None,
             _ => {
                 state.exit = true;

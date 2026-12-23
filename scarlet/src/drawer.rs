@@ -65,7 +65,10 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     let cfg = get(data, "settings");
     let pic = get(data, "picture");
     let status = get(data, "status");
-    let feature = &get(data, "features")[id];
+    // A connection's large tile and its round button are the same switch.
+    let known = |id: &str| list(&spec["features"]).iter().any(|f| f == id);
+    let base = id.strip_suffix("Big").filter(|b| known(b)).unwrap_or(id);
+    let feature = &get(data, "features")[base];
     let mut title = strv(&spec["names"][id]).to_owned();
     // At a size that reads from the sofa, Aurora's sentence is wider than the panel.
     let mut hint = match id {
@@ -136,6 +139,16 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
             (None, None) => "No run recorded yet".into(),
             (from, to) => format!("Activated · {}\nFinished · {}", history(from), history(to)),
         },
+        _ if base != id => if feature["available"] == false {
+            "Unavailable"
+        } else if feature.is_null() {
+            "…"
+        } else if on {
+            "On"
+        } else {
+            "Off"
+        }
+        .into(),
         "brightness" => pic["backlight"]
             .as_u64()
             .map(|b| b.to_string())
@@ -162,6 +175,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
         (_, "pictureCycle") => "◀ ▶ changes it · OK opens".to_owned(),
         (_, "brightness") => "◀ ▶ changes the brightness".into(),
         (_, "wallpaperCycle") => "OK, then ◀ ▶ changes it".into(),
+        ("grid", "voiceBig" | "webosBig") => "OK switches it · hold OK to edit".into(),
         ("grid", _) => "OK opens it · hold OK to edit".into(),
         (_, "volume") => get(data, "volume")["volume"].as_u64().map_or(title.clone(), |v| format!("{title} · {v}")),
         (_, "dnd" | "uiDim" | "eco" | "game") => format!("{title} · {}", if on { "On" } else { "Off" }),
@@ -339,6 +353,12 @@ impl Drawer {
             "dashboard",
             "pixelCleaningBig",
             "wallpaperCycle",
+            "airplayBig",
+            "chromecastBig",
+            "miracastBig",
+            "discoveryBig",
+            "voiceBig",
+            "webosBig",
         ]
         .into_iter()
         .filter(|id| grid_shown.iter().any(|v| v == *id))
@@ -368,7 +388,7 @@ impl Drawer {
                 "dashboard" => "game",
                 "pixelCleaningBig" => "spark",
                 "wallpaperCycle" => "image",
-                _ => id,
+                _ => id.strip_suffix("Big").unwrap_or(id),
             };
             v.push(button(
                 data,
@@ -762,8 +782,13 @@ impl Shell {
                 }
                 self.send(&id[4..], json!({}));
             }
-            _ if contains(&spec()["features"], &id) => {
-                let f = &get(&self.data, "features")[&id];
+            "airplayBig" => self.show(Options(Section::Cast("airplay"))),
+            "chromecastBig" => self.show(Options(Section::Cast("chromecast"))),
+            "miracastBig" => self.show(Options(Section::Cast("miracast"))),
+            "discoveryBig" => self.show(Options(Section::Cast("discovery"))),
+            _ if contains(&spec()["features"], id.strip_suffix("Big").unwrap_or(&id)) => {
+                let id = id.strip_suffix("Big").unwrap_or(&id);
+                let f = &get(&self.data, "features")[id];
                 if self.writes.contains("features") {
                     self.say("One moment…")
                 } else if f["available"] == true {

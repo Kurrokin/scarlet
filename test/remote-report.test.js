@@ -170,3 +170,39 @@ test('the Guide button switches the menus between 100 and 30 %, in front of anyt
   const native = run('s', true); native.press(); await null; await null; assert.equal(native.pressed, 'uiLight'); assert.equal(native.settings.uiLight, undefined);
   const silent = run('s', false); silent.press(); await null; await null; assert.equal(silent.settings.uiLight, 30);
 });
+
+test('the ••• button opens TV settings in Scarlet\'s look, LG\'s without a panel, and Eco presses wait for each other', async () => {
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../tv/keybinds.json'), 'utf8'))[994], exec('tv-settings'));
+  const source = fs.readFileSync(path.join(__dirname, '../tv/aurorad.js'), 'utf8').replace(/\r/g, ''), vm = require('node:vm');
+  const from = source.indexOf("  'tv-settings': async function"), code = source.slice(from, source.indexOf('\n  },', from) + 5);
+  for (const [press, panel, wanted] of [[true, false, []], [false, true, []], [false, false, ['com.palm.app.settings']]]) {
+    const opened = [], keys = [];
+    const env = { settings: {}, scarletPress: async k => { keys.push(k); return press; }, routePanel: async () => panel, launch: async id => { opened.push(id); } };
+    await vm.runInNewContext('({' + code + '})["tv-settings"]()', env);
+    assert.deepEqual([opened, keys], [wanted, ['tvsettings']]);
+  }
+  const straight = [];
+  await vm.runInNewContext('({' + code + '})["tv-settings"]()', { settings: { nativeTvSettings: false }, launch: async id => { straight.push(id); } });
+  assert.deepEqual(straight, ['com.palm.app.settings'], 'Scarlet\'s own pages are switched off');
+  // Three quick presses right after a start: each reads what the one before it set.
+  const eco = source.slice(source.indexOf('let ecoQueue'), source.indexOf('// Both shortcuts use the same queue'));
+  let mode = 'cinema';
+  const set = [], env = { getPicturePreset: async () => ({ pictureMode: mode }), setPictureMode: async m => { await new Promise(setImmediate); mode = m; set.push(m); } };
+  vm.runInNewContext(eco + 'this.press = toggleEco;', env);
+  await Promise.all([env.press(), env.press(), env.press()]);
+  assert.deepEqual(set, ['eco', 'cinema', 'eco']);
+});
+
+test('an update gives the ••• button TV settings once, and leaves what a viewer put on it', t => {
+  const install = fs.readFileSync(path.join(__dirname, '../tv/install.sh'), 'utf8').replace(/\r/g, '');
+  const at = install.indexOf('keybinds-before-dots.json" ]'), from = install.indexOf("<<'NODE'\n", at) + 8;
+  const code = install.slice(from, install.indexOf('\nNODE\n', from));
+  for (const [before, after] of [[{ 773: exec('launcher') }, exec('tv-settings')], [{ 773: exec('launcher'), 994: exec('eco') }, exec('eco')], [{ 5: { action: 'ignore' } }, undefined]]) {
+    const base = tmp(t), file = path.join(base, 'keybinds.json').replace(/\\/g, '/'), script = path.join(base, 'step.js');
+    fs.writeFileSync(file, JSON.stringify(before));
+    fs.writeFileSync(script, code.replace("'/home/root/.config/lginputhook/keybinds.json'", JSON.stringify(file)));
+    // As install.sh calls it: node - <preset> <base>.
+    require('node:child_process').execFileSync(process.execPath, ['-e', 'process.argv.splice(1,0,"-");eval(require("fs").readFileSync(' + JSON.stringify(script) + ',"utf8"))', path.join(__dirname, '../tv/keybinds.json'), base]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[994], after);
+  }
+});

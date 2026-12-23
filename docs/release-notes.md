@@ -1,5 +1,12 @@
+## Scarlet 0.3.5
+
+- AirPlay, Chromecast, Miracast and Devices as tiles with a switch and a page; off by default, and off closes them on the network.
+- The ••• button right of 0 opens TV settings in Scarlet's own look. LG's own settings open after a question, which can be switched off.
+- Eco presses right after a start alternate. YouTube's first thumbnail is no longer cut off with Small.
+
 ## Scarlet 0.3.4 (2026-12-23)
 
+- **Faster first picture.** One measured restart: Scarlet visible 10.3 s after power-on (0.3.2: 10.5 s).
 - **While the TV is starting.** Until the TV service answers, TV, Anime and their lists say "The TV is still starting…" with a spinner, not "No titles available". They load by themselves when it answers. A change that cannot be made yet says "The TV is still starting. Try again in a moment" instead of looking saved. News and Community load when the service answers.
 
 ## Scarlet 0.3.3 (2026-12-23)

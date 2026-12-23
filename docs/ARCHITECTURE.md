@@ -2,7 +2,7 @@
 
 ## Scarlet 0.3.4 (2026-12-23)
 
-**Starting state.** Until the service answers, TV, Anime and their lists show "The TV is still starting…" with a spinner, and are requested again when it answers (`scarlet/src/shell.rs`, `model.rs`, `render.rs`, `pc.rs`). A change that cannot be made yet says "The TV is still starting. Try again in a moment" (`typing.rs`, `system.rs`, `tv_settings.rs`). News and Community wait and are read again. Test picture mode: `SCARLET_EARLY=1` (`scarlet/src/shots.rs`). None of it is seen on the screen yet.
+**Starting state.** Until the service answers, TV, Anime and their lists show "The TV is still starting…" with a spinner, and are requested again when it answers (`scarlet/src/shell.rs`, `model.rs`, `render.rs`, `pc.rs`). A change that cannot be made yet says "The TV is still starting. Try again in a moment" (`typing.rs`, `system.rs`, `tv_settings.rs`). News and Community wait and are read again. Test picture mode: `SCARLET_EARLY=1` (`scarlet/src/shots.rs`). Cold start with 0.3.4, measured once: visible 10.26 s after power-on (0.3.2: 10.51 s). The starting texts are not seen on the screen yet.
 
 ## Scarlet 0.3.3 (2026-12-23)
 
@@ -268,7 +268,7 @@ reopens the Appearance page in the new one (`reopenCategory`).
 
 **Remote picture after the owner's remote (`app/features.js` `REMOTE_KEYS`, `REMOTE_PRINT`, `app/themes.css`, `tv/remote.js`).** The
 drawing (260 x 880) follows the owner's photo of 2026-12-12. `tv/remote.js` uses the codes the owner's remote sent in the button check of 2026-12-12: Apps 1038 (LG's `IR_KEY_AMAZON` slot) and
-AD/SAP 994 (`IR_KEY_SCREEN_REMOTE`) are new and left to the TV by the preset, LIST is 362 and VIVO go 1083. The number keys, volume, mute, the wheel and
+AD/SAP 994 (`IR_KEY_SCREEN_REMOTE`, opens TV settings since 2.8.3) are new, LIST is 362 and VIVO go 1083. The number keys, volume, mute, the wheel and
 NETFLIX are drawn as the TV's own.
 
 **Next episode in the PC player for Aurora's grouped episodes (`native/pc-next.patch`, `app/pc-catalog.js`, `tv/aurorad.js`).** The

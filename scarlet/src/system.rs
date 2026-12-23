@@ -11,7 +11,7 @@ pub(crate) fn last_cleaned(data: &Data) -> String {
 pub(crate) fn wifi(data: &Data) -> Row {
     let state = get(data, "wifi");
     if state["failed"] == true {
-        return Row::new("Wi-Fi", vec![Tile::new("The TV did not answer. Try again", ReadWifi), Tile::new("LG network settings", Launch("com.palm.app.settings".into())).note("›")]);
+        return Row::new("Wi-Fi", vec![Tile::new("The TV did not answer. Try again", ReadWifi), Tile::new("LG network settings", LgScreen("com.palm.app.settings".into(), json!({}), "")).note("›")]);
     }
     let on = state["enabled"] == true;
     // What was asked for shows at once; the TV can take half a minute.
@@ -36,20 +36,127 @@ pub(crate) fn wifi(data: &Data) -> Row {
                 format!("{}{}", if n["secure"] == true { "Password · " } else { "" }, ["Weak", "Fair", "Good", "Strong"][n["bars"].as_u64().unwrap_or(0).min(3) as usize])
             };
             // Joining another network needs its password: LG's own page asks for it.
-            let action = if name == here { Say("Connected".into()) } else { Launch("com.palm.app.settings".into()) };
+            let action = if name == here { Say("Connected".into()) } else { LgScreen("com.palm.app.settings".into(), json!({}), "Another network needs its password, and LG’s page asks for it.") };
             v.push(Tile::new(name, action).note(&note))
         }
         if near.is_empty() {
             v.push(Tile::new(if get(data, "networks").is_null() { "Looking for networks…" } else { "No other networks nearby" }, ReadWifi))
         }
     }
-    v.push(Tile::new("LG network settings", Launch("com.palm.app.settings".into())).note("›"));
+    v.push(Tile::new("LG network settings", LgScreen("com.palm.app.settings".into(), json!({}), "")).note("›"));
     // The focus starts on the list (Up reaches the switch): one stray OK must not cut the TV's only connection.
     let mut row = Row::new("Wi-Fi", v);
     row.at = 1;
     row
 }
+/// AirPlay, Chromecast, Miracast or device discovery: its switch across from the title, and what there is to connect to. A phone
+/// or PC chooses the TV, never the other way round, so for the first three that is who is connected and LG's own page.
+pub(crate) fn cast(data: &Data, id: &'static str) -> Row {
+    let title = strv(&crate::customize::spec()["names"][format!("{id}Big")]).to_owned();
+    let (state, page) = (&get(data, "features")[id], get(data, "connection"));
+    let on = state["enabled"] == true;
+    let known = state["available"] == true;
+    let mut top = Tile::new(&title, if known { Connection(id.into(), !on) } else { Say(if state.is_null() { "One moment…" } else { "This TV does not have it" }.into()) });
+    (top.toggle, top.checked, top.dim) = (true, on, !known);
+    let mut v = vec![top];
+    if state.is_null() {
+        v.push(Tile::new("Reading the TV…", ReadCast))
+    } else if state["available"] == false {
+        v.push(Tile::new("This TV does not have it", Say("This TV does not have it".into())))
+    } else if !on {
+        v.push(Tile::new("Switch on", Connection(id.into(), true)))
+    } else {
+        let known = page["id"] == id;
+        if id == "discovery" {
+            let near = list(&page["devices"]);
+            for d in near.iter().filter(|_| known) {
+                let name = strv(&d["name"]);
+                v.push(Tile::new(name, Launch("com.webos.app.homeconnect".into())).note(strv(&d["kind"])))
+            }
+            if !known || near.is_empty() {
+                let text = if known && page["failed"] != true { "No other devices found. Look again" } else if known { "The TV did not answer. Try again" } else { "Looking for devices…" };
+                v.push(Tile::new(text, ReadCast))
+            }
+        } else if known && !strv(&page["connected"]).is_empty() {
+            v.push(Tile::new(strv(&page["connected"]), Say("Connected".into())).note("Connected ✓"))
+        }
+        let (label, app) = match id {
+            "airplay" => ("LG’s AirPlay page", "airplay"),
+            "chromecast" => ("LG’s Chromecast page", "com.webos.chromecast-settings"),
+            "miracast" => ("LG’s Screen Share page", "com.webos.app.miracast"),
+            _ => ("LG Home Hub", "com.webos.app.homeconnect"),
+        };
+        v.push(Tile::new(label, Launch(app.into())).note("›"));
+    }
+    let mut row = Row::new(&title, v);
+    row.at = 1;
+    row
+}
+/// What to do on the phone or PC.
+pub(crate) fn cast_help(data: &Data, id: &str) -> String {
+    let state = &get(data, "features")[id];
+    if state["available"] != true {
+        // The row says it.
+        return String::new();
+    }
+    if state["enabled"] != true {
+        return match id {
+            "airplay" => "Off: Apple devices cannot find this TV.",
+            "chromecast" => "Off: phones and Chrome cannot find this TV.",
+            "miracast" => "Off: Android and Windows cannot find this TV.",
+            _ => "Off: the TV does not look for other devices.",
+        }
+        .into();
+    }
+    let page = get(data, "connection");
+    let name = if page["id"] == id { strv(&page["name"]) } else { "" };
+    let tv = if name.is_empty() { "this TV".to_owned() } else { format!("“{name}”") };
+    match id {
+        "airplay" => format!("On your iPhone, iPad or Mac choose {tv} under AirPlay or Screen Mirroring."),
+        "chromecast" => format!("In an app on your phone, or in Chrome, press Cast and choose {tv}."),
+        "miracast" => "On an Android phone choose this TV under Smart View or Cast. On a Windows PC press Win+K.".into(),
+        _ => "Devices that answer on your network. OK opens LG’s Home Hub.".into(),
+    }
+}
 impl Shell {
+    /// Opens one of LG's settings screens; the question first, unless it is switched off.
+    pub(super) fn lg_screen(&mut self, id: String, params: Value, why: &str) {
+        if get(&self.data, "settings")["askLgSettings"] == false {
+            return self.send(&id, params);
+        }
+        self.data.insert("lg-ask".into(), json!({"id":id,"params":params,"why":why}));
+        self.show(Options(Section::Ask("lg")));
+        // Chosen by the viewer: one press more opens it.
+        if let Some(m) = self.menus.last_mut() {
+            m.groups[0].at = 1
+        }
+    }
+    /// Something in the TV settings that did not work from here: the question about LG's own. False when it is switched off or the
+    /// settings are not what is open.
+    pub(super) fn ask_lg(&mut self, why: &str) -> bool {
+        let open = self.menus.iter().any(|m| m.kind == Television) && !self.menus.last().is_some_and(|m| dialog::is(m.kind));
+        // Several refusals in a row are one question.
+        let asked = self.lg_asked.is_some_and(|at| at.elapsed() < Duration::from_secs(30));
+        if !open || asked || get(&self.data, "settings")["askLgSettings"] == false {
+            return false;
+        }
+        self.lg_asked = Some(Instant::now());
+        self.lg_screen("com.palm.app.settings".into(), json!({}), why);
+        // It comes by itself: a press meant for the settings must not open anything.
+        self.menus.last_mut().unwrap().groups[0].at = 0;
+        true
+    }
+    /// What the open page of AirPlay, Chromecast, Miracast or device discovery shows.
+    pub(super) fn read_cast(&mut self) {
+        let Some(Options(Section::Cast(id))) = self.menus.last().map(|m| m.kind) else { return };
+        if get(&self.data, "connection")["id"] != id || id == "discovery" {
+            self.data.remove("connection");
+        }
+        if get(&self.data, "features")[id]["enabled"] == true {
+            self.request(&format!("connection-{id}"), &format!("/connections?id={id}"), None)
+        }
+        self.redraw_menus()
+    }
     pub(super) fn read_wifi(&mut self) {
         self.request("wifi", "/wifi/state", None);
         self.request("networks", "/wifi", None)
@@ -88,6 +195,13 @@ impl Shell {
             // A failed read: the panel says so instead of waiting for ever.
             "wifi" | "networks" if result.is_err() => {
                 self.data.insert(k.into(), if k == "networks" { json!({"networks":[]}) } else { json!({"failed":true}) });
+            }
+            // Each page asks for itself: the answer for one that was left is not the next one's.
+            _ if k.starts_with("connection-") => {
+                let id = &k["connection-".len()..];
+                if self.menus.iter().any(|m| matches!(m.kind, Options(Section::Cast(open)) if open == id)) {
+                    self.data.insert("connection".into(), result.clone().unwrap_or_else(|_| json!({"id":id,"failed":true})));
+                }
             }
             "pixel-set" => self.say(match result {
                 Ok(v) if v["ok"] == true => "Pixel Cleaning is set",

@@ -267,7 +267,7 @@ fn buttons(data: &Data, ids: &[&'static str], grid: bool) -> Vec<Tile> {
             let mut t = Tile::new(table["names"][*id].as_str().unwrap_or(id), ToggleShortcut(grid, (*id).into()));
             t.toggle = true;
             t.checked = on.iter().any(|v| v == *id);
-            t.glyph = list(&table["buttons"]).iter().find(|b| b[0] == *id).map_or("sliders", |b| strv(&b[1]));
+            t.glyph = list(&table["buttons"]).iter().find(|b| b[0] == id.strip_suffix("Big").unwrap_or(id)).map_or("sliders", |b| strv(&b[1]));
             t
         })
         .collect()
@@ -282,7 +282,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
     let on = |key: &str, other: bool| cfg[key].as_bool().unwrap_or(other);
     let save = |id: &'static str, now: bool| switch(id, now, Save(id, json!(!now)));
     let pick = |id| pick(data, id);
-    let lg = |id, app: &str| row(id, Launch(app.into())).note("›");
+    let lg = |id, app: &str| row(id, LgScreen(app.into(), json!({}), "")).note("›");
     let ask = |id, question| open(id, Section::Ask(question));
     let standard = |part| layout_of(cfg, part).is_empty();
     match id {
@@ -364,12 +364,14 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
         }
         "quick" => vec![
             page("quick-tiles", "quick-tiles"),
+            page("quick-cast", "quick-cast"),
             page("quick-picture", "quick-picture"),
             page("quick-pages", "quick-pages"),
             page("quick-connect", "quick-connect"),
             page("quick-apps", "quick-apps"),
         ],
         "quick-tiles" => buttons(data, &["pictureCycle", "wifi", "bluetooth", "sleep", "dashboard", "wallpaperCycle", "pixelCleaningBig"], true),
+        "quick-cast" => buttons(data, &["airplayBig", "chromecastBig", "miracastBig", "discoveryBig", "voiceBig", "webosBig"], true),
         "quick-apps" => {
             let mut v = buttons(data, BUTTONS[3].1, false);
             let apps = list(&get(data, "apps")["apps"]);
@@ -427,7 +429,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             page("tv-tab", "tv-tab"),
             page("anime-tab", "anime-tab"),
             row("pcSettings", PcSettings).note("›"),
-            lg("pcOpen", "com.aurora.pcplayer"),
+            row("pcOpen", Launch("com.aurora.pcplayer".into())).note("›"),
             pick("youtubeThumbs"),
         ],
         "recents" => {
@@ -464,11 +466,19 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 save("notifications", on("notifications", true)),
                 save("dnd", on("dnd", false)),
                 row("television", Show(Television)).note("›"),
-                save("nativeTvSettings", on("nativeTvSettings", true)),
+                page("tvPage", "tv-page"),
                 ask("report", "report"),
                 ask("reset", "appearance"),
                 row("version", Say(format!("Scarlet {own}{}", service.map_or(String::new(), |v| format!(" · TV service {v}"))))).note(own),
             ]
+        }
+        "tv-page" => {
+            let mut v = vec![save("nativeTvSettings", on("nativeTvSettings", true)), save("askLgSettings", on("askLgSettings", true))];
+            // Without Scarlet's own pages LG's always open.
+            let off = get(data, "settings")["nativeTvSettings"] == false;
+            let ask = v.pop().unwrap();
+            v.push(faint(ask, off, "Scarlet’s own TV settings are off."));
+            v
         }
         "power" => vec![row("screenOff", Command("screen-off")), open("sleep", Section::Sleep), ask("restart", "restart"), ask("off", "off")],
         // ---- TV settings

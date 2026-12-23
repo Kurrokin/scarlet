@@ -187,7 +187,10 @@ impl Shell {
                 self.request("tvset", "/tv-settings", None)
             }
             _ => {
-                self.refused("The TV did not take the change");
+                // Not to be had from here: LG's own screens may do it.
+                if self.starting() || !self.ask_lg("The TV did not take the change from here.") {
+                    self.refused("The TV did not take the change")
+                }
                 self.request("tvset", "/tv-settings", None)
             }
         }
@@ -262,6 +265,11 @@ pub(super) fn check(g: &mut Gpu) {
     assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
     answer(&mut s, g, "tvset", Err("Offline".into()));
     assert_eq!(rows(&s.data, "picture")[0].action, TvRead);
+    // What Scarlet cannot do here asks about LG's own screens.
+    let lg = Options(Section::Ask("lg"));
+    assert_eq!(s.menus.last().unwrap().kind, lg);
+    s.press(Key::Back);
+    s.lg_asked = None;
     s.act(TvRead);
     assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
     answer(&mut s, g, "tvset", Ok(state));
@@ -283,6 +291,8 @@ pub(super) fn check(g: &mut Gpu) {
     assert_eq!(item(&s.data, "option.standByLight")["value"], false);
     answer(&mut s, g, "tvset-write", Err("Refused".into()));
     assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
+    assert_eq!(s.menus.last().unwrap().kind, lg);
+    s.press(Key::Back);
     s.wait.remove("tvset");
     // A choice.
     open(&mut s, "picture", "light", "picture.gamma");

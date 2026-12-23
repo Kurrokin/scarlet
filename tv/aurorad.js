@@ -346,7 +346,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   tvSettingsOrder: 'object', nativeTvSettings: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
-  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
+  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', ccCastTilesManaged: 'boolean', askLgSettings: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean',
   ccDimButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
   hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', youtubeThumbs: 'string',
@@ -359,7 +359,8 @@ const UI_LIGHTS = [30, 100];
 const uiLight = () => UI_LIGHTS.includes(settings.uiLight) ? settings.uiLight : 100;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'anime', 'apps', 'walls'];
-const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
+const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig',
+  'airplayBig', 'chromecastBig', 'miracastBig', 'discoveryBig', 'voiceBig', 'webosBig'];
 const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'remote', 'streaming', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
@@ -697,7 +698,12 @@ async function setPictureMode(mode, quiet) {
   return r;
 }
 // Eco button (LG Channels): Eco, and pressed again, Cinema. Remote shortcuts never show a pop-up (the user asked for none).
+// One after another: right after a start a change takes seconds, and presses in that time all read the same mode.
+let ecoQueue = Promise.resolve();
 function toggleEco() {
+  return ecoQueue = ecoQueue.then(switchEco, switchEco);
+}
+function switchEco() {
   return getPicturePreset().then(function (pic) { return setPictureMode(pic.pictureMode === 'eco' ? 'cinema' : 'eco', true); });
 }
 // Both shortcuts use the same queue so fast presses read the result of the preceding change.
@@ -1344,6 +1350,7 @@ async function routePanel(key) {
   const pressed = performance.now();
   const outcome = await nativePanel.open(key);
   if (outcome !== true) panelMisses++;
+  if (outcome === 'tvsettings') return false;      // no web page for these: LG's own open
   if (typeof outcome === 'string') {
     const params = outcome === 'quick' ? {controlCenter:true} : outcome === 'inputs' ? {inputs:true} :
       {recents:true,recent:places.shown(recent),returnTo:fgApp};
@@ -1382,7 +1389,7 @@ function readKeybinds() {
         /(?:^|\/)tvctl\.sh\s+screensaver\s*$/.test(bindings[code].command || '')).map(Number));
       // buttons that open Aurora's overlay (Quick Settings, the input picker, Recently opened): its page ends the screensaver
       kbOverlay = new Set(Object.keys(bindings).filter(code => bindings[code]?.action === 'exec' &&
-        /(?:^|\/)tvctl\.sh\s+(?:control-center|inputs|recents)\s*$/.test(bindings[code].command || '')).map(Number));
+        /(?:^|\/)tvctl\.sh\s+(?:control-center|inputs|recents|tv-settings)\s*$/.test(bindings[code].command || '')).map(Number));
     }
   } catch (e) { kbStamp = ''; kbTaken = false; kbScreensaver.clear(); kbOverlay.clear(); }
 }
@@ -2280,6 +2287,14 @@ try {
   services.start();
   privacy.start();
 } catch (e) { log('privacy module failed to start:', e && e.message); }
+// Ends the programs that run from these files (AirPlay's and Chromecast's receivers, once their feature is off).
+function endPrograms(files) {
+  for (const pid of fs.readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+    let program = '';
+    try { program = fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0')[0]; } catch (_) { continue; }
+    if (files.includes(program)) try { process.kill(+pid, 'SIGTERM'); log('ended', path.basename(program)); } catch (_) { /* gone */ }
+  }
+}
 const connections = require('./connectivity')({
   base: BASE, log,
   p2p: args => new Promise(resolve => {
@@ -2287,8 +2302,15 @@ const connections = require('./connectivity')({
       (err, stdout) => resolve(err ? null : stdout.trim()));
   }),
   optional: (services?.catalog || []).map(item => item.unit).filter(Boolean),
+  receivers: require('./connectivity').RECEIVERS,
+  mount: (args, off) => new Promise((resolve, reject) => cp.execFile(off ? '/usr/bin/umount' : '/usr/bin/mount', args, { timeout: 3000 }, err => err ? reject(err) : resolve())),
+  end: endPrograms,
+  again: fn => setTimeout(fn, 10000),
+  // LG's bus starts a receiver when it is asked something.
+  wake: id => Promise.all((id === 'airplay' ? ['airplay.service/getStatus'] : id === 'chromecast' ? ['com.webos.service.chromecast.provisioning/getStatus', 'com.webos.chromecast.cell/getStatus'] : [])
+    .map(uri => luna('luna://' + uri, {}, 3000).catch(() => {}))),
   run: args => new Promise(resolve => {
-    const command = args[0], timeout = command === 'daemon-reload' ? 12000 : 4500;
+    const command = args[0], timeout = /^(daemon-reload|list-unit-files)$/.test(command) ? 12000 : 4500;
     cp.execFile('systemctl', args, { timeout }, (err, stdout, stderr) => {
       if (err) log('Feature controls:', command, String(stderr || err.message).trim().split('\n')[0]);
       resolve(err ? null : stdout.trim());
@@ -2358,6 +2380,23 @@ setInterval(function () {
 }, 30000);
 
 /* ---------------------------------------------------------- commands */
+async function connectionPage(id) {
+  if (connections.cachedStatus()?.[id]?.enabled !== true) return { id };
+  if (id === 'airplay') {
+    const r = await luna('luna://com.webos.settingsservice/getSystemSettings', { category: 'network', keys: ['deviceName'] }, 3000);
+    return { id, name: String(r.settings?.deviceName || '').slice(0, 60) };
+  }
+  if (id === 'chromecast') {
+    const text = await fetch('http://127.0.0.1:8008/setup/eureka_info?params=name', { signal: AbortSignal.timeout(2500) }).then(r => r.json()).catch(() => ({}));
+    return { id, name: String(text.name || '').slice(0, 60) };
+  }
+  if (id === 'miracast') {
+    const r = await luna('luna://com.webos.service.miracast/getConnectedDeviceInfo', {}, 3000);
+    return { id, connected: r.returnValue === true ? String(r.deviceName || r.deviceInfo?.deviceName || r.device?.name || '').slice(0, 60) : '' };
+  }
+  if (id === 'discovery') return { id, devices: await require('./connectivity').nearby({ own: [networkAddress, '127.0.0.1'] }) };
+  return { id };
+}
 const COMMANDS = {
   'bright-up': function () { return queueBright(async function () { return setBacklight(await getBacklight() + cfg.brightnessStep); }); },
   'bright-down': function () { return queueBright(async function () { return setBacklight(await getBacklight() - cfg.brightnessStep); }); },
@@ -2419,6 +2458,12 @@ const COMMANDS = {
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
     return launch(launcherId(), { controlCenter: true, returnTo: fgApp === cfg.nativeScreensaverId ? '' : fgApp });
+  },
+  // The ••• button right of 0: the TV's settings in Scarlet's own look, over whatever is on screen; LG's app without Scarlet.
+  'tv-settings': async function () {
+    if (settings.nativeTvSettings === false) return launch('com.palm.app.settings');
+    if (await scarletPress('tvsettings') || await routePanel('tvsettings')) return { returnValue: true };
+    return launch('com.palm.app.settings');
   },
   // The launcher reports key presses, in case no other activity signal sees them
   'activity': function () { noteActivity(); return { ok: true }; },
@@ -2675,6 +2720,8 @@ const server = http.createServer(async function (req, res) {
         pcReturn = null;
       }
       if (b.id === BROWSER && /^https:\/\/watched\.cx\//.test(b.params?.target || '')) return send(res, 200, await openSiteTrip(b.params));
+      // LG's AirPlay page opens through its service only.
+      if (b.id === 'airplay') return send(res, 200, await luna('luna://airplay.service/showAirplayPage', {}, 5000));
       return send(res, 200, await launch(b.id, b.params));
     }
     if (u.pathname === '/icon') {
@@ -2792,6 +2839,8 @@ const server = http.createServer(async function (req, res) {
         return send(res, 200, await connections.set(b.id, b.enabled));
       }
     }
+    // What a phone or PC has to look for, what is connected, and what is on the network.
+    if (u.pathname === '/connections') return send(res, 200, await connectionPage(u.searchParams.get('id')));
     if (u.pathname === '/inputs' && req.method === 'POST') {
       const b = await readBody(req);
       if (!b || !INPUT_ID.test(b.id || '')) return send(res, 400, { error: 'expected {id, kind?, hidden?}' });

@@ -1,14 +1,23 @@
 # Tasks
 
+## Now (Scarlet 0.3.5, service 2.8.3, 2026-12-23; details in HANDOFF.md)
+
+- [x] 24a. AirPlay, Chromecast, Miracast, Devices: off is off, tiles, pages, switches.
+- [x] 24b. ••• button opens Scarlet's TV settings; question before LG's own, with a switch.
+- [x] 21c. Eco presses run one after another.
+- [ ] 24c. The screen tests still open, listed in HANDOFF.md.
+- [ ] 24d. The ••• page appears after 0.6 to 0.9 s: make it as quick as Quick Settings.
+- [ ] 24e. README, ARCHITECTURE and the round's record for 0.3.5 (doco).
+
 ## Now (round of 2026-12-23, Scarlet 0.3.4; service and Aurora 2.8.2; branch `Crimson`; 0.3.3 and 0.3.4 committed together and pushed to Crimson with this record; main at 070dc15 (0.3.2), not 0.3.4)
 
-Stop state: Scarlet 0.3.4 is on the TV since about 16:00 local (0.3.3 from about 15:25). HDMI 3 was in front at both installs and stayed. No cold start measured with 0.3.3 or 0.3.4. Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
+Stop state: Scarlet 0.3.4 is on the TV, restarted about 15:46 local (0.3.3 from about 15:25). HDMI 3 was in front and stayed. Cold start with 0.3.4, measured once: visible 10.26 s after power-on (0.3.2: 10.51 s). Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
 
 - [x] 23a. "Still starting" state (0.3.4): until the service answers, TV, Anime and their lists say "The TV is still starting…" with the spinner instead of "No titles available" with Try again, and are asked for when it answers. PC says "The TV is still starting. Your libraries appear in a moment." A change that cannot be made says "The TV is still starting. Try again in a moment" (profile, weather place, sleep timer, dock, picture, wallpaper rotation, Wi-Fi, TV settings). News and Community wait and are read again (closes 22j). Same message shown twice does not fade in twice; focus stays on a tab the viewer moved to; messages at y 126 under Blue Crimson's and Tempest's header. Files: `scarlet/src/shell.rs`, `model.rs`, `render.rs`, `pc.rs`, `typing.rs`, `system.rs`, `tv_settings.rs`. Picture mode `SCARLET_EARLY=1` in `scarlet/src/shots.rs`; 20 pictures drawn hidden on the TV. Not seen on the real screen.
 - [x] 23b. Reviews: coder-2.0 9.4, then 9.6 PASS for the whole change. layouter-2.0: starting texts 8.9, 9.3, 9.6 PASS; Caps key 9.6 PASS (closes 22f); Recents clock fade 9.6 PASS (from the code only; closes 22f). Old re-score task closed.
 - [x] 23c. Checks: 336 of 336 JavaScript tests on the PC; on the TV's Node 322 passed, 0 failed (0.3.4 changed no JavaScript). Native checks exit 0 on the TV with the final code (`check_early` extended).
-- [ ] 23d. Commit 0.3.3 and 0.3.4 with the records and push to Crimson. main untouched unless the owner says so.
-- [ ] 23e. Restart onto 0.3.4 and measure the cold start (not done; 10.51 s was 0.3.2). Ask the owner first.
+- [x] 23d. 0.3.3 and 0.3.4 committed and pushed to Crimson as 100c3e2. main untouched unless the owner says so.
+- [x] 23e. Restart onto 0.3.4 about 15:46 local (owner: "Restart it"); one measurement: launch 9.68 s, process 9.79 s, visible 10.26 s after power-on (0.3.2: 10.51 s). HDMI 3 launched 17.09 s, visible 17.64 s, about 30 s before the service answered (47 to 49 s); it stayed in front. webOS system message 22.97 to 27.02 s, answered with the remote.
 - [ ] 23f. Starting texts and the 0.3.3 and 0.3.4 fixes on the real screen (none seen).
 - [ ] 23g. Idea, not built: while starting, the PC page's focus could begin on "Open PC player".
 - [ ] 22g. Privacy page reads at each entry (about 7 processes): measure with the frame meter, then maybe at most every 5 s.

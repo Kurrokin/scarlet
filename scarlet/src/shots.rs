@@ -560,6 +560,40 @@ fn setting_pages(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&st
         s.go(Home)
     }
 }
+/// SCARLET_CAST=1: the tiles and pages of AirPlay and the like, and the question before LG's settings.
+fn casting(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
+    for (name, overall, layouts) in [("scarlet", "aurora", json!({})), ("glass", "glass", json!({})), ("midnight", "midnight", json!({})),
+        ("crimson", "crimson", json!({"home":"crimson","quick":"crimson","settings":"crimson"})), ("tempest", "crimson", json!({"home":"tempest","quick":"tempest"}))] {
+        // The owner's own choice of tiles, from before these came.
+        s.data.insert("settings".into(), settings("glass", overall, json!({"layouts":layouts,"ccFeatureButtonsManaged":true,"ccPixelButtonsManaged":true,"ccDimButtonManaged":true,
+            "ccShown":["settings","screensaver","wallpaper","eco","aurora","game","plexSync","soundbar","uiDim"],
+            "ccGridShown":["pictureCycle","wifi","bluetooth","sleep","dashboard","wallpaperCycle"],
+            "ccOrder":{"grid":["wifi","wallpaperCycle","bluetooth","dashboard","sleep","pictureCycle"]}})));
+        s.data.insert("features".into(), json!({"airplay":{"available":true,"enabled":true},"chromecast":{"available":true,"enabled":false},"miracast":{"available":true,"enabled":true},"discovery":{"available":true,"enabled":true},"voice":{"available":true},"webos":{"available":true}}));
+        s.go(Home);
+        s.show(Quick);
+        cam.shot(s, g, &format!("cast-{name}-quick"));
+        for (id, page) in [("airplay", json!({"id":"airplay","name":"Living Room TV"})), ("chromecast", json!({})), ("miracast", json!({"id":"miracast","connected":"Galaxy S30"})),
+            ("discovery", json!({"id":"discovery","devices":[{"name":"Router","kind":"Router"},{"name":"NAS upstairs","kind":"Media server"}]}))] {
+            s.show(Options(Section::Cast(id)));
+            s.data.insert("connection".into(), page);
+            s.redraw_menus();
+            cam.shot(s, g, &format!("cast-{name}-{id}"));
+            s.back()
+        }
+        s.go(Home);
+        s.act(LgScreen("com.palm.app.settings".into(), json!({}), ""));
+        cam.shot(s, g, &format!("cast-{name}-ask"));
+        s.go(Home);
+        s.show(Launcher);
+        let m = s.menus.last_mut().unwrap();
+        m.group = m.groups.iter().position(|r| r.key == "system").unwrap();
+        m.side = false;
+        s.open_page("tv-page");
+        cam.shot(s, g, &format!("cast-{name}-system"));
+        s.go(Home)
+    }
+}
 /// SCARLET_EARLY=1: what stands on the pages while the TV's service is still starting.
 fn early(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
     for (name, overall, layouts) in [("glass", "glass", json!({})), ("scarlet", "aurora", json!({})), ("midnight", "midnight", json!({})),
@@ -687,6 +721,9 @@ pub fn shots(g: &mut Gpu, dir: String) {
     pictures(g);
     if std::env::var("SCARLET_PAGES").is_ok() {
         return setting_pages(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_CAST").is_ok() {
+        return casting(&mut s, g, &cam, &settings);
     }
     if std::env::var("SCARLET_EARLY").is_ok() {
         return early(&mut s, g, &cam, &settings);

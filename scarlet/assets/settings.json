@@ -130,10 +130,12 @@
  },
  "subs": {
   "tabs": "Header tabs",
+  "tv-page": "LG’s own settings",
   "rotation": "Wallpaper rotation",
   "quick-tiles": "Large tiles",
   "quick-picture": "Picture & sound buttons",
   "quick-pages": "Launcher buttons",
+  "quick-cast": "Connection tiles",
   "quick-connect": "Connection buttons",
   "quick-apps": "PC & app buttons",
   "hdmi1": "HDMI 1",
@@ -407,6 +409,11 @@
    "Round buttons for Scarlet’s own pages.",
    "home"
   ],
+  "quick-cast": [
+   "Connection tiles",
+   "AirPlay, Chromecast, Miracast and the like, as large tiles.",
+   "airplay"
+  ],
   "quick-connect": [
    "Connection buttons",
    "Round buttons for casting and services.",
@@ -575,6 +582,16 @@
   "nativeTvSettings": [
    "Scarlet’s own TV settings",
    "Off opens LG’s own screens instead.",
+   "settings"
+  ],
+  "askLgSettings": [
+   "Ask before LG’s settings",
+   "For what is not in Scarlet’s own. Off opens LG’s at once.",
+   "settings"
+  ],
+  "tvPage": [
+   "LG’s own settings",
+   "When they open instead of Scarlet’s.",
    "settings"
   ],
   "report": [
