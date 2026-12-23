@@ -2,7 +2,7 @@
 
 ## Scarlet 0.3.1 (2026-12-23)
 
-**Start.** Home is kept in Scarlet's own folder (`home.json`, `*.pic`, `wind.txt`, mode 600) and shown by `scarlet/src/first.rs` until the service answers. An app chosen before that opens afterwards unless the viewer went elsewhere; settings are refused with a message until then. `scarlet/src/faces.rs` reads fonts a part at a time (the first 256 characters, then groups of 16 from a small TrueType file); `scarlet/src/gl.rs` `Shaders` keeps compiled shaders in `shaders.bin` beside the program. Measured: relaunch to visible 245 to 256 ms warm, 405 to 430 ms with empty caches (0.3.0: 1546 to 1945 ms). The restart with 0.3.1 is not measured yet.
+**Start.** Home is kept in Scarlet's own folder (`home.json`, `*.pic`, `wind.txt`, mode 600) and shown by `scarlet/src/first.rs` until the service answers. An app chosen before that opens afterwards unless the viewer went elsewhere; settings are refused with a message until then. `scarlet/src/faces.rs` reads fonts a part at a time (the first 256 characters, then groups of 16 from a small TrueType file); `scarlet/src/gl.rs` `Shaders` keeps compiled shaders in `shaders.bin` beside the program. Measured: relaunch to visible 245 to 256 ms warm, 405 to 430 ms with empty caches (0.3.0: 1546 to 1945 ms). The restart with 0.3.1 (12:18:37 local): Scarlet visible 36.36 s after power-on, against 41.07 s with 0.3.0.
 
 **Text.** Enlarged text is drawn at its final size (`gl.rs` `text()`), so the highlighted HDMI button on Home is sharp.
 

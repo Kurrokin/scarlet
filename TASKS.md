@@ -1,11 +1,11 @@
 # Tasks
 
-## Now (round of 2026-12-23, Scarlet 0.3.1; service and Aurora 2.8.0; branch `Crimson`; uncommitted until git-pusher commits)
+## Now (round of 2026-12-23, Scarlet 0.3.1; service and Aurora 2.8.0; branch `Crimson`; committed as 6f1aa19; Crimson and main are the same on GitHub)
 
-Stop state: Scarlet 0.3.1 is on the TV since about 12:16 local, and Scarlet is Home by the owner's request. HDMI 3 was in front at the deploy and stayed. The cold start with 0.3.1 is not measured yet: a restart waits for the owner's word. Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
+Stop state: Scarlet 0.3.1 is on the TV since about 12:16 local, and Scarlet is Home by the owner's request. HDMI 3 was in front at the deploy and stayed. The cold start with 0.3.1 is measured: restarted with the owner's word at 12:18:37 local; Scarlet visible 36.36 s after power-on, against 41.07 s with 0.3.0. Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
 
 Done in 0.3.1:
-- [x] A. Cold start shortened: fonts read a part at a time (`scarlet/src/faces.rs`); compiled shaders kept in `shaders.bin` (`scarlet/src/gl.rs`); Home kept and shown until the service answers (`scarlet/src/first.rs`). Baseline 0.3.0 (restart at 11:10): Scarlet visible 41.07 s after power-on. Relaunch to visible: 0.3.0 1546 to 1945 ms; 0.3.1 245 and 256 ms warm, 405 and 430 ms with empty caches. Expected after a restart about 39 s; not measured yet.
+- [x] A. Cold start shortened: fonts read a part at a time (`scarlet/src/faces.rs`); compiled shaders kept in `shaders.bin` (`scarlet/src/gl.rs`); Home kept and shown until the service answers (`scarlet/src/first.rs`). Baseline 0.3.0 (restart at 11:10): Scarlet visible 41.07 s after power-on. Relaunch to visible: 0.3.0 1546 to 1945 ms; 0.3.1 245 and 256 ms warm, 405 and 430 ms with empty caches. Measured after the restart at 12:18:37: visible 36.36 s after power-on (1.10 s of its own).
 - [x] B. Highlighted HDMI button text on Home was blurry: enlarged text is drawn at its final size (`scarlet/src/gl.rs`, `text()`). Seen on the screen.
 - [x] C. Blue Crimson list pages: TV eight across with the title under focus; Anime seven across with covers that open (`scarlet/src/crimson_pages.rs`). Seen on the screen: TV and Movies, Anime and Discover. "Loading…" and a streaming service's list not seen.
 - [x] D. Scarlet is Home on the TV (`tools/home-launcher.ps1 -To scarlet`). Seen on the screen.
@@ -20,7 +20,7 @@ Done in 0.3.1:
 - [x] M. Wi-Fi repair of 2.8.0 (task 4 below) fixed a real dropout after the wake at 09:09:47 UTC; the TV answers again 11 s later. Seen on the TV.
 
 Open:
-- [ ] 21a. Restart with 0.3.1 to measure the cold start (expected about 39 s). Waits for the owner's word (the owner was using HDMI 3).
+- [x] 21a. Restart with 0.3.1 done (owner: "Restart it"): power-on 12:18:37 local; Scarlet launched 35.26 s, visible 36.36 s (1.10 s of its own; 0.3.0 took 2.84 s); aurorad listening about 41 s. Before, with 0.3.0: visible 41.07 s. One measurement each; about 3 s of the gain is webOS starting Scarlet earlier, which varies.
 - [ ] 21b. File the reports kept on the TV once GitHub CLI is on the PC.
 - [ ] Wi-Fi switch pressed on the screen (`scarlet/src/system.rs`).
 - [ ] PC heading and Plex linking with a real code; PC page with the real Plex server (`scarlet/src/pc.rs`).
@@ -54,7 +54,7 @@ Stop state: the owner's 23 tasks of this round are built, reviewed (both gates 9
 - [x] 18. Anime's settings wheel asks again every 0.7 s while it is open and empty (it used to read once and give up). In Scarlet's player the service answered only while Aurora was in front; fixed (`catalogInFront`, `tv/aurorad.js`). Not seen on the screen yet.
 - [x] 19. Settings used in Aurora carried over at the first start (`migrate`, `tv/scarlet.js`) and once by hand after the deploy (TV catalogue preferences, the wheel's order, Midnight for TV and Anime). Not seen on the screen yet.
 - [x] 20. HDMI 4 ready everywhere and hidden. HDMI inputs > HDMI 1 to 4: show on Home, show in the picker, name and icon (`scarlet/src/settings.rs`). Not seen on the screen yet.
-- [x] 21. Cold start: shortened in 0.3.1 (see Now, item A). The restart with 0.3.1 stays open (21a). Known: Aurora is in front 40 to 42 s after power-on (39.9 to 41.9 s on 2026-12-08 and 2026-12-12); webOS shows its first app at 13 s and starts nothing of ours before about 35 s. Scarlet's own start takes 47 to 50 ms once launched, so about the same 40 to 42 s is expected. Not measured with Scarlet as Home.
+- [x] 21. Cold start: shortened in 0.3.1 (see Now, item A). The restart with 0.3.1 is measured (21a). Known: Aurora is in front 40 to 42 s after power-on (39.9 to 41.9 s on 2026-12-08 and 2026-12-12); webOS shows its first app at 13 s and starts nothing of ours before about 35 s. Scarlet's own start takes 47 to 50 ms once launched, so about the same 40 to 42 s is expected. Not measured with Scarlet as Home.
 - [x] 22. Layouter went over every setting; structure accepted as in 12. Not seen on the screen yet.
 - [x] 23. Rules: native Rust everywhere except hosted episodes; image decoding 64-bit; the shell stays 32-bit (webOS SDL, GLES and luna libraries); the service is still Node (moving it to scarletd, 64-bit Rust, stays a long-term item). Not seen on the screen yet.
 
