@@ -176,13 +176,13 @@ impl Shell {
                 Quick | Recent | Options(Section::Remote | Section::Sleep | Section::Volume | Section::TvBar) => {}
                 Launcher | Television if m.side => {
                     if nth < m.groups.len() && nth != m.group {
-                        m.group = nth;
-                        m.scroll = 0.;
-                        m.turned = Instant::now()
+                        m.turn_to(nth);
+                        m.turned = Instant::now();
+                        self.read_privacy(None)
                     }
                 }
                 _ => {
-                    let row = &mut m.groups[m.group];
+                    let row = m.page_mut();
                     if nth < row.items.len() {
                         row.at = nth
                     }

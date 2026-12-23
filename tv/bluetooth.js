@@ -27,7 +27,8 @@ module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promis
       if (MAC.test(d.address)) devices.push({ address: d.address, name: clean(d.name), kind: 'audio', known: true, connected: d.state === 'connected' });
     for (const d of input.deviceLists || [])
       if (d.isPaired && MAC.test(d.deviceAddr)) devices.push({ address: d.deviceAddr, name: clean(d.deviceName), kind: 'input', known: true, connected: d.isConnected === true });
-    return { devices, on: adapter.adapters ? adapter.adapters.some(a => a.powered) : null,
+    // audio, input: whether that half of the list is an answer. A silent TV says nothing about what is connected.
+    return { devices, audio: audio.returnValue !== false, input: input.returnValue !== false, on: adapter.adapters ? adapter.adapters.some(a => a.powered) : null,
       answered: audio.returnValue !== false || input.returnValue !== false };
   }
   async function status() {
@@ -86,7 +87,10 @@ module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promis
     let to = '';
     if (connected) { if (was && !WIRELESS.test(was)) remember(was); if (!WIRELESS.test(at)) to = 'bt_soundbar'; }
     // Kept on disk, as Aurora may restart while the speaker is connected. Another speaker keeps the sound.
-    else if (WIRELESS.test(was) && !(await known()).devices.some(d => d.kind === 'audio' && d.connected)) to = recall() || 'tv_speaker';
+    else if (WIRELESS.test(was)) {
+      const list = await known();
+      if (list.audio && !list.devices.some(d => d.kind === 'audio' && d.connected)) to = recall() || 'tv_speaker';
+    }
     if (to && to !== at) await luna(ROUTE, { output: to }, 4000);
   }
   async function change(device, connect) {
@@ -99,7 +103,9 @@ module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promis
     const end = now() + (connect ? CONNECT_MS : 10000);
     while (now() < end) {
       await wait(800);
-      const at = (await known()).devices.find(d => d.address === device.address);
+      const list = await known();
+      if (!list[device.kind]) continue;
+      const at = list.devices.find(d => d.address === device.address);
       if (!!at?.connected === connect) return true;
     }
     return false;

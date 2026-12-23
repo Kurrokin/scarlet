@@ -468,15 +468,26 @@ impl Shell {
     }
     pub(super) fn settings_key(&mut self, k: Key) {
         let page = |m: &Menu| (m.side, m.group);
-        let before = self.menus.last().map(page);
+        let (before, place) = (self.menus.last().map(page), self.settings_place());
         self.settings_press(k);
+        self.read_privacy(place);
         let Some(m) = self.menus.last_mut() else { return };
         if before != Some(page(m)) {
             // Running through the categories the page beside them never goes out completely.
             m.turned = if before.is_some_and(|b| b.0 && m.side) { Instant::now() - Duration::from_millis(25) } else { Instant::now() }
         }
-        let privacy = matches!(m.kind, Launcher | Television) && m.current().key == "privacy";
-        if privacy && !get(&self.data, "privacy").is_object() {
+    }
+    /// The settings page on screen, and whether the focus is in it.
+    pub(super) fn settings_place(&self) -> Option<(&'static str, bool)> {
+        self.menus.last().filter(|m| matches!(m.kind, Launcher | Television)).map(|m| (m.current().key, !m.side))
+    }
+    /// The Privacy page asks the TV each time the focus goes into it, whichever way, and shows what is known meanwhile. Passing
+    /// its category asks only when nothing is known.
+    pub(super) fn read_privacy(&mut self, before: Option<(&'static str, bool)>) {
+        let now = self.settings_place();
+        let Some(("privacy", inside)) = now.filter(|_| now != before) else { return };
+        let st = get(&self.data, "privacy");
+        if inside || !st.is_object() || st["failed"] == true {
             self.privacy_status()
         }
     }
@@ -493,7 +504,7 @@ impl Shell {
             let (key, ids): (&str, Vec<_>) = if m.side {
                 (crate::settings::order_key(m.kind), m.groups.iter().filter(|r| r.key != "power").map(|r| json!(r.key)).collect())
             } else {
-                (m.current().key, m.current().items.iter().filter(|t| !t.id.is_empty()).map(|t| json!(t.id)).collect())
+                (crate::settings::rows_of(m.kind, m.current().key), m.current().items.iter().filter(|t| !t.id.is_empty()).map(|t| json!(t.id)).collect())
             };
             let mut all = get(&self.data, "settings")["settingsRows"].clone();
             if !all.is_object() {
@@ -535,8 +546,7 @@ impl Shell {
                 let row = m.groups.remove(i);
                 m.groups.insert(j, row);
             }
-            m.group = j;
-            m.scroll = 0.;
+            m.turn_to(j);
             return;
         }
         let cols = if look == "tiles" { 4 } else { 1 };

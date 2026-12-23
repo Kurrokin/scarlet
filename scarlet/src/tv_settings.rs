@@ -187,7 +187,7 @@ impl Shell {
                 self.request("tvset", "/tv-settings", None)
             }
             _ => {
-                self.say("The TV did not take the change");
+                self.refused("The TV did not take the change");
                 self.request("tvset", "/tv-settings", None)
             }
         }

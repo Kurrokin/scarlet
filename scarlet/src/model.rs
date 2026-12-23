@@ -124,7 +124,6 @@ pub enum Action {
     MoveControl,
     CancelSleep,
     StartSaver(Option<&'static str>),
-    ConfirmPower,
     SetInput(String, &'static str),
     Visibility(String, bool),
     EditWall(Value),
@@ -954,7 +953,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                 } else if actions.is_empty() {
                     actions.push(Tile::new("Back to the top", Browse("Top")));
                 }
-                if library || !browse["result"].is_null() || browse["failed"] == true {
+                if library && saved.is_object() || !browse["result"].is_null() || browse["failed"] == true {
                     out.push(Row::new(
                         if cards.is_empty() {
                             "No titles available"

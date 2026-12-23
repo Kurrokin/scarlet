@@ -30,7 +30,9 @@ impl Shell {
     pub(super) fn keep_place(&mut self) {
         let p = self.page;
         self.places.retain(|v| v.page != p);
-        if !Self::has_place(p) || get(&self.data, "settings")["keepPlaces"] == false || self.rows.len() < 2 {
+        // A list that is still on its way has no row yet; it is a place all the same.
+        let empty = self.rows.len() < 2 && !self.data.contains_key("browse");
+        if !Self::has_place(p) || get(&self.data, "settings")["keepPlaces"] == false || empty {
             return;
         }
         let place = Place {
@@ -71,6 +73,11 @@ impl Shell {
         // Details that were still on their way when the page was left.
         if !self.menus.is_empty() && !self.data.contains_key("detail") {
             self.detail(None)
+        }
+        // A list that was still on its way: its answer went with the page, so it is asked for again.
+        let list = get(&self.data, "browse");
+        if list.is_object() && list["section"] != "Library" && list["result"].is_null() && list["failed"] != true {
+            self.browse("Refresh")
         }
         // The library may have changed meanwhile.
         for m in &mut self.menus {

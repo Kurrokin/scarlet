@@ -24,6 +24,11 @@ pub const TELEVISION: [&str; 12] =
 pub fn order_key(p: Panel) -> &'static str {
     if p == Television { "television" } else { "launcher" }
 }
+/// Where a category's rows come from, and under which name their order is kept: the TV's own Power page has its standby settings
+/// too, and an order of its own.
+pub fn rows_of(p: Panel, id: &'static str) -> &'static str {
+    if p == Television && id == "power" { "standby" } else { id }
+}
 pub fn group(p: Panel) -> &'static str {
     if p == Television { "tv" } else { "launcher" }
 }
@@ -611,9 +616,7 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
     ids.into_iter()
         .map(|id| {
             let title = strv(&spec()[group(p)][id][0]);
-            // The TV's own Power page has its standby settings too.
-            let own = if p == Television && id == "power" { "standby" } else { id };
-            let mut row = make(data, own, title);
+            let mut row = make(data, rows_of(p, id), title);
             row.key = id;
             row
         })

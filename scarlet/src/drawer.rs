@@ -276,13 +276,13 @@ impl Drawer {
     }
     pub fn rebuild(&mut self, data: &Data) {
         self.deck = crate::model::tempest(get(data, "settings"), "quick");
+        self.card = crate::model::crimson(get(data, "settings"), "quick");
         if self.deck {
             self.lay(data, true);
             self.lay_deck();
             self.dirty = true;
             return;
         }
-        self.card = crate::model::crimson(get(data, "settings"), "quick");
         self.lay(data, true);
         if self.card {
             self.lay_card(data);

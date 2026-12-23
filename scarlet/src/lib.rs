@@ -177,7 +177,9 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
         } else {
             250
         };
-        let mut ready = SDL_WaitEventTimeout(&mut ev, app.wait_ms(wait)) > 0;
+        // Out of sight nothing has a time of its own: nobody would act on it, and a time that is over would never let it rest.
+        let wait = if visible { app.wait_ms(wait) } else { wait };
+        let mut ready = SDL_WaitEventTimeout(&mut ev, wait) > 0;
         while ready {
             let v = &ev.0;
             if visible

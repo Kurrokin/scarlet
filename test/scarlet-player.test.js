@@ -13,12 +13,12 @@ function player(service, kept = {}, hidden = false, speed = 1) {
     fetch: async (url, o) => {
       const path = url.replace('http://127.0.0.1:7777', ''), body = o.body && JSON.parse(o.body);
       calls.push([path, body]);
-      const answer = service(path, body);
+      const answer = await service(path, body);
       if (!answer) return { ok: false, status: 503 };
       return { ok: true, json: async () => JSON.parse(JSON.stringify(answer)) };
     } };
   vm.runInNewContext(source, env);
-  return { env, see: () => { env.document.hidden = false; listeners.visibilitychange.forEach(f => f()); }, show: p => window.scarletPlayer.show(p), key: code => listeners.keydown.forEach(f => f({ keyCode: code, preventDefault() {} })), calls, frames, kept };
+  return { env, see: () => { env.document.hidden = false; listeners.visibilitychange.forEach(f => f()); }, hide: () => { env.document.hidden = true; listeners.visibilitychange.forEach(f => f()); }, show: p => window.scarletPlayer.show(p), key: code => listeners.keydown.forEach(f => f({ keyCode: code, preventDefault() {} })), calls, frames, kept };
 }
 const plain = v => JSON.parse(JSON.stringify(v));
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -30,6 +30,7 @@ test('a wrong start goes back to Scarlet and writes no old position over a newer
   await wait(30);
   assert.deepEqual(p.calls.map(c => c[0]), ['/launch']);
   assert.equal(p.calls[0][1].id, 'com.aurora.scarlet');
+  assert.equal(p.calls[0][1].leaving, true, 'the service looks what is in front first');
 });
 
 test('the title that played goes back with its position, everything else stays as the service has it', async () => {
@@ -119,4 +120,93 @@ test('a service that does not answer never keeps the viewer in an empty player',
   p.key(461);
   await wait(60);
   assert.equal(p.calls.at(-1)[0], '/launch');
+});
+
+/* What the shared TV player writes when it hands a title over: its own code, on the list this page holds. */
+const handOver = (kept, a, n) => {
+  const js = fs.readFileSync(require.resolve('../app/catalog/tv.js'), 'utf8'), cut = name => js.slice(js.indexOf('function ' + name + '('), js.indexOf('\n', js.indexOf('function ' + name + '(')) + 1);
+  const env = { historyList: JSON.parse(kept['aurora.tv.recent'] || '[]'), save: (k, v) => { kept['aurora.tv.' + k] = JSON.stringify(v); } };
+  const from = js.indexOf('function rememberOpening(');
+  vm.runInNewContext(cut('compactTitle') + js.slice(from, js.indexOf('\n}', from) + 2), env);
+  env.rememberOpening(a, n);
+};
+test('a title that goes on in the TV player is listed: a new episode from the start, the same one where it was', async () => {
+  const lists = require('../tv/catalog-list'), os = require('node:os'), path = require('node:path');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'scarlet-hosted-'));
+  try {
+    const title = (key, season) => ({ key, season, title: { english: key }, format: key.startsWith('tv') ? 'Series' : 'Movie' });
+    const at = key => { const x = lists.update(base, 'tv', undefined, true).recent.find(v => v.key === key); return x && [x.season, x.n, x.time, x.durationSec]; };
+    const open = async (a, n) => {
+      const p = player((path, body) => path === '/settings' ? {} : path === '/launch' ? { returnValue: true } : lists.update(base, 'tv', body, true));
+      p.show({ catalog: 'tv', initialId: a.key, episode: n, season: a.season });
+      await wait(40);
+      handOver(p.kept, a, n);
+      p.frames[0].catalog.played();
+      await wait(40);
+      return at(a.key);
+    };
+    assert.deepEqual(await open(title('tv-5', 1), 3), [1, 3, 0, 0], 'not in the list before');
+    assert.equal(lists.hosted(base, { key: 'tv-5', season: 1, n: 3, time: 700, duration: 1400 }, true), true, 'where the TV player left it');
+    assert.deepEqual(await open(title('tv-5', 1), 3), [1, 3, 700, 1400], 'the same episode');
+    assert.deepEqual(await open(title('tv-5', 1), 4), [1, 4, 0, 0], 'another episode');
+    lists.hosted(base, { key: 'tv-5', season: 1, n: 4, time: 700, duration: 1400 }, true);
+    assert.deepEqual(await open(title('tv-5', 2), 4), [2, 4, 0, 0], 'the same number in another season');
+    // A film that was written without its season.
+    const { revision } = lists.update(base, 'tv', undefined, true);
+    lists.update(base, 'tv', { revision, previous: {}, progress: { ...title('movie-8'), n: 1, time: 900, durationSec: 5000 } }, true);
+    assert.deepEqual(await open(title('movie-8', 1), 1), [1, 1, 900, 5000]);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('an episode chosen again goes on only when it is the one on screen', async () => {
+  const p = player(() => ({ returnValue: true, recent: [] }));
+  const choose = async (episode, season = 1, initialId = 'tv-5') => { p.show({ catalog: 'tv', initialId, episode, season }); await wait(15); return p.frames.length; };
+  // The page tells what it shows, as app/catalog/tv.js does.
+  const shows = now => p.frames.at(-1).catalog.ready({ back() {}, playing: () => true, now: () => now });
+  assert.equal(await choose(1), 1);
+  shows({ id: 'tv-5', episode: 1, season: 1 });
+  assert.equal(await choose(1), 1, 'it goes on');
+  // The player went on by itself.
+  shows({ id: 'tv-5', episode: 2, season: 1 });
+  assert.equal(await choose(2), 1, 'the one on screen now goes on');
+  assert.equal(await choose(1), 2, 'the first one opens');
+  shows({ id: 'tv-5', episode: 1, season: 2 });
+  assert.equal(await choose(1, 2), 2);
+  assert.equal(await choose(1, 1), 3, 'the same number in another season');
+  shows(null);
+  assert.equal(await choose(1), 4, 'it could not be opened: it is loaded again');
+});
+
+test('BACK while a title is still asked for: nothing opens afterwards', async () => {
+  let answer;
+  const slow = new Promise(r => { answer = r; });
+  const p = player(path => path === '/launch' ? { returnValue: true } : slow.then(() => ({ returnValue: true, recent: [] })), {}, false, 20);
+  p.show({ catalog: 'tv', initialId: 'tv-5', episode: 1, season: 1 });
+  await wait(5);
+  p.key(461);
+  await wait(5);
+  answer();                              // before the page let go of the title
+  await wait(100);
+  assert.equal(p.frames.length, 0);
+  assert.equal(p.calls.at(-1)[1].id, 'com.aurora.scarlet');
+  // The next title opens as ever.
+  p.show({ catalog: 'tv', initialId: 'tv-6', episode: 1, season: 1 });
+  await wait(15);
+  assert.equal(p.frames.length, 1);
+});
+test('a title that is let go out of sight does not open there once the service answers', async () => {
+  let answer = Promise.resolve();
+  const p = player(path => answer.then(() => path === '/settings' ? { keepPlaces: false } : { returnValue: true, recent: [] }), {}, false, 20);
+  const choose = initialId => p.show({ catalog: 'tv', initialId, episode: 1, season: 1 });
+  choose('tv-5');
+  await wait(15);
+  assert.equal(p.frames.length, 1);
+  let done;
+  answer = new Promise(r => { done = r; });
+  choose('tv-6');
+  p.hide();
+  await wait(260);                       // 4 s: "keep their place" is off
+  done();
+  await wait(20);
+  assert.equal(p.frames.length, 1);
 });

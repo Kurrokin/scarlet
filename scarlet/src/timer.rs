@@ -66,7 +66,10 @@ impl Shell {
                 }
             }
             Key::Up | Key::Down => row.at = step(row.at, dir, row.items.len()),
-            Key::Ok if row.at == 2 => self.show(Options(Section::Power)),
+            Key::Ok if row.at == 2 => {
+                let action = row.items[row.at].action.clone();
+                self.act(action)
+            }
             Key::Ok => {
                 let n = if row.at == 0 { wheel.duration() } else { 0 };
                 self.request("sleep-set", "/sleep", Some(json!({"minutes":n})));

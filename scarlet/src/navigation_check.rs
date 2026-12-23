@@ -648,6 +648,362 @@ fn check_polling(g: &mut Gpu) {
     assert_ne!(b.0.menus[0].groups[0].items[3].title, "Mark");
     println!("Polls under another panel, Play after a failure, answers only where they belong OK");
 }
+/// Out of sight nothing is sent and no answer read: a bar moved just before does not wait for the viewer, and nothing turns round.
+fn check_unseen() {
+    let mut b = bench(json!({}));
+    b.0.data.insert("volume".into(), json!({"volume":20}));
+    for under_way in [false, true] {
+        let next = if under_way { 41 } else { 37 };
+        b.0.set_volume(next);
+        b.0.volume_due = Some(Instant::now() - Duration::from_secs(1));
+        b.0.suspend();
+        assert_eq!(b.0.wait_ms(500), 500, "it rests while hidden");
+        assert_eq!(b.1.try_recv().unwrap().body.unwrap(), json!({"volume":next}));
+    }
+    let range = |id: &str| json!({"id":id,"title":id,"kind":"range","min":0,"max":100,"step":1,"value":50,"label":"50"});
+    b.0.data.insert("tvset".into(), json!({"pages":[{"id":"picture","items":[range("picture.contrast"), range("picture.brightness")]}]}));
+    for (id, value) in [("picture.contrast", 60.), ("picture.brightness", 70.)] {
+        b.0.data.insert("tv-item".into(), json!(id));
+        b.0.slide_tv(value);
+        b.0.tv_due = Some(Instant::now() - Duration::from_secs(1));
+        b.0.suspend();
+        assert_eq!(b.0.wait_ms(500), 500);
+        assert_eq!(b.1.try_recv().unwrap().body.unwrap(), json!({"id":id,"value":value as i64}))
+    }
+    assert!(b.1.try_recv().is_err() && b.0.tv_waiting.is_empty());
+    println!("A bar moved just before another app came in front is sent, and the hidden loop rests OK");
+}
+/// A list of TV or Anime that is left while it loads: asked for again on coming back, and its late answer goes nowhere else.
+fn check_lists_left(g: &mut Gpu) {
+    let mut b = bench(json!({}));
+    let found = |field: &str, name: &str| json!({"result":{"results":[{field:format!("tv-{name}"),"title":{"english":name}}],"total":1}});
+    let kind = |j: &crate::service::Job| strv(&j.body.as_ref().unwrap()["kind"]).to_owned();
+    let titles = |b: &Bench| b.0.rows.iter().skip(1).map(|r| r.items[0].title.clone()).collect::<Vec<_>>();
+    b.0.go(Anime);
+    quiet(&mut b);
+    b.0.act(Browse("Discover"));
+    let own = b.1.try_recv().unwrap();
+    answer(&mut b, g, &own.key, Ok(found("anime_id", "Own")));
+    assert_eq!(titles(&b)[0], "Own");
+    for other in [Home, Anime] {
+        b.0.go(Tv);
+        quiet(&mut b);
+        b.0.act(Browse("Movies"));
+        let left = b.1.try_recv().unwrap();
+        assert_eq!(kind(&left), "movies");
+        b.0.go(other);
+        answer(&mut b, g, &left.key, Ok(found("key", "Film")));
+        if other == Anime {
+            assert_eq!(titles(&b)[0], "Own", "a film is not in the list of Anime")
+        }
+        b.0.go(Tv);
+        let again = b.1.try_iter().find(|j| j.key.starts_with("browse-")).expect("asked for again");
+        assert_eq!((kind(&again).as_str(), &get(&b.0.data, "browse")["section"]), ("movies", &json!("Movies")));
+        answer(&mut b, g, &again.key, Ok(found("key", "Film")));
+        assert_eq!((titles(&b)[0].as_str(), b.0.at), ("Film", 1));
+        // Its own tab again goes to the first row, and Back to the first page.
+        b.0.act(Browse("Movies"));
+        assert!(b.1.try_recv().is_err());
+        b.0.press(Key::Back);
+        assert!(!b.0.data.contains_key("browse") && b.0.page == Tv);
+        b.0.go(Home)
+    }
+    // One that still waited for the list before it.
+    b.0.go(Tv);
+    quiet(&mut b);
+    b.0.act(Browse("Movies"));
+    let busy = b.1.try_recv().unwrap();
+    b.0.act(Browse("Shows"));
+    b.0.go(Home);
+    b.0.go(Tv);
+    assert!(!b.1.try_iter().any(|j| j.key.starts_with("browse-")), "one list at a time");
+    answer(&mut b, g, &busy.key, Err("Service unavailable (0/42)".into()));
+    let next = b.1.try_recv().unwrap();
+    assert_eq!(kind(&next), "shows");
+    answer(&mut b, g, &next.key, Ok(found("key", "Show")));
+    assert_eq!(titles(&b)[0], "Show");
+    println!("Lists of TV and Anime left while they load are asked for again OK");
+}
+/// Pages and panels opened before the service is there wait without a word, and are read as soon as it answers.
+fn check_early(g: &mut Gpu) {
+    let (svc, jobs, replies) = Service::isolated();
+    let mut b = (Shell::with_data(svc, Data::new()), jobs, replies);
+    b.0.intro = intro::Intro::Done;
+    b.0.recall(["settings", "config", "apps", "inputs", "wallpaper"].map(|k| (k.to_owned(), if k == "settings" { json!({"scarlet":true}) } else { json!({}) })).into());
+    b.0.resume();
+    let refuse = |b: &mut Bench, g: &mut Gpu| {
+        let asked: Vec<_> = b.1.try_iter().collect();
+        for j in &asked {
+            answer(b, g, &j.key, Err("Service unavailable (0/7)".into()))
+        }
+        asked.into_iter().map(|j| j.url).collect::<Vec<_>>()
+    };
+    refuse(&mut b, g);
+    b.0.go(Tv);
+    b.0.frame(g, 1. / 60.);
+    b.0.show(Quick);
+    let asked = refuse(&mut b, g);
+    for url in ["/catalog-list/tv", "/catalog/tv", "/picture", "/volume", "/sleep", "/status"] {
+        assert!(asked.iter().any(|u| u == url), "{url} is asked for")
+    }
+    assert!(b.0.notice.is_none(), "{:?}", b.0.notice.as_ref().map(|n| &n.0));
+    b.0.show(Options(Section::Bluetooth));
+    refuse(&mut b, g);
+    assert!(b.0.notice.is_none());
+    b.0.back();
+    b.0.show(Options(Section::Wifi));
+    refuse(&mut b, g);
+    b.0.back();
+    // A change says why nothing happens, and is not made later or shown as done.
+    b.0.act(Command("screen-off"));
+    refuse(&mut b, g);
+    assert_eq!(b.0.notice.take().unwrap().0, STARTING);
+    b.0.place(Ok(json!({"results":[{"name":"Oslo","latitude":59.9,"longitude":10.7}]})));
+    assert_eq!(b.0.notice.take().unwrap().0, STARTING);
+    b.0.switch_profile("p1");
+    assert_eq!(b.0.notice.as_ref().unwrap().0, STARTING);
+    // Said again a moment later it stands as it is, without a second fade.
+    b.0.notice.as_mut().unwrap().1 -= Duration::from_secs(1);
+    b.0.say(STARTING);
+    assert!(b.0.notice.take().unwrap().1 <= Instant::now() + Duration::from_millis(2760));
+    // The lists wait like the first page: one row, and no word of missing titles.
+    b.0.menus.clear();
+    for section in ["Shows", "My list", "Movies"] {
+        b.0.browse(section);
+        refuse(&mut b, g);
+        b.0.frame(g, 1. / 60.);
+        assert_eq!(b.0.rows.len(), 1, "{section}");
+        assert!(b.0.notice.is_none() && get(&b.0.data, "browse")["failed"] != true, "{section}");
+    }
+    b.0.show(Options(Section::Feed("news")));
+    refuse(&mut b, g);
+    assert!(!b.0.data.contains_key("news"));
+    for p in [Options(Section::Wifi), Quick] {
+        b.0.show(p);
+        refuse(&mut b, g);
+    }
+    b.0.reconnect = Some(Instant::now() + Duration::from_secs(9));
+    answer(&mut b, g, "home", Ok(json!({"scarlet":true})));
+    let jobs: Vec<_> = b.1.try_iter().collect();
+    let film = jobs.iter().find(|j| j.key.starts_with("browse-")).map(|j| j.key.clone()).expect("Movies is asked for");
+    let asked: Vec<_> = jobs.into_iter().map(|j| j.url).collect();
+    for url in ["/catalog-list/tv", "/catalog-index/tv", "/catalog/tv", "/catalog/anime", "/picture", "/volume", "/sleep", "/status", "/wifi/state"] {
+        assert_eq!(asked.iter().filter(|u| *u == url).count(), 1, "{url} is asked for once more: {asked:?}")
+    }
+    assert!(!asked.iter().any(|u| u.starts_with("/cmd/") || u == "/bluetooth"));
+    let shelf = json!([{"key":"tv-1","title":{"english":"Title"},"n":2,"time":60,"durationSec":120}]);
+    answer(&mut b, g, &film, Ok(json!({"result":{"results":shelf,"total":1}})));
+    assert!(b.0.rows.len() > 1 && b.0.rows.iter().all(|r| r.title != "No titles available"));
+    // My list with a service that fails has its way to try again.
+    b.0.browse("My list");
+    assert_eq!(b.0.rows.len(), 1);
+    answer(&mut b, g, "list-tv", Err("Service unavailable (503)".into()));
+    assert!(b.0.rows[1].items.iter().any(|t| t.title == "Try again") && b.0.notice.take().is_some());
+    b.0.browse("Refresh");
+    b.0.data.remove("browse");
+    b.0.load();
+    answer(&mut b, g, "tv", Ok(json!({"result":{"trending":shelf,"rows":[{"title":"Line","items":shelf}]}})));
+    answer(&mut b, g, "list-tv", Ok(json!({"ready":true,"revision":1,"items":[],"recent":shelf})));
+    assert!(b.0.rows.iter().any(|r| r.title == "Continue watching"));
+    // Afterwards an error is an error again.
+    answer(&mut b, g, "volume", Err("Service unavailable (0/7)".into()));
+    assert!(b.0.notice.take().unwrap().0.starts_with("Service unavailable"));
+    // The page's titles can answer before Home does: a list opened in between is asked for with it. And the PC page's note goes.
+    let (svc, jobs, replies) = Service::isolated();
+    let mut b = (Shell::with_data(svc, Data::new()), jobs, replies);
+    b.0.intro = intro::Intro::Done;
+    b.0.recall(["settings", "config", "apps", "inputs", "wallpaper"].map(|k| (k.to_owned(), if k == "settings" { json!({"scarlet":true}) } else { json!({}) })).into());
+    b.0.resume();
+    refuse(&mut b, g);
+    b.0.go(Pc);
+    refuse(&mut b, g);
+    let note = |b: &Bench| strv(&get(&b.0.data, "pc-note")["text"]).to_owned();
+    assert!(note(&b).starts_with("The TV is still starting"), "{}", note(&b));
+    b.0.go(Tv);
+    answer(&mut b, g, "tv", Ok(json!({"result":{"trending":shelf,"rows":[]}})));
+    refuse(&mut b, g);
+    b.0.browse("Movies");
+    assert!(!b.1.try_iter().any(|j| j.key.starts_with("browse-")));
+    b.0.reconnect = Some(Instant::now() + Duration::from_secs(9));
+    answer(&mut b, g, "home", Ok(json!({"scarlet":true})));
+    assert_eq!(b.1.try_iter().filter(|j| j.key.starts_with("browse-")).count(), 1);
+    b.0.go(Pc);
+    assert!(note(&b).is_empty(), "{}", note(&b));
+    // Nobody pressed a key when the service answers: a focus on its way to another tab stays there, on the page's own tab it goes down.
+    for (page, away) in [(Tv, true), (Tv, false), (Pc, true)] {
+        let (svc, jobs, replies) = Service::isolated();
+        let mut b = (Shell::with_data(svc, Data::new()), jobs, replies);
+        b.0.intro = intro::Intro::Done;
+        b.0.recall(["settings", "config", "apps", "inputs", "wallpaper"].map(|k| (k.to_owned(), if k == "settings" { json!({"scarlet":true}) } else { json!({}) })).into());
+        b.0.resume();
+        refuse(&mut b, g);
+        b.0.go(page);
+        refuse(&mut b, g);
+        if page == Tv {
+            b.0.browse("Movies");
+            assert_eq!(b.0.at, 0)
+        } else {
+            // Its button says why, keeps the note and asks for nothing.
+            b.0.act(Retry);
+            assert!(b.0.notice.take().unwrap().0 == STARTING && !note(&b).is_empty() && b.1.try_recv().is_err());
+            b.0.at = 0
+        }
+        if away {
+            b.0.press(Key::Right)
+        }
+        let tab = b.0.rows[0].selected().unwrap().title.clone();
+        b.0.reconnect = Some(Instant::now() + Duration::from_secs(9));
+        answer(&mut b, g, "home", Ok(json!({"scarlet":true})));
+        assert_eq!((b.0.at, &b.0.rows[0].selected().unwrap().title), (0, &tab), "{page:?} {away}");
+        let key = b.1.try_iter().find(|j| j.key.starts_with(if page == Tv { "browse-" } else { "pc-sections-" })).unwrap().key;
+        answer(&mut b, g, &key, Ok(if page == Tv { json!({"result":{"results":shelf,"total":1}}) } else { json!({"sections":[{"key":"1","title":"Films","type":"movie"}]}) }));
+        assert_eq!(b.0.at, usize::from(!away), "{page:?} {away}");
+        assert_eq!(b.0.rows[0].selected().unwrap().title, tab)
+    }
+    println!("Pages and panels opened before the service wait quietly and are read when it is there OK");
+}
+/// The settings with the pointer and the number keys beside the arrows, the order of rows, and Privacy as it is now.
+fn check_settings_ways(g: &mut Gpu) {
+    let place = |b: &Bench, f: Focus| b.0.hits.iter().find(|h| h.1 == f).map(|([x, y, w, h], _)| (x + w / 2., y + h / 2.)).unwrap();
+    let group = |b: &Bench, key: &str| b.0.menus[0].groups.iter().position(|r| r.key == key).unwrap();
+    let reads = |b: &Bench| b.1.try_iter().filter(|j| j.url == "/privacy" && j.body.is_none()).count();
+    let status = |mode: &str| json!({"adblock":{"mode":mode},"acr":{"on":false}});
+    for look in [json!({"settingsDesign":"sidebar"}), json!({"layouts":{"settings":"crimson"}})] {
+        let mut cfg = look;
+        cfg["settingsRows"] = json!({"launcher":["themes","privacy"]});
+        let mut b = bench(cfg);
+        b.0.data.insert("walls".into(), json!({"rotation":{"enabled":true,"minutes":60,"category":"all"}}));
+        b.0.show(Launcher);
+        quiet(&mut b);
+        // A choice of the rotation closes its own list and nothing else.
+        let home = group(&b, "home");
+        (b.0.menus[0].group, b.0.menus[0].side) = (home, false);
+        b.0.open_page("rotation");
+        for (key, down, up) in [("rotate.minutes", 1, Key::Up), ("rotate.category", 2, Key::Down)] {
+            b.0.menus[0].page_mut().at = down;
+            b.0.press(Key::Ok);
+            assert_eq!(b.0.menus.last().unwrap().kind, Options(Section::Pick(key)));
+            b.0.press(up);
+            b.0.press(Key::Ok);
+            assert!(!b.0.closing && b.0.menus.len() == 1 && b.0.menus[0].current().key == "rotation", "{key}");
+            assert_eq!(b.1.try_recv().unwrap().url, "/wallpapers");
+            let walls = get(&b.0.data, "walls").clone();
+            answer(&mut b, g, "walls", Ok(walls))
+        }
+        // Another category under the pointer shows its own page; the same one leaves the open page alone.
+        let inputs = group(&b, "inputs");
+        for way in 0..2 {
+            (b.0.menus[0].group, b.0.menus[0].side) = (inputs, false);
+            b.0.menus[0].sub.clear();
+            b.0.open_page("hdmi1");
+            b.0.frame(g, 1. / 60.);
+            let (x, y) = place(&b, Focus::Category(inputs));
+            assert!(b.0.pointer(x, y, false) && b.0.menus[0].sub.len() == 1);
+            if way == 0 {
+                let (x, y) = place(&b, Focus::Category(home));
+                b.0.pointer(x, y, false);
+            } else {
+                b.0.press(Key::Up)
+            }
+            let m = &b.0.menus[0];
+            assert!(m.group != inputs && m.current().key == m.groups[m.group].key, "{} under {}", m.current().key, m.groups[m.group].key)
+        }
+        // A row that is being moved stays with its page when the pointer crosses the categories.
+        (b.0.menus[0].group, b.0.menus[0].side) = (home, false);
+        b.0.menus[0].page_mut().at = 0;
+        let keys = |b: &Bench| b.0.menus[0].groups.iter().map(|r| r.key).collect::<Vec<_>>();
+        let before = keys(&b);
+        b.0.act(MoveRow);
+        b.0.press(Key::Down);
+        b.0.frame(g, 1. / 60.);
+        let (x, y) = place(&b, Focus::Category(inputs));
+        assert!(!b.0.pointer(x, y, false) && !b.0.pointer(x, y, true));
+        assert!(b.0.menus[0].reordering && !b.0.menus[0].side && keys(&b) == before);
+        quiet(&mut b);
+        b.0.press(Key::Ok);
+        let moved = b.1.try_recv().unwrap().body.unwrap();
+        assert_eq!(moved["settingsRows"]["home"][1], "tabs");
+        assert_eq!(moved["settingsRows"]["launcher"], json!(["themes", "privacy"]));
+        // Privacy is read however its category is reached, and once more each time it is entered; the last values stay meanwhile.
+        for way in 0..3 {
+            b.0.go(Home);
+            b.0.data.remove("privacy");
+            b.0.show(Launcher);
+            quiet(&mut b);
+            b.0.frame(g, 1. / 60.);
+            let at = group(&b, "privacy");
+            match way {
+                0 => b.0.press(Key::Down),
+                1 => b.0.press(Key::Digit(2)),
+                _ => {
+                    let (x, y) = place(&b, Focus::Category(at));
+                    b.0.pointer(x, y, false);
+                }
+            }
+            assert_eq!((b.0.menus[0].group, reads(&b)), (at, 1), "way {way}");
+            answer(&mut b, g, "privacy", Ok(status("ads")));
+            b.0.press(Key::Up);
+            b.0.press(Key::Down);
+            assert_eq!(reads(&b), 0, "only passing by");
+            b.0.frame(g, 1. / 60.);
+            if way == 2 {
+                let (x, y) = place(&b, Focus::Option(at, 0));
+                b.0.pointer(x, y, false);
+            } else {
+                b.0.press(Key::Ok)
+            }
+            assert!(!b.0.menus[0].side && reads(&b) == 1 && b.0.menus[0].current().items[0].checked);
+            answer(&mut b, g, "privacy", Ok(status("off")));
+            assert!(!b.0.menus[0].current().items[0].checked);
+            b.0.press(Key::Down);
+            assert_eq!(reads(&b), 0);
+            b.0.press(Key::Ok);
+            quiet(&mut b)
+        }
+    }
+    // The TV's Power page and the launcher's have an order each.
+    let mut b = bench(json!({"settingsRows":{"power":["off"]}}));
+    b.0.data.insert("tvset".into(), json!({"pages":[{"id":"general","items":[{"id":"option.standByLight","title":"Light","kind":"switch","value":true}]}]}));
+    b.0.show(Television);
+    let power = group(&b, "power");
+    (b.0.menus[0].group, b.0.menus[0].side) = (power, false);
+    let ids = |b: &Bench| b.0.menus[0].current().items.iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(ids(&b)[..2], ["option.standByLight", "screenOff"]);
+    b.0.act(MoveRow);
+    b.0.press(Key::Down);
+    quiet(&mut b);
+    b.0.press(Key::Ok);
+    let rows = b.1.try_recv().unwrap().body.unwrap()["settingsRows"].clone();
+    assert_eq!((&rows["power"], &rows["standby"][1]), (&json!(["off"]), &json!("option.standByLight")));
+    assert_eq!(ids(&b)[..2], ["screenOff", "option.standByLight"], "the move stays");
+    // The default look names what it changes, and nothing else that was saved with the theme comes with it.
+    let mut b = bench(json!({"mylookBase":"glass","glassTint":"blue","themes":{"home":"midnight"}}));
+    b.0.show(Options(Section::Ask("appearance")));
+    b.0.press(Key::Right);
+    b.0.press(Key::Ok);
+    let look = b.1.try_recv().unwrap().body.unwrap();
+    assert_eq!((&look["overallTheme"], &look["snapshot"]), (&json!("mylook"), &json!(false)));
+    assert_eq!((&look["themes"], &look["layouts"], &look["glassTint"]), (&json!({}), &json!({}), &json!("none")));
+    // Quick Settings goes from the card to the deck and back without a trace of the one before.
+    let mut b = bench(json!({"layouts":{"quick":"crimson"}}));
+    b.0.show(Quick);
+    for (layout, card, deck) in [("crimson", true, false), ("tempest", false, true), ("", false, false)] {
+        b.0.put_settings(json!({"layouts":{"quick":layout}}));
+        b.0.refresh_drawer();
+        assert_eq!((b.0.drawer.card, b.0.drawer.deck), (card, deck), "{layout}");
+        b.0.frame(g, 1. / 60.);
+    }
+    // Over another app: PC, TV and Anime in Recently opened are no reason to read all apps again, a new app is.
+    let mut b = bench(json!({}));
+    b.0.open_panel();
+    for (recent, apps) in [(json!(["menu:tv", "menu:plex", "app-1", "com.webos.app.hdmi1"]), 0), (json!(["menu:tv", "app-9"]), 1)] {
+        b.0.data.insert("recent".into(), json!({"recent":recent}));
+        quiet(&mut b);
+        b.0.read_for(Recent);
+        assert_eq!(b.1.try_iter().filter(|j| j.key == "apps").count(), apps)
+    }
+    println!("Settings by pointer and number keys, moved rows, Privacy as it is now, the default look OK");
+}
 /// TV and Anime after hours, their header in Blue Crimson, and the PC's libraries.
 fn check_catalogs(g: &mut Gpu) {
     let mut b = bench(json!({"keepPlaces":true}));
@@ -949,6 +1305,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Up);
     s.press(Key::Up);
     s.press(Key::Ok);
+    assert!(!s.closing && s.menus.len() == 1, "only the list of choices closes");
+    frame(&mut s, g);
+    assert_eq!(s.menus[0].kind, Options(Section::Page("rotation")));
     reply(&mut s, g, "walls", walls.clone());
     let edit = jobs.try_recv().unwrap().body.unwrap();
     assert_eq!(edit["rotation"]["minutes"], 5);
@@ -1243,6 +1602,11 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
                         open.push(deeper)
                     }
                     if !path.is_empty() {
+                        // A number key counts on the page on screen, not on the one it was opened from.
+                        let under = s.menus[0].groups[group].at;
+                        s.press(Key::Digit(2));
+                        assert_eq!(s.menus[0].groups[group].at, under);
+                        assert!(s.menus[0].current().items.len() < 2 || s.menus[0].current().at == 1);
                         s.press(Key::Back);
                         assert_eq!(s.menus[0].sub.len(), path.len() - 1);
                         assert!(!s.menus[0].side)
@@ -2084,10 +2448,24 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Right);
     s.press(Key::Down);
     s.press(Key::Ok);
-    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Power));
+    // The question that closes every app first; the pointer asks the same one.
+    let off = Options(Section::Ask("off"));
+    assert_eq!(s.menus.last().unwrap().kind, off);
     frame(&mut s, g);
     s.press(Key::Ok);
     assert!(jobs.try_recv().is_err());
+    for _ in 0..30 {
+        frame(&mut s, g)
+    }
+    let ([x, y, w, h], _) = *s.hits.iter().find(|h| h.1 == Focus::Option(0, 2)).unwrap();
+    assert!(s.pointer(x + w / 2., y + h / 2., true));
+    s.finish_ok(Some(true));
+    assert_eq!(s.menus.last().unwrap().kind, off);
+    s.press(Key::Right);
+    s.press(Key::Ok);
+    // The service ends the sleep timer with it.
+    assert_eq!(jobs.try_recv().unwrap().url, "/power-off");
+    reply(&mut s, g, "cmd", json!({"ok":true}));
     s.press(Key::Left);
     s.press(Key::Ok);
     let sleep = jobs.try_recv().unwrap();
@@ -2719,6 +3097,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_polling(g);
     check_catalogs(g);
     check_parity(g);
+    check_early(g);
+    check_lists_left(g);
+    check_settings_ways(g);
+    check_unseen();
     let mut b = bench(json!({}));
     banners::check(&mut b.0, g);
 }

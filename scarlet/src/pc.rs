@@ -250,6 +250,10 @@ impl Shell {
     }
     /// The page is open again as it was left: the library is asked once more, and the titles and the focus stay meanwhile.
     pub(super) fn renew_pc(&mut self) {
+        // Said while the service was starting, which is over: the page loads as on its first opening.
+        if get(&self.data, "pc-note")["act"] == "start" && !self.starting() {
+            return self.open_pc();
+        }
         self.rebuild();
         self.pc_get("sections", "/plex/sections")
     }
@@ -362,6 +366,10 @@ impl Shell {
         let Ok(mut v) = result else {
             if k.starts_with("pc-sections-") {
                 self.data.remove("pc-sections");
+                if self.starting() {
+                    self.pc_note("The TV is still starting. Your libraries appear in a moment.", "start");
+                    return true;
+                }
                 self.pc_note("Could not load your Plex libraries. Is the PC on?", "");
                 // It may also be that no Plex account is linked.
                 self.ask_plex();
@@ -431,7 +439,13 @@ impl Shell {
                     self.rebuild();
                     self.read_fresh()
                 } else {
-                    self.select_library(k.clone(), false)
+                    // The titles come by themselves: whoever is on the tabs stays there.
+                    let (at, tab) = (self.at, self.rows[0].at);
+                    self.select_library(k.clone(), false);
+                    if at == 0 {
+                        self.at = 0;
+                        self.rows[0].at = tab.min(self.rows[0].items.len().saturating_sub(1))
+                    }
                 }
             } else {
                 self.pc_note("No libraries were found.", "")

@@ -560,6 +560,34 @@ fn setting_pages(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&st
         s.go(Home)
     }
 }
+/// SCARLET_EARLY=1: what stands on the pages while the TV's service is still starting.
+fn early(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
+    for (name, overall, layouts) in [("glass", "glass", json!({})), ("scarlet", "aurora", json!({})), ("midnight", "midnight", json!({})),
+        ("crimson", "crimson", json!({"home":"crimson","tv":"crimson","anime":"crimson","pc":"crimson"}))] {
+        s.data.insert("settings".into(), settings("glass", overall, json!({"layouts":layouts})));
+        for k in ["tv", "anime", "list-tv", "list-anime", "tv-index", "plex", "pc-sections", "pc-items", "browse"] {
+            s.data.remove(k);
+        }
+        s.places.clear();
+        s.go(Home);
+        s.answered = false;
+        s.reconnect = Some(Instant::now() + Duration::from_secs(600));
+        s.go(Tv);
+        cam.shot(s, g, &format!("early-{name}-tv"));
+        s.browse("Movies");
+        cam.shot(s, g, &format!("early-{name}-movies"));
+        s.browse("My list");
+        cam.shot(s, g, &format!("early-{name}-list"));
+        s.go(Pc);
+        let asked = s.pc.pending.clone();
+        s.pc_reply(&asked, Err("Service unavailable (0/7)".into()));
+        cam.shot(s, g, &format!("early-{name}-pc"));
+        s.go(Home);
+        s.act(Save("theme", json!("glass")));
+        cam.shot(s, g, &format!("early-{name}-toast"));
+        s.notice = None
+    }
+}
 pub fn shots(g: &mut Gpu, dir: String) {
     let cam = Camera { dir };
     if let Ok(dir) = std::env::var("SCARLET_REAL") {
@@ -659,6 +687,9 @@ pub fn shots(g: &mut Gpu, dir: String) {
     pictures(g);
     if std::env::var("SCARLET_PAGES").is_ok() {
         return setting_pages(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_EARLY").is_ok() {
+        return early(&mut s, g, &cam, &settings);
     }
     if std::env::var("SCARLET_CRIMSON").is_ok() {
         blue_crimson(&mut s, g, &cam, &settings);

@@ -132,3 +132,20 @@ test('pressing Home again does not start the wait again', async () => {
   await h.due(15000);
   assert.equal(h.scope.settings.scarletHome, false);
 });
+
+test('a newer Scarlet that waits because the old one is on the screen is said, and nothing is closed', async () => {
+  const h = harness({ installed: true, mark: 'sha-old' });
+  h.scope.actualForeground = S;
+  const r = await h.swap(true);
+  assert.equal(r.ok && r.scarletHome, true);
+  assert.equal(r.installed, false);
+  assert.match(r.note, /newer Scarlet .* not installed, because Scarlet is on the screen/);
+  assert.deepEqual(h.calls, ['open ' + S]);
+  // From another app it is installed, and there is nothing to say.
+  h.scope.actualForeground = 'com.webos.app.hdmi3';
+  const again = await h.swap(true);
+  assert.deepEqual([again.installed, again.note], [true, undefined]);
+  assert.equal((await h.swap(false)).note, undefined);
+  const script = require('node:fs').readFileSync(require.resolve('../tools/home-launcher.ps1'), 'utf8');
+  assert.match(script, /if \(\$state\.note\) \{ Write-Host \$state\.note/);
+});

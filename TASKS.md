@@ -1,6 +1,49 @@
 # Tasks
 
-## Now (round of 2026-12-23, Scarlet 0.3.2; service and Aurora 2.8.1; branch `Crimson`; committed and pushed to Crimson with this record; main not updated)
+## Now (round of 2026-12-23, Scarlet 0.3.4; service and Aurora 2.8.2; branch `Crimson`; 0.3.3 and 0.3.4 committed together and pushed to Crimson with this record; main at 070dc15 (0.3.2), not 0.3.4)
+
+Stop state: Scarlet 0.3.4 is on the TV since about 16:00 local (0.3.3 from about 15:25). HDMI 3 was in front at both installs and stayed. No cold start measured with 0.3.3 or 0.3.4. Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
+
+- [x] 23a. "Still starting" state (0.3.4): until the service answers, TV, Anime and their lists say "The TV is still starting…" with the spinner instead of "No titles available" with Try again, and are asked for when it answers. PC says "The TV is still starting. Your libraries appear in a moment." A change that cannot be made says "The TV is still starting. Try again in a moment" (profile, weather place, sleep timer, dock, picture, wallpaper rotation, Wi-Fi, TV settings). News and Community wait and are read again (closes 22j). Same message shown twice does not fade in twice; focus stays on a tab the viewer moved to; messages at y 126 under Blue Crimson's and Tempest's header. Files: `scarlet/src/shell.rs`, `model.rs`, `render.rs`, `pc.rs`, `typing.rs`, `system.rs`, `tv_settings.rs`. Picture mode `SCARLET_EARLY=1` in `scarlet/src/shots.rs`; 20 pictures drawn hidden on the TV. Not seen on the real screen.
+- [x] 23b. Reviews: coder-2.0 9.4, then 9.6 PASS for the whole change. layouter-2.0: starting texts 8.9, 9.3, 9.6 PASS; Caps key 9.6 PASS (closes 22f); Recents clock fade 9.6 PASS (from the code only; closes 22f). Old re-score task closed.
+- [x] 23c. Checks: 336 of 336 JavaScript tests on the PC; on the TV's Node 322 passed, 0 failed (0.3.4 changed no JavaScript). Native checks exit 0 on the TV with the final code (`check_early` extended).
+- [ ] 23d. Commit 0.3.3 and 0.3.4 with the records and push to Crimson. main untouched unless the owner says so.
+- [ ] 23e. Restart onto 0.3.4 and measure the cold start (not done; 10.51 s was 0.3.2). Ask the owner first.
+- [ ] 23f. Starting texts and the 0.3.3 and 0.3.4 fixes on the real screen (none seen).
+- [ ] 23g. Idea, not built: while starting, the PC page's focus could begin on "Open PC player".
+- [ ] 22g. Privacy page reads at each entry (about 7 processes): measure with the frame meter, then maybe at most every 5 s.
+- [ ] 21c. Eco button right after a start (still open; the owner has not answered).
+- [ ] 21g. TV firmware update not tried; firmware updates: run `node /media/developer/aurora/first-app.js off` first (warning in README and ARCHITECTURE). If the update removes root, LG's start file copy `/var/luna/preferences/bootd.json` stays and nothing refreshes it.
+- [ ] 22h. GitHub release workflow cannot finish: it does not build Scarlet's kit (`.github/workflows/release.yml`, `native/package-release.cjs`). Releases from the PC only for now.
+- [ ] 22k, 22l, 22m. Small open items: a hosted next episode left within 10 s without BACK keeps the previous one in the list; an order saved under Launcher > Power by the old bug stays until moved; after an unreported suspend, up to 30 s "asleep".
+- [ ] 21b. File the reports kept on the TV once GitHub CLI is on the PC.
+- [ ] On-screen checks from the list under Open (Wi-Fi switch, PC heading and Plex linking, banners, "Loading…" in Blue Crimson, last review fixes, every 0.3.3 and 0.3.4 fix).
+
+## Earlier: round of 2026-12-23, Scarlet 0.3.3 (superseded by the block above; 0.3.3 was on the TV from about 15:25 local; committed together with 0.3.4)
+
+Stop state: Scarlet 0.3.3 is on the TV since about 15:25 local, installed with HDMI 3 in front (it stayed). 78 installed files match the kit. No cold start measured with 0.3.3. Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
+
+- [x] 22a. Full debugger sweep over 27456f7..070dc15 (it had only covered 27456f7, before 0.3.0). Service and web player 13 findings, Rust 12. Two coder-2.0 runs fixed 11 and 12, plus one more RULES 4 fault found on the way and the review findings. 336 of 336 JavaScript tests on the PC; 322 on the TV's Node, 0 failed, 44 files (all but `install.test`); native checks exit 0 on the TV.
+- [x] 22b. Fixed in the service and web player: hosted titles missing from Continue watching or saved with the previous episode's position; hosted position lost on Home, Input or power-off; "Home goes back to where you were" applied to wake and Close all (`launchHome(pressed)`); an earlier episode brought back the later one (`nowShown`); Home over an input opened right after a suspend webOS did not report; Wi-Fi repair gave up when switching on failed (`state.wifiRejoin`, retries 30 s doubling to 10 min; `wifiState.answered`); BACK during a slow start could still open the player; empty player with keepPlaces off; media-active closed the fireworks; the player counted as no video for the panel glass; `home-launcher.ps1` says when a newer Scarlet waits (`note`); the web player closing itself could bring Scarlet over an input (`leaving:true`, leftFor); sleep timer ends with a confirmed power-off; a Bluetooth TV that does not answer no longer counts as disconnected. Not seen on the screen.
+- [x] 22c. Fixed in Scarlet: "Change every" and "Wallpaper category" closed the whole settings; Restore default look kept part themes and layouts and changed the wallpaper (`snapshot:false`); a list left while loading came back empty, and a late answer could land in the other catalog's list; pointer on another settings category left the old sub page or reordered categories during a row move; TV settings > Power row order was saved under Launcher's; sleep timer's "Turn off the TV now" skipped closing apps; pages opened before the service showed raw errors, and My list and Continue watching stayed missing; Privacy page showed old values; Blue Crimson to Tempest with the drawer open; `icons.cjs --check`; app list read at each Recently opened; hidden Scarlet could spin; number keys on settings sub pages. Not seen on the screen.
+- [x] 22d. Reviews: coder-2.0 9.3 (two more RULES 4 paths, Bluetooth), then 9.6 PASS; `tv/bluetooth.js` 9.6 PASS; `first-app.js` 9.7 PASS (closes the old re-score item for sound routing).
+- [x] 22e. Real use: a second real Wi-Fi dropout after the wake at 12:57:53 UTC, repaired by the TV itself (12:58:17 to 12:58:27 UTC).
+- [x] 22f. layouter-2.0 Caps key and Recents clock fade: 9.6 PASS each (closed in 23b).
+- [ ] 22g. Privacy page reads at each entry (about 7 processes): measure with the frame meter, then maybe at most every 5 s.
+- [ ] 22h. GitHub release workflow cannot finish: it does not build Scarlet's kit (`.github/workflows/release.yml`, `native/package-release.cjs`). Releases from the PC only for now.
+- [ ] 22i. Firmware updates: if an update removes root, LG's start file copy `/var/luna/preferences/bootd.json` stays and nothing refreshes it. Run `node /media/developer/aurora/first-app.js off` before installing a firmware update. Warning is in README and ARCHITECTURE.
+- [x] 22j. News and Community opened before the service said "Could not load"; fixed in 0.3.4 (23a).
+- [ ] 22k. A hosted next episode left within its first 10 s without BACK keeps the previous one in the list.
+- [ ] 22l. An order saved under Launcher > Power by the old bug stays until moved.
+- [ ] 22m. Small: after an unreported suspend, one unanswered power question means up to 30 s "asleep".
+- [ ] 22n. Restart onto 0.3.3 not done; cold start not measured with it. Ask the owner first.
+- [ ] 21c. Eco button right after a start (still open; the owner has not answered).
+- [ ] 21f. Home's picture in the 0.3.2 start not seen; Aurora pages chosen before the service is up not tried in a real start.
+- [ ] 21g. TV firmware update not tried: from the code, the first start then uses the old copy of LG's start file until the service refreshes it about 2 minutes later.
+- [ ] 21b. File the reports kept on the TV once GitHub CLI is on the PC.
+- [ ] On-screen checks from the list under Open (Wi-Fi switch, PC heading and Plex linking, banners, "Loading…" in Blue Crimson, last review fixes, every 0.3.3 fix).
+
+## Earlier: round of 2026-12-23, Scarlet 0.3.2 (superseded by the block above; main was fast-forwarded to 070dc15 by git-pusher on the owner's word)
 
 Stop state: Scarlet 0.3.2 is on the TV since about 12:46 local. Scarlet is Home and the first app webOS opens at a cold start (owner's requests: cold start under 15 s; Scarlet first to load; both done). Restarted about 13:58 local with the owner's word: Scarlet visible 10.51 s after power-on (0.3.1 as Home only: 36.36 s; 0.3.0: 41.07 s). Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
 

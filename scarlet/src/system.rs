@@ -80,7 +80,7 @@ impl Shell {
                         self.request("status", "/status", None)
                     }
                     Err(_) => {
-                        self.say("Wi-Fi did not switch. Try again");
+                        self.refused("Wi-Fi did not switch. Try again");
                         self.read_wifi()
                     }
                 }

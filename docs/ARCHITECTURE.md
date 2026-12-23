@@ -1,5 +1,15 @@
 # Architecture
 
+## Scarlet 0.3.4 (2026-12-23)
+
+**Starting state.** Until the service answers, TV, Anime and their lists show "The TV is still starting…" with a spinner, and are requested again when it answers (`scarlet/src/shell.rs`, `model.rs`, `render.rs`, `pc.rs`). A change that cannot be made yet says "The TV is still starting. Try again in a moment" (`typing.rs`, `system.rs`, `tv_settings.rs`). News and Community wait and are read again. Test picture mode: `SCARLET_EARLY=1` (`scarlet/src/shots.rs`). None of it is seen on the screen yet.
+
+## Scarlet 0.3.3 (2026-12-23)
+
+**Fixes from the full debugger sweep** over the changes since 0.3.0 (service and web player, and Rust): hosted position and Continue watching, the Wi-Fi repair retry (`state.wifiRejoin`, `wifiState.answered`), `launchHome(pressed)` for button presses only, Home over an input after a suspend, the sleep timer's confirmed power-off, Bluetooth answers that do not count as disconnected, and the settings fixes listed in [TASKS.md](../TASKS.md). None has been seen on the screen.
+
+**Firmware updates.** `node /media/developer/aurora/first-app.js off` must be run before a TV firmware update. If the update removes root, LG's start file copy `/var/luna/preferences/bootd.json` stays, and nothing refreshes it.
+
 ## Scarlet 0.3.2 (2026-12-23)
 
 **First app at a cold start.** `tv/first-app.js` (run by the service; `node first-app.js status | off` on the TV). webOS starts the app named by the general setting `selectedInputApp` from the list `inputApps` in its start file, `bootd`'s configuration. `bootd` reads `/var/luna/preferences/bootd.json` in place of `/etc/palm/bootd.json` when the first exists. `first-app.js` writes a copy of LG's file with `inputApps.SCARLET = "com.aurora.scarlet"` and sets `selectedInputApp` to `SCARLET`. The earlier value is kept (`startInputWas`) and restored by `off()`. LG's and Homebrew's own files are not changed. A running service switches it on again unless Aurora is Home or "Start on Aurora" is off; those two undo it by themselves. After a TV firmware update the first start still uses the old copy; the service refreshes it about 2 minutes later (from the code; not tried).

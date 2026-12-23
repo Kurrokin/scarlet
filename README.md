@@ -1,4 +1,13 @@
-# Scarlet 0.3.1 for webOS
+# Scarlet 0.3.4 for webOS
+
+## Scarlet 0.3.4 (2026-12-23)
+
+- **While the TV is starting.** Until the TV service answers, TV, Anime and their lists say "The TV is still starting…" with a spinner, not "No titles available". They load by themselves when it answers. A change that cannot be made yet says "The TV is still starting. Try again in a moment" instead of looking saved. News and Community load when the service answers.
+
+## Scarlet 0.3.3 (2026-12-23)
+
+- **Fixes from a full review of the changes since 0.3.0.** Hosted titles and their positions are kept in Continue watching; a Wi-Fi repair that failed to switch on is retried (30 s, doubling to 10 min); Home, BACK and sleep-timer power-off behave as the buttons say. Bugs fixed in Scarlet and in the web player are listed in [TASKS.md](TASKS.md). Not yet seen on the screen.
+- **Before a TV firmware update, run `node /media/developer/aurora/first-app.js off` on the TV.** Otherwise LG's start file copy stays and nothing refreshes it if the update removes root.
 
 ## Scarlet 0.3.2 (2026-12-23)
 

@@ -104,7 +104,7 @@ if (require.main === module) {
   const { execFile } = require('child_process');
   const luna = (uri, payload, timeout) => new Promise(resolve => {
     // Its input stays open: luna-send ends without an answer when that is closed.
-    execFile('/usr/bin/luna-send', ['-n', '1', '-w', String(timeout), uri, JSON.stringify(payload)], (_, out) => {
+    execFile('/usr/bin/luna-send', ['-n', '1', '-w', String(timeout), uri, JSON.stringify(payload)], { timeout: timeout + 2000 }, (_, out) => {
       try { resolve(JSON.parse(out)); } catch (_) { resolve({ returnValue: false }); }
     });
   });

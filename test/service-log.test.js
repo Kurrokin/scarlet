@@ -20,7 +20,7 @@ test('the SSH check over the TV\'s own address is gone; the way to the computers
 test('the power state is asked every 5 s until its subscription answers, then every 30 s, and at once after a suspend', () => {
   const from = source.indexOf('  let powerHeard'), code = source.slice(from, source.indexOf('  }, 5000);', from) + 11);
   let clock = 1e12, asked = 0, tick, sub, uptime = 5000, own = 0;
-  const states = [], env = { POWER_URI: 'power', updatePower: r => { if (r.state) states.push(r.state); }, Date: { now: () => clock }, Math, parseFloat, tvPower: 'Active',
+  const states = [], env = { POWER_URI: 'power', updatePower: r => { if (r.state) states.push(r.state); }, Date: { now: () => clock }, Math, parseFloat, tvPower: 'Active', actualForeground: '', foregroundBeforeOff: '', userActivity: 0,
     fs: { readFileSync: () => uptime + ' 1.0' }, performance: { now: () => own * 1000 },
     luna: () => { asked++; return Promise.resolve({}); }, setInterval: (f, ms) => { assert.equal(ms, 5000); tick = f; },
     subscribe: (uri, params, message, start) => { sub = { message, start }; start(); } };
@@ -49,7 +49,7 @@ test('a suspend the TV told of is one wake, one it did not tell of is still noti
   const from = source.indexOf('  function updatePower(reply) {'), code = source.slice(from, source.indexOf('  }, 5000);', from) + 11);
   let uptime = 5000, own = 0, clock = 1e12, tick, tell, tv = 'Active';
   const wakes = [];
-  const env = { POWER_URI: 'power', Date: { now: () => clock }, Math, parseFloat, tvPower: 'Active', actualForeground: 'com.webos.app.hdmi3', foregroundBeforeOff: '', coldPending: false, wakeTimer: 0, liveTvBlocked: true,
+  const env = { POWER_URI: 'power', Date: { now: () => clock }, Math, parseFloat, tvPower: 'Active', actualForeground: 'com.webos.app.hdmi3', foregroundBeforeOff: '', fgApp: '', userActivity: 0, TV_PLAYER: 'com.aurora.tvplayer', coldPending: false, wakeTimer: 0, liveTvBlocked: true,
     cfg: { launchLauncherOnBoot: true }, returningFromStandby: /^(active standby|standby|suspend(?:ed)?|power off)$/i, fs: { readFileSync: () => uptime + ' 1' }, performance: { now: () => own * 1000 },
     pixelCleaning: { observe() {} }, wallpapers: { checkDaily: async () => {} }, nativePanel: null, prepareOnInput() {}, log() {}, noteActivity() {}, checkSsh() {}, armBootLaunch() {}, checkPlexRoute() {}, enforceLiveTv() {},
     clearTimeout() {}, setTimeout: f => f(), openOnPower: async reason => { wakes.push(reason + ' ' + env.actualForeground); },
@@ -69,6 +69,19 @@ test('a suspend the TV told of is one wake, one it did not tell of is still noti
   assert.equal(wakes.length, 2, 'asleep without a word');
   for (let i = 0; i < 10; i++) await pass(5);
   assert.equal(wakes.length, 2);
+  // The viewer woke the TV and opened an app or another input before the service looked: Home stays away from both.
+  const opens = () => require('../tv/home').opensOnPower({ foreground: env.actualForeground, beforeOff: env.foregroundBeforeOff, isLauncher: () => false, isInput: id => /hdmi/.test(id) });
+  sleep(3600); env.actualForeground = 'netflix'; env.userActivity++;
+  await pass(5);
+  assert.deepEqual([wakes.length, env.foregroundBeforeOff, opens()], [2, 'com.webos.app.hdmi3', false]);
+  assert.equal(env.tvPower, 'Active', 'asked again at once');
+  sleep(3600); env.actualForeground = 'com.webos.app.hdmi2'; env.userActivity++;
+  await pass(5);
+  assert.equal(wakes.length, 2);
+  env.actualForeground = 'netflix'; await pass(5);
+  // The app that was in front before the TV slept is still there: Home opens, as after a suspend the TV told of.
+  await pass(5); sleep(3600); await pass(5);
+  assert.deepEqual([wakes.length, env.foregroundBeforeOff, opens()], [3, 'netflix', true]);
 });
 
 test('a subscription tells when it starts, each time', () => {

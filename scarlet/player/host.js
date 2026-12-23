@@ -37,6 +37,7 @@
     });
   }
   var first = function (kind) { return stored(kind, 'recent', [])[0] || null; };
+  var sameSeason = function (a, b) { return a.season == null || b.season == null || a.season === b.season; };
   /* The title that plays goes back with its position, and nothing else: the list, the ratings and what is still to be told to
      Aurora stay the service's. When the list changed meanwhile, the position goes out once more with the new one. */
   function push(kind) {
@@ -47,8 +48,10 @@
       var send = function (again) {
         return api('/catalog-list/' + kind, null, 3000).then(function (list) {
           var known = (list.recent || []).find(function (x) { return x[field(kind)] === id; }) || {};
+          // A title handed to the TV player comes without a position: the known one when it is the same episode, else the start.
+          var at = known.n === now.n && sameSeason(known, now) ? known : {};
           return api('/catalog-list/' + kind, { revision: list.revision, previous: { n: known.n, season: known.season, time: known.time },
-            progress: Object.assign({}, known, now) }, 3000);
+            progress: Object.assign({}, known, { time: at.time || 0, durationSec: at.durationSec || 0 }, now) }, 3000);
         }).catch(function (e) { if (again) return send(false); throw e; });
       };
       return send(true).then(function () { seeded = JSON.stringify(now); pushAt = Date.now(); });
@@ -74,6 +77,7 @@
   }
   function drop() {
     clearInterval(pulse); clearTimeout(dropping);
+    turn++;   // a title that is still being asked for does not open any more
     if (frame) { frame.catalog = null; frame.remove(); }
     frame = controller = open = null;
     notEmpty();
@@ -85,22 +89,30 @@
     empty = setTimeout(function () { if (!document.hidden && !open && blanks++ < 3) leaveEmpty(); }, ms || 1500);
   }
   function leave() {
-    var kind = open && open.catalog, mine = turn;
+    var kind = open && open.catalog;
     if (!kind) return;
+    // What is still loading here ends now, not once Scarlet is there: it could open the TV player over it.
+    var mine = ++turn;
+    controller = null;
     // The position first: Scarlet reads it as it comes back. A slow service does not hold the viewer here.
     Promise.race([push(kind), new Promise(function (r) { setTimeout(r, 900); })]).then(function () {
-      return api('/launch', { id: SCARLET, params: {} }, 5000);
+      return api('/launch', { id: SCARLET, leaving: true, params: {} }, 5000);
     }).catch(function () {}).then(function () {
       if (mine === turn) setTimeout(function () { if (mine === turn) drop(); }, 400);
     });
   }
-  var same = function (a, b) { return a && b && a.catalog === b.catalog && a.initialId === b.initialId && a.episode === b.episode && (a.season == null || b.season == null || a.season === b.season); };
+  /* The player goes on to the next episode, or the next season's title, by itself: only it knows what is on screen now. It names
+     nothing once a title or its video failed. */
+  function onScreen(p) {
+    var now = controller && controller.now();
+    return !!now && open.catalog === p.catalog && now.id === p.initialId && now.episode === p.episode && sameSeason(now, p);
+  }
   function show(p) {
     if (!p || (p.catalog !== 'tv' && p.catalog !== 'anime')) { if (!frame) leaveEmpty(); return; }
     var id = p.catalog === 'tv' ? /^(tv|movie)-[0-9]{1,12}$/ : /^[a-z0-9-]{2,260}$/;
     if (!id.test(p.initialId || '')) return leaveEmpty();
     // The same episode still waits here: it goes on exactly where it was left.
-    if (same(open, p) && controller) return frame.contentWindow.focus();
+    if (onScreen(p)) return frame.contentWindow.focus();
     drop();
     var mine = ++turn, kind = p.catalog;
     open = p; blanks = 0;

@@ -30,7 +30,6 @@ pub enum Section {
     TvPick,
     TvBar,
     Sleep,
-    Power,
     Privacy(&'static str),
     Ask(&'static str),
     Pick(&'static str),
@@ -314,11 +313,6 @@ pub fn options(data: &Data, section: Section) -> Row {
             v.push(Tile::new("Cancel sleep timer", CancelSleep).note(&status));
             v.push(Tile::new("Turn off the TV now", Show(Options(Ask("off")))).note("›"));
             "Sleep timer"
-        }
-        Power => {
-            v.push(Tile::new("Cancel", ClosePanel));
-            v.push(Tile::new("Turn off", ConfirmPower));
-            "Turn off the TV now?"
         }
     };
     if v.is_empty() {

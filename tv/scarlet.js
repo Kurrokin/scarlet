@@ -25,7 +25,9 @@ module.exports = function places(settings) {
     /** Home pressed outside Scarlet: the app to go back to, SCARLET for the page it still shows, or '' for its Home. */
     back(front, running) {
       if (settings().homeReturns !== true || !left || front === SCARLET || menu(front)) return '';
-      return left.id !== SCARLET && running.includes(left.id) ? left.id : SCARLET;
+      // With "keep their place" off the web player lets go of its episode once it is out of sight.
+      const waits = left.id !== PLAYER || settings().keepPlaces !== false;
+      return left.id !== SCARLET && waits && running.includes(left.id) ? left.id : SCARLET;
     },
     forget() { left = null; },
     /** The name Recently opened keeps: a submenu is one entry, whatever shows it. */

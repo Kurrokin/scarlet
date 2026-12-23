@@ -1,3 +1,13 @@
+## Scarlet 0.3.4 (2026-12-23)
+
+- **While the TV is starting.** Until the TV service answers, TV, Anime and their lists say "The TV is still starting…" with a spinner, not "No titles available". They load by themselves when it answers. A change that cannot be made yet says "The TV is still starting. Try again in a moment" instead of looking saved. News and Community load when the service answers.
+
+## Scarlet 0.3.3 (2026-12-23)
+
+- **Fixes from a full review.** Hosted titles stay in Continue watching with the right episode position. Home, BACK, Close all and wake no longer take the "Home goes back to where you were" path; only the Home button does. A Wi-Fi repair that failed to switch on is retried (30 s, doubling to 10 min). A Bluetooth TV that does not answer is no longer shown as disconnected. Sleep timer ends with a confirmed power-off.
+- **Settings fixes.** "Change every" and "Wallpaper category" no longer close the whole settings. Restore default look also resets the wallpaper and the part themes and layouts. TV settings > Power keeps its own row order. Privacy shows current values. Number keys work on settings sub pages.
+- **Before a TV firmware update,** run `node /media/developer/aurora/first-app.js off` on the TV.
+
 ## Scarlet 0.3.2 (2026-12-23)
 
 - **First app at power-on.** Scarlet is the first app webOS opens after the TV starts, so it is on screen sooner: 10.5 s after power-on in the measured start, against 36 to 41 s with 0.3.1 as Home and 0.3.0. The service sets the TV's start input to Scarlet. It is undone when Aurora is Home or when "Start on Aurora at power-on" is off.

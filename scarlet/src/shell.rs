@@ -216,6 +216,14 @@ impl Menu {
             None => &mut self.groups[self.group],
         }
     }
+    /// Another category: its own page from the top, and no page that was open in the one before.
+    fn turn_to(&mut self, group: usize) {
+        if group != self.group {
+            self.group = group;
+            self.sub.clear();
+            self.scroll = 0.
+        }
+    }
     /// The page this one was opened from.
     fn parent(&self) -> Option<&str> {
         let n = self.sub.len();
@@ -311,6 +319,8 @@ fn glide(pos: &mut f32, speed: &mut f32, to: f32, dt: f32) -> bool {
 const HOLD: Duration = Duration::from_millis(550);
 /// Said for what the service has to open, while it is still starting.
 const SOON: &str = "Opens in a moment…";
+/// Said for a change, which nobody makes then.
+const STARTING: &str = "The TV is still starting. Try again in a moment";
 /// A catalog older than this is read again when its page opens.
 const STALE: Duration = Duration::from_secs(3 * 3600);
 /// Whether an answer can change what a panel shows: the episodes of a long season are not built again for the volume.
@@ -335,7 +345,7 @@ fn concerns(kind: Panel, key: &str) -> bool {
         Options(Sleep) => key == "sleep",
         Options(TvPick | TvBar) => key == "tvset",
         Options(Privacy(_)) => key == "privacy",
-        Options(PcEpisodes | Rate(_) | Feed(_) | Filters | FilterValues(_) | Profiles | PersonPicture(_) | PersonDelete(_) | Power | Ask(_)) => false,
+        Options(PcEpisodes | Rate(_) | Feed(_) | Filters | FilterValues(_) | Profiles | PersonPicture(_) | PersonDelete(_) | Ask(_)) => false,
         // The settings show a little of almost everything, but nothing of these.
         Launcher | Television | Options(Page(_) | Pick(_)) => !matches!(
             key,
@@ -615,6 +625,16 @@ impl Shell {
         self.request(&key, &format!("/catalog-list/{kind}"), edit);
         self.wait.contains(&key)
     }
+    /// My list of the page and, for the search in TV, the titles seen before.
+    fn read_saved(&mut self) {
+        self.sync_list(None);
+        if self.page == Tv {
+            if !self.wait.contains("saved-index") {
+                self.data.remove("index-delta");
+            }
+            self.request("saved-index", "/catalog-index/tv", None)
+        }
+    }
     /// Takes a title out of Continue watching and Recently watched, with its place.
     fn forget_title(&mut self, id: &str) {
         let saved = get(&self.data, &format!("list-{}", self.page.kind()));
@@ -635,7 +655,7 @@ impl Shell {
         }
         if saved["ready"] != true {
             self.sync_list(None);
-            return self.say("My list is not ready yet. Try again in a moment");
+            return self.refused("My list is not ready yet. Try again in a moment");
         }
         let id = &selected["initialId"];
         let field = if self.page == Tv { "key" } else { "anime_id" };
@@ -679,7 +699,16 @@ impl Shell {
         }
     }
     fn say(&mut self, t: &str) {
-        self.notice = Some((t.into(), Instant::now() + Duration::from_secs(3)))
+        // Said while another one stands: it goes on from the strength that one has, instead of fading in again.
+        let shown = self.notice.as_ref().map_or(0., |(_, end)| {
+            let left = end.saturating_duration_since(Instant::now()).as_secs_f32();
+            ((3. - left) / 0.25).min(left / 0.25).clamp(0., 1.)
+        });
+        self.notice = Some((t.into(), Instant::now() + Duration::from_secs_f32(3. - 0.25 * shown)))
+    }
+    /// A change that was not made: why, and while the service is still starting that is the reason.
+    fn refused(&mut self, why: &str) {
+        self.say(if self.starting() { STARTING } else { why })
     }
     fn request(&mut self, k: &str, u: &str, b: Option<Value>) {
         if b.is_none() && self.wait.contains(k) {
@@ -860,6 +889,14 @@ impl Shell {
         query["offset"] = json!(offset);
         query["host"] = catalog_prefs(&self.data, self.page)["host"].clone();
         query["api"] = json!(catalog_prefs(&self.data, self.page)["api"] != false);
+        if self.starting() {
+            // Nobody answers yet: load() asks as soon as the service is there.
+            self.next_grid = None;
+            self.data.insert("browse".into(), state);
+            self.rows = rows(&self.data, self.page);
+            (self.at, self.vertical, self.scroll_goal) = (0, 0., 0.);
+            return;
+        }
         self.browse_id += 1;
         self.svc.cancel_browse();
         // Keep only the latest destination behind the active read. A long provider
@@ -1084,6 +1121,9 @@ impl Shell {
             self.pc.cancel();
         }
         self.next_grid = None;
+        // A list still on its way belongs to the page that is left, not to a list of the page that opens.
+        self.browse_id += 1;
+        self.svc.cancel_browse();
         self.data.remove("browse");
         self.data.remove("filter-draft");
         self.data.remove("query");
@@ -1093,13 +1133,7 @@ impl Shell {
         self.play_featured = None;
         self.page = p;
         if p.catalog() && get(&self.data, "settings")["scarlet"] == true {
-            self.sync_list(None);
-            if p == Tv {
-                if !self.wait.contains("saved-index") {
-                    self.data.remove("index-delta");
-                }
-                self.request("saved-index", "/catalog-index/tv", None)
-            }
+            self.read_saved()
         }
         self.wall_control = (p == Walls).then(|| {
             FILTERS
@@ -1192,6 +1226,8 @@ impl Shell {
             && self.wall_control.is_none()
             && self.rows.len() == 1
             && fresh.len() > 1
+            // Whoever is on their way to another tab stays there.
+            && (!self.page.catalog() || self.rows[0].selected().is_some_and(|t| t.checked))
         {
             self.at = 1
         }
@@ -1324,18 +1360,7 @@ impl Shell {
             self.data.insert("filter-draft".into(), filters);
         }
         if let Options(Section::Feed(kind)) = p {
-            if !self.wait.contains(kind) {
-                self.data.remove(kind);
-                let host = &catalog_prefs(&self.data, Anime)["host"];
-                self.request(
-                    kind,
-                    "/catalog/anime",
-                    Some(json!({"kind":kind,"host":host})),
-                );
-                if !self.wait.contains(kind) {
-                    self.data.insert(kind.into(), json!({"failed":true}));
-                }
-            }
+            self.read_feed(kind)
         }
         let plain = !matches!(
             p,
@@ -1368,47 +1393,13 @@ impl Shell {
         self.menus.push(Menu::new(&self.data, p));
         let menu = self.menus.last_mut().unwrap();
         (menu.inside, menu.beside) = (inside, beside);
-        if p == Options(Section::Remote) {
-            self.request("remote", "/remote", None)
-        }
-        // The main privacy page always asks the TV again; the pages opened from it use what it just got.
-        if let Options(Section::Privacy(page)) = p {
-            let st = get(&self.data, "privacy");
-            if page == "main" || !st.is_object() || st["failed"] == true {
-                self.privacy_status()
-            }
-        }
-        if p == Launcher {
-            for (key, url) in [("update", "/update"), ("walls", "/wallpapers"), ("inputs", "/inputs")] {
-                if !self.data.contains_key(key) {
-                    self.request(key, url, None)
-                }
-            }
-        }
-        if p == Television {
-            self.read_tv();
-            for (key, url) in [("features", "/connection-features"), ("pixel", "/pixel-cleaning"), ("inputs", "/inputs")] {
-                if !self.data.contains_key(key) {
-                    self.request(key, url, None)
-                }
-            }
-        }
-        if p == Options(Section::Wifi) {
-            self.read_wifi()
-        }
-        if p == Options(Section::AddQuick) && !self.data.contains_key("apps") {
-            self.request("apps", "/apps?home=1", None)
-        }
-        if p == Options(Section::Picture) {
-            self.request("picture", "/picture", None)
-        }
         if p == Options(Section::Sleep) {
-            self.wheel = timer::Wheel::new(&self.data);
-            self.request("sleep", "/sleep", None)
+            self.wheel = timer::Wheel::new(&self.data)
         }
-        if p == Options(Section::Volume) && self.volume_due.is_none() {
-            self.request("volume", "/volume", None)
+        if p == Options(Section::Bluetooth) {
+            self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500))
         }
+        self.ask_for(p);
         if p == Recent {
             self.recent_lane = 0
         }
@@ -1420,10 +1411,6 @@ impl Shell {
                 row.at = at.unwrap_or(row.at)
             }
         }
-        if p == Options(Section::Bluetooth) {
-            self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
-            self.request("bluetooth", "/bluetooth", None)
-        }
         if p == Quick {
             self.drawer = drawer::Drawer::default();
             self.refresh_drawer();
@@ -1432,6 +1419,51 @@ impl Shell {
         // A panel over another application comes first; what it shows arrived with the button and is read again after that.
         if !self.read_later(p) {
             self.read_for(p)
+        }
+    }
+    /// Anime's News or Community.
+    fn read_feed(&mut self, kind: &'static str) {
+        if !self.wait.contains(kind) {
+            self.data.remove(kind);
+            let host = &catalog_prefs(&self.data, Anime)["host"];
+            self.request(kind, "/catalog/anime", Some(json!({"kind":kind,"host":host})));
+            if !self.wait.contains(kind) {
+                self.data.insert(kind.into(), json!({"failed":true}));
+            }
+        }
+    }
+    /// What a panel reads as it opens (read_for: what can wait until it stands), and once more when that was before the service.
+    fn ask_for(&mut self, p: Panel) {
+        let missing: &[(&str, &str)] = match p {
+            Launcher => &[("update", "/update"), ("walls", "/wallpapers"), ("inputs", "/inputs")],
+            Television => {
+                self.read_tv();
+                &[("features", "/connection-features"), ("pixel", "/pixel-cleaning"), ("inputs", "/inputs")]
+            }
+            Options(Section::AddQuick) => &[("apps", "/apps?home=1")],
+            _ => &[],
+        };
+        for (key, url) in missing {
+            if !self.data.contains_key(*key) {
+                self.request(key, url, None)
+            }
+        }
+        match p {
+            Launcher | Television => self.read_privacy(None),
+            Options(Section::Remote) => self.request("remote", "/remote", None),
+            // The main privacy page always asks the TV again; the pages opened from it use what it just got.
+            Options(Section::Privacy(page)) => {
+                let st = get(&self.data, "privacy");
+                if page == "main" || !st.is_object() || st["failed"] == true {
+                    self.privacy_status()
+                }
+            }
+            Options(Section::Wifi) => self.read_wifi(),
+            Options(Section::Picture) => self.request("picture", "/picture", None),
+            Options(Section::Sleep) => self.request("sleep", "/sleep", None),
+            Options(Section::Volume) if self.volume_due.is_none() => self.request("volume", "/volume", None),
+            Options(Section::Bluetooth) => self.request("bluetooth", "/bluetooth", None),
+            _ => {}
         }
     }
     /// A part has one of its other layouts: Blue Crimson or Tempest.
@@ -1444,7 +1476,9 @@ impl Shell {
             self.request("recent", "/recent", None);
             // The waiting panel lives for weeks: an app installed since then has no name or picture here yet.
             let apps = list(&get(&self.data, "apps")["apps"]);
-            let new = |id: &Value| !strv(id).starts_with("com.webos.app.hdmi") && !apps.iter().any(|a| a["id"] == *id);
+            // PC, TV and Anime are entries of their own and never in the list of apps.
+            let known = |id: &str| id.starts_with("com.webos.app.hdmi") || id.starts_with("menu:");
+            let new = |id: &Value| !known(strv(id)) && !apps.iter().any(|a| a["id"] == *id);
             if self.panel.is_some() && list(&get(&self.data, "recent")["recent"]).iter().any(new) {
                 self.request("apps", "/apps?home=1", None)
             }
@@ -1695,7 +1729,7 @@ impl Shell {
     }
     fn save_settings(&mut self, body: Value) {
         if self.starting() {
-            return self.say("The TV is still starting. Try again in a moment");
+            return self.say(STARTING);
         }
         let Some(changes) = body.as_object() else {
             return;
@@ -1720,6 +1754,9 @@ impl Shell {
         }
     }
     fn switch_profile(&mut self, id: &str) {
+        if self.starting() {
+            return self.say(STARTING);
+        }
         let cfg = get(&self.data, "settings");
         let mut p = customize::profiles(cfg);
         let people = p["list"].as_array_mut().unwrap();
@@ -2006,17 +2043,6 @@ impl Shell {
             TvSet(id, value) => self.set_tv(id, value),
             TvOpen(id) => self.open_tv(id),
             TvRead => self.read_tv(),
-            ConfirmPower => {
-                if self
-                    .menus
-                    .last()
-                    .is_some_and(|m| m.kind == Options(Section::Power) && m.current().at == 1)
-                    && !self.wait.contains("sleep-set")
-                {
-                    self.back();
-                    self.request("sleep-set", "/sleep", Some(json!({"powerOff":true})))
-                }
-            }
             StartSaver(Some(speed)) => {
                 self.preview_speed = Some(speed);
                 self.act(Save("fwSpeed", json!(speed)))
@@ -2051,9 +2077,6 @@ impl Shell {
             Preset(id) => self.apply_preset(&id),
             AdvancedPicture => self.send("com.palm.app.settings", json!({"target":"AddOptions"})),
             Rotate(k, v) => {
-                if matches!(k, "minutes" | "category") {
-                    self.back()
-                }
                 let Some(w) = self.data.get_mut("walls") else {
                     return;
                 };
@@ -2107,6 +2130,8 @@ impl Shell {
                 }
                 self.save_dock(ids)
             }
+            // Nobody answers yet: the note stays, and the page opens by itself.
+            Retry if self.page == Pc && self.starting() => self.say(STARTING),
             Retry => self.load(),
         }
     }
@@ -2218,6 +2243,16 @@ impl Shell {
         self.first_launch = chosen
     }
     pub fn suspend(&mut self) {
+        // Changes that wait for their moment go out now: out of sight nothing is sent any more. Their lanes keep the order.
+        if self.volume_due.take().is_some() {
+            self.request("volume", "/volume", Some(get(&self.data, "volume").clone()))
+        }
+        if self.tv_due.is_some() {
+            self.send_slide()
+        }
+        for (id, value) in std::mem::take(&mut self.tv_waiting) {
+            self.request("tvset-write", "/tv-settings", Some(json!({"id":id,"value":value})))
+        }
         // What was chosen, said or shown before another app came in front is over.
         self.first_launch = None;
         self.notice = None;
@@ -2775,6 +2810,7 @@ impl Shell {
                 self.pc.cancel_choice();
             }
         }
+        let before = self.settings_place();
         match f {
             Focus::Body(0, j) if self.menus.last().is_some_and(|m| m.kind == Episodes) => {
                 if j >= header_end(&self.rows[0]) {
@@ -2801,13 +2837,17 @@ impl Shell {
                         return false;
                     }
                     if m.reordering {
+                        // A picked-up category follows the pointer; a setting does not leave its page.
+                        if !m.side {
+                            return false;
+                        }
                         if i + 1 < m.groups.len() && i != m.group {
                             let picked = m.groups.remove(m.group);
                             m.groups.insert(i, picked);
-                            m.group = i;
+                            m.turn_to(i);
                         }
                     } else {
-                        m.group = i;
+                        m.turn_to(i);
                     }
                     m.side = true
                 }
@@ -2885,6 +2925,7 @@ impl Shell {
             }
             Focus::Card => {}
         }
+        self.read_privacy(before);
         if self
             .held
             .as_ref()
@@ -3116,6 +3157,10 @@ impl Shell {
                         continue;
                     }
                     if matches!(k.as_str(), "news" | "community") {
+                        // Too early: its page goes on loading, and asks again with the first answer of the service.
+                        if result.is_err() && self.starting() {
+                            continue;
+                        }
                         self.data
                             .insert(k.clone(), result.unwrap_or_else(|_| json!({"failed":true})));
                         for menu in &mut self.menus {
@@ -3127,8 +3172,8 @@ impl Shell {
                         continue;
                     }
                     if k == "bluetooth" && result.is_err() {
-                        // Read again every 1.5 s: one message at a time.
-                        if self.notice.is_none() {
+                        // Read again every 1.5 s: one message at a time, and none while the service is still starting.
+                        if self.notice.is_none() && !self.starting() {
                             let busy = result.as_ref().is_err_and(|e| e.contains("(409/"));
                             self.say(if busy { "Bluetooth is busy. Try again" } else { "Bluetooth did not answer" })
                         }
@@ -3170,6 +3215,9 @@ impl Shell {
                         match result {
                             Ok(v) if v["items"].is_array() => {
                                 self.data.insert(k, v);
+                                if let Some(view) = self.data.get_mut("browse").filter(|v| current && v["section"] == "Library") {
+                                    view["failed"] = Value::Null
+                                }
                                 if waiting {
                                     self.browse("Refresh");
                                     dirty = true;
@@ -3211,11 +3259,15 @@ impl Shell {
                                 }
                             }
                             _ if current => {
-                                if waiting {
-                                    self.data.get_mut("browse").unwrap()["failed"] = json!(true);
-                                    self.rebuild()
+                                // While the service starts the list is only late: it is asked for again.
+                                if !self.starting() {
+                                    let unread = get(&self.data, "browse")["section"] == "Library" && !self.data.contains_key(&k);
+                                    if waiting || unread {
+                                        self.data.get_mut("browse").unwrap()["failed"] = json!(true);
+                                        self.rebuild()
+                                    }
+                                    self.say("My list unavailable. Refresh or open the full library.")
                                 }
-                                self.say("My list unavailable. Refresh or open the full library.");
                                 dirty = true
                             }
                             _ => {}
@@ -3395,7 +3447,7 @@ impl Shell {
                             self.data.insert("sleep".into(), v);
                             self.refresh_drawer();
                         } else {
-                            self.say("The TV did not confirm the change")
+                            self.refused("The TV did not confirm the change")
                         }
                         dirty = true;
                         continue;
@@ -3468,7 +3520,7 @@ impl Shell {
                                     m.refresh(&self.data)
                                 }
                                 self.request("walls", "/wallpapers", None);
-                                self.say("Could not save wallpaper rotation");
+                                self.refused("Could not save wallpaper rotation");
                                 dirty = true;
                                 continue;
                             }
@@ -3482,7 +3534,7 @@ impl Shell {
                         // Refused: what was drawn ahead is not true, so the TV is asked what it has. Until then the values stay.
                         if result.is_err() && changed {
                             self.request("picture", "/picture", None);
-                            self.say("The TV did not take this picture setting");
+                            self.refused("The TV did not take this picture setting");
                             dirty = true;
                             continue;
                         }
@@ -3491,7 +3543,7 @@ impl Shell {
                         if let Some(body) = self.queued_dock.take() {
                             self.request("dock", "/dock", Some(body));
                         } else if result.is_err() {
-                            self.say("Could not save dock");
+                            self.refused("Could not save dock");
                             self.request("apps", "/apps?home=1", None);
                         }
                         dirty = true;
@@ -3588,6 +3640,11 @@ impl Shell {
                                     let launch = self.first_launch.take();
                                     self.request("launch", "/launch", launch)
                                 }
+                            } else if self.starting() {
+                                // What is open is read again as soon as the service is there; a change is not made later.
+                                if changed && !matches!(k.as_str(), "tv" | "anime") {
+                                    self.say(STARTING)
+                                }
                             } else {
                                 self.say(&e);
                             }
@@ -3598,8 +3655,25 @@ impl Shell {
                         self.answered = true;
                         // Asked for before the service was there: again now, not in a minute.
                         self.failed.clear();
-                        if self.page != Home && !self.data.contains_key(self.page.kind()) {
-                            self.load()
+                        self.read_saved();
+                        // The titles of the page can have come before Home did: a list opened since then was not asked for yet.
+                        let list = get(&self.data, "browse");
+                        let late = list.is_object() && list["section"] != "Library" && list["result"].is_null() && list["failed"] != true;
+                        if self.page != Home && (late || !self.data.contains_key(self.page.kind())) {
+                            // Nobody pressed a key: the focus stays on the tab it is on.
+                            let (at, tab) = (self.at, self.rows[0].at);
+                            self.load();
+                            self.rows[0].at = tab.min(self.rows[0].items.len().saturating_sub(1));
+                            if at == 0 {
+                                self.at = 0
+                            }
+                        }
+                        for p in self.menus.iter().map(|m| m.kind).collect::<Vec<_>>() {
+                            if let Options(Section::Feed(kind)) = p {
+                                self.read_feed(kind)
+                            }
+                            self.ask_for(p);
+                            self.read_for(p)
                         }
                         // One that webOS is opening itself comes back here only when that fails.
                         if !self.wait.contains("launch") {

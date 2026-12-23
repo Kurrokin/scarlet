@@ -190,3 +190,17 @@ test('coming back to the TV or Anime menu reads the catalog again after ten minu
     assert.doesNotMatch(source,/Back to Aurora/);
   }
 });
+
+test('Scarlet\'s player hears which episode is on screen, also after it went on by itself, and nothing once it failed',()=>{
+  const {run}=harness(),now=()=>JSON.parse(run('JSON.stringify(nowShown())'));
+  run("startEpisode=n=>{watch={a:current(),n}};watch=null;state={page:'Detail',id:'tv-5',ep:3,season:1,ready:false}");
+  assert.deepEqual(now(),{id:'tv-5',episode:3,season:1},'still loading');
+  run("state.ready=true;state.data={title:{key:'tv-5',season:1},episodes:[{n:3,play:true}]};startEpisode(3)");
+  assert.deepEqual(now(),{id:'tv-5',episode:3,season:1});
+  run("watch.sequel={id:'tv-5',data:{title:{key:'tv-5',season:2},episodes:[{n:1,play:true}]},episode:{n:1,play:true,seasonStart:true}};advance()");
+  assert.deepEqual(now(),{id:'tv-5',episode:1,season:2},'the next season');
+  run('watch.retryHosted=true');
+  assert.equal(now(),null,'the stream broke');
+  run("watch=null;state={page:'Detail',id:'tv-5',ep:3,ready:false,failure:'offline'}");
+  assert.equal(now(),null,'the title could not be opened');
+});

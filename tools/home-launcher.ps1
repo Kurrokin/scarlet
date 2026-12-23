@@ -19,3 +19,4 @@ $state = $answer | ConvertFrom-Json
 if ($To -and !$state.ok) { Write-Host "Not changed: $($state.error)" -ForegroundColor Red; exit 1 }
 $now = if ($To) { $To } elseif ($state.scarletHome) { "scarlet" } else { "aurora" }
 Write-Host "Home is $now." -ForegroundColor Green
+if ($state.note) { Write-Host $state.note -ForegroundColor Yellow }

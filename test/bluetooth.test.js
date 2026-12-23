@@ -19,6 +19,7 @@ function tv(options = {}) {
     if (method === 'requestConnect') h.input[params.address] = { name: params.name, on: true };
     return { returnValue: true };
   };
+  h.luna = luna;
   h.make = () => create({ luna, remember: v => { h.kept = v; }, recall: () => h.kept || '', log() {}, now: () => h.time, wait: async ms => { h.time += ms; await new Promise(setImmediate); },
     stream: (uri, params, on) => { h.streams.push({ uri, on }); return () => { h.stopped++; }; }, ...options });
   h.api = h.make();
@@ -79,4 +80,26 @@ test('the sound goes back even when the TV moves it to its own speakers first', 
   await h.api.toggle(A); await h.idle();
   await h.api.toggle(A); await h.idle();
   assert.equal(h.sound, 'external_arc');
+});
+test('a TV that does not answer for a moment has not disconnected anything', async () => {
+  const h = tv(), said = [];
+  let silent = 0, heard = '';
+  const answer = h.luna;
+  const luna = async (uri, params) => {
+    if (uri.endsWith('/getPairedDevices')) {
+      if (h.time < silent) return { returnValue: false };
+      if (silent) h.audio[A].state = 'disconnected';
+    }
+    if (uri.endsWith('/disconnect')) { silent = h.time + 2500; return { returnValue: true }; }      // still connected until then
+    if (uri.endsWith('/changeSoundOutput')) heard = h.audio[A].state;
+    return answer(uri, params);
+  };
+  h.api = create({ luna, remember: v => { h.kept = v; }, recall: () => h.kept || '', log: (...a) => said.push(a.join(' ')), now: () => h.time, wait: async ms => { h.time += ms; await new Promise(setImmediate); }, stream: () => () => {} });
+  await h.api.toggle(A); await h.idle();
+  assert.equal(h.sound, 'bt_soundbar');
+  await h.api.toggle(A);
+  // Its line in the log is the end: a list without an answer has no busy device either.
+  for (let i = 0; i < 400 && said.length < 2; i++) await new Promise(setImmediate);
+  assert.match(said[1], /disconnect audio done/);
+  assert.deepEqual([h.sound, heard], ['external_arc', 'disconnected'], 'the sound moves only once the speaker is gone');
 });

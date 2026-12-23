@@ -268,3 +268,15 @@ test('empty wheel retains accessible Edit and Done and keeps unavailable provide
   run("action('wheel:edit');back()");
   assert.equal(run('watch.editRows'),null);
 });
+
+test('Scarlet\'s player hears which episode is on screen, also after it went on by itself, and nothing once it failed',async()=>{
+  const {run}=harness(),now=()=>JSON.parse(run('JSON.stringify(nowShown())'));
+  run("const start=startEpisode;startEpisode=n=>{watch={a:{},n}};watch=null;state={page:'Detail',id:'show-a',ep:3,ready:false}");
+  assert.deepEqual(now(),{id:'show-a',episode:3},'still loading');
+  run("state.ready=true;state.data={episodes:[{n:3,play:true}]};startEpisode(3);watch.sequel={id:'show-b',data:{anime:{},episodes:[]},episode:{n:1,play:true,seasonStart:true}};advance()");
+  assert.deepEqual(now(),{id:'show-b',episode:1},'the next season is a title of its own');
+  run("watch=null;state.data={anime:{anime_id:'show-b'},episodes:[{n:1,play:true}]};setTimeout=f=>f();read=async()=>{throw Error('no server')};prepareSeason=requestMarkers=focus=()=>{};transitionView=()=>''");
+  await run('start(1)');
+  assert.match(run('player.innerHTML'),/Episode unavailable/);
+  assert.equal(now(),null);
+});

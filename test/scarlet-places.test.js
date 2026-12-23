@@ -181,3 +181,111 @@ test('positions survive a power-off, and a hosted episode reaches Continue watch
     assert.equal(a.recent[0].n, 4);
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
+
+/* The app in front and the power state, with the TV replaced by stubs: only what happens to the hosted player's position. */
+function hostedPlayer({ scarletHome = true } = {}) {
+  const kept = [], TV_PLAYER = 'com.aurora.tvplayer', none = () => {};
+  const env = { TV_PLAYER, CC_APP: 'com.aurora.cc', PC_PLAYER: 'pc', PANEL_ID: 'panel', SCARLET, PLAYER, YOUTUBE: 'yt', LG_SPORTS: [], BASE: '/b', settings: { scarletHome }, cfg: { blockLgSports: false }, performance,
+    log: none, nativePanel: null, youtube: null, services: null, siteTripForeground: none, places: { menu: () => '', onFront: none }, noteRecent: none, tvGuard: { start: none }, pcReturn: null, isLauncher: () => false,
+    watchEmptyFront: none, resetIdle: none, prepareOnInput: none, fwApp: '', failedSaverApp: '', backDown: false, holdOpened: 0, mediaIdle: { isInput: () => false }, userActivity: 0,
+    tvGuardLib: { parsePath: path => ({ path, key: 'tv-5', season: 1, n: 3 }) }, require: () => ({ hosted: (base, p) => { if (!(p.time > 0)) return false; kept.push(p.time); return true; } }),
+    pixelCleaning: { observe: none }, tvPower: 'Active', foregroundBeforeOff: '', noteActivity: none, clearTimeout: none, wakeTimer: 0, checkSsh: none, armBootLaunch: none };
+  const cut = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  vm.runInNewContext(cut('let tvPlayback = null;', 'const tvGuard = ').replace("tvOrigin = ''", 'tvOrigin = SCARLET') + cut('const fromScarletPlayer = ', '\n') + '\n' +
+    cut("let fgApp = '', actualForeground", '\n') + '\n' + cut('let powerGuard = null;', 'subscribe(FOREGROUND_URI') + cut('  function updatePower(reply) {', '  let powerHeard') +
+    'this.front = appId => updateForeground({ appId }); this.opened = by => { tvOrigin = by; };', env);
+  return { kept, front: env.front, opened: env.opened, plays: time => env.noteTvPlayback({ path: '/tv/5', time, duration: 1400 }), power: state => env.updatePower({ state }), keep: () => env.keepHostedPosition() };
+}
+test('where the TV player was left is kept however the viewer leaves it, once', () => {
+  const T = 'com.aurora.tvplayer';
+  let h = hostedPlayer();
+  h.front(T); h.plays(0); h.front(HDMI);
+  assert.deepEqual(h.kept, [], 'nothing played yet');
+  h.front(T); h.plays(300); h.front(HDMI);
+  assert.deepEqual(h.kept, [300], 'an input');
+  // In the background the page still reports; the viewer may watch the title elsewhere by then.
+  h.plays(300); h.front('netflix'); h.power('Active Standby');
+  assert.deepEqual(h.kept, [300]);
+  // A panel over it is not leaving; what is opened from that panel is.
+  h = hostedPlayer();
+  h.front(T); h.plays(400); h.front('com.aurora.cc');
+  assert.deepEqual(h.kept, []);
+  h.front(T); h.front('com.aurora.cc'); h.front('netflix');
+  assert.deepEqual(h.kept, [400]);
+  // The TV goes off, and the app goes after it.
+  h = hostedPlayer();
+  h.front(T); h.plays(500); h.power('Suspend');
+  assert.deepEqual(h.kept, [500]);
+  h.front('');
+  assert.deepEqual(h.kept, [500]);
+  // BACK wrote it already before Scarlet comes in front.
+  h = hostedPlayer();
+  h.front(T); h.plays(600); h.keep(); h.front(SCARLET);
+  assert.deepEqual(h.kept, [600]);
+  // Aurora opened it: its page takes the position itself.
+  h = hostedPlayer();
+  h.opened('com.aurora.launcher'); h.front(T); h.plays(700); h.front(HDMI); h.keep();
+  assert.deepEqual(h.kept, []);
+});
+
+test('only the Home button goes back to where the viewer was; whatever else opens Home opens Home', async () => {
+  const settings = { scarletHome: true, homeReturns: true }, places = lib(() => settings), opened = [];
+  const env = { places, settings, SCARLET, PLAYER, actualForeground: HDMI, tvPower: 'Active', panelRequest: null, homeRequest: null, scarletWaiter: null, scarletHomeDue: 0, performance,
+    nativePanelOn: () => false, noteActivity() {}, log() {}, isPictureOff: () => false, launcherId: () => 'aurora', watchScarletStart() {}, scarletPress: async () => false, runningApps: async () => [SCARLET, PLAYER, HDMI],
+    launch: async (id, params) => { opened.push(params.resume ? id + ' resume' : id); return { returnValue: true }; } };
+  vm.runInNewContext(source.slice(source.indexOf('function primaryHomeId()'), source.indexOf('function isHome(id)')) + source.slice(source.indexOf('async function launchHome('), source.indexOf('function isLauncher(id)')), env);
+  const leave = () => { places.onPlay('anime'); places.onFront(PLAYER, HDMI, false); opened.length = 0; env.scarletHomeDue = 0; };
+  leave(); await env.launchHome();
+  assert.deepEqual(opened, [SCARLET]);
+  assert.ok(env.scarletHomeDue > 0, 'and its Home, not the page it was left on');
+  leave(); await env.openHome();
+  assert.deepEqual(opened, [PLAYER + ' resume']);
+  // Close all, power-on, the power guard, an empty screen, a closed browser and the Home swap ask without the button.
+  assert.deepEqual([...new Set(source.match(/(?<!function )launchHome\([^)]*\)/g))].sort(), ['launchHome()', 'launchHome(true)']);
+  assert.equal(source.match(/launchHome\(true\)/g).length, 1);
+  // "Keep their place" off: the player let go of the episode, so its title page is what is left.
+  settings.keepPlaces = false;
+  leave(); await env.openHome();
+  assert.deepEqual(opened, [SCARLET]);
+});
+
+test('a player that says it plays does not end the screensaver, a button does', async () => {
+  const from = source.indexOf("    const m = u.pathname.match(/^\\/cmd"), code = source.slice(from, source.indexOf("    send(res, 404, { error: 'not found' });", from));
+  const done = [];
+  const env = { COMMANDS: { 'media-active': () => done.push('active'), eco: () => done.push('eco') }, log() {}, fwApp: 'com.aurora.cc', fwShownAt: 0, performance: { now: () => 5000 }, stopScreensaver: async () => { done.push('stop'); }, send() {}, res: {} };
+  const ask = pathname => { env.u = { pathname }; return vm.runInNewContext('(async () => {' + code + '})()', env); };
+  await ask('/cmd/media-active');
+  assert.deepEqual(done, ['active']);
+  await ask('/cmd/eco');
+  assert.deepEqual(done, ['active', 'stop', 'eco']);
+});
+
+test('a panel over Scarlet\'s player takes the picture of the video, as over the other players', () => {
+  const env = { mediaIdle: require('../tv/idle'), PC_PLAYER: 'com.aurora.pcplayer', TV_PLAYER: 'com.aurora.tvplayer', PLAYER, playedAt: -Infinity, performance };
+  vm.runInNewContext(source.slice(source.indexOf('const overVideo = '), source.indexOf('async function panelGlass()')) + 'this.over = overVideo;', env);
+  const over = id => { env.actualForeground = id; return env.over(); };
+  assert.deepEqual([PLAYER, 'com.aurora.tvplayer', 'com.aurora.pcplayer', HDMI, 'netflix'].map(over), [true, true, true, true, false]);
+});
+
+test('the web player that ends does not bring Scarlet over what the viewer opened meanwhile', async () => {
+  const guard = source.slice(source.indexOf('const leftFor = '), source.indexOf('async function openScarletPage('));
+  const from = source.indexOf('      if (b.id === SCARLET && b.leaving === true'), route = source.slice(from, source.indexOf('\n', from));
+  const ask = async (front, body, last = PLAYER) => {
+    const env = { actualForeground: last, PLAYER, SCARLET, CC_APP: 'com.aurora.cc', b: { id: SCARLET, ...body }, readForeground: async () => front, send: (_, code, v) => v.returnValue, res: {} };
+    return vm.runInNewContext(guard + '(async () => {' + route + '\nreturn "opens";})()', env);
+  };
+  for (const id of [HDMI, 'netflix', 'com.aurora.tvplayer']) assert.equal(await ask(id, { leaving: true }), false, id);
+  assert.equal(await ask(null, { leaving: true }, HDMI), false, 'no answer: what was in front last counts');
+  // Its own BACK, a panel over it or nothing in front: Scarlet comes.
+  for (const id of [PLAYER, SCARLET, 'com.aurora.cc', '', null]) assert.equal(await ask(id, { leaving: true }), 'opens', String(id));
+  assert.equal(await ask(HDMI, {}), 'opens', 'any other launch of Scarlet is the viewer\'s');
+});
+
+test('turning the TV off ends the sleep timer, unless webOS refuses', async () => {
+  const from = source.indexOf("        const r = await requestPowerOff('remoteKey');\n        if (!r.returnValue) return log("), code = source.slice(from, source.indexOf('      }, 1500);', from));
+  for (const [returnValue, wanted] of [[true, [0]], [false, []]]) {
+    const set = [];
+    await vm.runInNewContext('(async () => {' + code + '})()', { requestPowerOff: async () => ({ returnValue }), log() {}, setSleep: n => set.push(n) });
+    assert.deepEqual(set, wanted);
+  }
+});

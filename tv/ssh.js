@@ -70,10 +70,11 @@ module.exports = function sshRecovery({ fs, run, log, probe = async () => await 
 /* LAN presence (2.5.5), for "SSH not reachable" while the TV is on Wi-Fi. Reproduced on the C4 on 2026-12-12 (about 07:44 to
    07:49 UTC): the TV was on and still associated to its access point (no disconnect, no channel switch in the kernel log), its
    own SSH check kept answering, yet the PC on the router's wired side got no answer to ping or ARP (its entry for the TV sat
-   in "Probe"). Broadcast ARP from the TV gets no reply from anyone on this network (busybox arping, 2026-12-12), while a
-   unicast ping to the router does. So every 15 s the TV sends the router a ping, which keeps the router's and the access
-   point's tables for the TV fresh, and announces its address with an unsolicited ARP for whatever does hear broadcasts. A
-   change in the router's answer is logged ("LAN: router 10.0.0.138 answers" / "does not answer"). */
+   in "Probe"). Nobody answered a broadcast ARP request from the TV then (busybox arping), while the router answered a ping;
+   over a working Wi-Fi the router does answer one (2026-12-23), so that silence belongs to the dropout. Every 15 s the TV sends
+   the router a ping, which keeps the router's and the access point's tables for the TV fresh, and announces its address with an
+   unsolicited ARP for whatever does hear broadcasts. A change in the router's answer is logged ("LAN: router 10.0.0.138
+   answers" / "does not answer"). */
 const ARPING = '/usr/bin/arping';
 const PING = '/bin/ping';
 // The default route from /proc/net/route: { iface, gateway } (gateway as a dotted address), or null.

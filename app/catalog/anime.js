@@ -1250,8 +1250,14 @@ async function startEpisode(n,continuous=false){
     },1000);
   }catch(err){
     if(id!==serial)return;
+    watch.failed=true;
     player.innerHTML='<div class="center"><h2>Episode unavailable</h2><p>Try another episode or refresh the catalog.</p><div class="actions">'+btn('stop','Back to episodes','btn primary')+'</div></div>';focus(player.querySelector('button'));
   }
+}
+// For Scarlet's player: the episode on screen or still loading. Nothing once it failed or was left, so choosing it again loads it again.
+function nowShown(){
+  if(watch)return watch.failed?null:{id:state.id,episode:watch.n};
+  return state.ready||state.failure?null:{id:state.id,episode:state.ep};
 }
 function advance(){
   // Once per episode: the countdown, Ended and Paused-at-the-end can all arrive within the same second.
@@ -1588,7 +1594,7 @@ document.addEventListener('wheel',e=>{
 },{passive:false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){send('pause');storeProgress()}}else {onForeground();pendingEnd()}});
 window.addEventListener('pagehide',storeProgress);
-frameElement.catalog.ready({back,playing:()=>!!watch?.playing});
+frameElement.catalog.ready({back,playing:()=>!!watch?.playing,now:nowShown});
 const entry=frameElement.catalog.fromScarlet===true;
 if(frameElement.catalog.initial)navigate('Detail',{...frameElement.catalog.initial,entry},'root');
 else if(frameElement.catalog.section==='Search')navigate('Discover',{search:true,entry},'root');

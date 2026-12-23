@@ -55,7 +55,6 @@ pub(super) fn is(kind: Panel) -> bool {
         kind,
         Options(
             Section::Ask(_)
-                | Section::Power
                 | Section::PersonPicture(_)
                 | Section::PersonDelete(_)
                 | Section::Privacy("lockdown")
@@ -191,8 +190,8 @@ impl Shell {
             Key::Back => self.back(),
             Key::Ok => {
                 let action = r.items[r.at].action.clone();
-                // Cancel closes by itself; ConfirmPower checks that its question is still open.
-                if !matches!(action, ClosePanel | ConfirmPower) {
+                // Cancel closes by itself.
+                if action != ClosePanel {
                     self.back()
                 }
                 self.act(action)
@@ -247,7 +246,8 @@ impl Shell {
             }
             _ => {
                 let theme = if get(&self.data, "settings")["mylookBase"].is_string() { "mylook" } else { "aurora" };
-                self.save_settings(json!({"overallTheme":theme,"themes":{},"layouts":{},"theme":"glass","glassTint":"none","glassTintStrength":"medium",
+                // Everything it changes is named here: what else was saved with Default, its wallpaper and buttons, stays out of it.
+                self.save_settings(json!({"overallTheme":theme,"snapshot":false,"themes":{},"layouts":{},"theme":"glass","glassTint":"none","glassTintStrength":"medium",
                     "glassClear":"10","screenGlass":"30","hdmiStyle":"dark","inputPickerTheme":"overall","inputPickerSize":"medium","settingsDesign":"split"}));
                 self.rebuild()
             }

@@ -1,10 +1,38 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 · service and Aurora 2.8.1, Scarlet 0.3.2 (0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
+_Round of 2026-12-23 · service and Aurora 2.8.2, Scarlet 0.3.4 (0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
 
-## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.2
+## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.4
 
-**On the TV since about 12:46 local:** Scarlet 0.3.2, service and Aurora 2.8.1. Scarlet is Home and is now the first app webOS opens at a cold start (the owner's two requests of 2026-12-23: cold start under 15 seconds, and Scarlet first to load; both done). Another app was in front at the deploy and stayed. Installed files compared with the checkout: 78 the same. Restarted about 13:58 local with the owner's word ("Restart it"). Committed and pushed to Crimson with this record. main was not updated with this version; that happens only on the owner's direct word.
+**On the TV:** Scarlet 0.3.4, service and Aurora 2.8.2. Scarlet 0.3.3 was on the TV from about 15:25 local to the 0.3.4 install at about 16:00 local. HDMI 3 was in front at both installs and stayed. No cold start has been measured or watched with 0.3.3 or 0.3.4 (the last measured figure, 10.51 s, was 0.3.2).
+
+**Git.** 0.3.3 and 0.3.4 are committed together and pushed to Crimson with this record. main is at 070dc15 (0.3.2), fast-forwarded by git-pusher on the owner's word; it stays there until the owner says otherwise.
+
+**Where work stopped.** Nothing in the code is half-done. The last change (0.3.4) is the "still starting" state: until the service answers, TV, Anime and their lists show "The TV is still starting…" with a spinner instead of "No titles available" with Try again, and ask for their data again when the service answers. Changed files: `scarlet/src/shell.rs`, `model.rs`, `render.rs`, `pc.rs`, `typing.rs`, `system.rs`, `tv_settings.rs`. A change that cannot be made now says "The TV is still starting. Try again in a moment" instead of looking saved. Debugger findings of 0.3.3 (the full sweep over 27456f7..070dc15: service and web player 13, Rust 12) are fixed; the list is in the round record.
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. Done: 0.3.3 and 0.3.4 are on Crimson. main only on the owner's word.
+2. Ask the owner whether to restart onto 0.3.4 and measure the cold start. None has been measured with 0.3.3 or 0.3.4.
+3. Look at the starting texts and the 0.3.3 and 0.3.4 fixes on the real screen (none seen yet). The pictures drawn hidden are `SCARLET_EARLY=1` in `scarlet/src/shots.rs` (20 pictures of the starting state).
+4. Privacy page: it reads about 7 processes at each entry. Measure with the frame meter, then cap at most every 5 s if it costs frames.
+5. Eco button (21c): still waiting on the owner.
+6. Idea, not built: while starting, the PC page's focus could begin on "Open PC player".
+7. Before any TV firmware update, run `node /media/developer/aurora/first-app.js off` on the TV (see README and ARCHITECTURE). If the update removes root, LG's start file copy stays and nothing refreshes it.
+8. The GitHub release workflow cannot finish: it does not build Scarlet's kit (`.github/workflows/release.yml`, `native/package-release.cjs`). Releases come from the PC for now.
+
+**Verified and how.** 336 of 336 JavaScript tests on the PC. On the TV's Node, 322 passed and 0 failed in 44 files (all but `install.test`); 0.3.4 changed no JavaScript, so this count stands. Native checks exit 0 on the TV with the final code (`check_early` extended). Reviews: coder-2.0 9.3 and 9.6 PASS for 0.3.3; 9.4, then 9.6 PASS for the whole 0.3.4 change; `tv/bluetooth.js` 9.6 PASS; `first-app.js` 9.7 PASS. layouter-2.0: Caps key 9.6 PASS, Recents clock fade 9.6 PASS (from the code only), starting texts 8.9, 9.3, 9.6 PASS. Everything reviewed is at 9.5 or more. Not seen on the screen: the 0.3.3 and 0.3.4 fixes and the starting texts (drawn or simulated only). Seen in real use: a second real Wi-Fi dropout after the wake at 12:57:53 UTC, repaired by the TV itself (12:58:17 to 12:58:27 UTC).
+
+## Earlier stop point · 2026-12-23 · Scarlet 0.3.3 (superseded by the stop point above)
+
+**On the TV since about 15:25 local:** Scarlet 0.3.3, service and Aurora 2.8.2. HDMI 3 was in front and stayed. Installed files compared with the kit: 78 the same. Panel running; settings, tv-settings, bluetooth, privacy and status pages all 200; first-app setting still SCARLET. Committed together with 0.3.4.
+
+**Where work stopped.** Nothing half-done. Full debugger sweep over 27456f7..070dc15 (13 service and web player findings, 12 Rust) fixed by two coder-2.0 runs, one more RULES 4 fault, and review findings. Layouter-2.0 was still scoring the Caps key and the Recents clock fade.
+
+**Verified.** 336 of 336 JavaScript tests on the PC; 322 on the TV's Node, 0 failed, 44 files (all but `install.test`). Native checks exit 0 on the TV. coder-2.0 9.3, then 9.6 PASS; `tv/bluetooth.js` 9.6 PASS; `first-app.js` 9.7 PASS. Not seen on the screen: the fixes (drawn or simulated only).
+
+## Earlier stop point · 2026-12-23 · Scarlet 0.3.2 (superseded by the stop point above)
+
+**On the TV since about 12:46 local:** Scarlet 0.3.2, service and Aurora 2.8.1. Scarlet is Home and is now the first app webOS opens at a cold start (the owner's two requests of 2026-12-23: cold start under 15 seconds, and Scarlet first to load; both done). Another app was in front at the deploy and stayed. Installed files compared with the checkout: 78 the same. Restarted about 13:58 local with the owner's word ("Restart it"). Committed and pushed to Crimson with this record. Correction: main was fast-forwarded to 070dc15 (this version) by git-pusher on the owner's word, not left unchanged.
 
 **Where work stopped.** Nothing in the code is half-done. The change is in `tv/first-app.js` (new: keeps a copy of LG's `/etc/palm/bootd.json` with Scarlet as one more input app, and names it as the start input; `off` undoes it), `test/first-app.test.js` (new), `scarlet/appinfo.json` (`lockable: false`, `checkUpdateOnLaunch: false`: with 0.3.1 webOS waited for its app-lock check before starting the process), `scarlet/src/ums.rs` (`open_app`), `scarlet/src/service.rs` (lane `@launch`), `scarlet/src/shell.rs` (`send()`), `scarlet/src/first.rs` (writes `/tmp/scarlet-first` when shown within 30 s of power-on). Before the service answers, Scarlet opens TV apps and HDMI inputs itself; Aurora's own pages, menus and launches with parameters still wait for the service. Measured with one restart: launch begins 9.74 s after power-on, process 9.79 s, visible 10.51 s (0.3.1 as first app: visible 14.83 s; 0.3.1 as Home only: 36.36 s and 39.30 s; 0.3.0: 41.07 s).
 

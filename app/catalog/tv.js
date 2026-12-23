@@ -1250,6 +1250,11 @@ async function startEpisode(n,continuous=false){
     focus(actions.querySelector('button'));
   }
 }
+// For Scarlet's player: the episode on screen or still loading. Nothing once it failed or was left, so choosing it again loads it again.
+function nowShown(){
+  if(watch)return watch.retryHosted?null:{id:state.id,episode:watch.n,season:watch.a.season};
+  return state.ready||state.failure?null:{id:state.id,episode:state.ep,season:state.season};
+}
 function advance(){
   // Once per episode: the countdown and ended can arrive together.
   if(!watch||watch.advancing||document.hidden)return;
@@ -1550,7 +1555,7 @@ document.addEventListener('wheel',e=>{
 },{passive:false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){send('pause');storeProgress()}}else {onForeground();pendingEnd()}});
 window.addEventListener('pagehide',storeProgress);
-frameElement.catalog.ready({back,playing:()=>!!watch?.playing});
+frameElement.catalog.ready({back,playing:()=>!!watch?.playing,now:nowShown});
 const entry=frameElement.catalog.fromScarlet===true;
 if(frameElement.catalog.initial)navigate('Detail',{...frameElement.catalog.initial,entry},'root');
 else if(frameElement.catalog.section==='Live TV'){navigate('Home',{},'root');action('page:Live TV')}

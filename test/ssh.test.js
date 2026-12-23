@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const vm = require('node:vm');
 const sshRecovery = require('../tv/ssh');
 
 test('restores the configured SSH listener without restarting an existing listener', async () => {
@@ -201,4 +202,81 @@ test('a silent router counts as cut', async () => {
   net.pc = net.everyone = net.router = false;
   await net.round(3);
   assert.deepEqual(net.joins, ['reattach']);
+});
+
+/* "Off and on" as the service does it, out of aurorad.js, on a TV whose radio may refuse. */
+const source = require('node:fs').readFileSync(require.resolve('../tv/aurorad.js'), 'utf8').replace(/\r/g, '');
+const cut = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+function radio({ mark = false } = {}) {
+  const tv = { on: true, stuck: false, deaf: false, tries: [], now: 1e6, state: mark ? { wifiRejoin: true } : {}, address: '10.0.0.6' };
+  const env = { state: tv.state, saveState() {}, log() {}, tvPower: 'Active', isPictureOff: () => false, fs: {}, path: require('node:path'), BASE: '/b', mediaIdle: { isInput: () => true }, actualForeground: '', mediaRuns: false, playedAt: 0, networkAddress: '', lastConn: null,
+    Date: { now: () => tv.now }, performance: { now: () => tv.now }, setTimeout: (f, ms) => { tv.now += ms; setImmediate(f); }, setInterval: f => { tv.tick = f; },
+    cp: { execFile: (file, args, options, done) => done(Error('no')) },
+    luna: async (uri, q) => {
+      if (tv.deaf) return { returnValue: false };
+      if (uri.endsWith('/setstate')) { if (q.wifi === 'enabled') tv.tries.push(tv.now); if (!(tv.stuck && q.wifi === 'enabled')) tv.on = q.wifi === 'enabled'; return { returnValue: true }; }
+      return uri.endsWith('/getstatus') ? { returnValue: true, status: tv.on ? 'serviceEnabled' : 'serviceDisabled' } : { returnValue: true, wifi: { state: tv.on ? 'connected' : 'disconnected', ssid: 'home' } };
+    },
+    require: () => ({ lanPresence: options => { tv.rejoin = options.rejoin; return async () => {}; } }) };
+  tv.start = () => vm.runInNewContext(cut('let wifiBusy = null;', '/* ------------------------------------------------------------ picture */') +
+    '{' + cut("  const lanTick = require('./ssh')", '  const bootMarker = ') + '}; this.busy = () => wifiBusy; this.power = async b => {' +
+    cut("      if (wifiBusy) return send(res, 409", '      try { wifiBusy = setWifi(b.on);') + 'wifiBusy = setWifi(b.on); await wifiBusy; wifiBusy = null; };', env);
+  tv.env = env;
+  tv.pass = async seconds => { for (let s = 0; s < seconds; s += 15) { tv.now += 15000; tv.tick(); while (env.busy()) await env.busy(); } };
+  return tv;
+}
+test('Wi-Fi that did not come on again after a repair is tried until it does, with growing pauses', async () => {
+  const tv = radio();
+  tv.start();
+  tv.stuck = true;
+  await tv.rejoin('switch', 'wlan0');
+  assert.deepEqual([tv.on, tv.state.wifiRejoin], [false, true]);
+  await tv.pass(3600);
+  const pauses = tv.tries.slice(1).map((t, i) => (t - tv.tries[i]) / 1000);
+  assert.ok(pauses.length >= 6 && pauses.length <= 12, pauses.join());
+  assert.ok(pauses[0] >= 30 && pauses[0] < 60 && pauses.at(-1) >= 600 && pauses.at(-1) < 660, pauses.join());
+  tv.stuck = false;
+  await tv.pass(660);
+  assert.equal(tv.on, true);
+  assert.equal('wifiRejoin' in tv.state, false);
+  const tries = tv.tries.length;
+  await tv.pass(3600);
+  assert.equal(tv.tries.length, tries, 'it is on: nothing more to do');
+});
+test('a service that starts with Wi-Fi off after a repair goes on trying, also when the TV does not answer yet', async () => {
+  const tv = radio({ mark: true });
+  tv.on = false; tv.deaf = true;
+  tv.start();
+  while (tv.env.busy()) await tv.env.busy();
+  assert.equal(tv.state.wifiRejoin, true, 'no answer is not "on"');
+  tv.deaf = false;
+  await tv.pass(60);
+  assert.deepEqual([tv.on, tv.state.wifiRejoin], [true, undefined]);
+});
+test('Wi-Fi the viewer switched off stays off', async () => {
+  // While a repair still waits for its next try.
+  const tv = radio();
+  tv.start();
+  tv.stuck = true;
+  await tv.rejoin('switch', 'wlan0');
+  await tv.env.power({ on: false });
+  tv.stuck = false;
+  await tv.pass(3600);
+  assert.equal(tv.on, false);
+  // Switched off between the check that found the way cut and the repair.
+  const other = radio();
+  other.start();
+  other.on = false;
+  await other.rejoin('switch', 'wlan0');
+  assert.deepEqual([other.on, other.tries.length, other.state.wifiRejoin], [false, 0, undefined]);
+  // It came on some other way and was switched off there: the mark went with the connection.
+  const third = radio({ mark: true });
+  third.stuck = true; third.on = false;
+  third.start();
+  while (third.env.busy()) await third.env.busy();
+  third.env.lastConn = { wifi: { state: 'connected' } };
+  await third.pass(15);
+  third.env.lastConn = { wifi: { state: 'disconnected' } }; third.stuck = false;
+  await third.pass(3600);
+  assert.equal(third.on, false);
 });

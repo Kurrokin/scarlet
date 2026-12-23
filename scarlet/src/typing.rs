@@ -130,6 +130,9 @@ impl Shell {
         if let Some(country) = p["country"].as_str() {
             text += &format!(", {country}")
         }
+        if self.starting() {
+            return self.say(STARTING);
+        }
         self.save_settings(
             json!({"weather":{"city":p["name"],"lat":round(lat),"lon":round(lon)}}),
         );

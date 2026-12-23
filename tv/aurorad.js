@@ -192,10 +192,12 @@ let streamRelay = null;
 try { streamRelay = require('./stream-relay'); } catch (err) { log('stream relay unavailable:', err.message); }
 let tvPlayback = null;                  // { path, key, season, n, time, duration, at } of the hosted player's episode
 let tvLeaving = false, tvOrigin = '';
-/* Where a hosted episode was left, for Scarlet's own list (Continue watching). Aurora's page reads GET /tvplayer/last itself. */
+let tvKept = null;                      // the report that is in Scarlet's list already
+/* Where a hosted episode was left, for Scarlet's own list (Continue watching): on BACK, when anything else comes in front and when the
+   TV goes off. Each report is written once. Aurora's page reads GET /tvplayer/last itself. */
 function keepHostedPosition() {
-  if (!tvPlayback || !tvPlayback.key) return;
-  try { require('./catalog-list').hosted(BASE, tvPlayback, settings.scarletHome === true); } catch (err) { log('hosted position:', err.message); }
+  if (!tvPlayback || !tvPlayback.key || tvPlayback === tvKept || !fromScarletPlayer()) return;
+  try { if (require('./catalog-list').hosted(BASE, tvPlayback, settings.scarletHome === true)) tvKept = tvPlayback; } catch (err) { log('hosted position:', err.message); }
 }
 function noteTvPlayback(data) {
   const where = tvGuardLib.parsePath(data.path);
@@ -229,7 +231,7 @@ async function returnFromTvPlayer(why) {
   try {
     const scarlet = fromScarletPlayer();
     log('TV player:', why, '->', scarlet ? 'Scarlet\'s title page' : 'Aurora\'s episodes');
-    if (scarlet) keepHostedPosition();
+    keepHostedPosition();                 // before Scarlet comes back and reads its list
     const r = await launch(scarlet ? SCARLET : launcherId(), scarlet ? {} : { returnToCatalog: true });
     if (r.returnValue !== true) log('The launcher did not open from the TV player:', r.errorText || '?');
     tvGuard.stop();
@@ -474,8 +476,8 @@ async function wifiState() {
     luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000)]);
   const wifi = (c && c.wifi) || {};
   const connected = wifi.state === 'connected';
-  const enabled = connected || !(w && w.returnValue !== false && w.status === 'serviceDisabled');
-  return { enabled, connected, ssid: connected ? String(wifi.ssid || '').slice(0, 64) : '' };
+  const answered = connected || !!(w && w.returnValue !== false), enabled = connected || !(answered && w.status === 'serviceDisabled');
+  return { enabled, connected, answered, ssid: connected ? String(wifi.ssid || '').slice(0, 64) : '' };
 }
 function connman(args) {
   return new Promise(resolve => cp.execFile('connmanctl', args, { timeout: 8000 }, (err, out) => resolve(err ? null : String(out || ''))));
@@ -516,6 +518,37 @@ async function setWifi(on) {
   if (!s.connected && await joinSavedWifi()) s = await waitForWifi(12000, x => x.connected);
   log('Wi-Fi after switching on:', s.connected ? 'connected to ' + s.ssid : 'not connected');
   return s;
+}
+/* Off and on for a new connection (tv/ssh.js). Without an address the LAN check stands still, so nothing else would switch Wi-Fi on
+   again: state.wifiRejoin stays until the TV says the radio is on. A try that failed is repeated after 30 s, then after twice as long
+   each time, at most 10 minutes. Wi-Fi the viewer switched off stays off: their switch takes the mark away. */
+let wifiWait = 30, wifiNext = 0;
+function wifiMark(on) {
+  if (on === !!state.wifiRejoin) return;
+  if (on) state.wifiRejoin = true; else delete state.wifiRejoin;
+  saveState();
+}
+async function wifiBackOn() {
+  const s = await setWifi(true);
+  if (s.enabled && s.answered) { wifiWait = 30; return wifiMark(false); }
+  wifiNext = performance.now() + wifiWait * 1000;
+  log('Wi-Fi did not come on again, the next try is in', wifiWait + ' s');
+  wifiWait = Math.min(600, wifiWait * 2);
+}
+async function wifiOffOn() {
+  if (!(await wifiState()).enabled) return;
+  wifiMark(true);                                                   // before it goes off: the service may end in between
+  await setWifi(false);
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  await wifiBackOn();
+}
+function wifiRepair(work) {
+  return wifiBusy = work().catch(err => log('Wi-Fi:', err.message)).finally(() => { wifiBusy = null; });
+}
+function checkWifiMark() {
+  if (!state.wifiRejoin || wifiBusy) return;
+  if (lastConn?.wifi?.state === 'connected') wifiMark(false);       // it came on some other way
+  else if (performance.now() >= wifiNext) wifiRepair(wifiBackOn);
 }
 
 /* ------------------------------------------------------------ picture */
@@ -989,17 +1022,21 @@ function watchScarletStart(chosen) {
     toast('Scarlet did not start. Aurora ' + (undo ? 'is Home again' : 'opened instead'), true);
   }, 15000);
 }
+// Something else than the web player is in front. An empty screen and our own panel do not count.
+const leftFor = front => !!front && ![PLAYER, SCARLET, CC_APP].includes(front);
 async function openScarletPage(page) {
   if (!scarletLib.PAGES.includes(page)) return { returnValue: false, errorText: 'Unknown page' };
+  if (fgApp === TV_PLAYER) keepHostedPosition();      // before Scarlet reads its list
   if (scarletWaiter && scarletWaiter('page', { page })) scarletPageDue = null;
   else scarletPageDue = { page, at: performance.now() };
   return launch(SCARLET, {}, 5000);
 }
-async function launchHome() {
+// pressed: the viewer pressed Home. Whatever else opens Home (power-on, an empty screen, Close all) means Home itself.
+async function launchHome(pressed) {
   if (primaryHomeId() === SCARLET) {
     if (await scarletPress('home')) return { returnValue: true };
     // "Home goes back to where you were": the submenu, or the title that waits in its player.
-    const back = settings.homeReturns === true ? places.back(actualForeground, await runningApps()) : '';
+    const back = pressed && settings.homeReturns === true ? places.back(actualForeground, await runningApps()) : '';
     if (back) {
       const result = await launch(back, back === PLAYER ? { resume: true } : {}, 1800).catch(() => null);
       if (result && result.returnValue) { places.forget(); if (back === SCARLET) watchScarletStart(); return result; }
@@ -1017,7 +1054,7 @@ function openHome() {
   noteActivity();
   const started = performance.now();
   const ready = panelRequest || isPictureOff(tvPower) ? restorePicture() : Promise.resolve();
-  homeRequest = ready.then(launchHome).then(result => {
+  homeRequest = ready.then(() => launchHome(true)).then(result => {
     log('Home request', result.returnValue ? 'accepted' : 'failed', Math.round(performance.now() - started) + 'ms');
     return result;
   }).finally(() => { homeRequest = null; });
@@ -1274,7 +1311,7 @@ function endPanel(why) {
 /* Screen glass for the native panel. Over an input or a playing title only the video is taken: the panel is not in that
    picture, so it opens at once and the picture comes in under its glass (the C4 needs 0.18 s for it). Over an app's own pages
    the picture of its graphics comes first (0.04 s). GET /glass-shot.jpg waits for a capture that still runs. */
-const overVideo = () => mediaIdle.isInput(actualForeground) || actualForeground === PC_PLAYER || actualForeground === TV_PLAYER || performance.now() - playedAt < 8000;
+const overVideo = () => mediaIdle.isInput(actualForeground) || [PC_PLAYER, TV_PLAYER, PLAYER].includes(actualForeground) || performance.now() - playedAt < 8000;
 async function panelGlass() {
   if (overVideo()) { captureGlass('VIDEO'); return true; }
   await captureGlass('GRAPHIC');
@@ -1630,6 +1667,7 @@ function updateForeground(m) {
   if (actualForeground === CC_APP) return;
   const prev = fgApp;
   fgApp = actualForeground;
+  if (prev === TV_PLAYER && fgApp !== TV_PLAYER) keepHostedPosition();
   prepareOnInput();
   if (fgApp && fgApp !== failedSaverApp) failedSaverApp = '';
   // Another app (or nothing) in front while the overlay shows the screensaver over an app: the overlay is closed too,
@@ -1690,7 +1728,7 @@ function watchEmptyFront(previousWindow) {
     // The TV catalog stays open under the player: back to its episode list, not Home (2.6.3).
     // Never loop if the native window itself has just exited.
     const result = fromPcFilm ? await resumePcCatalog(pcOrigin) :
-      fromTvPlayer && fromScarletPlayer() || previousWindow === PLAYER ? (keepHostedPosition(), await launch(SCARLET, {})) :
+      fromTvPlayer && fromScarletPlayer() || previousWindow === PLAYER ? await launch(SCARLET, {}) :
       !fromTvPlayer && previousWindow !== SCARLET ? await launchHome() :
       await launch(launcherId(), fromTvPlayer ? { returnToCatalog: true } : { home: true });
     if (result.returnValue !== true) log('Aurora did not open over the empty screen:', result.errorText || '?');
@@ -1952,7 +1990,7 @@ function swapHome(on) {
     let installed = false;
     // A kit that changed since the last install replaces the installed Scarlet (never while Scarlet is in front).
     const kit = on ? scarletKit() : null;
-    const stale = !!kit && readJSON(SCARLET_MARK, {}).sha256 !== kitDigest(kit) && actualForeground !== SCARLET;
+    const newer = !!kit && readJSON(SCARLET_MARK, {}).sha256 !== kitDigest(kit), stale = newer && actualForeground !== SCARLET;
     const present = on && await scarletInstalled();
     if (on && (stale || !present)) {
       // An older copy still running in the background would come forward instead of the new one.
@@ -1977,7 +2015,8 @@ function swapHome(on) {
     } else opened = await launchHome().catch(() => null);
     // Back on Aurora: Scarlet's GL process and textures are released once Aurora is in front.
     if (!on) setTimeout(() => { if (actualForeground !== SCARLET) closeApp(SCARLET, 'Aurora is Home again').catch(() => {}); }, 3000);
-    return { ok: true, scarletHome: !!on, installed, opened: !!(opened && opened.returnValue !== false), settings: settingsResponse() };
+    const note = newer && !installed ? 'A newer Scarlet is on the TV and was not installed, because Scarlet is on the screen. Open an input or another app and do this again.' : undefined;
+    return { ok: true, scarletHome: !!on, installed, note, opened: !!(opened && opened.returnValue !== false), settings: settingsResponse() };
   })().finally(() => { scarletSwap = null; });
   return scarletSwap;
 }
@@ -2629,6 +2668,8 @@ const server = http.createServer(async function (req, res) {
         if (!['tv', 'anime'].includes(p.catalog)) return send(res, 400, { error: 'Invalid title' });
         places.onPlay(p.catalog);
       }
+      // Scarlet's web player ends by itself too (an episode that is not available): never over what the viewer opened meanwhile.
+      if (b.id === SCARLET && b.leaving === true && leftFor(await readForeground() ?? actualForeground)) return send(res, 200, { returnValue: false, errorText: 'The player is no longer in front' });
       if (b.id === PC_PLAYER) {
         if (b.returnToPc === true) return send(res, 200, await launchPcTitle(b.params));
         pcReturn = null;
@@ -2765,15 +2806,17 @@ const server = http.createServer(async function (req, res) {
         if (!mylookTheme) return send(res, 404, { error: 'The Default theme (Default) is not saved on this TV' });
         if ('mylookSource' in b && !['aurora', 'glass', 'midnight'].includes(b.mylookSource))
           return send(res, 400, { error: 'Choose Aurora or Liquid Glass as the source' });
-        const id = mylookTheme.wallpaper.id;
-        if (wallpapers.current().id !== id && !(await wallpapers.pick({ id })).ok)
+        // Scarlet's "Restore the default look" names everything it changes: nothing else saved with the theme comes back then.
+        const saved = b.snapshot !== false, id = mylookTheme.wallpaper.id;
+        if (saved && wallpapers.current().id !== id && !(await wallpapers.pick({ id })).ok)
           return send(res, 404, { error: "The Default theme's wallpaper is missing" });
         if (b.mylookSource && b.mylookSource !== mylookTheme.appearance.overallTheme) {
           const appearance = { ...mylookTheme.appearance, overallTheme: b.mylookSource };
           writeJSON(MYLOOK_FILE, { ...mylookTheme, appearance });
           mylookTheme.appearance = appearance;
         }
-        saveSettings({ ...mylookTheme.appearance, overallTheme: 'mylook' });
+        // What was sent along with the theme counts too: Scarlet puts changes that follow each other quickly into one request.
+        saveSettings({ ...(saved && mylookTheme.appearance), ...b, overallTheme: 'mylook' });
       } else {
         saveSettings(b);
       }
@@ -2823,6 +2866,7 @@ const server = http.createServer(async function (req, res) {
       if (!authorizedApp(b, req)) return send(res, 403, { error: 'Launcher authorization required' });
       if (typeof b.on !== 'boolean') return send(res, 400, { error: 'expected {on}' });
       if (wifiBusy) return send(res, 409, { error: 'Wi-Fi is already switching' });
+      if (!b.on) wifiMark(false);
       try { wifiBusy = setWifi(b.on); return send(res, 200, await wifiBusy); }
       finally { wifiBusy = null; }
     }
@@ -2877,7 +2921,8 @@ const server = http.createServer(async function (req, res) {
           removeRecent(recent.slice());
         } catch (e) { log('turn off: closing apps:', e.message); }
         const r = await requestPowerOff('remoteKey');
-        if (!r.returnValue) log('turn off refused:', r.errorText || '?');
+        if (!r.returnValue) return log('turn off refused:', r.errorText || '?');
+        setSleep(0);   // a timer that goes on would turn the TV off once more after it is on again
       }, 1500);
       return send(res, 200, { ok: true });
     }
@@ -2994,11 +3039,12 @@ const server = http.createServer(async function (req, res) {
     if (m) {
       const fn = COMMANDS[m[1]];
       if (!fn) return send(res, 404, { error: 'unknown command', commands: Object.keys(COMMANDS) });
-      if (m[1] !== 'activity' && m[1] !== 'back' && m[1] !== 'media-active') log('cmd', m[1]);   // media-active: every 3 s
+      const quiet = ['activity', 'back', 'media-active'].includes(m[1]);   // a report, not a button's action (media-active: every 3 s)
+      if (!quiet) log('cmd', m[1]);
       // Every remote button closes the fireworks, including those the hook keeps for itself (it delivers them only to us).
       // The button that just opened them is ignored for a moment, and the screensaver buttons decide for themselves.
       // Not BACK: the BACK sent on its release closes them in the launcher itself.
-      if (fwApp && m[1] !== 'activity' && m[1] !== 'back' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' &&
+      if (fwApp && !quiet && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' &&
           m[1] !== 'launcher' && performance.now() - fwShownAt > 800) {
         await stopScreensaver();
       }
@@ -3029,21 +3075,18 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
       if (wifiBusy) return;                    // the viewer is switching it
       if (how === 'reattach') return new Promise((resolve, reject) => cp.execFile('/usr/sbin/wpa_cli', ['-i', iface, 'reattach'], { timeout: 4000 },
         (err, out) => err || !/^OK/m.test(String(out)) ? reject(err || new Error(String(out).trim())) : resolve()));
-      // Written down first: should the service end in between, the next start switches it on again.
-      state.wifiRejoin = true; saveState();
-      try {
-        await (wifiBusy = setWifi(false).then(() => new Promise(resolve => setTimeout(resolve, 1500))).then(() => setWifi(true)));
-        delete state.wifiRejoin; saveState();
-      } finally { wifiBusy = null; }
+      return wifiRepair(wifiOffOn);
     }, run: (command, args) => new Promise((resolve, reject) => {
     cp.execFile(command, args, { timeout: 4000 }, error => error ? reject(error) : resolve());
   }) });
   if (state.wifiRejoin) {
     log('Wi-Fi was off for a new connection when the service ended');
-    wifiBusy = setWifi(true).then(() => { delete state.wifiRejoin; saveState(); }).catch(err => log('Wi-Fi:', err.message)).finally(() => { wifiBusy = null; });
+    wifiRepair(wifiBackOn);
   }
   setInterval(() => {
-    if (tvPower === 'Active' || isPictureOff(tvPower) || /^screen saver$/i.test(tvPower)) lanTick(networkAddress).catch(err => log('LAN check:', err.message));
+    if (tvPower !== 'Active' && !isPictureOff(tvPower) && !/^screen saver$/i.test(tvPower)) return;
+    checkWifiMark();
+    lanTick(networkAddress).catch(err => log('LAN check:', err.message));
   }, 15000);
   const bootMarker = '/tmp/aurora-opened-on-boot';
   // Scarlet writes it with its first picture (scarlet/src/first.rs). /tmp is empty after every start of the TV.
@@ -3163,7 +3206,10 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     pixelCleaning.observe(reply);
     if (typeof reply.state !== 'string' || reply.state === tvPower) return;
     const before = tvPower;
-    if (before === 'Active') foregroundBeforeOff = actualForeground || '';
+    if (before === 'Active') {
+      foregroundBeforeOff = actualForeground || '';
+      if (fgApp === TV_PLAYER) keepHostedPosition();
+    }
     tvPower = reply.state;
     prepareOnInput();
     // Kept across restarts (logs/aurorad.log, 2.5.4): SSH cannot answer while the TV is in standby (Quick Start+ suspends it).
@@ -3182,7 +3228,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     coldPending = false;
     if (reason) wakeTimer = setTimeout(() => openOnPower(reason, 8).catch(err => log('Home startup:', err.message)), 200);
   }
-  let powerHeard = false, powerAsked = 0, clocks = null;
+  let powerHeard = false, powerAsked = 0, clocks = null, frontThen = '', activityThen = 0;
   // How long the TV slept since the last look: the time since power-on goes on in a suspend, the service's own does not.
   const slept = () => {
     let up;
@@ -3201,8 +3247,16 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
   // Some firmware releases omit a subscription change during suspend. Each question is a new process, so every 30 s is enough while
   // the subscription answers. By the clock, not by uptime: after a suspend the first tick asks at once.
   setInterval(() => {
-    // A suspend nobody told of: without this the wake after it would go unnoticed.
-    if (slept() > 20 && tvPower === 'Active') updatePower({ state: 'Suspend' });
+    // A suspend nobody told of: without this the wake after it would go unnoticed. The app in front before it is the one of the last
+    // look: a button of the remote can have opened another since the wake.
+    if (slept() > 20 && tvPower === 'Active') {
+      // Something else in front since a button was pressed: the viewer chose it, an input too. That is no wake for Home (returningFromStandby).
+      const chosen = !!actualForeground && actualForeground !== frontThen && userActivity !== activityThen;
+      updatePower({ state: chosen ? 'Suspend, in use again' : 'Suspend' });
+      foregroundBeforeOff = frontThen;
+      powerAsked = 0;      // asked now, also after a short sleep
+    }
+    frontThen = actualForeground; activityThen = userActivity;
     if (powerHeard && Math.abs(Date.now() - powerAsked) < 29000) return;
     powerAsked = Date.now();
     luna(POWER_URI, {}, 3000).then(updatePower);

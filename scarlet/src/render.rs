@@ -402,6 +402,7 @@ impl Shell {
             g.liquid = true;
         }
         self.hits.clear();
+        let starting = self.starting();
         let mut images = Images {
             svc: &self.svc,
             waiting: &mut self.pictures,
@@ -864,14 +865,17 @@ impl Shell {
                     dt,
                 );
                 if self.rows.len() == 1 {
-                    let waiting = if browse {
+                    let waiting = starting || if browse {
                         self.next_grid.is_some()
                             || self.wait.iter().any(|k| k.starts_with("browse-"))
+                            || get(&self.data, "browse")["section"] == "Library" && self.wait.contains(&format!("list-{}", self.page.kind()))
                     } else {
                         self.wait.contains(self.page.kind())
                     };
                     g.text(
-                        if self.page == Walls && !waiting {
+                        if starting {
+                            "The TV is still starting…"
+                        } else if self.page == Walls && !waiting {
                             if get(&self.data, "walls")["refreshing"] == true {
                                 "Looking for wallpapers…"
                             } else if get(&self.data, "filter") == "favorites" {
@@ -1557,6 +1561,8 @@ impl Shell {
             dress(g, top_cfg, Glass::Sheet);
             gallery::context(g, menu, &mut self.hits, shown);
         }
+        // Blue Crimson's and Tempest's tabs end lower.
+        let low = self.panel.is_none() && own(if self.page == Pc { "pc" } else { "home" });
         if self.banner_due() {
             dress(g, top_cfg, Glass::Sheet);
             moving |= self.draw_banner(g);
@@ -1571,7 +1577,7 @@ impl Shell {
             moving |= shown < 1.;
             g.alpha = shown;
             let w = (g.measure(msg, 20) + 52.).min(1500.);
-            let top = if catalog && !home { 986. } else { 108. };
+            let top = if catalog && !home { 986. } else if low { 126. } else { 108. };
             let q = [960. - w / 2., top + 8. * (1. - shown), w, 48.];
             g.rect(q, 24., [0.09, 0.09, 0.09, 0.94]);
             g.text(msg, [q[0] + 26., q[1], w - 50., 48.], 20, WHITE, true);
