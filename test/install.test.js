@@ -252,9 +252,8 @@ test('the update archive holds the packages, Scarlet\'s kit and its panel, and n
   write('tv/install.sh'); write('tv/github-report-token', 'secret');
   const player = 'com.aurora.pcplayer_1.0.0_arm.ipk';
   write('built/pc-player/pkg/' + player); write('built/pc-player-source.tar.gz');
-  write('built/pc-player-build.json', JSON.stringify({ source: 'f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7', ipk: player, sha256: sha('built/pc-player/pkg/' + player),
-    patch: sha('native/prepare-pc-player.py'), audioPatch: sha('native/pc-audio.patch'), controlsPatch: sha('native/pc-controls.patch'),
-    returnPatch: sha('native/pc-return.patch'), nextPatch: sha('native/pc-next.patch') }));
+  write('built/pc-player-build.json', JSON.stringify({ source: 'afb4b4750bee51a1cc5d09d3bbf64498f33b3cea', ipk: player, sha256: sha('built/pc-player/pkg/' + player),
+    patch: sha('native/prepare-pc-player.py'), playerPatch: sha('native/pc-player.patch') }));
   const ipks = PACKAGES.map(id => id + '_9.9.9_all.ipk');
   for (const name of ipks) write('dist/' + name);
   write('dist/private/settings.json', 'secret'); write('dist/com.aurora.watched_1.0.0_all.ipk');

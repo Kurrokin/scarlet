@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: plyn-tv/plyn
-          ref: f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7
+          ref: afb4b4750bee51a1cc5d09d3bbf64498f33b3cea
           path: pc-player
           fetch-depth: 0
           persist-credentials: false

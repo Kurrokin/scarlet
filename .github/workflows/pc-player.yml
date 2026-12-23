@@ -1,8 +1,13 @@
 name: Build PC player
 on:
   workflow_dispatch:
+  # A change to how the player is made builds it. The package and the build's log go to the branch pc-player-build, where git
+  # alone can fetch them.
+  push:
+    branches: [Crimson]
+    paths: ['native/prepare-pc-player.py', 'native/pc-player.patch', '.github/workflows/pc-player.yml']
 permissions:
-  contents: read
+  contents: write
 # The result is the television's package (webOS, 32-bit ARM). The pinned webOS NDK is published for Linux on
 # ARM64 and for macOS hosts; this runs on GitHub's Linux ARM64 runner, as the upstream project's own cross-build
 # does. The upstream test suites run in pc-player-checks.yml, on x86-64 Linux like upstream's host checks.
@@ -17,15 +22,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: plyn-tv/plyn
-          ref: f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7
+          ref: afb4b4750bee51a1cc5d09d3bbf64498f33b3cea
           path: pc-player
           fetch-depth: 0
           persist-credentials: false
-      - name: Prepare isolated identity, native settings link and Aurora's playback controls
-        run: python3 aurora/native/prepare-pc-player.py pc-player
+      - name: Prepare Scarlet's player from the pinned source
+        shell: bash
+        run: python3 aurora/native/prepare-pc-player.py pc-player 2>&1 | tee -a build.log
       - name: Verify native identity rules
         working-directory: pc-player
-        run: python3 ci/flavor.py --selftest
+        shell: bash
+        run: python3 ci/flavor.py --selftest 2>&1 | tee -a ../build.log
       - name: Commit the exact prepared native tree for verification
         working-directory: pc-player
         run: |
@@ -40,17 +47,20 @@ jobs:
           fi
       - name: Install native toolchain
         working-directory: pc-player
-        run: PATH="$HOME/.cargo/bin:$PATH" make setup-env
+        shell: bash
+        run: PATH="$HOME/.cargo/bin:$PATH" make setup-env 2>&1 | tee -a ../build.log
       - uses: actions/cache@v4
         with:
           path: |
             pc-player/rust-modules/target
             ~/.cache/plxnative
-          key: pc-player-linux-arm64-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch', 'aurora/native/pc-controls.patch', 'aurora/native/pc-return.patch', 'aurora/native/pc-next.patch') }}
-          restore-keys: pc-player-linux-arm64-f1fdf6b-
+          key: pc-player-linux-arm64-afb4b47-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-player.patch') }}
+          restore-keys: pc-player-linux-arm64-afb4b47-
       - name: Build complete native client
         working-directory: pc-player
-        run: make -j"$(nproc)" FLAVOR=stable RELEASE=1 PLX_SENTRY_DSN= PLX_POSTHOG_KEY= PLX_SENTRY_DSN_DEV= PLX_POSTHOG_KEY_DEV= ipk
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" FLAVOR=stable RELEASE=1 PLX_SENTRY_DSN= PLX_POSTHOG_KEY= PLX_SENTRY_DSN_DEV= PLX_POSTHOG_KEY_DEV= ipk 2>&1 | tee -a ../build.log
       - name: Preserve corresponding source
         run: |
           cd pc-player
@@ -60,12 +70,9 @@ jobs:
           import hashlib, json, pathlib
           artifact = next(pathlib.Path('pc-player/pkg').glob('com.aurora.pcplayer_*.ipk'))
           pathlib.Path('pc-player-build.json').write_text(json.dumps({
-              'source': 'f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7',
+              'source': 'afb4b4750bee51a1cc5d09d3bbf64498f33b3cea',
               'patch': hashlib.sha256(pathlib.Path('aurora/native/prepare-pc-player.py').read_bytes()).hexdigest(),
-              'audioPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-audio.patch').read_bytes()).hexdigest(),
-              'controlsPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-controls.patch').read_bytes()).hexdigest(),
-              'returnPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-return.patch').read_bytes()).hexdigest(),
-              'nextPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-next.patch').read_bytes()).hexdigest(),
+              'playerPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-player.patch').read_bytes()).hexdigest(),
               'ipk': artifact.name, 'sha256': hashlib.sha256(artifact.read_bytes()).hexdigest()
           }))
           PY
@@ -77,3 +84,13 @@ jobs:
             pc-player-source.tar.gz
             pc-player-build.json
           if-no-files-found: error
+      - name: Hand the package and the log over through git
+        if: always()
+        run: |
+          mkdir -p out && cd out && git init -q -b pc-player-build
+          cp ../pc-player/pkg/com.aurora.pcplayer_*.ipk ../pc-player-build.json . 2>/dev/null || true
+          tail -n 400 ../build.log > build.log 2>/dev/null || echo 'The build did not start' > build.log
+          echo '${{ job.status }} ${{ github.sha }}' > result.txt
+          git add -A
+          git -c user.name=Scarlet -c user.email=build@localhost commit -q -m 'PC player ${{ job.status }} from ${{ github.sha }}'
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "pc-player-build:refs/heads/pc-player-build-${{ github.run_number }}"

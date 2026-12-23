@@ -3,3 +3,6 @@
 tv/init.d/aurora  text eol=lf
 tv/debloat.conf   text eol=lf
 tv/hosts-block.txt text eol=lf
+# Their checksums are compared between GitHub and Windows
+native/*.patch    text eol=lf
+native/*.py       text eol=lf

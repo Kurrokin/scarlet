@@ -1,0 +1,1439 @@
+diff --git a/Makefile b/Makefile
+index e72bd06d..b318d9a1 100644
+--- a/Makefile
++++ b/Makefile
+@@ -210,10 +210,7 @@ SERVICEDIR   = /media/developer/apps/usr/palm/services/$(APPID).storage
+ # name, never a hyphen, because `dev::any_trigger_present` scans the root for entries beginning
+ # `plxnative-` and a sibling directory matching that prefix would silently suppress the OTHER
+ # install's who's-watching picker.
+-RUNDIR       = $(if $(filter stable,$(FLAVOR)),/tmp,/tmp/$(APPID))
+-ifeq ($(STORE),1)
+-RUNDIR       = /tmp/tv.plyn.webos
+-endif
++RUNDIR       = /tmp/$(APPID)
+ EVENTLOG     = $(RUNDIR)/plxnative-events.log
+ 
+ # Machine-readable answers, so no tool has to restate any of the above. `make -s print-appdir
+diff --git a/ci/flavor.py b/ci/flavor.py
+index ba510461..f098664d 100755
+--- a/ci/flavor.py
++++ b/ci/flavor.py
+@@ -299,17 +299,12 @@ def _selftest() -> int:
+     # "no line found", which this repository documents as indistinguishable from a total
+     # regression. It cannot be caught on the television either: the harness's `install:` check can
+     # only fire once it has found the log it is looking for.
+-    mk_rundir = re.search(
+-        r"(?m)^RUNDIR\s*=\s*\$\(if \$\(filter stable,\$\(FLAVOR\)\),(\S+),(\S+)\)", mk)
+-    check(mk_rundir is not None
+-          and mk_rundir.group(1) == "/tmp"
+-          and mk_rundir.group(2) == "/tmp/$(APPID)",
+-          "Makefile RUNDIR: stable is bare /tmp, a flavour is /tmp/<app id>")
++    check("RUNDIR       = /tmp/$(APPID)" in mk,
++          "every PC player install has an app-specific runtime root")
+     check('const DEFAULT_RUNTIME_DIR: &str = "/tmp"' in rust
+-          and "if app_id == STABLE_APP_ID {" in rust
+-          and "return PathBuf::from(DEFAULT_RUNTIME_DIR);" in rust
++          and "if app_id == STABLE_APP_ID {" not in rust
+           and "Path::new(DEFAULT_RUNTIME_DIR).join(app_id)" in rust,
+-          "paths::resolve_runtime_dir spells the same rule as the Makefile's RUNDIR")
++          "Rust and Makefile use the same app-specific runtime rule")
+ 
+     print()
+     for f in fails:
+diff --git a/pkg/appinfo.json b/pkg/appinfo.json
+index 83ff974b..8a19ee7a 100644
+--- a/pkg/appinfo.json
++++ b/pkg/appinfo.json
+@@ -1,10 +1,10 @@
+ {
+   "id": "com.aurora.pcplayer",
+   "version": "0.11.0",
+-  "vendor": "beb",
++  "vendor": "Aurora",
+   "type": "native",
+   "main": "plxnative",
+-  "title": "Plyn",
++  "title": "PC player",
+   "appDescription": "Unofficial native client for Plex - not affiliated with Plex",
+   "icon": "icon.png",
+   "largeIcon": "largeIcon.png",
+@@ -17,5 +17,7 @@
+   "requiredPermissions": [
+     "database.operation",
+     "securitykey.operation"
+-  ]
++  ],
++  "noSplashOnLaunch": true,
++  "spinnerOnLaunch": false
+ }
+diff --git a/rust-modules/appkit/src/player_hud/command.rs b/rust-modules/appkit/src/player_hud/command.rs
+index e2edb31a..bde343ea 100644
+--- a/rust-modules/appkit/src/player_hud/command.rs
++++ b/rust-modules/appkit/src/player_hud/command.rs
+@@ -185,7 +185,11 @@ impl HudCommand {
+         use plx_media::route::{cur_rk, queue_neighbor, QueueStep};
+         let rk = match self {
+             HudCommand::Previous => queue_neighbor(ps, QueueStep::Previous)?.rk,
+-            HudCommand::Next => queue_neighbor(ps, QueueStep::Next)?.rk,
++            HudCommand::Next => match queue_neighbor(ps, QueueStep::Next) {
++                Some(row) => row.rk,
++                // Aurora 2.5.5: the title Aurora's PC submenu named after this one (no Plex queue successor).
++                None => plx_os::tv::launch::aurora_next_after(&cur_rk(ps))?.1,
++            },
+             HudCommand::FromBeginning => cur_rk(ps),
+             HudCommand::TogglePlay
+             | HudCommand::Seek(_)
+diff --git a/rust-modules/appkit/src/player_hud/state.rs b/rust-modules/appkit/src/player_hud/state.rs
+index 74ca5985..57efa6ee 100644
+--- a/rust-modules/appkit/src/player_hud/state.rs
++++ b/rust-modules/appkit/src/player_hud/state.rs
+@@ -38,7 +38,15 @@ pub struct Controls {
+ impl Controls {
+     pub const NONE: Self = Self { previous: false, next: false };
+     pub fn now(ps: &plx_media::route::PlaybackSession, room: RoomAllows) -> Self {
+-        if !room.queue || plx_media::route::cur_kind(ps) != "episode" { return Self::NONE; }
++        if !room.queue { return Self::NONE; }
++        if plx_media::route::cur_kind(ps) != "episode" {
++            // Scarlet: an episode the PC page grouped from its file name (Plex keeps it as a film) has Next when the page named
++            // the one after it.
++            if plx_os::tv::launch::aurora_has_next(&plx_media::route::cur_rk(ps)) {
++                return Self { previous: false, next: true };
++            }
++            return Self::NONE;
++        }
+         let (previous, next) = plx_media::route::queue_neighbors(ps);
+         Self::for_item(true, previous, next)
+     }
+diff --git a/rust-modules/base/src/paths.rs b/rust-modules/base/src/paths.rs
+index ff9e334d..819d1b48 100644
+--- a/rust-modules/base/src/paths.rs
++++ b/rust-modules/base/src/paths.rs
+@@ -690,9 +690,6 @@ fn resolve_runtime_dir(
+             return p;
+         }
+     }
+-    if app_id == STABLE_APP_ID {
+-        return PathBuf::from(DEFAULT_RUNTIME_DIR);
+-    }
+     Path::new(DEFAULT_RUNTIME_DIR).join(app_id)
+ }
+ 
+@@ -1446,7 +1443,7 @@ mod tests {
+         let stable = super::resolve_runtime_dir(None, None, super::STABLE_APP_ID);
+         let debug = super::resolve_runtime_dir(None, None, "com.aurora.pcplayer.debug");
+         let nightly = super::resolve_runtime_dir(None, None, "com.aurora.pcplayer.nightly");
+-        assert_eq!(stable, std::path::Path::new("/tmp"));
++        assert_eq!(stable, std::path::Path::new("/tmp/com.aurora.pcplayer"));
+         assert_eq!(debug, std::path::Path::new("/tmp/com.aurora.pcplayer.debug"));
+         assert_eq!(nightly, std::path::Path::new("/tmp/com.aurora.pcplayer.nightly"));
+         assert_ne!(
+@@ -1474,11 +1471,11 @@ mod tests {
+     fn absent_or_empty_runtime_root_is_the_television() {
+         assert_eq!(
+             super::resolve_runtime_dir(None, None, super::STABLE_APP_ID),
+-            std::path::Path::new("/tmp")
++            std::path::Path::new("/tmp/com.aurora.pcplayer")
+         );
+         assert_eq!(
+             super::resolve_runtime_dir(Some("".into()), None, super::STABLE_APP_ID),
+-            std::path::Path::new("/tmp")
++            std::path::Path::new("/tmp/com.aurora.pcplayer")
+         );
+     }
+ 
+@@ -1577,7 +1574,7 @@ mod tests {
+                 Some("/also/anywhere".into()),
+                 super::STABLE_APP_ID
+             ),
+-            std::path::Path::new("/tmp")
++            std::path::Path::new("/tmp/com.aurora.pcplayer")
+         );
+     }
+ 
+diff --git a/rust-modules/gfx/src/gfx.rs b/rust-modules/gfx/src/gfx.rs
+index d7689c02..2c72eec3 100644
+--- a/rust-modules/gfx/src/gfx.rs
++++ b/rust-modules/gfx/src/gfx.rs
+@@ -827,6 +827,17 @@ pub fn clip_set(x: f32, y: f32, w: f32, h: f32) {
+ }
+ /// Remove the scissor clip set by [`clip_set`].
+ ///
++/// Aurora: one opaque black sheet over the whole frame, the curtain of `app::deeplink` (a film Aurora started is on its
++/// way in or has just ended): the clip off first, so nothing a page left armed narrows it.
++pub fn aurora_curtain() {
++    if backdrop::discovering() { return; }
++    clip_clear();
++    unsafe {
++        set_clear_color(0.0, 0.0, 0.0, 1.0);
++        glClear(GL_COLOR_BUFFER_BIT);
++    }
++}
++
+ /// While a render-target override is active this restores that target's LIVE BOX rather than
+ /// disabling the test: the box is the direct pass's only clamp on where the page may write, and a
+ /// bare `glDisable` in the middle of the scene draw would let the rest of the page spill across
+diff --git a/rust-modules/media/src/route/decision_prefs_characterisation_tests.rs b/rust-modules/media/src/route/decision_prefs_characterisation_tests.rs
+index daf6dfef..71bf93ee 100644
+--- a/rust-modules/media/src/route/decision_prefs_characterisation_tests.rs
++++ b/rust-modules/media/src/route/decision_prefs_characterisation_tests.rs
+@@ -813,7 +813,7 @@ fn live_cell_indices_are_pinned() {
+         restore_subtitle_size(size);
+         assert_eq!(SUBTITLE_SIZE.raw(), index, "{size:?}");
+     }
+-    assert_eq!(SubtitleSize::from_index(250), SubtitleSize::Medium);
++    assert_eq!(SubtitleSize::from_index(250), SubtitleSize::Small);
+     // the px ladder runs 10..=420 in 10 px rungs: Low (100 px) is rung 9
+     for (position, index) in [(SubtitlePosition::LOW, 9), (SubtitlePosition::MIDDLE, 25), (SubtitlePosition::HIGH, 41)] {
+         restore_subtitle_position(position);
+diff --git a/rust-modules/media/src/route/plan.rs b/rust-modules/media/src/route/plan.rs
+index d000ede9..1d8ba47e 100644
+--- a/rust-modules/media/src/route/plan.rs
++++ b/rust-modules/media/src/route/plan.rs
+@@ -2202,34 +2202,33 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
+             // legacy owner session.
+             let active_profile = plx_plex::plex::session::current_snapshot();
+             let mut account_subtitles = None;
+-            let account_audio = match active_profile.user.as_ref() {
+-                Some(user) => match plx_plex::plex::session::plex_tv_credential(user) {
+-                    Some(credential) => {
+-                        let stored_session = plx_plex::plex::session::peek();
+-                        if stored_session.client_id.is_empty() {
+-                            AccountAudioLanguage::NoCredential
+-                        } else {
+-                            match plx_plex::plex::account::AccountClient::audio_preferences(
+-                                &stored_session.client_id, &credential, user, active_profile.generation,
+-                            ) {
+-                                plx_plex::plex::account::AudioPreferencesOutcome::Available(prefs) => {
+-                                    account_subtitles = Some((prefs.subtitle_language.clone(), prefs.subtitle_mode, prefs.subtitle_forced));
+-                                    match prefs.language {
+-                                    Some(language) => AccountAudioLanguage::Set(language),
+-                                    None => AccountAudioLanguage::NotSet {
+-                                        auto_select_audio: prefs.auto_select_audio,
+-                                        stated_language: prefs.stated_language,
+-                                    },
+-                                } },
+-                                plx_plex::plex::account::AudioPreferencesOutcome::TimedOut =>
+-                                    AccountAudioLanguage::TimedOut,
+-                                plx_plex::plex::account::AudioPreferencesOutcome::Failed =>
+-                                    AccountAudioLanguage::Unavailable,
+-                            }
+-                        }
++            let stored_session = plx_plex::plex::session::peek();
++            let preferences = if let Some(local) = plx_plex::plex::session::stored_audio_preferences(
++                &stored_session, &active_profile.seat(),
++            ) {
++                Some(plx_plex::plex::account::AudioPreferencesOutcome::Available(local))
++            } else {
++                active_profile.user.as_ref().and_then(|user| {
++                    let credential = plx_plex::plex::session::plex_tv_credential(user)?;
++                    (!stored_session.client_id.is_empty()).then(||
++                        plx_plex::plex::account::AccountClient::audio_preferences(
++                            &stored_session.client_id, &credential, user, active_profile.generation,
++                        ))
++                })
++            };
++            let account_audio = match preferences {
++                Some(plx_plex::plex::account::AudioPreferencesOutcome::Available(prefs)) => {
++                    account_subtitles = Some((prefs.subtitle_language.clone(), prefs.subtitle_mode, prefs.subtitle_forced));
++                    match prefs.language {
++                        Some(language) => AccountAudioLanguage::Set(language),
++                        None => AccountAudioLanguage::NotSet {
++                            auto_select_audio: prefs.auto_select_audio,
++                            stated_language: prefs.stated_language,
++                        },
+                     }
+-                    None => AccountAudioLanguage::NoCredential,
+                 },
++                Some(plx_plex::plex::account::AudioPreferencesOutcome::TimedOut) => AccountAudioLanguage::TimedOut,
++                Some(plx_plex::plex::account::AudioPreferencesOutcome::Failed) => AccountAudioLanguage::Unavailable,
+                 None => AccountAudioLanguage::NoCredential,
+             };
+             // A unit test has no plex.tv to ask, so it states the account's subtitle rule itself.
+diff --git a/rust-modules/media/src/route/prefs.rs b/rust-modules/media/src/route/prefs.rs
+index 45ddd4e0..dffa0635 100644
+--- a/rust-modules/media/src/route/prefs.rs
++++ b/rust-modules/media/src/route/prefs.rs
+@@ -145,9 +145,9 @@ macro_rules! packed_by_index {
+ }
+ packed_by_index!(DetailAutoplay = 0, MarkerSkipMode = 1, DolbyVisionMode = 0, InstantDpadSeeking = 0, ReceiverAudio = 0, RemoteControl = 0, UriEngine = 0, NextEpisodeMode = 0, SkipInterval = 1, DeckPress = 0, SubtitleTone = 0, SubtitleFont = 0, SubtitleEdge = 1, SubtitleBackground = 0, HdrOverlayBrightness = 1);
+ 
+-/// Packed as its px, so any size round-trips; its seed is Medium's.
++/// Packed as its px, so any size round-trips; its seed is Small's, the PC player's default.
+ impl Packed for SubtitleSize {
+-    const SEED: u16 = SubtitleSize::Medium.px();
++    const SEED: u16 = SubtitleSize::Small.px();
+     fn to_bits(self) -> u16 { self.px() }
+     fn from_bits(b: u16) -> Self { SubtitleSize::from_px(b) }
+ }
+diff --git a/rust-modules/media/src/route/prefs_tests.rs b/rust-modules/media/src/route/prefs_tests.rs
+index aec43cf5..3172ea4e 100644
+--- a/rust-modules/media/src/route/prefs_tests.rs
++++ b/rust-modules/media/src/route/prefs_tests.rs
+@@ -212,7 +212,7 @@ fn restore_profile_rows_unseated_reads_the_legacy_keys_and_never_an_own_value()
+     restore(&record(Preferences::default(), vec![]), &Seat::Unseated, Overrides::default());
+     assert_eq!(
+         cells(),
+-        Cells(Quality::Original, DirectPlayMode::Auto, SubtitleSize::Medium, SubtitlePosition::LOW,
++        Cells(Quality::Original, DirectPlayMode::Auto, SubtitleSize::Small, SubtitlePosition::LOW,
+             NextEpisodeMode::Countdown, SkipInterval::Seconds10, DeckPress::Details, SubtitleTone::White,
+             AudioEnhancements::NONE, HdrOverlayBrightness::ThreeQuarters, false, DetailAutoplay::Off, RemoteControl::On, ReceiverAudio::Off),
+         "a record that chose nothing restores every default (an absent quality is Original; the derived \
+@@ -372,7 +372,7 @@ fn restore_profile_rows_reads_the_mirror_because_the_file_is_write_after() {
+     restore_profile_rows(&stale, &seat("u1"), Overrides::default());
+     assert_eq!(subtitle_size(), SubtitleSize::ExtraLarge, "the pick, though `stale` does not have it");
+     restore_profile_rows(&stale, &seat("u2"), Overrides::default());
+-    assert_eq!(subtitle_size(), SubtitleSize::Medium, "and it is u1's, not u2's");
++    assert_eq!(subtitle_size(), SubtitleSize::Small, "and it is u1's, not u2's");
+ }
+ 
+ /// **Every live row records its pick under the seated profile, and never in the TV's key.** The ten
+diff --git a/rust-modules/os/src/tv/launch.rs b/rust-modules/os/src/tv/launch.rs
+index e887d3d6..75f95440 100644
+--- a/rust-modules/os/src/tv/launch.rs
++++ b/rust-modules/os/src/tv/launch.rs
+@@ -47,10 +47,61 @@ pub fn take_all() -> Vec<String> {
+     std::mem::take(&mut *PENDING.lock().unwrap_or_else(|p| p.into_inner()))
+ }
+ 
++/// Aurora 2.5.5: the titles that follow the one Aurora's PC submenu started (`parameters.aurora.next`), for the Next
++/// button of a title Plex keeps no queue successor for (an episode Aurora grouped from file names). The app's link
++/// reader sets it for each launch; the player's controls read it.
++struct AuroraNext {
++    rk: String,
++    server: Option<String>,
++    next: Vec<String>,
++}
++static AURORA_NEXT: Mutex<Option<AuroraNext>> = Mutex::new(None);
++/// Set with `AURORA_NEXT`, so the per-frame [`aurora_has_next`] skips the lock when Aurora named nothing.
++static AURORA_NEXT_ANY: AtomicBool = AtomicBool::new(false);
++
++/// Aurora: `next` follows `rk` (from `server`, `None` for the current one). An empty `rk` or `next` forgets it.
++pub fn aurora_next_set(rk: &str, server: Option<&str>, next: Vec<String>) {
++    let mut slot = AURORA_NEXT.lock().unwrap_or_else(|p| p.into_inner());
++    let any = !rk.is_empty() && !next.is_empty();
++    *slot = any.then(|| AuroraNext { rk: rk.to_owned(), server: server.map(str::to_owned), next });
++    AURORA_NEXT_ANY.store(any, Ordering::Release);
++}
++
++/// Aurora: whether Aurora named a title after `rk`.
++pub fn aurora_has_next(rk: &str) -> bool {
++    if !AURORA_NEXT_ANY.load(Ordering::Acquire) {
++        return false;
++    }
++    AURORA_NEXT.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|a| a.rk == rk)
++}
++
++/// Aurora: the title Aurora named after `rk`, as `(server, ratingKey, the ones after it)`.
++pub fn aurora_next_after(rk: &str) -> Option<(Option<String>, String, Vec<String>)> {
++    if !AURORA_NEXT_ANY.load(Ordering::Acquire) {
++        return None;
++    }
++    let slot = AURORA_NEXT.lock().unwrap_or_else(|p| p.into_inner());
++    let a = slot.as_ref().filter(|a| a.rk == rk)?;
++    let (first, rest) = a.next.split_first()?;
++    Some((a.server.clone(), first.clone(), rest.to_vec()))
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn aurora_next_names_the_title_after_the_playing_one() {
++        let _serial = plx_base::testlock::serial();
++        aurora_next_set("5", Some("m1"), vec!["6".to_owned(), "7".to_owned()]);
++        assert!(aurora_has_next("5") && !aurora_has_next("6"));
++        assert_eq!(aurora_next_after("5"), Some((Some("m1".to_owned()), "6".to_owned(), vec!["7".to_owned()])));
++        assert_eq!(aurora_next_after("6"), None);
++        aurora_next_set("7", None, Vec::new());
++        assert!(!aurora_has_next("7") && !aurora_has_next("5"));
++        assert_eq!(aurora_next_after("5"), None);
++    }
++
+     #[test]
+     fn hands_the_argument_over_once() {
+         let _serial = plx_base::testlock::serial();
+diff --git a/rust-modules/plex/src/plex/account.rs b/rust-modules/plex/src/plex/account.rs
+index 0d2a280c..26caaa54 100644
+--- a/rust-modules/plex/src/plex/account.rs
++++ b/rust-modules/plex/src/plex/account.rs
+@@ -321,22 +321,7 @@ pub const AUDIO_PREFERENCES_SUCCESS_TTL: Duration = Duration::from_secs(5 * 60);
+ pub const AUDIO_PREFERENCES_FAILURE_TTL: Duration = Duration::from_secs(45);
+ const AUDIO_PREFERENCES_FAILURE_TTL_MAX: Duration = Duration::from_secs(10 * 60);
+ 
+-/// The account-language input consumed by the playback route. `None` is a successful, explicit
+-/// "do not auto-select audio" / unset answer, distinct inside the cache from a failed request.
+-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+-pub struct AudioPreferences {
+-    pub language: Option<String>,
+-    /// What plex.tv actually answered, kept only so an unset `language` can say WHY on the route
+-    /// log: auto-select off and no language set otherwise read identically.
+-    pub auto_select_audio: Option<bool>,
+-    pub stated_language: Option<String>,
+-    pub subtitle_language: Option<String>,
+-    /// Plex autoSelectSubtitle: 0 manually selected, 1 foreign audio, 2 always.
+-    pub subtitle_mode: i64,
+-    /// Plex defaultSubtitleForced: 0 prefer non-forced, 1 prefer forced,
+-    /// 2 only forced, 3 only non-forced.
+-    pub subtitle_forced: i64,
+-}
++pub use super::session::AudioPreferences;
+ 
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ struct AudioPreferencesKey { id: i64, uuid: String, generation: u32 }
+diff --git a/rust-modules/plex/src/plex/account/preferences.rs b/rust-modules/plex/src/plex/account/preferences.rs
+index 805ebdc2..a10a1f95 100644
+--- a/rust-modules/plex/src/plex/account/preferences.rs
++++ b/rust-modules/plex/src/plex/account/preferences.rs
+@@ -17,6 +17,8 @@ pub struct PreferenceRequest {
+     credential: String,
+     user: crate::plex::session::UserRef,
+     key: AudioPreferencesKey,
++    writer: Option<crate::plex::session::ProfileWrite>,
++    local: Option<AudioPreferences>,
+ }
+ 
+ #[derive(Clone, Debug)]
+@@ -66,10 +68,13 @@ impl PreferenceRequest {
+         let current = crate::plex::session::current_snapshot();
+         let user = current.user.clone()?;
+         let credential = crate::plex::session::plex_tv_credential(&user)?;
+-        let client_id = crate::plex::session::peek().client_id.clone();
++        let stored = crate::plex::session::peek();
++        let local = crate::plex::session::stored_audio_preferences(&stored, &current.seat());
++        let writer = crate::plex::session::ProfileWrite::capture().filter(|w| w.seat() == current.seat());
++        let client_id = stored.client_id.clone();
+         if client_id.is_empty() { return None; }
+         Some(Self { stamp: current.stamp.clone(), key: AudioPreferencesKey::new(&user, current.generation),
+-            client_id, credential, user })
++            client_id, credential, user, writer, local })
+     }
+ 
+     /// Marker reads may prove the implicit owner through the captured account's Home roster.
+@@ -106,7 +111,41 @@ impl PreferenceRequest {
+         plx_base::testlock::assert_held("account preference receipt fixture");
+         let key = AudioPreferencesKey::new(&user, generation);
+         (Self { stamp: String::new(), client_id: "preference-fixture-client".into(), credential: "synthetic-token".into(),
+-            user, key: key.clone() }, PreferenceSnapshot { preferences, key, revision: 0 })
++            user, key: key.clone(), writer: None, local: None }, PreferenceSnapshot { preferences, key, revision: 0 })
++    }
++
++    /// Read and freeze this PC player's profile defaults. The optional account read is GET-only;
++    /// later choices and offline launches use the isolated persisted bundle.
++    pub fn load_pc(&self) -> Result<PreferenceSnapshot, PreferenceError> {
++        let _io = PREFERENCE_IO.lock().unwrap_or_else(|e| e.into_inner());
++        if !self.is_current() { return Err(PreferenceError::Stale); }
++        let writer = self.writer.as_ref().ok_or(PreferenceError::Unavailable)?;
++        let preferences = self.local.clone().unwrap_or_else(|| {
++            match AccountClient::audio_preferences(&self.client_id, &self.credential, &self.user, self.key.generation) {
++                AudioPreferencesOutcome::Available(value) => value,
++                AudioPreferencesOutcome::Failed | AudioPreferencesOutcome::TimedOut => AudioPreferences::default(),
++            }
++        });
++        let flight = super::AUDIO_PREFERENCES_CACHE.begin_settings(self.key.clone(), None)?;
++        let result = if self.is_current() && crate::plex::session::persist_profile_audio(writer, preferences.clone()) {
++            Ok(preferences)
++        } else { Err(PreferenceError::Stale) };
++        finish(&super::AUDIO_PREFERENCES_CACHE, flight, result, || self.is_current())
++    }
++
++    /// Save to this install's typed profile record, never PUT to a Plex account endpoint.
++    pub fn save_pc(&self, snapshot: &PreferenceSnapshot, update: PreferenceUpdate)
++        -> Result<PreferenceSnapshot, PreferenceError>
++    {
++        let _io = PREFERENCE_IO.lock().unwrap_or_else(|e| e.into_inner());
++        if snapshot.key != self.key || !self.is_current() { return Err(PreferenceError::Stale); }
++        let writer = self.writer.as_ref().ok_or(PreferenceError::Unavailable)?;
++        let (_, preferences) = update.apply(&snapshot.preferences)?;
++        let flight = super::AUDIO_PREFERENCES_CACHE.begin_settings(self.key.clone(), Some(snapshot.revision))?;
++        let result = if crate::plex::session::persist_profile_audio(writer, preferences.clone()) {
++            Ok(preferences)
++        } else { Err(PreferenceError::Stale) };
++        finish(&super::AUDIO_PREFERENCES_CACHE, flight, result, || self.is_current())
+     }
+ 
+     pub fn load(&self) -> Result<PreferenceSnapshot, PreferenceError> {
+@@ -291,7 +330,7 @@ mod tests {
+             token: "pms-only-token".into(), plex_tv_token: Some("account-only-token".into()),
+             ..Default::default() };
+         PreferenceRequest { stamp: String::new(), client_id: "fixture-client".into(), credential: "account-only-token".into(),
+-            key: AudioPreferencesKey::new(&user, 4), user }
++            key: AudioPreferencesKey::new(&user, 4), user, writer: None, local: None }
+     }
+     fn response(body: &str) -> plx_net::net::Resp {
+         plx_net::net::Resp { status: 200, body: body.as_bytes().to_vec(), peer_pin: None, etag: None }
+@@ -438,6 +477,31 @@ mod tests {
+         assert_eq!(first.join().unwrap().unwrap().preferences.subtitle_mode, 2);
+         assert_eq!(second.join().unwrap().unwrap_err(), PreferenceError::Stale);
+     }
++    #[test]
++    fn pc_save_is_local_persistent_and_fences_stale_receipts() {
++        let _g = plx_base::testlock::serial();
++        let session = crate::plex::session::TempSession::new("pc-local-receipt");
++        session.seated("pc-profile", "account-token");
++        let profile = crate::plex::session::current_snapshot();
++        let user = profile.user.clone().unwrap();
++        let request = PreferenceRequest {
++            stamp: profile.stamp.clone(), client_id: "cid-test".into(), credential: String::new(),
++            key: AudioPreferencesKey::new(&user, profile.generation), user,
++            writer: crate::plex::session::ProfileWrite::capture(), local: Some(AudioPreferences::default()),
++        };
++        let initial = request.load_pc().unwrap();
++        let saved = request.save_pc(&initial, PreferenceUpdate {
++            audio_language: Some("en".into()), subtitle_language: Some("ja".into()),
++            subtitle_mode: Some(2), subtitle_forced: Some(1), ..Default::default()
++        }).unwrap();
++        assert_eq!(saved.preferences.language.as_deref(), Some("en"));
++        let stored = crate::plex::session::load();
++        assert_eq!(crate::plex::session::stored_audio_preferences(&stored, &profile.seat()), Some(saved.preferences.clone()));
++        assert_eq!(request.save_pc(&initial, PreferenceUpdate::default()).unwrap_err(), PreferenceError::Stale);
++        session.seated("another-profile", "account-token");
++        assert_eq!(request.save_pc(&saved, PreferenceUpdate::default()).unwrap_err(), PreferenceError::Stale);
++    }
++
+ }
+ 
+ /// Viewer capabilities from Plex Web's authenticated `/api/v2/features` collection. A server's
+diff --git a/rust-modules/plex/src/plex/session.rs b/rust-modules/plex/src/plex/session.rs
+index e702b7f1..8c8af825 100644
+--- a/rust-modules/plex/src/plex/session.rs
++++ b/rust-modules/plex/src/plex/session.rs
+@@ -60,7 +60,7 @@ use super::probe::Location;
+ mod playback_options;
+ pub use playback_options::{DetailAutoplay, DolbyVisionMode, InstantDpadSeeking, MarkerSkipMode, ReceiverAudio, RemoteControl, UriEngine};
+ 
+-pub use prefs::{IntroSkipPref, CreditsSkipPref, DetailAutoplayPref, DolbyVisionModePref, InstantDpadSeekingPref, ReceiverAudioPref, RemoteControlPref, UriEnginePref, HoldHintTaughtPref, effective, effective_hud, normalize_server_catalog, own_prefs, persist_profile_grants, persist_profile_hud, persist_profile_pref, persist_profile_server_catalog, persist_profile_watch_party_notice, put_own, stored_marker_grants, stored_server_catalog, stored_watch_party_notice, stored_effective, stored_effective_hud, tenure, CachedSection, CachedServerCatalog, HudSelectionPref, AudioEnhancementsPref,
++pub use prefs::{IntroSkipPref, CreditsSkipPref, DetailAutoplayPref, DolbyVisionModePref, InstantDpadSeekingPref, ReceiverAudioPref, RemoteControlPref, UriEnginePref, HoldHintTaughtPref, AudioPreferences, persist_profile_audio, stored_audio_preferences, effective, effective_hud, normalize_server_catalog, own_prefs, persist_profile_grants, persist_profile_hud, persist_profile_pref, persist_profile_server_catalog, persist_profile_watch_party_notice, put_own, stored_marker_grants, stored_server_catalog, stored_watch_party_notice, stored_effective, stored_effective_hud, tenure, CachedSection, CachedServerCatalog, HudSelectionPref, AudioEnhancementsPref,
+     DeckPressPref, DirectPlayModePref, HdrOverlayBrightnessPref, NextEpisodeModePref, Preferences, ProfilePrefs, ProfilePrefsPref,
+     ProfilePrefsRecord, ProfileSetting, ProfileWrite, QualityPref, Row, Setting, SkipIntervalPref,
+     SubtitleBackgroundPref, SubtitleEdgePref, SubtitleFontPref, SubtitlePositionPref, SubtitleSizePref, SubtitleTonePref, TrailerAutoplayPref, HudEndTimePref, UiResolutionPref, UnderPostersPref};
+@@ -1189,7 +1189,7 @@ pub struct SubtitleSize(u16);
+ 
+ impl Default for SubtitleSize {
+     fn default() -> Self {
+-        Self::Medium
++        Self::Small
+     }
+ }
+ 
+@@ -1256,7 +1256,7 @@ impl SubtitleSize {
+     /// An in-memory index back to a named size — out of range is `Medium`, never a neighbouring
+     /// rung, for the reason [`SubtitleTone::from_index`] gives: the ladder can grow or shrink.
+     pub fn from_index(i: u8) -> SubtitleSize {
+-        Self::LADDER.get(i as usize).copied().unwrap_or(SubtitleSize::Medium)
++        Self::LADDER.get(i as usize).copied().unwrap_or(SubtitleSize::Small)
+     }
+ 
+     /// The named size's index on [`Self::LADDER`]; any other size reads as Medium's.
+diff --git a/rust-modules/plex/src/plex/session/prefs.rs b/rust-modules/plex/src/plex/session/prefs.rs
+index 8cd4687f..e9ad248d 100644
+--- a/rust-modules/plex/src/plex/session/prefs.rs
++++ b/rust-modules/plex/src/plex/session/prefs.rs
+@@ -56,7 +56,7 @@ mod track_memory_document_tests;
+ #[cfg(test)]
+ mod track_memory_tests;
+ pub use profile_prefs::{
+-    effective, effective_hud, normalize_server_catalog, own_prefs, persist_profile_grants, persist_profile_hud,
++    AudioPreferences, persist_profile_audio, stored_audio_preferences, effective, effective_hud, normalize_server_catalog, own_prefs, persist_profile_grants, persist_profile_hud,
+     persist_profile_pref, persist_profile_server_catalog, persist_profile_watch_party_notice, put_own, put_own_grants,
+     put_own_hud, put_own_server_catalog, put_own_watch_party_notice, stored_effective, stored_effective_hud,
+     stored_marker_grants, stored_server_catalog, stored_watch_party_notice, CachedSection, CachedServerCatalog, ProfilePrefs, ProfilePrefsPref,
+@@ -1666,7 +1666,7 @@ where
+     D: Deserializer<'de>,
+ {
+     let Ok(v) = serde_json::Value::deserialize(d) else {
+-        return Ok(SubtitleSize::Medium);
++        return Ok(SubtitleSize::Small);
+     };
+     Ok(serde_json::from_value::<SubtitleSize>(v).unwrap_or_default())
+ }
+diff --git a/rust-modules/plex/src/plex/session/prefs/profile_prefs.rs b/rust-modules/plex/src/plex/session/prefs/profile_prefs.rs
+index 28341371..dabda2e4 100644
+--- a/rust-modules/plex/src/plex/session/prefs/profile_prefs.rs
++++ b/rust-modules/plex/src/plex/session/prefs/profile_prefs.rs
+@@ -140,6 +140,25 @@ where
+         .collect();
+     Ok(normalize_server_catalog(parsed))
+ }
++/// The account-language input consumed by the playback route. `None` is a successful, explicit
++/// "do not auto-select audio" / unset answer, distinct inside the cache from a failed request.
++#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(default)]
++pub struct AudioPreferences {
++    pub language: Option<String>,
++    /// What plex.tv actually answered, kept only so an unset `language` can say WHY on the route
++    /// log: auto-select off and no language set otherwise read identically.
++    pub auto_select_audio: Option<bool>,
++    pub stated_language: Option<String>,
++    pub subtitle_language: Option<String>,
++    /// Plex autoSelectSubtitle: 0 manually selected, 1 foreign audio, 2 always.
++    pub subtitle_mode: i64,
++    /// Plex defaultSubtitleForced: 0 prefer non-forced, 1 prefer forced,
++    /// 2 only forced, 3 only non-forced.
++    pub subtitle_forced: i64,
++}
++
++
+ /// One profile's own setting values; `None` is "this profile has no value of its own".
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+ #[serde(default)]
+@@ -212,6 +231,9 @@ pub struct ProfilePrefs {
+     /// reconciles). Empty when nothing has landed yet so older sessions round-trip unchanged.
+     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "de_soft_server_catalog")]
+     pub server_catalog: Vec<CachedServerCatalog>,
++    /// PC player only. This install never writes Plex's account-wide language preferences.
++    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "super::de_soft_opt")]
++    pub pc_audio_preferences: Option<AudioPreferences>,
+ }
+ 
+ impl ProfilePrefs {
+@@ -339,6 +361,24 @@ pub fn stored_effective_hud(session: &Session, seat: &Seat) -> String {
+     effective_hud(&session.prefs, own_for(session, seat))
+ }
+ 
++/// The captured profile's local language choices; an absent bundle may use Plex's defaults.
++pub fn stored_audio_preferences(session: &Session, seat: &Seat) -> Option<AudioPreferences> {
++    own_for(session, seat).and_then(|p| p.pc_audio_preferences.clone())
++}
++
++pub(super) fn put_own_audio(records: &mut Vec<ProfilePrefsRecord>, user: &str, stamp: &str, value: AudioPreferences) -> bool {
++    if stamp.is_empty() || own_prefs(records, user, stamp).and_then(|p| p.pc_audio_preferences.as_ref()) == Some(&value) {
++        return false;
++    }
++    records.prune_foreign(stamp);
++    let at = records.position_of(user, stamp).unwrap_or_else(|| {
++        records.push(ProfilePrefsRecord { user: user.to_string(), account: stamp.to_string(), ..Default::default() });
++        records.len() - 1
++    });
++    records[at].prefs.pc_audio_preferences = Some(value);
++    true
++}
++
+ /// [`put_own`] for [`HudSelectionPref`]: the same refusals (an empty stamp, a pick the profile already holds) and
+ /// the same pruning.
+ pub fn put_own_hud(records: &mut Vec<ProfilePrefsRecord>, user: &str, stamp: &str, id: &str) -> bool {
+@@ -471,7 +511,7 @@ pub(crate) fn fill_absent(dest: &mut ProfilePrefs, src: &ProfilePrefs) {
+         playback_quality, direct_play_mode, subtitle_tone, subtitle_size, subtitle_position, subtitle_font, subtitle_edge, subtitle_background,
+         hdr_overlay_brightness, next_episode_mode, skip_interval, instant_dpad_seeking, uri_engine, receiver_audio,
+         dolby_vision_mode, intro_skip, credits_skip, remote_control, deck_press, under_posters, audio_enhancements,
+-        trailer_autoplay, detail_autoplay, hud_end_time, hud_selection, marker_grants, watch_party_notice,
++        trailer_autoplay, detail_autoplay, hud_end_time, hud_selection, marker_grants, watch_party_notice, pc_audio_preferences,
+         server_catalog,
+     } = src;
+     macro_rules! keep {
+@@ -483,7 +523,7 @@ pub(crate) fn fill_absent(dest: &mut ProfilePrefs, src: &ProfilePrefs) {
+         playback_quality, direct_play_mode, subtitle_tone, subtitle_size, subtitle_position, subtitle_font, subtitle_edge, subtitle_background,
+         hdr_overlay_brightness, next_episode_mode, skip_interval, instant_dpad_seeking, uri_engine, receiver_audio,
+         dolby_vision_mode, intro_skip, credits_skip, remote_control, deck_press, under_posters, audio_enhancements,
+-        trailer_autoplay, detail_autoplay, hud_end_time, hud_selection, marker_grants, watch_party_notice,
++        trailer_autoplay, detail_autoplay, hud_end_time, hud_selection, marker_grants, watch_party_notice, pc_audio_preferences,
+     );
+     if dest.server_catalog.is_empty() && !server_catalog.is_empty() {
+         dest.server_catalog = server_catalog.clone();
+@@ -596,7 +636,13 @@ pub fn persist_profile_server_catalog(w: &ProfileWrite, catalog: Vec<CachedServe
+     persist_profile_with(w, move |records, stamp| put_own_server_catalog(records, &user, stamp, catalog))
+ }
+ 
+-/// The read-modify-write both doors share: `put` edits the record list and says whether it changed.
++/// Language choices use the same account, credential and sign-out guards as every player setting.
++pub fn persist_profile_audio(w: &ProfileWrite, value: AudioPreferences) -> bool {
++    let user = w.user.clone();
++    persist_profile_with(w, move |records, stamp| put_own_audio(records, &user, stamp, value))
++}
++
++/// The read-modify-write all profile doors share: `put` edits the record list and says whether it changed.
+ /// The stamp it writes is the session's [`super::super::account_stamp`] after any older-build
+ /// token stamp has been adopted, so the write does not prune the record it just adopted.
+ fn persist_profile_with(w: &ProfileWrite, put: impl FnOnce(&mut Vec<ProfilePrefsRecord>, &str) -> bool) -> bool {
+diff --git a/rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs b/rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs
+index 617436e4..6b56062f 100644
+--- a/rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs
++++ b/rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs
+@@ -78,6 +78,7 @@ fn the_record_has_one_field_for_each_setting_with_a_legacy_fallback() {
+         watch_party_notice: None,
+         // Per-profile server catalog hint: capability/structure seed, not a setting with a legacy fallback.
+         server_catalog: Vec::new(),
++        pc_audio_preferences: None,
+     };
+     let fields: BTreeSet<String> = serde_json::to_value(&full).unwrap().as_object().unwrap().keys().cloned().collect();
+     let rows: BTreeSet<String> = DESCRIPTORS
+@@ -149,7 +150,7 @@ fn an_unknown_size_falls_back_and_huge_round_trips() {
+     let p = prefs_with(json!([record("kid", STAMP, json!({ "subtitle_size": "gigantic" }))]));
+     assert_eq!(effective::<SubtitleSizePref>(&legacy, own_prefs(&p.profile_prefs, "kid", STAMP)), SubtitleSize::Large);
+     let install: Preferences = serde_json::from_value(json!({ "subtitle_size": "gigantic" })).unwrap();
+-    assert_eq!(SubtitleSizePref::get(&install), SubtitleSize::Medium);
++    assert_eq!(SubtitleSizePref::get(&install), SubtitleSize::Small);
+ 
+     let p = prefs_with(json!([record("kid", STAMP, json!({ "subtitle_size": "huge" }))]));
+     assert_eq!(effective::<SubtitleSizePref>(&legacy, own_prefs(&p.profile_prefs, "kid", STAMP)), SubtitleSize::Huge);
+@@ -181,7 +182,7 @@ fn a_malformed_record_costs_only_itself() {
+ fn own_value_then_legacy_then_default() {
+     let fresh = Session::default();
+     let seat = Seat::Seated { user: "kid".into(), stamp: STAMP.into() };
+-    assert_eq!(stored_effective::<SubtitleSizePref>(&fresh, &seat), SubtitleSize::Medium, "a fresh install reads the default");
++    assert_eq!(stored_effective::<SubtitleSizePref>(&fresh, &seat), SubtitleSize::Small, "a fresh install reads the default");
+     assert_eq!(stored_effective::<QualityPref>(&fresh, &seat), PlaybackQuality::Original, "an absent quality is Original");
+     assert!(stored_effective::<HudEndTimePref>(&fresh, &seat), "a fresh profile shows the end-time estimate by default");
+ 
+@@ -220,10 +221,10 @@ fn a_record_is_visible_only_under_its_own_non_empty_stamp() {
+     let owner = |stamp: &str| Seat::Seated { user: String::new(), stamp: stamp.into() };
+     assert_eq!(stored_effective::<SubtitleSizePref>(&tv, &owner(STAMP)), SubtitleSize::Small);
+     assert_eq!(stored_effective::<SubtitleSizePref>(&tv, &owner(OTHER_STAMP)), SubtitleSize::ExtraLarge);
+-    assert_eq!(stored_effective::<SubtitleSizePref>(&tv, &owner("0000000000000000")), SubtitleSize::Medium,
++    assert_eq!(stored_effective::<SubtitleSizePref>(&tv, &owner("0000000000000000")), SubtitleSize::Small,
+         "a stamp no record carries sees nothing");
+     let kid = Seat::Seated { user: "kid".into(), stamp: String::new() };
+-    assert_eq!(stored_effective::<SubtitleSizePref>(&tv, &kid), SubtitleSize::Medium, "an unstamped seat reads no record");
++    assert_eq!(stored_effective::<SubtitleSizePref>(&tv, &kid), SubtitleSize::Small, "an unstamped seat reads no record");
+ }
+ 
+ // ---- writing ----------------------------------------------------------------------------------
+@@ -489,7 +490,7 @@ fn relogin_without_clear_hides_and_prunes_profile_data() {
+     let now = stored();
+     assert_eq!(now.prefs.profile_prefs.len(), 1, "the old sign-in's record is still on disk");
+     assert_eq!(now.prefs.profile_prefs[0].account, old_stamp);
+-    assert_eq!(stored_effective::<SubtitleSizePref>(&now, &current_seat()), SubtitleSize::Medium,
++    assert_eq!(stored_effective::<SubtitleSizePref>(&now, &current_seat()), SubtitleSize::Small,
+         "and invisible: the new sign-in reads the fallback, not the old pick");
+ 
+     // The first write under the new stamp prunes it.
+@@ -499,7 +500,7 @@ fn relogin_without_clear_hides_and_prunes_profile_data() {
+     assert_eq!(after.len(), 1, "{after:?}");
+     assert_eq!(after[0].account, new_stamp, "only the new sign-in's record is left");
+     assert_eq!(own_prefs(&after, "kid", &old_stamp), None);
+-    assert_eq!(stored_effective::<SubtitleSizePref>(&stored(), &current_seat()), SubtitleSize::Medium,
++    assert_eq!(stored_effective::<SubtitleSizePref>(&stored(), &current_seat()), SubtitleSize::Small,
+         "and the old size did not come back with the new record");
+ }
+ 
+@@ -937,3 +938,47 @@ fn remote_control_profile_pref_preserves_off_and_isolates_per_profile() {
+         Some(RemoteControl::Off)
+     );
+ }
++
++#[test]
++fn pc_language_bundle_is_soft_parsed_and_explicit_empty_is_an_own_value() {
++    let p = prefs_with(json!([
++        record("a", STAMP, json!({"pc_audio_preferences": {"subtitle_mode": 2, "subtitle_forced": 1}})),
++        record("b", STAMP, json!({"pc_audio_preferences": "garbage", "subtitle_size": "large"})),
++    ]));
++    let a = own_prefs(&p.profile_prefs, "a", STAMP).unwrap();
++    let bundle = a.pc_audio_preferences.as_ref().unwrap();
++    assert_eq!((bundle.language.as_deref(), bundle.subtitle_mode, bundle.subtitle_forced), (None, 2, 1));
++    let b = own_prefs(&p.profile_prefs, "b", STAMP).unwrap();
++    assert!(b.pc_audio_preferences.is_none());
++    assert_eq!(b.subtitle_size, Some(SubtitleSize::Large));
++    let mut records = Vec::new();
++    assert!(put_own_audio(&mut records, "a", STAMP, AudioPreferences::default()));
++    assert!(!records[0].prefs.is_empty(), "explicit Original/Manual never falls through to account defaults");
++    let bytes = serde_json::to_vec(&records).unwrap();
++    let round_trip: Vec<ProfilePrefsRecord> = serde_json::from_slice(&bytes).unwrap();
++    assert_eq!(round_trip[0].prefs.pc_audio_preferences, Some(AudioPreferences::default()));
++}
++
++#[test]
++fn pc_language_choices_persist_per_profile_and_refuse_changed_credentials() {
++    let _g = plx_base::testlock::serial();
++    let session = TempSession::new("pc-audio-isolation");
++    let stamp = session.seated("a", "account-token");
++    let before = without_profile_prefs(&stored());
++    let a = ProfileWrite::capture().unwrap();
++    let english = AudioPreferences { language: Some("en".into()), auto_select_audio: Some(true),
++        stated_language: Some("en".into()), subtitle_language: Some("en".into()), subtitle_mode: 2, subtitle_forced: 1 };
++    assert!(persist_profile_audio(&a, english.clone()));
++    assert!(persist_profile_audio(&a, english.clone()), "an unchanged choice remains saved");
++    session.seated("b", "account-token");
++    let b = ProfileWrite::capture().unwrap();
++    assert!(persist_profile_audio(&b, AudioPreferences::default()));
++    let seat = |user: &str| Seat::Seated { user: user.into(), stamp: stamp.clone() };
++    assert_eq!(stored_audio_preferences(&stored(), &seat("a")), Some(english.clone()));
++    assert_eq!(stored_audio_preferences(&stored(), &seat("b")), Some(AudioPreferences::default()));
++    assert_eq!(without_profile_prefs(&stored()), before, "no shared install or session value changed");
++    assert!(stored_audio_preferences(&stored(), &Seat::Unseated).is_none());
++    assert!(stored_audio_preferences(&stored(), &Seat::Seated { user: "a".into(), stamp: OTHER_STAMP.into() }).is_none());
++    assert!(crate::plex::session::update(|cur| Some(Session { account_token: "different-account".into(), ..cur.clone() })));
++    assert!(!persist_profile_audio(&a, AudioPreferences::default()), "a stale account cannot edit this profile");
++}
+diff --git a/rust-modules/plex/src/plex/session/prefs_characterisation_tests.rs b/rust-modules/plex/src/plex/session/prefs_characterisation_tests.rs
+index 1ef5ed8c..1b177a83 100644
+--- a/rust-modules/plex/src/plex/session/prefs_characterisation_tests.rs
++++ b/rust-modules/plex/src/plex/session/prefs_characterisation_tests.rs
+@@ -411,7 +411,7 @@ fn a_canonical_preferences_value_that_is_not_an_object_falls_back_to_the_manual_
+     let s = canonical_from(json!({"subtitle_size":"gigantic","auto_sign_in":true,"skip_interval":"60s"}));
+     assert!(s.prefs.auto_sign_in, "a sibling of a bad key is kept");
+     assert_eq!(s.prefs.skip_interval, SkipInterval::Seconds60);
+-    assert_eq!(s.prefs.subtitle_size, SubtitleSize::Medium);
++    assert_eq!(s.prefs.subtitle_size, SubtitleSize::Small);
+ }
+ 
+ // ---- item 3: unknown keys, and #582 -----------------------------------------------------------------
+@@ -742,7 +742,7 @@ fn file_backend_sign_out_then_in_reads_the_defaults() {
+ 
+     assert!(fresh.prefs.profile_prefs.is_empty(), "the profile's own picks did not survive");
+     let seat = Seat::Seated { user: "u1".into(), stamp: crate::plex::grant::account_key("another-account") };
+-    assert_eq!(stored_effective::<SubtitleSizePref>(&fresh, &seat), SubtitleSize::Medium,
++    assert_eq!(stored_effective::<SubtitleSizePref>(&fresh, &seat), SubtitleSize::Small,
+         "the profile reads the default: neither its pick nor the legacy Large is left");
+ }
+ 
+diff --git a/rust-modules/plex/src/plex/session/v0.rs b/rust-modules/plex/src/plex/session/v0.rs
+index 33833084..46225f50 100644
+--- a/rust-modules/plex/src/plex/session/v0.rs
++++ b/rust-modules/plex/src/plex/session/v0.rs
+@@ -227,7 +227,7 @@ impl Default for CanonicalSessionPreferences {
+             last_hero_blur: None,
+             trailer_autoplay: true,
+             subtitle_tone: SubtitleTone::White,
+-            subtitle_size: SubtitleSize::Medium,
++            subtitle_size: SubtitleSize::Small,
+             subtitle_position: SubtitlePosition::LOW,
+             next_episode_mode: NextEpisodeMode::Countdown,
+             skip_interval: SkipInterval::Seconds10,
+diff --git a/rust-modules/screens/src/login.rs b/rust-modules/screens/src/login.rs
+index 35a1e997..a4922751 100644
+--- a/rust-modules/screens/src/login.rs
++++ b/rust-modules/screens/src/login.rs
+@@ -2404,7 +2404,7 @@ impl<H: AuthLike> Screen<H> for LoginScreen {
+                 Phase::Discovering => {
+                     self.draw_working(f, p, &env, plx_os::i18n::msg::browse_login_finding(), focus)
+                 }
+-                _ => self.draw_working(f, p, &env, plx_os::i18n::msg::browse_login_connecting(), focus),
++                _ => self.draw_working(f, p, &env, "", focus),
+             }
+         }
+         self.draw_alert(f);
+diff --git a/rust-modules/screens/src/player/mod.rs b/rust-modules/screens/src/player/mod.rs
+index 474b4efe..5aacf580 100644
+--- a/rust-modules/screens/src/player/mod.rs
++++ b/rust-modules/screens/src/player/mod.rs
+@@ -202,6 +202,9 @@ pub struct PlayerScreen {
+     room_asks: plx_appkit::watch_party::AskWatch,
+     room_waiting: Option<plx_appkit::watch_party::RoomAsk>,
+     room_view: std::sync::Arc<plx_appkit::watch_party::PartyView>,
++    /// Aurora: the decision card is asking whether to stop the film (a BACK during playback), not the
++    /// sandbox repair. Cleared once the card has left the screen.
++    exit_ask: bool,
+     /// Which control of the failure read-out's row holds focus — an index into
+     /// `player_hud::FailureReadout::actions`, reset to the primary each time a failure takes the
+     /// frame. The screen owns it the way `HudNav` owns the transport's highlight.
+@@ -259,6 +262,7 @@ impl PlayerScreen {
+                 alert
+             },
+             repair_scroll: 0,
++            exit_ask: false,
+             failure_sel: 0,
+             failure_seen: None,
+             clock_warm: Default::default(),
+@@ -716,6 +720,9 @@ impl PlayerScreen {
+ const GROUP_REPAIR: GroupId = GroupId(6);
+ const REPAIR_CANCEL: u32 = 40_000;
+ const REPAIR_CONFIRM: u32 = REPAIR_CANCEL + 1;
++/// Aurora: whether a BACK that would end a playing film asks first (`leave_on_back`). The 32-bit ARM Linux
++/// build is the television's; the host test suites keep the upstream one-press exit they pin.
++const CONFIRM_BACK_EXIT: bool = cfg!(all(target_arch = "arm", target_os = "linux"));
+ 
+ 
+ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen {
+@@ -1072,10 +1079,13 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen
+                     self.hud.nav.focus = self.rest_group();
+                     Self::repair_focus(fx, self.rest_group());
+                 }
+-                let stale = !H::session(cx).jail_load_blocked;
++                // Scarlet: the stop question leaves with a failure; the repair rule below is not its own.
++                if self.exit_ask && failed && self.repair_alert.is_open() { self.repair_alert.close(); }
++                let stale = !H::session(cx).jail_load_blocked && !self.exit_ask;
+                 if self.repair_alert.visible() && stale && self.room_ask.is_none() { self.repair_alert.close(); }
+                 self.repair_alert.update(tick.dt());
+                 if !self.repair_alert.visible() { self.room_ask = None; }
++                if self.exit_ask && !self.repair_alert.visible() { self.exit_ask = false; }
+                 // The control row's springs and the resume clock are stepped once per FRAME and
+                 // never from `draw_hud` — this row is not drawn on every frame of the route, so a
+                 // spring advanced in the draw would run at a rate that depended on which overlay
+@@ -1159,6 +1169,18 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen
+                                 self.back_cursor(crate::registry::BackCursorChange::Release, fx);
+                             }
+                         }
++                        // Aurora: GREEN shows or hides the transport (`green_key`). A live channel and a
++                        // failure read-out keep their own keys.
++                        if *wcode == consts::WCODE_GREEN && !plx_media::route::is_live(ps)
++                            && !player_hud::readout_owns_frame(self.busy)
++                        {
++                            if *edge == Edge::Down {
++                                self.hud.note_fresh_press(ps, input.at.ms, H::transport_paused(cx));
++                                let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
++                                self.green_key(ps, input.at.ms, chapters, fx);
++                            }
++                            return Handled::Yes;
++                        }
+                         // A live channel has no transport: its keys are its own (`live.rs`), except the failure
+                         // read-out's, which own the frame on a live channel as on any other.
+                         if plx_media::route::is_live(ps) && !player_hud::readout_owns_frame(self.busy) {
+@@ -1421,6 +1443,12 @@ impl PlayerScreen {
+             Self::repair_focus(fx, self.rest_group());
+             return;
+         }
++        if self.exit_ask {
++            // Aurora: Stop ends the film; Keep watching returns to the transport. The card keeps its labels
++            // until it has gone (`exit_ask` clears on the Tick).
++            if confirm { Self::ask(fx, PlayerReq::Exit); } else { Self::repair_focus(fx, self.rest_group()); }
++            return;
++        }
+         if confirm { Self::ask(fx, PlayerReq::RepairSandbox); }
+         Self::repair_focus(fx, GROUP_FAILURE);
+     }
+@@ -1450,6 +1478,47 @@ impl PlayerScreen {
+             Self::ask(fx, PlayerReq::Exit);
+         }
+     }
++    /// Aurora: a BACK that would end a film that is PLAYING asks first, so a BACK pressed by mistake does not
++    /// end it. A paused or loading film, STOP and the failure read-out leave at once. The question reuses the
++    /// page's decision card, whose first answer (focused when it opens) keeps the film. Only the television
++    /// build asks ([`CONFIRM_BACK_EXIT`]): the host suites keep pinning the upstream one-press exit.
++    fn leave_on_back<H: AppLike>(&mut self, ps: &plx_media::route::PlaybackSession, fx: &mut Effects<'_, H>) {
++        let playing = !self.model.paused && !plx_media::player::loading(ps);
++        if CONFIRM_BACK_EXIT && playing && !self.repair_alert.visible() && !self.room_view.leaving_stops_others() {
++            self.exit_ask = true;
++            self.repair_scroll = 0;
++            self.repair_alert.open(c"Stop watching?");
++            Self::repair_focus(fx, GROUP_REPAIR);
++        } else {
++            self.leave(fx);
++        }
++    }
++
++    /// Aurora: the GREEN key, as in Aurora's own player. Over an open section it closes that section, as BACK
++    /// does; otherwise it hides the transport when it is on screen and raises it when it is not. It never
++    /// leaves the film.
++    fn green_key<H: AppLike>(&mut self, ps: &plx_media::route::PlaybackSession, now: u32, chapters: bool,
++        fx: &mut Effects<'_, H>)
++    {
++        if self.hud.sections.any() {
++            if let Some(latest) = self.hud.sections.latest() {
++                self.close_section(latest, chapters, now, fx);
++            }
++            return;
++        }
++        self.hud.nav.focus = self.rest_group();
++        Self::repair_focus(fx, self.rest_group());
++        if self.hud.visible_at_press {
++            self.scrub.ns = -1;
++            self.scrub.disengage();
++            self.hud.hide(plx_media::player::loading(ps));
++            self.back_cursor(crate::registry::BackCursorChange::Hide, fx);
++            self.publish();
++        } else {
++            self.hud.extend(now, input::HUD_LINGER_MS);
++        }
++    }
++
+     /// The confirmation's answers as an accessibility id names them: `repair.cancel`, and
+     /// `repair.confirm` while the alert offers two.
+     fn repair_answers(&self) -> plx_ui::decision_alert::AlertAnswers {
+@@ -1755,7 +1824,7 @@ impl PlayerScreen {
+                 Handled::Yes
+             }
+             Key::Back if edge == Edge::Down && self.hud.back_leaves_at_press => {
+-                self.leave(fx);
++                self.leave_on_back(ps, fx);
+                 Handled::Yes
+             }
+             // **BACK over an offered stand-in dismisses the OFFER, not the transport.** A Skip
+@@ -1783,12 +1852,18 @@ impl PlayerScreen {
+                 self.publish();
+                 Handled::Yes
+             }
+-            Key::Stop | Key::Back => {
++            Key::Stop => {
+                 if edge == Edge::Down {
+                     self.leave(fx);
+                 }
+                 Handled::Yes
+             }
++            Key::Back => {
++                if edge == Edge::Down {
++                    self.leave_on_back(ps, fx);
++                }
++                Handled::Yes
++            }
+             // **UP and DOWN travel through the FocusEngine** (`Screen::links`, the groups' edge
+             // rules). A fresh press on a transport that is on screen is left unhandled for it: the
+             // landing arrives as `FocusMoved` and `step` carries the travel's side effects. A
+@@ -3291,11 +3366,15 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Screen<H> for PlayerScreen {
+         plx_appkit::player_hud::classic::draw_readout(self.presentation.failure.as_deref(), self.busy, now, self.failure_sel, f.measure);
+         if self.repair_alert.visible() {
+             self.repair_alert.draw_scrim(f);
+-            let (cancel, affirm) = self.room_ask.as_ref().map_or(
+-                (plx_os::i18n::msg::settings_cancel_c(), plx_os::i18n::msg::widgets_repair_action_c()),
+-                room_ask::labels,
+-            );
+-            self.repair_alert.draw(cancel, affirm, f.measure, f.route_navigation(), f.press);
++            if self.exit_ask {
++                self.repair_alert.draw(c"Keep watching", c"Stop", f.measure, f.route_navigation(), f.press);
++            } else {
++                let (cancel, affirm) = self.room_ask.as_ref().map_or(
++                    (plx_os::i18n::msg::settings_cancel_c(), plx_os::i18n::msg::widgets_repair_action_c()),
++                    room_ask::labels,
++                );
++                self.repair_alert.draw(cancel, affirm, f.measure, f.route_navigation(), f.press);
++            }
+         }
+         self.record_stops(f, hud_drawn);
+     }
+diff --git a/rust-modules/screens/src/preferences.rs b/rust-modules/screens/src/preferences.rs
+index 627ca704..35b0360f 100644
+--- a/rust-modules/screens/src/preferences.rs
++++ b/rust-modules/screens/src/preferences.rs
+@@ -83,7 +83,7 @@ impl PickerKind {
+         Self::RemoteControl => plx_os::i18n::msg::settings_playback_remote_control_copy(),
+         Self::UiResolution => plx_os::i18n::msg::settings_resolution_detail(),
+         Self::DetailAutoplay => plx_os::i18n::msg::settings_detail_autoplay_detail(),
+-        Self::AudioLanguage | Self::SubtitleMode | Self::SubtitleLanguage | Self::ForcedSubtitles => plx_os::i18n::msg::settings_audio_account_note(),
++        Self::AudioLanguage | Self::SubtitleMode | Self::SubtitleLanguage | Self::ForcedSubtitles => "",
+     }}
+     /// The field-list page this field belongs to; `None` for a field the Settings root lists itself.
+     fn kind(self) -> Option<Kind> {
+@@ -269,8 +269,8 @@ impl Txn {
+         self.saving = matches!(&command, PreferenceCmd::Save { .. });
+         // placeholder-exempt: SCOPE decision, not a non-placeholder: this is a real wait caption, left uncounted because the demo storyboard never shows Settings (a driver that does must count it)
+         io.status = if self.saving {
+-            plx_os::i18n::msg::settings_audio_saving()
+-        } else { plx_os::i18n::msg::settings_audio_loading() }.into();
++            plx_os::i18n::msg::settings_playback_saving()
++        } else { plx_os::i18n::msg::browse_library_loading() }.into();
+         self.pending = Some(Pending::Account(rx)); io.busy = true;
+         fx.push(Fx::App(AppFx::Preferences(command)));
+     }
+diff --git a/rust-modules/screens/src/preferences_text_fit_tests.rs b/rust-modules/screens/src/preferences_text_fit_tests.rs
+index 47eaf4a9..027a2534 100644
+--- a/rust-modules/screens/src/preferences_text_fit_tests.rs
++++ b/rust-modules/screens/src/preferences_text_fit_tests.rs
+@@ -367,7 +367,7 @@ fn each_local_picker_has_its_own_explanation_in_every_language() {
+         }
+         // The account pickers keep the account note under every mode.
+         for field in [PickerKind::AudioLanguage, PickerKind::SubtitleMode, PickerKind::SubtitleLanguage, PickerKind::ForcedSubtitles] {
+-            assert_eq!(copy_text(Subject::Picker(field), "", DirectPlayMode::Forced, &Whose::Nobody), plx_os::i18n::msg::settings_audio_account_note(), "{tag} {field:?}");
++            assert_eq!(copy_text(Subject::Picker(field), "", DirectPlayMode::Forced, &Whose::Nobody), "", "{tag} {field:?}");
+         }
+         // A status wins, with the Force note appended only where Force matters.
+         let status = plx_os::i18n::msg::settings_playback_save_failed();
+diff --git a/rust-modules/src/app/deeplink.rs b/rust-modules/src/app/deeplink.rs
+index c4d0cef8..2275fa41 100644
+--- a/rust-modules/src/app/deeplink.rs
++++ b/rust-modules/src/app/deeplink.rs
+@@ -188,11 +188,130 @@ pub(crate) enum Parsed {
+     /// A `plex` object that names nothing openable.
+     Bad,
+     Link(Link),
++    Settings,
+ }
+ 
+ /// Read a launch payload: SAM puts the caller's params under `parameters` in `argv[1]`.
++/// Aurora: a title Aurora's PC submenu started (`parameters.aurora.returnOnStop`) goes back to Aurora when its film ends
++/// (Stop, a BACK that leaves, the end): the app quits instead of showing its Home, and webOS brings Aurora back. Until the
++/// film is up, and while the app quits, the screen stays black (the curtain), so the app's own Home never flashes between
++/// Aurora and the film. Any other launch clears it.
++static AURORA_RETURN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++static AURORA_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++static CURTAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++static CURTAIN_AT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// The longest the curtain stays without a film (a title that cannot open, a sign-in that is needed).
++const CURTAIN_MS: u32 = 12_000;
++
++fn note_aurora(v: &serde_json::Value) {
++    use std::sync::atomic::Ordering::Relaxed;
++    if v.get("parameters").is_none() { return; }
++    let link = v.pointer("/parameters/plex/ratingKey").is_some();
++    let back = link && v.pointer("/parameters/aurora/returnOnStop").and_then(|b| b.as_bool()) == Some(true);
++    AURORA_RETURN.store(back, Relaxed);
++    if back && v.pointer("/parameters/plex/action").and_then(|a| a.as_str()) == Some("play") { curtain_on(); }
++    else if !back { CURTAIN.store(false, Relaxed); }
++    // Aurora 2.5.5: the titles Aurora named after this one (an episode its PC submenu grouped from file names), for the
++    // Next button of a title Plex keeps no queue successor for. Any other launch forgets them.
++    let rk = if back { key_text(v.pointer("/parameters/plex/ratingKey")) } else { None };
++    let server = v.pointer("/parameters/plex/server").and_then(|s| s.as_str()).map(str::trim).filter(|s| !s.is_empty());
++    match rk {
++        Some(rk) => plx_os::tv::launch::aurora_next_set(&rk, server, aurora_next_list(v)),
++        None => plx_os::tv::launch::aurora_next_set("", None, Vec::new()),
++    }
++}
++
++/// Aurora: a ratingKey as the launch wrote it (a string or a whole number), digits only.
++fn key_text(value: Option<&serde_json::Value>) -> Option<String> {
++    let key = match value? {
++        serde_json::Value::String(s) => s.trim().to_owned(),
++        serde_json::Value::Number(n) if n.is_u64() => n.to_string(),
++        _ => return None,
++    };
++    (!key.is_empty() && key.len() <= 20 && key.bytes().all(|b| b.is_ascii_digit())).then_some(key)
++}
++
++/// Aurora: the ratingKeys of `parameters.aurora.next`, in order, digits only (Aurora's launcher sends the episodes after
++/// the started one; the launch payload bounds how many).
++fn aurora_next_list(v: &serde_json::Value) -> Vec<String> {
++    v.pointer("/parameters/aurora/next").and_then(|n| n.as_array())
++        .map(|list| list.iter().filter_map(|k| key_text(Some(k))).collect())
++        .unwrap_or_default()
++}
++
++/// Aurora 2.5.5: set when Next asked for the title Aurora named after the playing one; the leave that follows is that
++/// switch, not the end Aurora waits for, so the app stays (see [`aurora_left_player`]). Holds the frame time of the
++/// press (0: none); stale after [`SWITCH_MS`].
++static AURORA_SWITCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// How long after Next the leave it causes is still taken for that switch.
++const SWITCH_MS: u32 = 8_000;
++
++/// Aurora 2.5.5: Next on a title Aurora named a successor for plays that one, the way a new link from Aurora would: the
++/// link leaves this film and plays the next behind the curtain, which carries the titles after it. False when Aurora
++/// named none. `now` is the frame clock.
++pub(crate) fn aurora_play_next(rk: &str, now: u32) -> bool {
++    let Some((server, next, rest)) = plx_os::tv::launch::aurora_next_after(rk) else { return false };
++    let mut plex = serde_json::json!({ "ratingKey": next, "action": "play" });
++    if let Some(server) = server { plex["server"] = serde_json::Value::String(server); }
++    let payload = serde_json::json!({ "parameters": { "plex": plex, "aurora": { "returnOnStop": true, "next": rest } } });
++    AURORA_SWITCH.store(now.max(1), std::sync::atomic::Ordering::Relaxed);
++    plx_os::tv::launch::offer(&payload.to_string());
++    true
++}
++
++/// Aurora 2.5.5: whether a leave at frame time `now` is the switch Next asked for at `at` (0: none).
++fn is_switch(at: u32, now: u32) -> bool { at != 0 && now.wrapping_sub(at) < SWITCH_MS }
++
++/// Aurora: the black curtain is up from now (see [`AURORA_RETURN`]).
++pub(crate) fn curtain_on() {
++    use std::sync::atomic::Ordering::Relaxed;
++    CURTAIN_AT.store(0, Relaxed);
++    CURTAIN.store(true, Relaxed);
++}
++
++/// Aurora: whether this frame of a non-player route is drawn black. The first frame starts the clock; the curtain lifts
++/// by itself after [`CURTAIN_MS`] so a title that never opens leaves the app usable.
++pub(crate) fn curtain(now: u32) -> bool {
++    use std::sync::atomic::Ordering::Relaxed;
++    if !CURTAIN.load(Relaxed) { return false; }
++    let at = CURTAIN_AT.load(Relaxed);
++    if at == 0 { CURTAIN_AT.store(now.max(1), Relaxed); return true; }
++    if now.wrapping_sub(at) > CURTAIN_MS {
++        // Scarlet: a title of its PC page that never came up goes back there; the player's own Home is not shown for it.
++        if AURORA_RETURN.swap(false, Relaxed) { AURORA_QUIT.store(true, Relaxed); return true; }
++        if AURORA_QUIT.load(Relaxed) { return true; }
++        CURTAIN.store(false, Relaxed);
++        return false;
++    }
++    true
++}
++
++/// Aurora: the film is on screen (the player route draws); the curtain is down.
++pub(crate) fn curtain_lift() { CURTAIN.store(false, std::sync::atomic::Ordering::Relaxed); }
++
++/// Aurora: the player's leave ritual ran. A film Aurora started quits the app (the next loop turn) behind the curtain.
++pub(crate) fn aurora_left_player(now: u32) {
++    use std::sync::atomic::Ordering::Relaxed;
++    // Aurora 2.5.5: this leave is Next's switch to the following title, which plays behind the curtain.
++    if is_switch(AURORA_SWITCH.swap(0, Relaxed), now) {
++        curtain_on();
++        return;
++    }
++    if AURORA_RETURN.swap(false, Relaxed) {
++        curtain_on();
++        AURORA_QUIT.store(true, Relaxed);
++    }
++}
++
++/// Aurora: whether the loop should end now (see [`aurora_left_player`]).
++pub(crate) fn aurora_quit_requested() -> bool { AURORA_QUIT.swap(false, std::sync::atomic::Ordering::Relaxed) }
++
+ pub(crate) fn parse(raw: &str) -> Parsed {
+     let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else { return Parsed::None };
++    note_aurora(&v);
++    if v.pointer("/parameters/aurora/settings").and_then(|v| v.as_bool()) == Some(true) {
++        return Parsed::Settings;
++    }
+     let Some(plex) = v.get("parameters").and_then(|p| p.get("plex")) else {
+         return Parsed::None;
+     };
+@@ -296,6 +415,7 @@ pub(crate) struct LinkEnv<'a> {
+     pub(crate) consent_up: bool,
+     /// Opening/open modal surfaces that are not `FirstRunConsent`.
+     pub(crate) dismissible_surfaces: Vec<plx_machine::machine::EntryId>,
++    pub(crate) settings_up: bool,
+     pub(crate) nav_pending: bool,
+     /// Home is the settled top with nothing above it.
+     pub(crate) home_settled: bool,
+@@ -335,6 +455,7 @@ pub(crate) struct LinkOut {
+     /// This step emitted `PlayerReq::Exit`: the link is ending playback, so a DID foreground that
+     /// is being composed with it must not restore the film (`ForegroundInput::DidForegroundSuperseded`).
+     pub(crate) leaves_playback: bool,
++    pub(crate) open_settings: bool,
+     /// Start off-frame HTTPS `/identity` check for a `transient-...` guest server.
+     pub(crate) preflight: Option<PreflightReq>,
+ }
+@@ -364,6 +485,7 @@ impl Default for DeepLink {
+ enum LinkState {
+     #[default]
+     Idle,
++    Settings,
+     /// Parsed, waiting to act. `server_deadline` is set the first frame Home is the root and
+     /// bounds the wait for the link's server; `crossed_sign_in` is set when the root was the
+     /// sign-in screen while the link waited.
+@@ -419,6 +541,7 @@ impl DeepLink {
+             LinkEvent::Arrived(parsed) => match parsed {
+                 // A launch without a link (the launcher's own icon) leaves one still waiting alone.
+                 Parsed::None => {}
++                Parsed::Settings => self.state = LinkState::Settings,
+                 Parsed::Bad => out.fx.push(log_line("deeplink: not opened (bad ratingKey)")),
+                 Parsed::Link(link) => {
+                     if let Some(reason) = invalid_transient_target(&link) {
+@@ -474,6 +597,13 @@ impl DeepLink {
+             }
+             LinkEvent::Frame => {}
+         }
++        if matches!(self.state, LinkState::Settings) {
++            if env.foreground && env.root == Root::Home && (!env.surface_up || env.settings_up) && !env.nav_pending {
++                self.state = LinkState::Idle;
++                out.open_settings = true;
++            }
++            return out;
++        }
+         if matches!(self.state, LinkState::Leaving { .. }) {
+             return self.leaving(env, out);
+         }
+@@ -648,7 +778,7 @@ impl DeepLink {
+     pub(crate) fn cancel_companion(&mut self) {
+         let is_companion = match &self.state {
+             LinkState::Waiting { link, .. } | LinkState::Leaving { link, .. } => link.from_companion,
+-            LinkState::Idle => false,
++            LinkState::Idle | LinkState::Settings => false,
+         };
+         if is_companion {
+             self.state = LinkState::Idle;
+@@ -729,8 +859,8 @@ fn fold_all_arrivals(raws: &[String], external: impl IntoIterator<Item = Link>)
+     for raw in raws {
+         let parsed = parse(raw);
+         folded = match (folded, parsed) {
+-            (_, link @ Parsed::Link(_)) => Some(link),
+-            (Some(link @ Parsed::Link(_)), _) => Some(link),
++            (_, intent @ (Parsed::Link(_) | Parsed::Settings)) => Some(intent),
++            (Some(intent @ (Parsed::Link(_) | Parsed::Settings)), _) => Some(intent),
+             (_, other) => Some(other),
+         };
+     }
+@@ -777,6 +907,7 @@ fn link_env(
+         surface_up: pages.surface_up(),
+         consent_up: super::bridge::consent_up(pages),
+         dismissible_surfaces,
++        settings_up: super::bridge::settings_up(pages),
+         nav_pending: pages.has_pending_navigation(),
+         home_settled: super::bridge::top_settled_on(pages, &AppArg::Home),
+         session_stands,
+@@ -852,6 +983,7 @@ pub(crate) fn perform_with_driver(
+     driver: Option<&mut super::adapters::deeplink_preflight::DeeplinkPreflightDriver>,
+     now: u32,
+ ) {
++    if out.open_settings { super::bridge::open_settings(pages); }
+     for fx in out.fx {
+         match fx {
+             Fx::Nav(op) => pages.request(MachineId::Nav, op),
+@@ -1087,6 +1219,7 @@ mod tests {
+             surface_up: false,
+             consent_up: false,
+             dismissible_surfaces: Vec::new(),
++            settings_up: false,
+             nav_pending: false,
+             home_settled: true,
+             session_stands: false,
+@@ -1095,6 +1228,32 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn aurora_settings_waits_for_foreground_and_uses_no_plex_roster() {
++        assert_eq!(parse(r#"{"parameters":{"aurora":{"settings":true}}}"#), Parsed::Settings);
++        let mut link = DeepLink::default();
++        let mut e = env(&EMPTY);
++        e.foreground = false;
++        assert!(!link.step(LinkEvent::Arrived(Parsed::Settings), &e).open_settings);
++        e.foreground = true;
++        assert!(link.step(LinkEvent::Frame, &e).open_settings);
++        assert!(!link.step(LinkEvent::Frame, &e).open_settings);
++    }
++
++    #[test]
++    fn aurora_next_reads_only_whole_keys_in_order() {
++        let v: serde_json::Value = serde_json::from_str(
++            r#"{"parameters":{"plex":{"ratingKey":"5"},"aurora":{"next":["6", 7, " 8 ", "x9", "", -1, "123456789012345678901"]}}}"#).unwrap();
++        assert_eq!(aurora_next_list(&v), vec!["6".to_owned(), "7".to_owned(), "8".to_owned()]);
++        let none: serde_json::Value = serde_json::from_str(r#"{"parameters":{"plex":{"ratingKey":"5"}}}"#).unwrap();
++        assert!(aurora_next_list(&none).is_empty());
++        assert_eq!(key_text(Some(&serde_json::json!(42))), Some("42".to_owned()));
++        assert_eq!(key_text(Some(&serde_json::json!("4a"))), None);
++        assert_eq!(key_text(None), None);
++        assert!(is_switch(100, 5_000) && !is_switch(0, 5_000) && !is_switch(100, 100 + SWITCH_MS));
++        assert!(is_switch(u32::MAX - 10, 100), "the frame clock wraps");
++    }
++
+     fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {
+         fx.iter().map(|f| match f {
+             Fx::Log(LogLine(line)) => format!("log:{line}"),
+@@ -1324,6 +1483,7 @@ mod tests {
+         let bad = r#"{"parameters":{"plex":{}}}"#.to_owned();
+         let rk_of = |e: LinkEvent| match e {
+             LinkEvent::Arrived(Parsed::Link(link)) => link.rk,
++            LinkEvent::Arrived(Parsed::Settings) => "settings".into(),
+             LinkEvent::Arrived(Parsed::Bad) => "bad".into(),
+             LinkEvent::Arrived(Parsed::None) => "none".into(),
+             LinkEvent::Preflight { .. } => "preflight".into(),
+@@ -1334,6 +1494,10 @@ mod tests {
+         assert_eq!(rk_of(fold_arrivals(&[l("1"), plain.clone()])), "1");
+         assert_eq!(rk_of(fold_arrivals(&[l("1"), bad.clone(), plain.clone()])), "1");
+         assert_eq!(rk_of(fold_arrivals(&[l("1"), plain.clone(), l("2")])), "2");
++        let settings = r#"{"parameters":{"aurora":{"settings":true}}}"#.to_owned();
++        assert_eq!(rk_of(fold_arrivals(&[settings.clone(), plain.clone()])), "settings");
++        assert_eq!(rk_of(fold_arrivals(&[l("1"), settings.clone()])), "settings");
++        assert_eq!(rk_of(fold_arrivals(&[settings, l("2")])), "2");
+         assert_eq!(rk_of(fold_arrivals(&[plain, bad])), "bad");
+     }
+ 
+diff --git a/rust-modules/src/app/playback.rs b/rust-modules/src/app/playback.rs
+index bc0bea92..5906095a 100644
+--- a/rust-modules/src/app/playback.rs
++++ b/rust-modules/src/app/playback.rs
+@@ -1397,6 +1397,8 @@ pub(crate) fn player_requests(
+             PlayerReq::Exit => {
+                 performed.exiting = true;
+                 exit_player(player, pa, repause_at, refresh_hubs, pages);
++                // Aurora: a film Aurora's PC submenu started goes back there (the app quits behind a black frame).
++                super::deeplink::aurora_left_player(now);
+             }
+         }
+     }
+@@ -2055,6 +2057,11 @@ pub(crate) fn perform_hud_command(
+             return;
+         }
+         HudCommand::Next => {
++            // Aurora 2.5.5: no Plex queue successor, and Aurora's PC submenu named the title after this one.
++            if !plx_media::route::queue_neighbors(&player.session).1
++                && super::deeplink::aurora_play_next(&plx_media::route::cur_rk(&player.session), now) {
++                return;
++            }
+             queue_transport::step(&mut player.session, pa, QueueStep::Next, pages, bridge);
+             return;
+         }
+diff --git a/rust-modules/src/app/preferences.rs b/rust-modules/src/app/preferences.rs
+index 188423a6..1f578c83 100644
+--- a/rust-modules/src/app/preferences.rs
++++ b/rust-modules/src/app/preferences.rs
+@@ -85,14 +85,14 @@ pub(super) fn execute(command: PreferenceCmd) {
+             // A refused spawn drops the reply sender. The screen reports its disconnected
+             // receipt as retryable without claiming that an account call ran.
+             plx_base::task::spawn_small("acct-prefs", move || {
+-                let outcome = request.load();
++                let outcome = request.load_pc();
+                 let _ = reply.send(AccountPreferenceReply { request: Some(request), outcome });
+                 plx_machine::present::wake_from_worker();
+             });
+         }
+         PreferenceCmd::Save { request, base, update, reply } => {
+             plx_base::task::spawn_small("acct-prefs", move || {
+-                let outcome = request.save(&base, update);
++                let outcome = request.save_pc(&base, update);
+                 let _ = reply.send(AccountPreferenceReply { request: Some(request), outcome });
+                 plx_machine::present::wake_from_worker();
+             });
+diff --git a/rust-modules/src/app/restore_characterisation_tests.rs b/rust-modules/src/app/restore_characterisation_tests.rs
+index 56c6cc02..32d105f5 100644
+--- a/rust-modules/src/app/restore_characterisation_tests.rs
++++ b/rust-modules/src/app/restore_characterisation_tests.rs
+@@ -70,7 +70,7 @@ fn cells() -> Cells {
+ const DEFAULTS: Cells = Cells {
+     quality: PlaybackQuality::Original,
+     direct_play: DirectPlayMode::Auto,
+-    size: SubtitleSize::Medium,
++    size: SubtitleSize::Small,
+     position: SubtitlePosition::LOW,
+     next_episode: NextEpisodeMode::Countdown,
+     skip: SkipInterval::Seconds10,
+@@ -389,7 +389,7 @@ fn stored_boot_restores_the_seated_profiles_own_values() {
+     let mut stored = with_own_values(record("managed-kid", &["managed-other"]), "managed-kid", STORED);
+     stored.prefs.auto_sign_in = true;
+     let _fixture = Fixture::new("a0c-stored-boot-own", &stored);
+-    assert_eq!(session::peek().prefs.subtitle_size, SubtitleSize::Medium, "the legacy key chose nothing");
++    assert_eq!(session::peek().prefs.subtitle_size, SubtitleSize::Small, "the legacy key chose nothing");
+ 
+     crate::app::boot::restore_player_preferences(&session::load(), false);
+     assert_eq!(cells(), DEFAULTS, "process start is unseated: the fallback, here the defaults");
+@@ -522,7 +522,7 @@ fn profile_picks_are_each_profiles_own_and_play_automatically_on_b_leaves_a_alon
+     assert_eq!(stored_value::<SubtitleSizePref>("profile-a"), Some(SubtitleSize::Large));
+     assert_eq!(stored_value::<DirectPlayModePref>("profile-a"), Some(DirectPlayMode::Forced));
+     let a = session::load();
+-    assert_eq!((a.subtitle_size(), a.direct_play_mode()), (SubtitleSize::Medium, DirectPlayMode::Auto),
++    assert_eq!((a.subtitle_size(), a.direct_play_mode()), (SubtitleSize::Small, DirectPlayMode::Auto),
+         "A's picks are A's own: the legacy install-wide keys are untouched");
+ 
+     // Profile B is seated and reads the fallback, not A's picks.
+@@ -533,7 +533,7 @@ fn profile_picks_are_each_profiles_own_and_play_automatically_on_b_leaves_a_alon
+     seat_globally("profile-b");
+     assert_eq!(session::peek().user.uuid, "profile-b");
+     assert_eq!(stored_value::<SubtitleSizePref>("profile-b"), None, "B has picked nothing");
+-    assert_eq!(plx_media::route::subtitle_size(), SubtitleSize::Medium, "B reads Medium, not A's Large");
++    assert_eq!(plx_media::route::subtitle_size(), SubtitleSize::Small, "B reads the default, not A's Large");
+     assert_eq!(plx_media::route::direct_play_mode(), DirectPlayMode::Auto, "B reads Auto, not A's Force");
+ 
+     // B forces Direct Play itself, its playback fails under Force, and B presses Play Automatically.
+@@ -982,7 +982,7 @@ fn size_picked_by_profile_a_is_not_seen_by_profile_b() {
+     open_picker(&mut rig, &mut d, 2000);
+     seat_globally("profile-b");
+     pick(&mut rig, &mut d, 1, 3000);
+-    assert_eq!(plx_media::route::subtitle_size(), SubtitleSize::Medium, "B reads the fallback, not A's Large");
++    assert_eq!(plx_media::route::subtitle_size(), SubtitleSize::Small, "B reads the fallback, not A's Large");
+     assert_eq!(stored_value::<SubtitleSizePref>("profile-b"), None, "and has picked nothing");
+ 
+     open_picker(&mut rig, &mut d, 4000);
+diff --git a/rust-modules/src/app/run.rs b/rust-modules/src/app/run.rs
+index 2b514783..1d336aef 100644
+--- a/rust-modules/src/app/run.rs
++++ b/rust-modules/src/app/run.rs
+@@ -124,6 +124,8 @@ pub(crate) unsafe fn run(app: &mut App) {
+             hint_taught: &mut hint_taught, pace: None };
+         plx_ui::dispatch::Dispatcher::product_frame(&mut runtime);
+         if runtime.fr.present { watchdog.presented(); }
++        // Aurora: the film Aurora started has ended; the app quits so webOS brings Aurora back (deeplink.rs).
++        if super::deeplink::aurora_quit_requested() { runtime.app.running = false; }
+     }
+ }
+ 
+@@ -4762,6 +4764,8 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
+             plx_ui::profile::phase("frame.ui", || {
+                 plx_ui::guard(|| {
+                     if fr.player {
++                        // Aurora: the film is up, the black curtain is down (deeplink.rs).
++                        super::deeplink::curtain_lift();
+                         // `clear_opaque_region()` used to be called here. It is
+                         // §3.3 step 10's privileged call and belongs at the container library's
+                         // OWN draw entry, which `app.pages.draw` below reaches in this same frame:
+@@ -4916,6 +4920,11 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
+                         drop(_visible_walk);
+                         glass.draw_nav_blur(bridge.navigation_presentation(&pages.nav));
+                         glass.draw_dial();
++                        // Aurora: between Aurora and a film it started (and while the app quits after it), black
++                        // instead of the app's own Home (deeplink.rs). Last on this route, over everything drawn.
++                        if super::deeplink::curtain(fr.now) {
++                            plx_gfx::gfx::aurora_curtain();
++                        }
+                         // The on-screen counter, off the player route (chrome over video). It draws
+                         // the last completed `fps=` window — frames actually swapped, not loop
+                         // iterations. It necessarily HOLDS its last painted value on a settled
+diff --git a/rust-modules/ui/src/consts.rs b/rust-modules/ui/src/consts.rs
+index 75b841ca..057fc1c5 100644
+--- a/rust-modules/ui/src/consts.rs
++++ b/rust-modules/ui/src/consts.rs
+@@ -247,6 +247,10 @@ pub const WCODE_CH_DOWN_KEY: c_uint = 301;
+ /// `WCODE_CH_*_KEY` (300/301) rather than replacing it so both evdev paths stay bound.
+ pub const WCODE_CH_UP_REMOTE: c_uint = 480;
+ pub const WCODE_CH_DOWN_REMOTE: c_uint = 481;
++/// Aurora: the Magic Remote's GREEN key. The LG C4's `libSDL2-2.0.so.0.14.0` maps the remote's four
++/// colour keys (evdev 289-292) to 486-489 in its evdev->scancode table, so GREEN arrives as 487 with
++/// `sym = 0`; the PC player's own event log recorded 487 presses on that set. Only the player reads it.
++pub const WCODE_GREEN: c_uint = 487;
+ 
+ /// OK/confirm press — RETURN, keypad ENTER, or the remote's SELECT. The ONE OK predicate
+ /// (app.rs + the login/profiles screens all route through it).
