@@ -13,7 +13,7 @@ mkdir -p scarlet/dist
 node scarlet/icons.cjs --check
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-git ls-files -z -- app tv tvplayer scarlet/player build.sh deploy.ps1 tools/wake-tv.ps1 tools/upload-reports.ps1 THIRD_PARTY_NOTICES.md > "$W/files"
+git ls-files -z -- app tv tvplayer scarlet/player scarlet/appinfo.json build.sh deploy.ps1 tools/wake-tv.ps1 tools/upload-reports.ps1 tools/home-launcher.ps1 THIRD_PARTY_NOTICES.md > "$W/files"
 tar -cf "$W/source.tar" --null -T "$W/files"
 (cd "$W" && tar xf source.tar)
 (cd "$W" && sh build.sh)
