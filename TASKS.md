@@ -1,8 +1,13 @@
 # Tasks
 
-## Now (round of 2026-12-23, Scarlet 0.3.1; service and Aurora 2.8.0; branch `Crimson`; committed as 6f1aa19; Crimson and main are the same on GitHub)
+## Now (round of 2026-12-23, Scarlet 0.3.2; service and Aurora 2.8.1; branch `Crimson`; committed and pushed to Crimson with this record; main not updated)
 
-Stop state: Scarlet 0.3.1 is on the TV since about 12:16 local, and Scarlet is Home by the owner's request. HDMI 3 was in front at the deploy and stayed. The cold start with 0.3.1 is measured: restarted with the owner's word at 12:18:37 local; Scarlet visible 36.36 s after power-on, against 41.07 s with 0.3.0. Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
+Stop state: Scarlet 0.3.2 is on the TV since about 12:46 local. Scarlet is Home and the first app webOS opens at a cold start (owner's requests: cold start under 15 s; Scarlet first to load; both done). Restarted about 13:58 local with the owner's word: Scarlet visible 10.51 s after power-on (0.3.1 as Home only: 36.36 s; 0.3.0: 41.07 s). Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
+
+- [x] 21d. Scarlet is the first app at a cold start (owner, 2026-12-23: "make scarlet the first app to load"). `tv/first-app.js` (new, with `test/first-app.test.js`) sets LG's start input to Scarlet; `off` undoes it. `scarlet/appinfo.json` `lockable: false`, `checkUpdateOnLaunch: false`. Opens TV apps and HDMI inputs before the service answers (`scarlet/src/ums.rs` `open_app`, `service.rs` lane `@launch`, `shell.rs` `send()`). Measured once: visible 10.51 s after power-on (0.3.1 as first app: 14.83 s). 315 of 315 JavaScript tests on the PC.
+- [x] 21e. Undo of the first-app setting tried on the TV: `node /media/developer/aurora/first-app.js off` set the start input back to `off` and removed the start file. Switched on again afterwards, start file the same as before.
+- [ ] 21f. Home's picture in the 0.3.2 start not seen (HDMI 3 was in front by the time SSH answered); Aurora pages chosen before the service is up not tried in a real start.
+- [ ] 21g. TV firmware update not tried: from the code, the first start then uses the old copy of LG's start file until the service refreshes it about 2 minutes later.
 
 Done in 0.3.1:
 - [x] A. Cold start shortened: fonts read a part at a time (`scarlet/src/faces.rs`); compiled shaders kept in `shaders.bin` (`scarlet/src/gl.rs`); Home kept and shown until the service answers (`scarlet/src/first.rs`). Baseline 0.3.0 (restart at 11:10): Scarlet visible 41.07 s after power-on. Relaunch to visible: 0.3.0 1546 to 1945 ms; 0.3.1 245 and 256 ms warm, 405 and 430 ms with empty caches. Measured after the restart at 12:18:37: visible 36.36 s after power-on (1.10 s of its own).
@@ -55,7 +60,7 @@ Stop state: the owner's 23 tasks of this round are built, reviewed (both gates 9
 - [x] 18. Anime's settings wheel asks again every 0.7 s while it is open and empty (it used to read once and give up). In Scarlet's player the service answered only while Aurora was in front; fixed (`catalogInFront`, `tv/aurorad.js`). Not seen on the screen yet.
 - [x] 19. Settings used in Aurora carried over at the first start (`migrate`, `tv/scarlet.js`) and once by hand after the deploy (TV catalogue preferences, the wheel's order, Midnight for TV and Anime). Not seen on the screen yet.
 - [x] 20. HDMI 4 ready everywhere and hidden. HDMI inputs > HDMI 1 to 4: show on Home, show in the picker, name and icon (`scarlet/src/settings.rs`). Not seen on the screen yet.
-- [x] 21. Cold start: shortened in 0.3.1 (see Now, item A). The restart with 0.3.1 is measured (21a). Known: Aurora is in front 40 to 42 s after power-on (39.9 to 41.9 s on 2026-12-08 and 2026-12-12); webOS shows its first app at 13 s and starts nothing of ours before about 35 s. Scarlet's own start takes 47 to 50 ms once launched, so about the same 40 to 42 s is expected. Not measured with Scarlet as Home.
+- [x] 21. Cold start: shortened in 0.3.1 (see Now, item A). The restart with 0.3.1 is measured (21a). Known: Aurora is in front 40 to 42 s after power-on (39.9 to 41.9 s on 2026-12-08 and 2026-12-12); webOS shows its first app at 13 s and starts nothing of ours before about 35 s. Scarlet's own start takes 47 to 50 ms once launched, so about the same 40 to 42 s is expected. Measured with Scarlet as Home: 0.3.1 as Home only 36.36 s; 0.3.2 as first app 10.51 s (see Now, 21d).
 - [x] 22. Layouter went over every setting; structure accepted as in 12. Not seen on the screen yet.
 - [x] 23. Rules: native Rust everywhere except hosted episodes; image decoding 64-bit; the shell stays 32-bit (webOS SDL, GLES and luna libraries); the service is still Node (moving it to scarletd, 64-bit Rust, stays a long-term item). Not seen on the screen yet.
 

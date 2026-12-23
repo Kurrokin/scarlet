@@ -144,6 +144,7 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
     let mut visible = true;
     let mut draw = true;
     let mut motion = false;
+    let mut shown = panel;
     let mut last = Instant::now();
     #[cfg(feature = "frame-meter")]
     let (mut meter, mut opening) = (meter::Meter::new(), meter::Opening::default());
@@ -362,6 +363,9 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
             SDL_GL_SwapWindow(window);
             if parked {
                 SDL_GL_SetSwapInterval(1);
+            }
+            if !std::mem::replace(&mut shown, true) {
+                first::shown()
             }
             app.panel_swapped();
             motion |= app.panel_arriving();

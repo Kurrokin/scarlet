@@ -309,6 +309,8 @@ fn glide(pos: &mut f32, speed: &mut f32, to: f32, dt: f32) -> bool {
     true
 }
 const HOLD: Duration = Duration::from_millis(550);
+/// Said for what the service has to open, while it is still starting.
+const SOON: &str = "Opens in a moment…";
 /// A catalog older than this is read again when its page opens.
 const STALE: Duration = Duration::from_secs(3 * 3600);
 /// Whether an answer can change what a panel shows: the episodes of a long season are not built again for the volume.
@@ -721,10 +723,22 @@ impl Shell {
         }
     }
     fn send(&mut self, id: &str, v: Value) {
-        let launch = json!({"id":id,"params":v});
+        let launch = json!({"id":id,"params":&v});
         if self.starting() {
+            // The TV's own apps and inputs open without the service. The pages and players of Aurora wait for it.
+            let own = id.starts_with("menu:") || id.starts_with("com.aurora.") || v.as_object().is_none_or(|v| !v.is_empty());
+            self.first_launch = Some(launch.clone());
+            // Said for both: while the TV is starting it takes seconds to open one of its own.
+            self.say(SOON);
+            if own {
+                return;
+            }
+            return self.request("launch", crate::service::DIRECT, Some(launch))
+        }
+        if self.wait.contains("launch") && self.first_launch.is_some() {
+            // webOS is still busy with the one before. When that one does not open, this one does.
             self.first_launch = Some(launch);
-            return self.say("Opens in a moment…")
+            return self.say(SOON)
         }
         self.request("launch", "/launch", Some(launch))
     }
@@ -3047,7 +3061,8 @@ impl Shell {
                     {
                         self.panel.as_mut().unwrap().exit = true;
                     }
-                    if k == "media-active" {
+                    // Nobody asked for these: when they fail, there is nothing to say.
+                    if matches!(k.as_str(), "media-active" | "left") {
                         continue;
                     }
                     if self.system_reply(&k, &result) {
@@ -3565,6 +3580,14 @@ impl Shell {
                                 || ((k == "apps" || k == "settings") && !self.data.contains_key(&k))
                             {
                                 self.reconnect = Some(Instant::now() + self.pause());
+                            } else if k == "launch" && self.first_launch.is_some() {
+                                // webOS did not open it by itself: the service will, as soon as it is there.
+                                if self.starting() {
+                                    self.say(SOON)
+                                } else {
+                                    let launch = self.first_launch.take();
+                                    self.request("launch", "/launch", launch)
+                                }
                             } else {
                                 self.say(&e);
                             }
@@ -3578,8 +3601,11 @@ impl Shell {
                         if self.page != Home && !self.data.contains_key(self.page.kind()) {
                             self.load()
                         }
-                        if let Some(launch) = self.first_launch.take() {
-                            self.request("launch", "/launch", Some(launch))
+                        // One that webOS is opening itself comes back here only when that fails.
+                        if !self.wait.contains("launch") {
+                            if let Some(launch) = self.first_launch.take() {
+                                self.request("launch", "/launch", Some(launch))
+                            }
                         }
                     }
                     if !self.panel_mode() && crate::first::KEPT.contains(&k.as_str()) {
@@ -3627,7 +3653,12 @@ impl Shell {
                         }
                         "mode" => self.request("picture", "/picture", None),
                         "sync" => self.say("The PC is scanning your libraries for new files"),
-                        "cmd" | "launch" => {}
+                        "launch" => {
+                            if self.first_launch.take().is_some() {
+                                self.notice = None
+                            }
+                        }
+                        "cmd" => {}
                         _ => {
                             if k == "recent" && v["failed"].as_u64().unwrap_or(0) > 0 {
                                 self.say("Some apps could not close");

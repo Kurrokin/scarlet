@@ -1,6 +1,6 @@
 {
   "id": "com.aurora.scarlet",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "vendor": "Aurora",
   "type": "native",
   "main": "scarlet",
@@ -11,6 +11,8 @@
   "nativeLifeCycleInterfaceVersion": 2,
   "handlesRelaunch": false,
   "transparent": false,
+  "lockable": false,
+  "checkUpdateOnLaunch": false,
   "noSplashOnLaunch": true,
   "spinnerOnLaunch": false
 }

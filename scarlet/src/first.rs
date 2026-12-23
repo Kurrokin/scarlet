@@ -1,4 +1,4 @@
-//! The first picture after power-on (2026-12-23). webOS opens Scarlet about 41 s after power-on, its service answers about 6 s
+//! The first picture after power-on (2026-12-23). webOS opens Scarlet about 15 s after power-on (tv/first-app.js), its service answers about 20 s
 //! later, and Home was empty until then. Scarlet therefore keeps what the service said last (settings, apps, inputs, wallpaper)
 //! and the pictures of its Home in its own folder, and starts with those. The service's answers replace them as they come.
 #[cfg(feature = "diagnostics")]
@@ -17,6 +17,16 @@ pub fn folder() -> PathBuf {
 }
 fn picture_file(path: &str) -> String {
     format!("{:016x}.pic", fnv(0, path.as_bytes()))
+}
+/// Tells the service that Home was the first picture after the TV started: it then leaves alone what the viewer opened since
+/// (openOnPower in tv/aurorad.js). /tmp is empty after every start.
+pub fn shown() {
+    // Opened later, by the service or its activity, it was not the first picture.
+    let up = std::fs::read_to_string("/proc/uptime").ok().and_then(|t| t.split('.').next()?.parse::<u32>().ok());
+    if up.is_none_or(|s| s >= 30) {
+        return;
+    }
+    let _ = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open("/tmp/scarlet-first");
 }
 /// What was there last time. Nothing after an update that changed the format, or without the file.
 pub fn recall(folder: &Path) -> Vec<(String, Value)> {

@@ -544,9 +544,30 @@ fn check_parity(g: &mut Gpu) {
         answer(&mut b, g, k, Err("Service unavailable (0/7)".into()))
     }
     assert!(b.0.notice.is_none() && b.0.reconnect.is_some());
+    // The TV's own apps open at once, through webOS. What it does not open waits for the service, as Aurora's pages do.
     b.0.act(Launch("app-1".into()));
-    assert!(b.1.try_recv().is_err(), "nothing to ask yet");
+    let own = b.1.try_recv().unwrap();
+    assert!(own.url == crate::service::DIRECT && own.body.unwrap() == json!({"id":"app-1","params":{}}));
+    answer(&mut b, g, "launch", Ok(json!({"returnValue":true})));
+    assert!(b.0.first_launch.is_none() && b.0.notice.is_none(), "opened: not a second time");
+    for id in ["menu:tv", "com.aurora.pcplayer"] {
+        b.0.send(id, json!({}));
+        assert!(b.1.try_recv().is_err() && b.0.first_launch.is_some(), "{id} waits")
+    }
+    b.0.act(Launch("app-1".into()));
+    assert!(b.1.try_iter().all(|j| j.url == crate::service::DIRECT));
+    answer(&mut b, g, "launch", Err("The TV did not open it".into()));
+    assert!(b.0.first_launch.is_some() && b.0.notice.as_ref().unwrap().0.starts_with("Opens in"));
+    // The service is there while webOS is still at it: asked once more only when webOS fails, and then for the last one chosen.
+    b.0.act(Launch("app-0".into()));
+    assert_eq!(b.1.try_iter().filter(|j| j.url == crate::service::DIRECT).count(), 1);
     answer(&mut b, g, "home", Ok(json!({"scarlet":true})));
+    assert!(b.1.try_iter().all(|j| j.url != "/launch") && b.0.first_launch.is_some());
+    b.0.act(Launch("app-1".into()));
+    assert!(b.1.try_iter().all(|j| j.url != "/launch"));
+    answer(&mut b, g, "left", Err("Service unavailable (0/7)".into()));
+    assert!(!b.0.notice.as_ref().unwrap().0.starts_with("Service"));
+    answer(&mut b, g, "launch", Err("The TV did not open it".into()));
     let sent: Vec<_> = b.1.try_iter().filter(|j| j.url == "/launch").collect();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].body.as_ref().unwrap()["id"], "app-1");

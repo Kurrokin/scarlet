@@ -113,8 +113,17 @@ test('an input webOS shows because Scarlet died does not keep Aurora away', asyn
   const h = harness({ installed: true, mark: 'sha-new' });
   await h.swap(true);
   h.scope.actualForeground = 'com.webos.app.hdmi3';
+  h.scope.runningApps = async () => ['com.webos.app.hdmi3'];
   await h.due(15000);
   assert.deepEqual(h.calls.slice(0, 3), ['open ' + S, 'close ' + S, 'open home']);
+  // It still runs behind the input: the viewer opened that one, before the service heard of any key.
+  const alive = harness({ installed: true, mark: 'sha-new' });
+  await alive.swap(true);
+  alive.scope.actualForeground = 'com.webos.app.hdmi3';
+  alive.scope.runningApps = async () => ['com.webos.app.hdmi3', S];
+  await alive.due(15000);
+  assert.deepEqual(alive.calls, ['open ' + S]);
+  assert.equal(alive.scope.settings.scarletHome, true);
 });
 test('pressing Home again does not start the wait again', async () => {
   const h = harness({ installed: true, mark: 'sha-new' });

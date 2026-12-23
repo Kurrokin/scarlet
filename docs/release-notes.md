@@ -1,3 +1,9 @@
+## Scarlet 0.3.2 (2026-12-23)
+
+- **First app at power-on.** Scarlet is the first app webOS opens after the TV starts, so it is on screen sooner: 10.5 s after power-on in the measured start, against 36 to 41 s with 0.3.1 as Home and 0.3.0. The service sets the TV's start input to Scarlet. It is undone when Aurora is Home or when "Start on Aurora at power-on" is off.
+- **Opens before the service is up.** Scarlet opens TV apps and HDMI inputs itself until the service answers. Aurora's own pages still wait for the service.
+- **No app-lock check at launch.** webOS no longer checks the app lock or for an update before it starts Scarlet.
+
 ## Scarlet 0.3.1
 
 **Starts much faster.** From power-on to Home 36.4 and 39.3 s in two starts, was 41.1 s in one. From launch to visible in 0.25 to 0.43 s; it took 1.5 to 1.9 s. After power-on Home shows your wallpaper, apps and inputs from the last time at once, while the TV service is still starting. An app you choose in that moment opens as soon as the service is there.

@@ -164,6 +164,8 @@ impl Client {
 /// Requests that can keep the TV busy for long. Each kind has a lane of its own, so none waits behind another and the dock, the
 /// inputs and the settings wait behind none. Reads and changes of one kind share it and keep their order.
 const SLOW: [&str; 7] = ["/wifi", "/privacy", "/tv-settings", "/update", "/apps/uninstall", "/recent", "/bluetooth"];
+/// A launch that goes to webOS itself, in the seconds before the service is there.
+pub const DIRECT: &str = "@launch";
 /// Answers in which `ok: false` or an `error` is part of what was asked for: how the last update went, which apps stayed open,
 /// how many settings came back. Everywhere else it means that the request failed.
 fn content(url: &str, v: &Value) -> bool {
@@ -237,12 +239,14 @@ fn requests(tx: Sender<Reply>, size: usize) -> SyncSender<Job> {
                 crate::wake();
                 continue;
             }
-            let res = c
-                .fetch(&j.url, j.body.as_ref(), j.cancel.as_deref())
-                .and_then(|b| {
+            let said = if j.url == DIRECT {
+                crate::ums::open_app(j.body.unwrap_or_default())
+            } else {
+                c.fetch(&j.url, j.body.as_ref(), j.cancel.as_deref()).and_then(|b| {
                     serde_json::from_slice::<Value>(&b).map_err(|_| "Invalid reply".to_string())
                 })
-                .and_then(|v| {
+            };
+            let res = said.and_then(|v| {
                     if content(&j.url, &v) {
                         return Ok(v);
                     }
@@ -480,7 +484,7 @@ impl Service {
             &self.stream
         } else if matches!(key, "keys" | "panel" | "panel-idle") {
             &self.events
-        } else if matches!(url, "/launch" | "/screensaver") {
+        } else if matches!(url, "/launch" | DIRECT | "/screensaver") {
             &self.launch
         } else if matches!(url, "/picture" | "/sleep" | "/volume") {
             &self.controls

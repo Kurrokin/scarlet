@@ -973,6 +973,12 @@ function watchScarletStart(chosen) {
     if (scarletTrial !== trial) return;
     scarletTrial = null;
     if (settings.scarletHome !== true || scarletSeen >= trial.since || poweringOff || tvPower !== 'Active' || elsewhere()) return;
+    // Behind another app Scarlet does not ask: it runs, and the viewer opened that app, perhaps before this service was there.
+    // An empty list is no answer: that ends nothing.
+    if (actualForeground && !isHome(actualForeground)) {
+      const running = await runningApps();
+      if (!running.length || running.includes(SCARLET)) return;
+    }
     const undo = trial.chosen || ++scarletMisses >= 2;
     log('Scarlet did not start: Aurora ' + (undo ? 'is Home again' : 'opens this time'));
     if (undo) { scarletMisses = 0; saveSettings({ scarletHome: false }); }
@@ -3040,6 +3046,8 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     if (tvPower === 'Active' || isPictureOff(tvPower) || /^screen saver$/i.test(tvPower)) lanTick(networkAddress).catch(err => log('LAN check:', err.message));
   }, 15000);
   const bootMarker = '/tmp/aurora-opened-on-boot';
+  // Scarlet writes it with its first picture (scarlet/src/first.rs). /tmp is empty after every start of the TV.
+  const scarletFirst = '/tmp/scarlet-first';
   const returningFromStandby = /^(active standby|standby|suspend(?:ed)?|power off)$/i;
   let wakeTimer, foregroundBeforeOff = '';
   let coldPending = process.argv.includes('--boot');
@@ -3054,7 +3062,22 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     const [power, foreground] = await Promise.all([luna(POWER_URI, {}, 3000), readForeground()]);
     if (tvPower !== 'Active') return;
     if (power.state !== 'Active' || foreground === null) return retry();
-    if (isHome(foreground)) return;
+    if (isHome(foreground)) {
+      // The TV opened it (first-app.js), not launchHome: a Scarlet that hangs is found all the same.
+      if (reason === 'boot' && foreground === SCARLET && scarletSeen < 0) watchScarletStart();
+      return;
+    }
+    // Home was the first picture, about 15 s before this service: what is in front now was chosen there.
+    // Not when Scarlet has ended since: then nobody chose it.
+    if (reason === 'boot' && fs.existsSync(scarletFirst)) {
+      const running = await runningApps();
+      // With an app in front the list is never empty: the busy TV did not answer.
+      if (foreground && !running.length) return retry();
+      if (running.includes(SCARLET)) {
+        if (foreground) return;
+        if (retries > 0) return retry();
+      }
+    }
     // Always start on Aurora (Launcher settings > System > Start on Aurora, on by default): see home.opensOnPower.
     if (!require('./home').opensOnPower({ foreground, beforeOff: foregroundBeforeOff, isLauncher,
       isInput: mediaIdle.isInput, startOnLauncher: settings.startOnLauncher })) return;
@@ -3089,8 +3112,13 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
      up at about 38 s and restores persisted activities, so aurorad keeps one that launches Aurora at the next cold start:
      it fires while the boot is not finished (boot-done is set at about 67 s on the C4; a wake from standby keeps it set,
      so the activity does not fire then). A fired activity is gone; it is armed again once the TV has finished starting
-     and every time the TV goes to standby. Activities are found by id (state.json): each luna-send is another creator. */
+     and every time the TV goes to standby. Activities are found by id (state.json): each luna-send is another creator.
+     With Scarlet as Home (2026-12-23) webOS itself opens it as its first app, more than 20 s earlier (first-app.js). The
+     activity is then not armed: it would bring Home back over what the viewer has opened by that time. */
   let arming = null;
+  const firstApp = require('./first-app').create({ luna, log, kept: {
+    get: () => typeof state.startInputWas === 'string' ? state.startInputWas : '',
+    set: was => { if (was === (state.startInputWas || '')) return; if (was) state.startInputWas = was; else delete state.startInputWas; saveState(); } } });
   function armBootLaunch() {
     if (arming) return arming;
     arming = (async () => {
@@ -3111,7 +3139,10 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
         .filter(a => a && a.name === 'com.aurora.launcher.boot' && Number.isSafeInteger(a.activityId));
       for (const a of old) await luna('luna://com.webos.service.activitymanager/cancel', { activityId: a.activityId }, 3000);
       if (old.length) log('cold start launch: ' + old.length + ' earlier boot ' + (old.length === 1 ? 'activity' : 'activities') + ' removed');
-      if (!cfg.launchLauncherOnBoot || settings.startOnLauncher === false) return;
+      const start = !!cfg.launchLauncherOnBoot && settings.startOnLauncher !== false;
+      const scarlet = start && primaryHomeId() === SCARLET;
+      const first = await firstApp.sync(scarlet);
+      if (!start || (scarlet && first.on)) return;
       const created = await luna('luna://com.webos.service.activitymanager/create', { activity: {
         name: 'com.aurora.launcher.boot', description: 'Open the selected launcher at a cold start',
         type: { foreground: true, persist: true },

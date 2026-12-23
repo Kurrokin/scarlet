@@ -212,13 +212,13 @@ impl Bus {
         Some(bus)
     }
     fn call(&self, method: &str, payload: Value) -> bool {
-        let uri = CString::new(format!("luna://com.webos.media/{method}")).unwrap();
+        self.ask(&format!("com.webos.media/{method}"), payload, method == "subscribe")
+    }
+    fn ask(&self, method: &str, payload: Value, subscribe: bool) -> bool {
+        let uri = CString::new(format!("luna://{method}")).unwrap();
+        // JSON writes a zero byte as \u0000: there is none in the text.
         let body = CString::new(payload.to_string()).unwrap();
-        let call = if method == "subscribe" {
-            LSCall
-        } else {
-            LSCallOneReply
-        };
+        let call = if subscribe { LSCall } else { LSCallOneReply };
         let mut token = 0;
         checked(|err| unsafe {
             call(
@@ -346,6 +346,27 @@ fn run(
             std::thread::sleep(Duration::from_millis(10))
         }
     }
+}
+/// Opens an app through webOS itself: after a cold start Scarlet is there about 15 s before its service.
+/// Not on the display thread: the TV takes seconds to answer while it is starting.
+pub fn open_app(app: Value) -> Result<Value, String> {
+    const FAILED: &str = "The TV did not open it";
+    if cfg!(feature = "diagnostics") || QUARANTINED.load(Ordering::Acquire) || IN_USE.swap(true, Ordering::AcqRel) {
+        return Err(FAILED.into());
+    }
+    // From here on Bus gives IN_USE back.
+    let bus = Bus::open().ok_or(FAILED)?;
+    if !bus.ask("com.webos.applicationManager/launch", app, false) {
+        return Err(FAILED.into());
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(12) {
+        bus.pump();
+        if let Ok(v) = bus.rx.recv_timeout(Duration::from_millis(20)) {
+            return Ok(v);
+        }
+    }
+    Err(FAILED.into())
 }
 pub fn busy() -> bool {
     IN_USE.load(Ordering::Acquire)

@@ -1,8 +1,25 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 · service and Aurora 2.8.0, Scarlet 0.3.1 (0.3.0 earlier the same day) · branch Crimson_
+_Round of 2026-12-23 · service and Aurora 2.8.1, Scarlet 0.3.2 (0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
 
-## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.1
+## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.2
+
+**On the TV since about 12:46 local:** Scarlet 0.3.2, service and Aurora 2.8.1. Scarlet is Home and is now the first app webOS opens at a cold start (the owner's two requests of 2026-12-23: cold start under 15 seconds, and Scarlet first to load; both done). Another app was in front at the deploy and stayed. Installed files compared with the checkout: 78 the same. Restarted about 13:58 local with the owner's word ("Restart it"). Committed and pushed to Crimson with this record. main was not updated with this version; that happens only on the owner's direct word.
+
+**Where work stopped.** Nothing in the code is half-done. The change is in `tv/first-app.js` (new: keeps a copy of LG's `/etc/palm/bootd.json` with Scarlet as one more input app, and names it as the start input; `off` undoes it), `test/first-app.test.js` (new), `scarlet/appinfo.json` (`lockable: false`, `checkUpdateOnLaunch: false`: with 0.3.1 webOS waited for its app-lock check before starting the process), `scarlet/src/ums.rs` (`open_app`), `scarlet/src/service.rs` (lane `@launch`), `scarlet/src/shell.rs` (`send()`), `scarlet/src/first.rs` (writes `/tmp/scarlet-first` when shown within 30 s of power-on). Before the service answers, Scarlet opens TV apps and HDMI inputs itself; Aurora's own pages, menus and launches with parameters still wait for the service. Measured with one restart: launch begins 9.74 s after power-on, process 9.79 s, visible 10.51 s (0.3.1 as first app: visible 14.83 s; 0.3.1 as Home only: 36.36 s and 39.30 s; 0.3.0: 41.07 s).
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. Done: cold start with Scarlet as first app, measured (TASKS.md "Now", item 21d).
+2. Ask the owner whether to do the Eco button task (TASKS.md 21c: the first press after a start takes about 5 s, and quick presses in that time read the same mode). Not started; the owner has not answered.
+3. Still open from 0.3.1, each with the owner present: the Wi-Fi switch pressed; the PC heading and Plex linking with a real code; banners; "Loading…" and a streaming service's list in Blue Crimson; the last review fixes; Blue Crimson and Tempest on the screen.
+
+**Verified and how.** 315 of 315 JavaScript tests on the PC (repeated after the last one-line fix in `tv/first-app.js`). On the TV's Node, 301 passed and 0 failed in 43 files (all but `install.test`), before that last line changed; the first-app tests were repeated after it. Native checks exit 0 on the TV. coder-2.0 reviewed the change: 8.4, 9.3, 9.6 PASS. One fault was found after review and fixed: `first-app.js status` showed no setting, because ending stdin made luna-send quit. After the start: root there, both start scripts (aurora, inputhook) there, failsafe flag gone, and /home, /settings, /tv-settings, /bluetooth, /privacy and /status all answer 200. HDMI 3 was in front when the service answered, and Home did not come over it.
+
+**Undo, tried on the TV.** `node /media/developer/aurora/first-app.js off` set the start input back to `off` and removed the start file (`status` shows both). Switched on again afterwards, start file the same as before.
+
+**Not verified.** Home's picture in the 0.3.2 start (HDMI 3 was in front by the time SSH answered; the 0.3.1 first-app start's Home was seen complete in a screenshot). Aurora pages chosen before the service is up in a real start. A TV firmware update: from the code, the first start then still uses the old copy of LG's start file, and the service refreshes it about 2 minutes later.
+
+## Earlier stop point · 2026-12-23 · Scarlet 0.3.1 (superseded by the stop point above)
 
 **On the TV since about 12:16 local:** Scarlet 0.3.1, service and Aurora 2.8.0. Scarlet is Home by the owner's request; HDMI 3 was in front at the deploy and stayed. Installed files compared with the checkout: 78 the same. Committed as 6f1aa19; Crimson and main are the same on GitHub (main updated on the owner's word). Numbers are in [the round's record](docs/verification/round-2026-12-23.md).
 

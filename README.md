@@ -1,5 +1,9 @@
 # Scarlet 0.3.1 for webOS
 
+## Scarlet 0.3.2 (2026-12-23)
+
+- **First app at power-on.** Scarlet is the first app the TV opens after a cold start (10.5 s after power-on in the measured start). The service sets the start input; it is undone when Aurora is Home or "Start on Aurora at power-on" is off.
+
 ## Scarlet 0.3.1 (2026-12-23)
 
 - **Faster start.** Home is shown at once from Scarlet's own copy and stays until the service answers. Settings are refused with a message until then, and an app chosen in that time opens afterwards.

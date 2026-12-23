@@ -1,8 +1,18 @@
 # Architecture
 
+## Scarlet 0.3.2 (2026-12-23)
+
+**First app at a cold start.** `tv/first-app.js` (run by the service; `node first-app.js status | off` on the TV). webOS starts the app named by the general setting `selectedInputApp` from the list `inputApps` in its start file, `bootd`'s configuration. `bootd` reads `/var/luna/preferences/bootd.json` in place of `/etc/palm/bootd.json` when the first exists. `first-app.js` writes a copy of LG's file with `inputApps.SCARLET = "com.aurora.scarlet"` and sets `selectedInputApp` to `SCARLET`. The earlier value is kept (`startInputWas`) and restored by `off()`. LG's and Homebrew's own files are not changed. A running service switches it on again unless Aurora is Home or "Start on Aurora" is off; those two undo it by themselves. After a TV firmware update the first start still uses the old copy; the service refreshes it about 2 minutes later (from the code; not tried).
+
+`scarlet/appinfo.json` sets `lockable: false` and `checkUpdateOnLaunch: false`. With 0.3.1 webOS waited for its app-lock check between the launch request and the start of the process.
+
+Before the service answers, Scarlet opens TV apps and HDMI inputs itself (`open_app` in `scarlet/src/ums.rs`, lane `@launch` in `service.rs`, `send()` in `shell.rs`). Aurora's own pages, menus and launches with parameters still wait for the service. `scarlet/src/first.rs` writes `/tmp/scarlet-first` when Scarlet is shown within 30 s of power-on; the service then leaves the screen alone at its boot step instead of opening Home over the viewer's choice.
+
+Measured with one restart: launch request 9.49 s after power-on in the 0.3.1 run (LAUNCH_BEGIN 10.15 s, process 14.45 s, visible 14.83 s). In the 0.3.2 restart: LAUNCH_BEGIN 9.74 s, process 9.79 s, visible 10.51 s. The process now starts right after the launch, instead of 4.3 s later. In that start the service process began at 38.91 s and was listening about 42 s (Homebrew sets that time; 0.3.1 had 39.87 s and about 41 s). In that start the owner pressed OK on the remote at 19.71 s; HDMI 3 was launched at 19.93 s (empty caller id, which fits Scarlet's own direct launch) and was visible at 20.30 s, before the service answered. It stayed in front after the service was up.
+
 ## Scarlet 0.3.1 (2026-12-23)
 
-**Start.** Home is kept in Scarlet's own folder (`home.json`, `*.pic`, `wind.txt`, mode 600) and shown by `scarlet/src/first.rs` until the service answers. An app chosen before that opens afterwards unless the viewer went elsewhere; settings are refused with a message until then. `scarlet/src/faces.rs` reads fonts a part at a time (the first 256 characters, then groups of 16 from a small TrueType file); `scarlet/src/gl.rs` `Shaders` keeps compiled shaders in `shaders.bin` beside the program. Measured: relaunch to visible 245 to 256 ms warm, 405 to 430 ms with empty caches (0.3.0: 1546 to 1945 ms). The restart with 0.3.1 (12:18:37 local): Scarlet visible 36.36 s after power-on, against 41.07 s with 0.3.0.
+**Start.** Home is kept in Scarlet's own folder (`home.json`, `*.pic`, `wind.txt`, mode 600) and shown by `scarlet/src/first.rs` until the service answers. An app chosen before that opens afterwards unless the viewer went elsewhere; settings are refused with a message until then. `scarlet/src/faces.rs` reads fonts a part at a time (the first 256 characters, then groups of 16 from a small TrueType file); `scarlet/src/gl.rs` `Shaders` keeps compiled shaders in `shaders.bin` beside the program. Measured: relaunch to visible 245 to 256 ms warm, 405 to 430 ms with empty caches (0.3.0: 1546 to 1945 ms). With Scarlet as Home only (0.3.1, restart at 12:18:37 local): visible 36.36 s after power-on, against 41.07 s with 0.3.0. Since 0.3.2 Scarlet is also the first app at a cold start (visible 10.51 s); see the 0.3.2 section above.
 
 **Text.** Enlarged text is drawn at its final size (`gl.rs` `text()`), so the highlighted HDMI button on Home is sharp.
 
