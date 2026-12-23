@@ -43,7 +43,7 @@ pub(super) fn header(
         // The tab under focus grows by 4 %, its letters with it.
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let k = 1. + r.zoom[j] * 0.0004;
-        g.zoom = [k, x + w * 0.5, 34. + h * 0.5];
+        g.zoom = [k, x + w * 0.5, 34. + h * 0.5, 1.04];
         if on {
             let q = grow_by(q, k);
             g.lit(q, q[3] * 0.5)
@@ -63,7 +63,7 @@ pub(super) fn header(
             },
             true,
         );
-        g.zoom = [1., 0., 0.];
+        g.zoom = crate::gl::PLAIN_ZOOM;
         hits.push((q, Focus::Body(0, j)));
         x += w + 4.
     }
@@ -182,7 +182,7 @@ pub(super) fn ports(
                 g.outline(q, 31., [1., 1., 1., 0.12], 0.)
             }
         }
-        g.zoom = [scale, x + w * 0.5, y + 31.];
+        g.zoom = [scale, x + w * 0.5, y + 31., 1.07];
         let icon = [
             q[0] + 19. * scale,
             q[1] + 13. * scale,
@@ -208,7 +208,7 @@ pub(super) fn ports(
             let q = [cx + (q[0] - cx) * scale, cy + (q[1] - cy) * scale, 7. * scale, 7. * scale];
             g.rect(q, 3.5 * scale, [dot[0], dot[1], dot[2], 0.65])
         }
-        g.zoom = [1., 0., 0.];
+        g.zoom = crate::gl::PLAIN_ZOOM;
         hits.push((q, Focus::Body(i, j)));
         x += w + 16.
     }

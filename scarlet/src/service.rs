@@ -28,7 +28,7 @@ extern "C" {
     fn curl_easy_perform(handle: *mut c_void) -> i32;
     fn curl_easy_getinfo(handle: *mut c_void, info: i32, ...) -> i32;
 }
-struct Client(*mut c_void);
+pub struct Client(*mut c_void);
 impl Drop for Client {
     fn drop(&mut self) {
         unsafe { curl_easy_cleanup(self.0) }
@@ -49,10 +49,10 @@ extern "C" fn append(p: *mut u8, n: usize, k: usize, ctx: *mut c_void) -> usize 
     count
 }
 impl Client {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self(unsafe { curl_easy_init() })
     }
-    fn fetch(
+    pub fn fetch(
         &mut self,
         path: &str,
         body: Option<&Value>,
@@ -406,6 +406,7 @@ impl Service {
         }
         thread::spawn(move || {
             let mut pipe = Pipeline::new();
+            let folder = crate::first::folder();
 
             let mut c = Client::new();
             while let Ok(Artwork {
@@ -422,6 +423,8 @@ impl Service {
                 } else {
                     downloaded
                         .or_else(|| c.fetch(&path, None, None).ok())
+                        // The service starts after Scarlet: until then the pictures of the last time.
+                        .or_else(|| crate::first::picture(&folder, &path))
                         .and_then(|b| pipe.load(&b, w, h))
                 };
                 let pic = pic.map(|mut p| {

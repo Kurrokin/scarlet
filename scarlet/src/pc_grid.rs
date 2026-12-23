@@ -226,3 +226,21 @@ pub(super) fn draw(
     g.clip(None);
     moving
 }
+/// Instead of the library: what is wrong or what to do, and the buttons for it, in the middle of the page.
+pub(super) fn note(g: &mut Gpu, r: &Row, focused: bool, text: &str, hits: &mut Vec<(Rect, Focus)>) {
+    g.text(text, [240., 452., 1440., 50.], 32, WHITE, true);
+    let widths: Vec<f32> = r.items.iter().map(|t| g.measure(&t.title, 22) + 60.).collect();
+    let mut x = 960. - (widths.iter().sum::<f32>() + 16. * (widths.len() - 1) as f32) / 2.;
+    for (j, (t, w)) in r.items.iter().zip(widths).enumerate() {
+        let q = [x.round(), 540., w, 60.];
+        let on = focused && r.at == j;
+        if on {
+            g.focus(q, 17.)
+        } else {
+            g.leaf(q, 17.)
+        }
+        g.text(&t.title, q, 22, if on { INK } else { WHITE }, true);
+        hits.push((q, Focus::Body(1, j)));
+        x += w + 16.
+    }
+}

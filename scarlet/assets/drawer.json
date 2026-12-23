@@ -170,13 +170,13 @@
     "webos": "Optional webOS services"
   },
   "hints": {
-    "cinema": "Dim the TV and get help picking something",
+    "cinema": "Help picking something",
     "wifi": "Wi-Fi on and off, networks",
     "dnd": "Silence notifications",
     "bluetooth": "Connect or disconnect a device",
     "sleep": "Choose when the TV turns off",
     "brightness": "◀ ▶ changes the brightness",
-    "wallpaper": "Random wallpaper · hold for the gallery or to move",
+    "wallpaper": "Random wallpaper · hold to edit",
     "screenOff": "Screen off · hold OK to restart the TV",
     "profile": "Profiles",
     "wallpaperCycle": "OK to adjust the wallpaper",
@@ -190,15 +190,15 @@
     "recent": "Recently opened apps",
     "settings": "TV settings",
     "plex": "Your PC library",
-    "aurora": "Launcher settings: looks and features",
+    "aurora": "Launcher settings",
     "game": "Game Optimizer on / off",
     "dashboard": "Open Game Dashboard",
     "soundbar": "Soundbar power",
-    "plexSync": "Sync PC: scan the libraries for new files",
+    "plexSync": "Looks for new files on the PC",
     "pictureCycle": "◀ ▶ changes picture mode · OK opens picture settings",
     "pixelCleaning": "Pixel Cleaning",
     "pixelCleaningBig": "Run Pixel Cleaning",
-    "uiDim": "Menus at 30%, YouTube too · Guide button on the remote"
+    "uiDim": "Menus at 30% · Guide button"
   },
   "modes": {
     "standard": "Standard",

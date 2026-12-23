@@ -69,7 +69,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     let mut title = strv(&spec["names"][id]).to_owned();
     // At a size that reads from the sofa, Aurora's sentence is wider than the panel.
     let mut hint = match id {
-        "pictureCycle" => "◀ ▶ changes it · OK opens · hold OK to move",
+        "pictureCycle" => "◀ ▶ changes it · OK opens · hold OK to edit",
         _ => strv(&spec["hints"][id]),
     }
     .to_owned();
@@ -156,13 +156,13 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
         )
     }
     if !group.is_empty() && !hint.contains("hold") {
-        hint.push_str(" · hold OK to move")
+        hint.push_str(" · hold OK to edit")
     }
     let line = match (group, id) {
         (_, "pictureCycle") => "◀ ▶ changes it · OK opens".to_owned(),
         (_, "brightness") => "◀ ▶ changes the brightness".into(),
         (_, "wallpaperCycle") => "OK, then ◀ ▶ changes it".into(),
-        ("grid", _) => "OK opens it · hold OK to move it".into(),
+        ("grid", _) => "OK opens it · hold OK to edit".into(),
         (_, "volume") => get(data, "volume")["volume"].as_u64().map_or(title.clone(), |v| format!("{title} · {v}")),
         (_, "dnd" | "uiDim" | "eco" | "game") => format!("{title} · {}", if on { "On" } else { "Off" }),
         _ if contains(&spec["features"], id) => hint.clone(),
@@ -491,11 +491,7 @@ impl Shell {
         match b.id.as_str() {
             "wallpaper" => items.push(choice("Wallpaper gallery", "walls", Go(Walls))),
             "sleep" => items.push(choice("Cancel sleep timer", "recent", CancelSleep)),
-            "screensaver" => items.push(choice(
-                "Fireworks",
-                "spark",
-                Choice("fwSpeed"),
-            )),
+            "screensaver" => items.push(choice("Screensaver settings", "spark", Show(Options(Section::Page("care-saver"))))),
             "screenOff" => return self.show(Options(Section::Ask("restart"))),
             _ => {}
         }
@@ -512,6 +508,14 @@ impl Shell {
                 Save("ccGridWidths", widths),
             ));
         }
+        let add = choice("Add to Quick Settings…", "add", Show(Options(Section::AddQuick)));
+        if b.group.is_empty() {
+            items.push(add);
+            let [x, y, w, h] = b.q;
+            let place = [d.place()[0] + x, d.place()[1] + y - d.offset, w, h];
+            self.context_menu = Some(controls::Context::new(&b.title, place, items));
+            return;
+        }
         items.push(choice("Move", "move", MoveControl));
         let remove = if let Some(id) = b.id.strip_prefix("app:") {
             let mut apps = list(&get(&self.data, "settings")["ccApps"]).to_vec();
@@ -521,6 +525,7 @@ impl Shell {
             ToggleShortcut(b.group == "grid", b.id.clone())
         };
         items.push(choice("Remove from Quick Settings", "remove", remove));
+        items.push(add);
         let [x, y, w, h] = b.q;
         self.context_menu = Some(controls::Context::new(
             &b.title,

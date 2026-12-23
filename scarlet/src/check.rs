@@ -145,6 +145,8 @@ pub fn check() {
     assert!(!pipe.wide());
     println!("JPEG, WebP, avatars and worker-loss fallback OK");
     Service::check_artwork();
+    crate::faces::check();
+    crate::first::check();
     let svc = Service::start();
     assert!(svc.request("settings", "/settings", None));
     let Reply::Data(_, Ok(d)) = svc.rx.recv_timeout(Duration::from_secs(8)).unwrap() else {

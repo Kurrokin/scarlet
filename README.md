@@ -1,4 +1,13 @@
-# Scarlet 0.3.0 for webOS
+# Scarlet 0.3.1 for webOS
+
+## Scarlet 0.3.1 (2026-12-23)
+
+- **Faster start.** Home is shown at once from Scarlet's own copy and stays until the service answers. Settings are refused with a message until then, and an app chosen in that time opens afterwards.
+- **Sharper highlighted text.** The text of a highlighted HDMI button on Home is drawn at its final size.
+- **Blue Crimson list pages.** TV shows eight across with the title under focus; Anime shows seven across with covers that open.
+- **Quick Settings** can add a button by a long press on a tab or in Quick Settings (the hold menu lists what can be added).
+- **Wi-Fi panel** has Aurora's switch.
+- **PC page** says why it is empty and links Plex by a code.
 
 ## Scarlet 0.3.0 (2026-12-23)
 

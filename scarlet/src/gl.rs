@@ -2,7 +2,8 @@
 use std::time::Instant;
 use crate::decode::Pixels;
 use crate::tints::{Look, PLAIN};
-use fontdue::{Font, FontSettings, Metrics};
+use crate::faces::Face;
+use fontdue::Metrics;
 use std::{
     collections::HashMap,
     ffi::{c_void, CString},
@@ -48,6 +49,8 @@ extern "C" {
     fn glUseProgram(p: Id);
     fn glUniform1f(at: i32, v: f32);
     fn glGetUniformLocation(p: Id, s: *const u8) -> i32;
+    fn glGetString(k: Id) -> *const u8;
+    fn glGetError() -> Id;
     fn glUniform1i(loc: i32, v: i32);
     fn glUniform2f(loc: i32, x: f32, y: f32);
     fn glUniform3f(loc: i32, x: f32, y: f32, z: f32);
@@ -86,8 +89,108 @@ extern "C" {
     fn glFramebufferTexture2D(t: Id, a: Id, tt: Id, i: Id, l: i32);
     fn glCheckFramebufferStatus(t: Id) -> Id;
 }
-unsafe fn program(fragment: &str) -> Result<Id, String> {
+/// The compiled shaders of the last start, beside the program: compiling them takes a third of a second and longer on a TV that
+/// is still starting. They only count for the same source and the same graphics driver; anything else compiles as ever.
+struct Shaders {
+    file: std::path::PathBuf,
+    kept: HashMap<u64, (Id, Vec<u8>)>,
+    key: u64,
+    fresh: bool,
+}
+type GetBinary = unsafe extern "C" fn(Id, i32, *mut i32, *mut Id, *mut u8);
+type PutBinary = unsafe extern "C" fn(Id, Id, *const u8, i32);
+pub fn fnv(seed: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(seed ^ 0xcbf29ce484222325, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3))
+}
+impl Shaders {
+    unsafe fn functions() -> Option<(GetBinary, PutBinary)> {
+        let find = |name: &std::ffi::CStr| {
+            let f = libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr().cast());
+            if !f.is_null() {
+                return f;
+            }
+            let ask = libc::dlsym(libc::RTLD_DEFAULT, c"eglGetProcAddress".as_ptr().cast());
+            if ask.is_null() {
+                return ask;
+            }
+            std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn(*const u8) -> *mut libc::c_void>(ask)(name.as_ptr().cast())
+        };
+        let (get, put) = (find(c"glGetProgramBinaryOES"), find(c"glProgramBinaryOES"));
+        (!get.is_null() && !put.is_null()).then(|| (std::mem::transmute::<*mut libc::c_void, GetBinary>(get), std::mem::transmute::<*mut libc::c_void, PutBinary>(put)))
+    }
+    unsafe fn open(file: std::path::PathBuf) -> Self {
+        let mut key = 0;
+        for name in [0x1f00, 0x1f01, 0x1f02] {
+            let text = glGetString(name);
+            if !text.is_null() {
+                key = fnv(key, std::ffi::CStr::from_ptr(text.cast()).to_bytes())
+            }
+        }
+        let mut kept = HashMap::new();
+        let all = std::fs::read(&file).unwrap_or_default();
+        // The last eight bytes are the sum of all others: a file cut short by a power cut is not used.
+        if let Some((mut left, sum)) = all.split_last_chunk::<8>() {
+            if u64::from_le_bytes(*sum) == fnv(key, left) {
+                while let Some((head, rest)) = left.split_first_chunk::<16>() {
+                    let number = |i: usize| u32::from_le_bytes(head[i..i + 4].try_into().unwrap());
+                    let size = number(12) as usize;
+                    let Some((code, next)) = rest.split_at_checked(size) else { break };
+                    kept.insert(number(0) as u64 | (number(4) as u64) << 32, (number(8), code.to_vec()));
+                    left = next
+                }
+            }
+        }
+        Self { file, kept, key, fresh: false }
+    }
+    /// True when the program is ready from the kept code.
+    unsafe fn load(&self, p: Id, source: u64) -> bool {
+        let (Some((format, code)), Some((_, put))) = (self.kept.get(&source), Self::functions()) else { return false };
+        while glGetError() != 0 {}
+        put(p, *format, code.as_ptr(), code.len() as i32);
+        let mut ok = 0;
+        glGetProgramiv(p, 0x8b82, &mut ok);
+        glGetError() == 0 && ok != 0
+    }
+    unsafe fn keep(&mut self, p: Id, source: u64) {
+        let Some((get, _)) = Self::functions() else { return };
+        let (mut size, mut format) = (0, 0);
+        glGetProgramiv(p, 0x8741, &mut size);
+        if size <= 0 || size > 1 << 20 {
+            return;
+        }
+        let mut code = vec![0; size as usize];
+        get(p, size, &mut size, &mut format, code.as_mut_ptr());
+        if glGetError() == 0 && size > 0 {
+            code.truncate(size as usize);
+            self.kept.insert(source, (format, code));
+            self.fresh = true
+        }
+    }
+    fn save(&self) {
+        if !self.fresh {
+            return;
+        }
+        let mut out = vec![];
+        for (source, (format, code)) in &self.kept {
+            out.extend(source.to_le_bytes());
+            out.extend(format.to_le_bytes());
+            out.extend((code.len() as u32).to_le_bytes());
+            out.extend(code)
+        }
+        out.extend(fnv(self.key, &out).to_le_bytes());
+        // Whole or not at all. Where the program may not write there is simply nothing kept.
+        let next = self.file.with_extension("new");
+        if std::fs::write(&next, out).is_ok() {
+            let _ = std::fs::rename(&next, &self.file);
+        }
+    }
+}
+unsafe fn program(fragment: &str, shaders: &mut Shaders) -> Result<Id, String> {
     let p = glCreateProgram();
+    let source = fnv(fnv(0, include_bytes!("ui.vert")), fragment.as_bytes());
+    if shaders.load(p, source) {
+        return Ok(ready(p));
+    }
     for (kind, src) in [(0x8b31, include_str!("ui.vert")), (0x8b30, fragment)] {
         let s = glCreateShader(kind);
         glShaderSource(s, 1, &src.as_ptr(), &(src.len() as i32));
@@ -117,10 +220,14 @@ unsafe fn program(fragment: &str) -> Result<Id, String> {
         glGetProgramInfoLog(p, 1024, ptr::null_mut(), log.as_mut_ptr());
         return Err(String::from_utf8_lossy(&log).trim_matches('\0').into());
     }
+    shaders.keep(p, source);
+    Ok(ready(p))
+}
+unsafe fn ready(p: Id) -> Id {
     glUseProgram(p);
     glUniform1i(glGetUniformLocation(p, c"picture".as_ptr().cast()), 0);
     glUniform1i(glGetUniformLocation(p, c"glass".as_ptr().cast()), 1);
-    Ok(p)
+    p
 }
 fn texture(w: u32, h: u32, format: Id, pixels: Option<&[u8]>) -> Id {
     unsafe {
@@ -166,9 +273,11 @@ impl Entry {
 const ATLAS: [usize; 2] = [2048, 1024];
 /// Pictures fade in over this many seconds.
 const FADE: f32 = 0.18;
+/// Nothing is enlarged. Else: how much now, around which point, and how much in the end.
+pub const PLAIN_ZOOM: [f32; 4] = [1., 0., 0., 1.];
 pub struct Gpu {
     /// Letters grow with the button they are on: the scale and the point it grows from.
-    pub zoom: [f32; 3],
+    pub zoom: [f32; 4],
     /// The glass's border, the lit line under it and the dark line at the bottom (home, render.rs surface).
     pub edge: [f32; 3],
     light: f32,
@@ -191,7 +300,7 @@ pub struct Gpu {
     icons: Id,
     selected: Id,
     vertices: Vec<f32>,
-    fonts: Vec<Font>,
+    fonts: Vec<Face>,
     face: usize,
     /// Letters drawn twice, a hair apart: the TV's own font has no semibold.
     thick: bool,
@@ -244,11 +353,14 @@ pub struct Gpu {
 }
 impl Gpu {
     pub fn new(display: [i32; 2]) -> Result<Self, String> {
-        let fallback = Font::from_bytes(
-            include_bytes!("../assets/DMSans.ttf") as &[u8],
-            FontSettings::default(),
-        )
-        .map_err(|e| e.to_string())?;
+        #[cfg(feature = "diagnostics")]
+        let (mark, mut marks) = (Instant::now(), vec![]);
+        #[cfg(feature = "diagnostics")]
+        let mut step = |name: &'static str| marks.push((name, mark.elapsed()));
+        let own = |data: &'static [u8]| Face::new(data).ok_or("Invalid font");
+        let fallback = own(include_bytes!("../assets/DMSans.ttf"))?;
+        #[cfg(feature = "diagnostics")]
+        step("DM Sans");
         let glyphs = crate::decode::decode(include_bytes!("../assets/icons.png"), 512, 1024)
             .ok_or("Invalid Aurora icons")?;
         let alpha: Vec<u8> = glyphs
@@ -258,6 +370,8 @@ impl Gpu {
             .iter()
             .map(|p| p[3])
             .collect();
+        #[cfg(feature = "diagnostics")]
+        step("icons");
         let mut fonts = vec![];
         for path in [
             "/usr/share/fonts/LG_Smart_UI-Regular.ttf",
@@ -265,28 +379,28 @@ impl Gpu {
             "/usr/share/fonts/Roboto-Regular.ttf",
         ] {
             if let Ok(data) = std::fs::read(path) {
-                if let Ok(font) = Font::from_bytes(data, FontSettings::default()) {
+                if let Some(font) = Face::new(data) {
                     fonts.push(font);
                     break;
                 }
             }
         }
+        #[cfg(feature = "diagnostics")]
+        step("LG font");
         let dm_sans = fonts.len();
         fonts.push(fallback);
-        fonts.push(
-            Font::from_bytes(
-                include_bytes!("../assets/Outfit.ttf") as &[u8],
-                FontSettings::default(),
-            )
-            .map_err(|e| e.to_string())?,
-        );
+        fonts.push(own(include_bytes!("../assets/Outfit.ttf"))?);
+        #[cfg(feature = "diagnostics")]
+        step("Outfit");
         for name in ["LG_Smart_UI_Dingbat", "LG_Smart_UI_AR_HE_TH-Regular"] {
             if let Ok(data) = std::fs::read(format!("/usr/share/fonts/{name}.ttf")) {
-                if let Ok(font) = Font::from_bytes(data, FontSettings::default()) {
+                if let Some(font) = Face::new(data) {
                     fonts.push(font)
                 }
             }
         }
+        #[cfg(feature = "diagnostics")]
+        step("LG signs and scripts");
         // Titles, headings and buttons are semibold in both catalogs. The launcher's own face keeps its regular weight: a
         // second copy of LG's 2.7 MB font would cost more memory than it is worth.
         let heavy = [fonts.len(), fonts.len() + 1];
@@ -294,13 +408,19 @@ impl Gpu {
             include_bytes!("../assets/DMSans-SemiBold.ttf") as &[u8],
             include_bytes!("../assets/Outfit-SemiBold.ttf") as &[u8],
         ] {
-            fonts.push(Font::from_bytes(data, FontSettings::default()).map_err(|e| e.to_string())?)
+            fonts.push(own(data)?)
         }
+        #[cfg(feature = "diagnostics")]
+        step("semibold");
         unsafe {
             glPixelStorei(0xcf5, 1);
             glActiveTexture(0x84c0);
-            let blur = program(include_str!("blur.frag"))?;
-            let ui = program(include_str!("ui.frag"))?;
+            let mut shaders = Shaders::open(crate::first::folder().join("shaders.bin"));
+            let blur = program(include_str!("blur.frag"), &mut shaders)?;
+            let ui = program(include_str!("ui.frag"), &mut shaders)?;
+            shaders.save();
+            #[cfg(feature = "diagnostics")]
+            step("shaders");
             let light_at = glGetUniformLocation(ui, c"light".as_ptr().cast());
             glUniform1f(light_at, 1.);
             let look_at = [c"tintMul", c"tintAdd", c"tintLine"].map(|n| glGetUniformLocation(ui, n.as_ptr().cast()));
@@ -316,7 +436,7 @@ impl Gpu {
             let mut g = Self {
                 ui,
                 light: 1.,
-                zoom: [1., 0., 0.],
+                zoom: PLAIN_ZOOM,
                 edge: [0.22, 0.22, 0.],
                 light_at,
                 look: PLAIN,
@@ -372,6 +492,11 @@ impl Gpu {
             };
             g.send_look();
             g.bake()?;
+            #[cfg(feature = "diagnostics")]
+            {
+                step("textures");
+                println!("start: {}", marks.iter().map(|(n, t)| format!("{n} {:.0}", t.as_secs_f32() * 1000.)).collect::<Vec<_>>().join(", "))
+            }
             Ok(g)
         }
     }
@@ -1329,20 +1454,21 @@ impl Gpu {
         }
     }
     fn glyph(&mut self, c: char, size: u16) -> (Metrics, Rect) {
+        self.letter(c, size * 16)
+    }
+    /// `size` in sixteenths of a pixel.
+    fn letter(&mut self, c: char, size: u16) -> (Metrics, Rect) {
         if let Some(g) = self.glyphs.get(&(c, size, self.face)) {
             return *g;
         }
-        let font = if self.fonts[self.face].has_glyph(c) {
-            &self.fonts[self.face]
+        let font = if self.fonts[self.face].has(c) {
+            self.face
         } else {
-            self.fonts
-                .iter()
-                .find(|f| f.has_glyph(c))
-                .unwrap_or(&self.fonts[0])
+            self.fonts.iter().position(|f| f.has(c)).unwrap_or(0)
         };
         #[cfg(any(feature = "diagnostics", feature = "frame-meter"))]
         let begun = Instant::now();
-        let (m, b) = font.rasterize(c, size as f32);
+        let (m, b) = self.fonts[font].rasterize(c, size as f32 / 16.);
         #[cfg(any(feature = "diagnostics", feature = "frame-meter"))]
         {
             self.drawn.0 += 1;
@@ -1390,6 +1516,12 @@ impl Gpu {
             .chain([18, 19, 20, 22, 25].map(|size| (page, size)))
             .chain([21, 22, 36].map(|size| (strong, size)));
         let face = self.face;
+        if *step == 0 {
+            // Each from another part of the fonts, which is read when its first letter is drawn (faces.rs).
+            for c in "…•★–▼✓".chars() {
+                self.glyph(c, 18);
+            }
+        }
         let mut left = 0;
         for (i, (used, size)) in sizes.enumerate() {
             self.face = used;
@@ -1408,7 +1540,7 @@ impl Gpu {
             let next = ('1'..='9')
                 .map(|c| (c, 240))
                 .chain([('1', 150), ('0', 150)])
-                .find(|&(c, size)| !g.glyphs.contains_key(&(c, size, g.face)));
+                .find(|&(c, size)| !g.glyphs.contains_key(&(c, size * 16, g.face)));
             next.map(|(c, size)| g.glyph(c, size)).is_some()
         })
     }
@@ -1474,7 +1606,7 @@ impl Gpu {
     fn kern(&self, last: Option<char>, c: char, size: u16) -> f32 {
         match last {
             Some(last) if self.face == 0 && last.is_alphanumeric() && c.is_alphanumeric() => {
-                self.fonts[0].horizontal_kern(last, c, size as f32).unwrap_or(0.)
+                self.fonts[0].kern(last, c, size as f32)
             }
             _ => 0.,
         }
@@ -1527,20 +1659,33 @@ impl Gpu {
         let tall = size as f32;
         let run = [x - 4., y + self.lift - 1.15 * tall, len + 0.1 * tall + 8., 1.6 * tall];
         let mut last = None;
+        // The pen of enlarged text goes by the widths its letters have at that size.
+        let [k, cx, cy, full] = self.zoom;
+        let mut pen = cx + (x - cx) * k;
         for c in text.chars().take(count).chain(truncated.then_some('…')) {
             let (m, uv) = self.glyph(c, size);
-            x += self.kern(last.replace(c), c, size);
+            let kern = self.kern(last.replace(c), c, size);
+            x += kern;
+            pen += kern * k;
+            // Drawn at the size it ends up with, so an enlarged button is as sharp as the others once it rests.
+            let large = (k != 1. || self.dry && full != 1.).then(|| self.letter(c, (tall * full * 16.).round() as u16));
             if m.width > 0 {
-                let mut q = [
-                    x.round() + m.xmin as f32,
-                    y - m.ymin as f32 - m.height as f32,
-                    m.width as f32,
-                    m.height as f32,
-                ];
-                let [k, cx, cy] = self.zoom;
-                if k != 1. {
-                    q = [cx + (q[0] - cx) * k, cy + (q[1] - cy) * k, q[2] * k, q[3] * k]
+                let (mut at, mut look, mut part) = ([x.round(), y], (m, uv), 1.);
+                if let Some(large) = large.filter(|_| k != 1.) {
+                    look = large;
+                    part = k / full;
+                    at = [pen, cy + (y - cy) * k];
+                    if (part - 1.).abs() < 0.0005 {
+                        (at, part) = (at.map(f32::round), 1.)
+                    }
                 }
+                let (m, uv) = look;
+                let q = [
+                    at[0] + m.xmin as f32 * part,
+                    at[1] - (m.ymin as f32 + m.height as f32) * part,
+                    m.width as f32 * part,
+                    m.height as f32 * part,
+                ];
                 self.quad(q, uv, col, [0., 2., 0., 0.], self.atlas);
                 if self.thick {
                     let q = [q[0] + (size as f32 / 32.).max(0.6), q[1], q[2], q[3]];
@@ -1548,6 +1693,7 @@ impl Gpu {
                 }
             }
             x += m.advance_width;
+            pen += large.map_or(0., |l| l.0.advance_width * k / full)
         }
         // Known only after its letters: a full batch in between has sent the earlier ones out.
         if count > 0 || truncated {

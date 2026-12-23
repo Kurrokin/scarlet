@@ -9,13 +9,6 @@ const MAX_ROWS: usize = 24;
 fn state(data: &Data) -> &Value {
     get(data, "privacy")
 }
-fn on_off(v: bool) -> &'static str {
-    if v {
-        "On"
-    } else {
-        "Off"
-    }
-}
 fn count(rows: &[&Value], f: impl Fn(&Value) -> bool) -> usize {
     rows.iter().filter(|r| f(r)).count()
 }
@@ -56,7 +49,7 @@ fn title(page: &str) -> &'static str {
 }
 /// One thing that is on or off.
 fn switch(title: &str, on: bool, body: Value) -> Tile {
-    let mut t = Tile::new(title, change(body)).note(on_off(on));
+    let mut t = Tile::new(title, change(body));
     (t.toggle, t.checked) = (true, on);
     t
 }

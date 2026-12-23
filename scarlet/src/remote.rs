@@ -67,6 +67,14 @@ pub(crate) fn choices(data: &Data, id: usize) -> Row {
     row.at = row.items.iter().position(|v| v.checked).unwrap_or_default();
     row
 }
+/// What to know before two of the buttons change.
+pub(crate) fn help(id: usize) -> &'static str {
+    match strv(&keys()[id]["code"]) {
+        "773" => "LG’s own Home is blocked on this TV: with “The TV’s own”, Home does nothing.",
+        "412" => "BACK is Scarlet’s (held: Recently opened) or the TV’s own.",
+        _ => "",
+    }
+}
 impl Shell {
     pub(super) fn remap(&mut self, body: Value) {
         if self.writes.contains("remote") {

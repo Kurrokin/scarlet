@@ -169,6 +169,29 @@ pub fn current(data: &Data, key: &str) -> String {
         _ => or(&cfg[key], ""),
     }
 }
+/// The value a setting starts with, for "Back to the default".
+pub fn usual(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "overallTheme" => "aurora",
+        "glassTint" => "none",
+        "glassTintStrength" | "inputPickerSize" => "medium",
+        "glassClear" => "10",
+        "screenGlass" => "30",
+        "youtubeThumbs" => "normal",
+        "tvTab" | "animeTab" => "integrated",
+        "fwSpeed" => "slow",
+        "idleSeconds" | "pausedIdleSeconds" => "15",
+        "clockWeather" => "off",
+        "layouts.home" => "glass",
+        "layouts.tv" => "Watched",
+        "layouts.anime" => "Cinema",
+        "layouts.pc" => "classic",
+        "layouts.settings" => "split",
+        "clockZone" | "ccClockZone" => "",
+        k if k.starts_with("themes.") || k.starts_with("layouts.") => "",
+        _ => return None,
+    })
+}
 pub fn label(data: &Data, key: &str) -> &'static str {
     let now = current(data, key);
     if now == "mixed" {
@@ -433,6 +456,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             vec![
                 open("remote", Section::Remote),
                 save("startOnLauncher", on("startOnLauncher", true)),
+                save("notifications", on("notifications", true)),
                 save("dnd", on("dnd", false)),
                 row("television", Show(Television)).note("›"),
                 save("nativeTvSettings", on("nativeTvSettings", true)),

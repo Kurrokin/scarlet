@@ -3,6 +3,7 @@ use super::*;
 
 /// The most titles the service gives at a time.
 const PAGE: usize = 120;
+const UNLINKED: &str = "Link your Plex account to see its libraries here.";
 #[derive(Default)]
 pub(super) struct State {
     generation: u64,
@@ -19,6 +20,8 @@ pub(super) struct State {
     chosen: String,
     /// The posters on screen read again, page by page, until there are as many.
     fresh: Vec<Value>,
+    /// When to ask again whether the Plex code was entered.
+    pub poll: Option<Instant>,
 }
 impl State {
     /// Nothing the viewer asked for is on its way: at most the list behind the posters on screen is being read again.
@@ -26,6 +29,7 @@ impl State {
         self.pending.is_empty()
             || self.pending.starts_with("pc-fresh-")
             || self.pending.starts_with("pc-sections-")
+            || self.pending.starts_with("pc-status-")
     }
     pub(super) fn cancel_choice(&mut self) {
         if self.pending.starts_with("pc-play-") || self.pending.starts_with("pc-episodes-") {
@@ -103,10 +107,17 @@ fn libraries(d: &Data) -> Vec<Tile> {
 pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
     let mut tabs = libraries(d);
     if tabs.is_empty() {
-        out.push(Row::new(
-            "Libraries",
-            vec![Tile::new("Try again", Retry), Tile::new("Settings", PcSettings)],
-        ));
+        let first = match strv(&get(d, "pc-note")["act"]) {
+            "link" => Tile::new("Link Plex", PcLink(true)),
+            "code" => Tile::new("Get another code", PcLink(true)),
+            "cancel" => Tile::new("Cancel", PcLink(false)),
+            _ => Tile::new("Try again", Retry),
+        };
+        let mut row = Row::new("Libraries", vec![first, Tile::new("Settings", PcSettings)]);
+        if d.contains_key("pc-note") {
+            row.items.insert(1, Tile::new("Open PC player", Launch("com.aurora.pcplayer".into())))
+        }
+        out.push(row);
         return;
     }
     tabs.push(Tile::new("Settings", PcSettings));
@@ -206,7 +217,31 @@ impl Shell {
             self.pc.pending = k
         }
     }
+    /// What the page says instead of titles, and what its first button does.
+    fn pc_note(&mut self, text: &str, act: &str) {
+        let had = self.data.insert("pc-note".into(), json!({"text":text,"act":act})).is_some();
+        // The focus stays where the viewer put it, also on the tabs.
+        let (at, tab, button) = (self.at.min(1), self.rows[0].at, self.rows.get(1).map_or(0, |r| r.at));
+        self.rows = crate::model::rows(&self.data, Pc);
+        self.rows[0].at = tab.min(self.rows[0].items.len() - 1);
+        self.at = at;
+        if had {
+            self.rows[1].at = button.min(self.rows[1].items.len() - 1)
+        }
+    }
+    pub(super) fn ask_plex(&mut self) {
+        self.pc.poll = None;
+        self.pc_get("status", "/plex/status");
+        if self.pc.pending.is_empty() && get(&self.data, "pc-note")["act"] == "cancel" {
+            self.pc.poll = Some(Instant::now() + Duration::from_secs(2))
+        }
+    }
     pub(super) fn open_pc(&mut self) {
+        self.pc.poll = None;
+        if self.data.remove("pc-note").is_some() {
+            self.rows = crate::model::rows(&self.data, Pc);
+            self.at = 1
+        }
         self.pc.scroll = 0.;
         self.pc.goal = 0.;
         self.pc.rail = 0.;
@@ -256,6 +291,21 @@ impl Shell {
             return;
         }
         match a {
+            PcLink(true) => {
+                self.pc.poll = None;
+                self.pc.cancel();
+                let k = format!("pc-link-{}", self.pc.generation);
+                self.request(&k, "/plex/link", Some(json!({})));
+                if self.wait.contains(&k) {
+                    self.pc.pending = k;
+                    self.pc_note("Getting a Plex sign-in code…", "cancel")
+                }
+            }
+            PcLink(false) => {
+                self.pc.poll = None;
+                self.pc.cancel();
+                self.pc_note(UNLINKED, "link")
+            }
             Library(k) => self.select_library(k, false),
             MorePc if self.pc.idle() => {
                 self.select_library(strv(get(&self.data, "pc-library")).into(), true)
@@ -312,8 +362,20 @@ impl Shell {
         let Ok(mut v) = result else {
             if k.starts_with("pc-sections-") {
                 self.data.remove("pc-sections");
-                self.at = 1;
-                self.rows = crate::model::rows(&self.data, Pc);
+                self.pc_note("Could not load your Plex libraries. Is the PC on?", "");
+                // It may also be that no Plex account is linked.
+                self.ask_plex();
+                return true;
+            }
+            if k.starts_with("pc-link-") {
+                self.pc_note("Could not get a Plex sign-in code.", "link");
+                return true;
+            }
+            if k.starts_with("pc-status-") {
+                if get(&self.data, "pc-note")["act"] == "cancel" {
+                    self.pc_note("Could not check the Plex code.", "")
+                }
+                return true;
             }
             if k.starts_with("pc-episodes-") {
                 self.drop_episodes();
@@ -327,7 +389,36 @@ impl Shell {
             self.say("Could not load the PC library. Choose the library to retry.");
             return true;
         };
-        if k.starts_with("pc-sections-") {
+        if k.starts_with("pc-link-") {
+            match v["code"].as_str().filter(|c| !c.is_empty()) {
+                Some(code) => {
+                    self.pc_note(&format!("Enter {code} at plex.tv/link."), "cancel");
+                    self.pc.poll = Some(Instant::now() + Duration::from_secs(2))
+                }
+                None => self.pc_note("Could not get a Plex sign-in code.", "link"),
+            }
+        } else if k.starts_with("pc-status-") {
+            let waiting = get(&self.data, "pc-note")["act"] == "cancel";
+            if v["linked"] == true {
+                if waiting {
+                    self.open_pc()
+                }
+            } else if !waiting {
+                match v["linking"]["code"].as_str() {
+                    // Left while it waited: the code still counts.
+                    Some(code) => {
+                        self.pc_note(&format!("Enter {code} at plex.tv/link."), "cancel");
+                        self.pc.poll = Some(Instant::now() + Duration::from_secs(2))
+                    }
+                    None => self.pc_note(UNLINKED, "link"),
+                }
+            } else if v["linking"].is_null() || v["linking"] == false {
+                self.pc_note("The Plex code expired.", "code")
+            } else {
+                self.pc.poll = Some(Instant::now() + Duration::from_secs(2))
+            }
+        } else if k.starts_with("pc-sections-") {
+            self.data.remove("pc-note");
             self.data.insert("pc-sections".into(), v["sections"].take());
             let libs = libraries(&self.data);
             if let Some(Tile {
@@ -343,8 +434,7 @@ impl Shell {
                     self.select_library(k.clone(), false)
                 }
             } else {
-                self.rows = crate::model::rows(&self.data, Pc);
-                self.at = 1;
+                self.pc_note("No libraries were found.", "")
             }
         } else if k.starts_with("pc-items-") || k.starts_with("pc-fresh-") {
             let items = v["items"].take();
@@ -408,7 +498,8 @@ impl Shell {
         true
     }
     pub(super) fn pc_move(&mut self, k: Key) -> bool {
-        let cinema = theme(get(&self.data, "settings")) == "cinema";
+        // The note's buttons stand side by side in every theme.
+        let cinema = theme(get(&self.data, "settings")) == "cinema" && !self.data.contains_key("pc-note");
         let on_rail = self.at == 1;
         let col = self.rows[self.at].at;
         match k {

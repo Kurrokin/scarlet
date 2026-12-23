@@ -103,6 +103,21 @@ impl Shell {
                     EditWall(json!({"action":"remove","id":id})),
                 ));
             }
+            Detail(item) => {
+                let id = strv(&item["initialId"]);
+                let saved = get(&self.data, &format!("list-{}", self.page.kind()));
+                let has = |k: &str| list(&saved[k]).iter().any(|v| v["key"] == id || v["anime_id"] == id);
+                let listed = has("items");
+                items.push(choice("Go to title", "media-info", tile.action.clone()));
+                items.push(choice(
+                    if listed { "Remove from My list" } else { "Add to My list" },
+                    if listed { "media-check" } else { "media-plus" },
+                    ListTitle(item.clone()),
+                ));
+                if has("recent") {
+                    items.push(choice("Remove from Continue watching/Recently watched", "remove", ForgetTitle(id.into())))
+                }
+            }
             HiddenApps => {
                 let apps = list(&get(&self.data, "apps")["apps"]);
                 for id in list(&get(&self.data, "settings")["hiddenLauncherApps"])
@@ -122,6 +137,32 @@ impl Shell {
         if !items.is_empty() {
             self.context_menu = Some(Context::new(&title, self.anchor(), items));
         }
+    }
+    /// A held OK in the settings: a setting that differs from its default can go back to it, everything else moves at once.
+    pub(super) fn setting_menu(&mut self) {
+        let anchor = self.option_anchor([1200., 128., 600., 70.]);
+        let Some(m) = self.menus.last_mut() else { return };
+        let row = m.current().selected().filter(|_| !m.side);
+        let Some((title, key)) = row.and_then(|t| if let Choice(key) = t.action { Some((t.title.clone(), key)) } else { None }) else {
+            m.reordering = true;
+            return;
+        };
+        let theme = key == "overallTheme";
+        let mut items = vec![choice("Move", "move", MoveRow)];
+        if let Some(value) = crate::settings::usual(key).filter(|v| *v != crate::settings::current(&self.data, key)) {
+            items.push(choice("Back to the default", "sync", Store(key, value)))
+        }
+        if theme && get(&self.data, "settings")["mylookBase"].is_string() {
+            items.push(choice("Restore Default’s saved look", "image", CopyStyle(None)));
+            for (id, name) in [("aurora", "Scarlet"), ("glass", "Liquid Glass"), ("midnight", "Midnight")] {
+                items.push(choice(&format!("Copy {name} to Default"), "image", CopyStyle(Some(id))))
+            }
+        }
+        if items.len() == 1 {
+            m.reordering = true;
+            return;
+        }
+        self.context_menu = Some(Context::new(&title, anchor, items))
     }
     pub(super) fn context_key(&mut self, k: Key) {
         let menu = self.context_menu.as_mut().unwrap();

@@ -74,6 +74,14 @@ pub enum Action {
     Provider(String, String),
     Channel(usize),
     ToggleList,
+    /// My list and Continue watching, for a title that is not open.
+    ListTitle(Value),
+    ForgetTitle(String),
+    /// A setting and its value; the list it was chosen in stays.
+    Store(&'static str, &'static str),
+    /// The look the Default theme keeps: back to it, or a copy of another theme.
+    CopyStyle(Option<&'static str>),
+    MoveRow,
     RemoveRecent,
     MarkTitle(&'static str, String, u64),
     PlayTitle(Value),
@@ -89,6 +97,8 @@ pub enum Action {
     /// AirPlay, Chromecast and the like.
     Connection(String, bool),
     PcSettings,
+    /// Asks for a Plex sign-in code, or stops waiting for one.
+    PcLink(bool),
     PcTitle(String, bool),
     PcSeries(String, String),
     Detail(Value),
@@ -107,7 +117,7 @@ pub enum Action {
     Open(Value),
     Launch(String),
     /// A page of a streaming site in the TV's browser.
-    Site(&'static str),
+    Site(String),
     Pin(String),
     PickApps,
     MoveDock,
@@ -237,6 +247,9 @@ impl Row {
         self.target = old.target;
         if self.items.len() == old.zoom.len() {
             self.zoom.clone_from(&old.zoom)
+        } else if self.items.first().is_some_and(|t| t.toggle) {
+            // Wi-Fi's networks come and go: its switch slides on from where it was.
+            self.zoom = old.zoom.first().copied().into_iter().collect()
         }
         self.scroll = old.scroll;
         self.speed = old.speed
@@ -515,7 +528,7 @@ fn catalog_header(prefs: &Value, layout: &str, page: Page, section: &str, tab: u
                 items.push(Tile::new("Anime", Browse("Anime")))
             }
             if prefs["showLive"] != false {
-                items.push(Tile::new("Live TV", Site("https://watched.cx/live")))
+                items.push(Tile::new("Live TV", Site("https://watched.cx/live".into())))
             }
         }
         items.push(Tile::new(name, Browse(name)));
@@ -706,6 +719,8 @@ pub fn rail(key: &str, layout: &str) -> [f32; 5] {
         ("ranked", "Blue Crimson") => [176., 264., 300., 104., 352.],
         ("wide", "Blue Crimson") => [384., 216., 408., 0., 378.],
         ("services", "Blue Crimson") => [204., 98., 219., 0., 132.],
+        // Eight across the page, without a name above.
+        ("list", "Blue Crimson") => [197., 295., 218.714, 0., 386.],
         (_, "Blue Crimson") => [176., 264., 196., 0., 426.],
         ("ranked", _) => [207.36, 289.92, 351., 120., 385.],
         ("wide", "Prime Video") => [422.4, 238.08, 445.056, 0., 403.],
@@ -879,8 +894,15 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                 } else {
                     list(&browse["result"][key])
                 };
-                for group in cards.chunks(7) {
+                let crimson = prefs["layout"] == "Blue Crimson";
+                let across = if crimson && page == Tv { 8 } else { 7 };
+                for group in cards.chunks(across) {
                     catalog_slice(prefs, &mut out, page, section, group);
+                }
+                if crimson {
+                    for r in &mut out[1..] {
+                        r.key = "list"
+                    }
                 }
                 let mut actions = Vec::new();
                 let offset = browse["offset"].as_u64().unwrap_or(0);
@@ -941,6 +963,9 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                         },
                         actions,
                     ));
+                    if crimson {
+                        out.last_mut().unwrap().key = "tools"
+                    }
                 }
                 return out;
             }

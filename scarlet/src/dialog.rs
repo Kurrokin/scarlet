@@ -74,7 +74,16 @@ pub(super) fn detail(data: &Data, kind: Panel) -> String {
         .into(),
         Options(Section::TvPick) => strv(&tv_settings::open_item(data)["about"]).into(),
         Options(Section::Privacy(page)) => privacy::help(data, page),
-        Options(Section::Wifi) => "Joining another network needs its password; LG’s page asks for it.".into(),
+        Options(Section::Wifi) => match get(data, "wifi") {
+            _ if data.contains_key("wifi-switching") => "Switching Wi-Fi…",
+            v if v["switching"] == true => "Switching Wi-Fi…",
+            v if v["enabled"] == false => "Wi-Fi is off.",
+            _ => "Joining another network needs its password; LG’s page asks for it.",
+        }
+        .into(),
+        Options(Section::Picture) => "Hold OK on a preset to rename, hide or remove it.".into(),
+        Options(Section::AddQuick) => "Hold OK on a tile or button in Quick Settings to move or remove it.".into(),
+        Options(Section::Bind(i)) => remote::help(i).into(),
         Options(Section::Pick(key)) => match key {
             "glassTint" => "None keeps the plain glass. Classic is the first look of the dock.",
             "glassClear" => "Higher shows more of the wallpaper, or of the picture over HDMI.",

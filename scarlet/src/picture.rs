@@ -118,11 +118,11 @@ pub fn menu(data: &Data) -> Row {
         .note("+"),
     );
     items.push(
-        Tile::new("Show all presets", Save("pictureShowAll", json!(!show))).note(if show {
-            "On"
-        } else {
-            "Off"
-        }),
+        {
+            let mut t = Tile::new("Show all presets", Save("pictureShowAll", json!(!show)));
+            (t.toggle, t.checked) = (true, show);
+            t
+        },
     );
     items.push(Tile::new("Advanced picture settings", AdvancedPicture).note("›"));
     let mut row = Row::new("Picture mode", items);

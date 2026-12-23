@@ -12,6 +12,7 @@ fn choices(p: Page) -> Vec<Choice4> {
         ("auto", "Auto next episode", "Goes on after the end.", json!([true, false])),
         ("nextSeason", "Auto next season", "Goes on with the first episode.", json!([true, false])),
         ("skip", "Skip intro and outro", "Where the player knows them.", json!([false, true])),
+        ("showFallback", "Website links", "Rows that open the site in the TV’s browser.", json!([false, true])),
         ("host", "Domain", "The address the titles come from.", if tv { json!(["watched.cx", "www.watched.cx"]) } else { json!(["reanime.cz", "reanime.bz", "reanime.wtf", "reanime.to"]) }),
     ];
     if tv {
@@ -75,6 +76,7 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
             .collect()
     };
     let pick = |key: &'static str| crate::settings::row(key, Choice(key)).note(crate::settings::label(d, key));
+    let site = |page: &str| Site(format!("https://{}/{page}", value(d, p, "host").1));
     let glyph = |mut t: Tile, icon: &'static str| {
         t.glyph = icon;
         t
@@ -107,12 +109,22 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
             v.extend(change(&["showLive", "showAnime"]));
             v
         }
-        "anime-list" => vec![
-            glyph(Tile::new("News", Show(Options(Section::Feed("news")))).note("›"), "media-info"),
-            glyph(Tile::new("Community", Show(Options(Section::Feed("community")))).note("›"), "user"),
-        ],
+        "anime-list" => {
+            let mut v = vec![
+                glyph(Tile::new("News", Show(Options(Section::Feed("news")))).note("›"), "media-info"),
+                glyph(Tile::new("Community", Show(Options(Section::Feed("community")))).note("›"), "user"),
+            ];
+            if catalog_prefs(d, p)["showFallback"] == true {
+                let pages = [("Full website", "home"), ("Watch2gether", "watch2gether"), ("Leaderboard", "leaderboard"), ("Requests", "requests"), ("Guides", "guides"), ("Support", "support"), ("Random anime", "random")];
+                v.extend(pages.map(|(name, page)| glyph(Tile::new(name, site(page)).note("›"), "media-globe")))
+            }
+            v
+        }
         _ => {
-            let mut v = change(&["host", "api"]);
+            let mut v = change(&["host", "api", "showFallback"]);
+            if catalog_prefs(d, p)["showFallback"] == true {
+                v.push(glyph(Tile::new("Open the website", site(if p == Tv { "tvui" } else { "" })).note("›"), "media-globe"))
+            }
             v.push(glyph(Tile::new("Refresh the catalogue", Refresh(kind)), "sync"));
             v
         }

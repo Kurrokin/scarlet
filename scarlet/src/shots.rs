@@ -245,6 +245,14 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
         s.at = s.rows.len() - 1;
         s.rows[s.at].at = 0;
         cam.shot(&mut s, g, &format!("real-{name}-home"));
+        // The notification banners: the weather with its rain, and a line that needs two.
+        s.data.get_mut("settings").unwrap()["notifications"] = json!(true);
+        s.weather_banner(&json!({"current":{"temperature_2m":18.6,"weather_code":61},"daily":{"time":["2026-12-23"],"temperature_2m_max":[21.4],"temperature_2m_min":[9.6],"wind_gusts_10m_max":[104.]}}));
+        for kind in ["rain", "wind"] {
+            s.hold_banner();
+            cam.shot(&mut s, g, &format!("real-{name}-banner-{kind}"));
+            s.next_banner()
+        }
         s.press(Key::Up);
         cam.shot(&mut s, g, &format!("real-{name}-input"));
         s.press(Key::Quick);
@@ -261,6 +269,43 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
         cam.shot(&mut s, g, &format!("real-{name}-settings"));
         s.go(Apps);
         cam.shot(&mut s, g, &format!("real-{name}-apps"));
+        // The catalogs as the service answers them, when they are there.
+        for page in [Tv, Anime] {
+            let k = page.kind();
+            let Ok(answer) = std::fs::read(format!("{dir}/{k}.json")) else { continue };
+            s.data.insert(k.into(), serde_json::from_slice(&answer).unwrap());
+            if let Some(saved) = std::fs::read(format!("{dir}/list-{k}.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+                s.data.insert(format!("list-{k}"), saved);
+            }
+            s.go(page);
+            s.rebuild();
+            cam.shot(&mut s, g, &format!("real-{name}-{k}"));
+            for n in 1..4 {
+                s.press(Key::Down);
+                cam.shot(&mut s, g, &format!("real-{name}-{k}-{n}"))
+            }
+            // A list behind the tabs, its last titles with the buttons, and the same while it loads and without titles.
+            let section = if page == Tv { "Movies" } else { "Discover" };
+            let Some(found) = std::fs::read(format!("{dir}/{k}-list.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
+            for (n, result) in [("list", found["result"].clone()), ("loading", Value::Null), ("empty", json!({"results":[],"total":0}))] {
+                s.data.insert("browse".into(), json!({"section":section,"summary":"Drama  ·  2024","offset":0,"pages":[],"filters":{"genre":"Drama"},"result":result}));
+                s.rows = rows(&s.data, page);
+                s.at = usize::from(s.rows.len() > 1);
+                (s.vertical, s.scroll_goal) = (0., 0.);
+                s.press(Key::Right);
+                s.press(Key::Right);
+                cam.shot(&mut s, g, &format!("real-{name}-{k}-{n}"));
+                if n == "list" {
+                    s.press(Key::Down);
+                    cam.shot(&mut s, g, &format!("real-{name}-{k}-list-2"));
+                    for _ in 0..20 {
+                        s.press(Key::Down)
+                    }
+                    cam.shot(&mut s, g, &format!("real-{name}-{k}-list-end"))
+                }
+            }
+            s.data.remove("browse");
+        }
     }
     g.clear_wall().unwrap();
 }

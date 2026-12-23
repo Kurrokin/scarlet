@@ -417,6 +417,11 @@
    "PC, and any app you add.",
    "plex"
   ],
+  "notifications": [
+   "Notification banners",
+   "The weather, strong wind and new apps, on Home.",
+   "media-info"
+  ],
   "dnd": [
    "Do Not Disturb",
    "Holds messages back, except warnings.",

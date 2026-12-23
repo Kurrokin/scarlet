@@ -1,5 +1,17 @@
 # Architecture
 
+## Scarlet 0.3.1 (2026-12-23)
+
+**Start.** Home is kept in Scarlet's own folder (`home.json`, `*.pic`, `wind.txt`, mode 600) and shown by `scarlet/src/first.rs` until the service answers. An app chosen before that opens afterwards unless the viewer went elsewhere; settings are refused with a message until then. `scarlet/src/faces.rs` reads fonts a part at a time (the first 256 characters, then groups of 16 from a small TrueType file); `scarlet/src/gl.rs` `Shaders` keeps compiled shaders in `shaders.bin` beside the program. Measured: relaunch to visible 245 to 256 ms warm, 405 to 430 ms with empty caches (0.3.0: 1546 to 1945 ms). The restart with 0.3.1 is not measured yet.
+
+**Text.** Enlarged text is drawn at its final size (`gl.rs` `text()`), so the highlighted HDMI button on Home is sharp.
+
+**List pages.** `scarlet/src/crimson_pages.rs`: Blue Crimson TV is eight across with the title under focus; Anime is seven across with covers that open.
+
+**PC page.** `scarlet/src/pc.rs` says why the page is empty and links Plex by a code.
+
+**Wi-Fi panel.** `scarlet/src/system.rs` has Aurora's switch; the panel is seen on the screen.
+
 ## Scarlet 0.3.0 and Aurora 2.8.0 (2026-12-23)
 
 **Two programs, one Home.** Aurora and Scarlet are separate. Neither opens the other or has a switch for it. Home is chosen on the PC with `tools/home-launcher.ps1 -To scarlet|aurora` (POST `/scarlet/home`, `tv/aurorad.js`). While Aurora is Home the HDMI panels are Aurora's; while Scarlet is Home they are Scarlet's. Aurora opens when Scarlet does not start. The web overlay answers when the native panel fails twice. A deploy leaves the Home choice alone.

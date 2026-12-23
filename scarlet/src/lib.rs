@@ -6,7 +6,9 @@ mod captions;
 mod check;
 mod customize;
 mod decode;
+mod faces;
 mod filters;
+mod first;
 mod gl;
 mod icons;
 #[cfg(feature = "frame-meter")]
@@ -214,7 +216,7 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                         app.stop_saver();
                         visible = false
                     }
-                    13 => app.suspend(),
+                    13 => app.lose_focus(),
                     1 | 3 | 9 | 12 => {
                         if !visible {
                             app.resume()

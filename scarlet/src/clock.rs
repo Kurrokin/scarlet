@@ -107,6 +107,7 @@ impl Shell {
             return false;
         }
         self.last_minute = Some(now / 60);
+        let banners = self.banners_on();
         let cfg = get(&self.data, "settings");
         let w = &mut self.weather;
         let place = if cfg["weather"].is_object() {
@@ -133,13 +134,13 @@ impl Shell {
             self.drawer.dirty = true
         }
         if let Some((lat, lon)) = location {
-            if (matches!(strv(&cfg["clockWeather"]), "temp" | "both") || cfg["ccTemp"] != false)
+            if (matches!(strv(&cfg["clockWeather"]), "temp" | "both") || cfg["ccTemp"] != false || banners)
                 && !self.wait.contains("weather")
                 && w.next.is_none_or(|at| Instant::now() >= at)
             {
                 w.requested = location;
                 w.next = Some(Instant::now() + Duration::from_secs(1200));
-                self.request("weather",&format!("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day"),None);
+                self.request("weather",&format!("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,wind_gusts_10m_max&timezone=auto&forecast_days=1"),None);
             }
         }
         changed
@@ -159,6 +160,9 @@ impl Shell {
             {
                 self.weather.temp = Some((t + 0.5).floor() as i32);
                 self.weather.icon = symbol(current);
+                if let Ok(v) = &result {
+                    self.weather_banner(v)
+                }
             } else {
                 self.weather.next = Some(Instant::now() + Duration::from_secs(300))
             }

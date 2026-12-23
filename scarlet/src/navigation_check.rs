@@ -370,6 +370,213 @@ fn check_writes(g: &mut Gpu) {
     assert!(b.1.try_recv().is_err() && b.0.data.contains_key("picture"));
     println!("Changes during a read, My list and picture settings refused OK");
 }
+/// What Aurora has and Scarlet lacked (docs/parity-2026-12-23.md), and Home before the service answers.
+fn check_parity(g: &mut Gpu) {
+    // The lists of a catalog in Blue Crimson: rows as wide as the page, their buttons last, under the titles that end the list.
+    for (page, across, section) in [(Tv, 8, "Movies"), (Anime, 7, "Discover")] {
+        let mut b = bench(json!({"layouts":{"tv":"crimson","anime":"crimson"}}));
+        b.0.go(page);
+        let field = if page == Tv { "key" } else { "anime_id" };
+        let found: Vec<_> = (0..across * 2 + 1).map(|i| json!({(field):format!("t{i}"),"title":{"english":format!("Title {i}")}})).collect();
+        b.0.data.insert("browse".into(), json!({"section":section,"summary":"","offset":0,"pages":[],"filters":{},"result":{"results":found,"total":99}}));
+        b.0.rows = rows(&b.0.data, page);
+        assert_eq!(b.0.rows.iter().map(|r| (r.key, r.items.len())).collect::<Vec<_>>()[1..4], [("list", across), ("list", across), ("list", 1)]);
+        assert_eq!(b.0.rows[4].key, "tools");
+        b.0.at = 1;
+        b.0.press(Key::Right);
+        for at in 2..=4 {
+            b.0.press(Key::Down);
+            assert_eq!(b.0.at, at);
+            for _ in 0..90 {
+                b.0.frame(g, 1. / 60.);
+            }
+            let (q, _) = b.0.hits.iter().find(|(_, f)| *f == Focus::Body(at, b.0.rows[at].at)).expect("the focus is on the page");
+            assert!(q[1] >= 104. && q[1] + q[3] <= 1080., "{section} row {at} at {q:?}");
+        }
+        // Without titles and while it loads.
+        for result in [json!({"results":[],"total":0}), Value::Null] {
+            b.0.data.get_mut("browse").unwrap()["result"] = result;
+            b.0.rows = rows(&b.0.data, page);
+            b.0.at = b.0.rows.len() - 1;
+            b.0.frame(g, 1. / 60.);
+        }
+        g.flush()
+    }
+    // A held OK on a title.
+    let mut b = bench(json!({}));
+    b.0.go(Tv);
+    b.0.data.insert("list-tv".into(), json!({"ready":true,"revision":4,"items":[],"recent":[{"key":"tv-2","n":3,"season":1}]}));
+    b.0.at = b.0.rows.iter().position(|r| r.title == "Line 1").unwrap();
+    let at = b.0.at;
+    b.0.rows[at].at = 1;
+    quiet(&mut b);
+    let names = |b: &Bench| b.0.context_menu.as_ref().unwrap().items.iter().map(|t| t.title.clone()).collect::<Vec<_>>();
+    assert!(b.0.home_target().is_some());
+    b.0.hold_action();
+    assert_eq!(names(&b), ["Go to title", "Add to My list", "Remove from Continue watching/Recently watched"]);
+    b.0.press(Key::Down);
+    b.0.press(Key::Ok);
+    let added = b.1.try_recv().unwrap().body.unwrap();
+    assert_eq!((&added["add"], &added["item"]["key"], &added["revision"]), (&json!(true), &json!("tv-2"), &json!(4)));
+    quiet(&mut b);
+    b.0.writes.clear();
+    b.0.hold_action();
+    b.0.press(Key::Up);
+    b.0.press(Key::Ok);
+    let gone = b.1.try_recv().unwrap().body.unwrap();
+    assert_eq!((&gone["removeRecent"], &gone["n"]), (&json!("tv-2"), &json!(3)));
+    assert!(b.0.menus.is_empty() && b.0.page == Tv, "the page stays");
+    // Quick Settings: a held OK adds what is not there, on every tile and button.
+    let mut b = bench(json!({"ccGridShown":["wifi"],"ccShown":["eco"],"ccPixelButtonsManaged":true,"ccFeatureButtonsManaged":true,"ccDimButtonManaged":true}));
+    b.0.show(Quick);
+    for id in ["wifi", "eco", "brightness"] {
+        b.0.drawer.at = b.0.drawer.buttons.iter().position(|b| b.id == id).unwrap();
+        b.0.hold_action();
+        let i = names(&b).iter().position(|n| n == "Add to Quick Settings…").expect(id);
+        b.0.context_menu.as_mut().unwrap().at = i;
+    }
+    b.0.press(Key::Ok);
+    let shown: Vec<_> = b.0.menus.last().unwrap().current().items.iter().map(|t| t.title.clone()).collect();
+    assert!(shown.contains(&"Bluetooth".into()) && !shown.contains(&"Wi-Fi".into()) && !shown.contains(&"Eco".into()));
+    assert_eq!(shown.last().unwrap(), "An app");
+    let at = shown.iter().position(|n| n == "Bluetooth").unwrap();
+    b.0.menus.last_mut().unwrap().groups[0].at = at;
+    quiet(&mut b);
+    b.0.press(Key::Ok);
+    assert_eq!(b.1.try_recv().unwrap().body.unwrap()["ccGridShown"], json!(["wifi", "bluetooth"]));
+    // Wi-Fi: a switch, with the focus beside it on the list.
+    let mut b = bench(json!({}));
+    b.0.show(Options(Section::Wifi));
+    answer(&mut b, g, "wifi", Ok(json!({"enabled":true,"connected":true,"ssid":"Home"})));
+    let row = b.0.menus[0].current();
+    assert!(row.items[0].toggle && row.items[0].checked && row.at == 1);
+    b.0.frame(g, 1. / 60.);
+    quiet(&mut b);
+    b.0.press(Key::Up);
+    b.0.press(Key::Ok);
+    let off = b.1.try_recv().unwrap();
+    assert_eq!((off.url.as_str(), off.body.unwrap()), ("/wifi/power", json!({"on":false})));
+    b.0.frame(g, 1. / 60.);
+    let knob = b.0.menus[0].current().zoom[0];
+    assert!(knob > 0. && knob < 100., "the switch slides, also when the networks go: {knob}");
+    // A setting goes back to its default; one that has it is moved at once.
+    let mut b = bench(json!({"glassClear":"50"}));
+    b.0.show(Launcher);
+    let m = &mut b.0.menus[0];
+    m.group = m.groups.iter().position(|r| r.key == "glass").unwrap();
+    m.side = false;
+    m.groups[m.group].at = m.current().items.iter().position(|t| t.id == "glassClear").unwrap();
+    b.0.hold_action();
+    assert_eq!(names(&b), ["Move", "Back to the default"]);
+    quiet(&mut b);
+    b.0.press(Key::Down);
+    b.0.press(Key::Ok);
+    assert_eq!(b.1.try_recv().unwrap().body.unwrap(), json!({"glassClear":"10"}));
+    let m = &mut b.0.menus[0];
+    m.groups[m.group].at = m.current().items.iter().position(|t| t.id == "screenGlass").unwrap();
+    b.0.hold_action();
+    assert!(b.0.menus[0].reordering && b.0.context_menu.is_none());
+    // A list beside a settings page shows all its rows when they fit.
+    for key in ["clockWeather", "glassClear", "overallTheme", "privacy"] {
+        let mut b = bench(json!({"settingsDesign":"split"}));
+        b.0.data.insert("privacy".into(), json!({"adblock":{"mode":"ads","names":1},"acr":{"on":false},"services":[{"id":"a","title":"A","present":true},{"id":"b","title":"B","present":true}]}));
+        b.0.show(Launcher);
+        b.0.frame(g, 1. / 60.);
+        b.0.show(Options(if key == "privacy" { Section::Privacy("services") } else { Section::Pick(key) }));
+        for _ in 0..60 {
+            b.0.frame(g, 1. / 60.);
+        }
+        let m = b.0.menus.last().unwrap();
+        let n = m.current().items.len();
+        let tall: Vec<f32> = b.0.hits.iter().filter(|(_, f)| matches!(f, Focus::Option(0, _))).map(|(q, _)| q[3]).collect();
+        assert!(tall.len() == n && tall.iter().all(|h| (h - 60.).abs() < 0.6) && m.scroll == 0., "{key}: {n} rows, {tall:?}");
+    }
+    // PC without its libraries: why, and linking Plex by its code.
+    let mut b = bench(json!({"pcAppearance":"previous"}));
+    b.0.go(Pc);
+    let key = |b: &Bench, kind: &str| b.0.wait.iter().find(|k| k.starts_with(kind)).expect(kind).clone();
+    let says = |b: &Bench| (strv(&get(&b.0.data, "pc-note")["text"]).to_owned(), b.0.rows[1].items[0].title.clone());
+    let k = key(&b, "pc-sections-");
+    answer(&mut b, g, &k, Err("no reachable Plex server".into()));
+    assert_eq!(says(&b).1, "Try again");
+    // On the way to another tab: the focus stays there.
+    b.0.at = 0;
+    b.0.rows[0].at = 3;
+    let k = key(&b, "pc-status-");
+    answer(&mut b, g, &k, Ok(json!({"linked":false,"linking":null})));
+    assert_eq!((says(&b).1.as_str(), b.0.at, b.0.rows[0].at), ("Link Plex", 0, 3));
+    b.0.at = 1;
+    b.0.frame(g, 1. / 60.);
+    b.0.press(Key::Ok);
+    let k = key(&b, "pc-link-");
+    answer(&mut b, g, &k, Ok(json!({"code":"AB12"})));
+    assert_eq!(says(&b), ("Enter AB12 at plex.tv/link.".into(), "Cancel".into()));
+    for (state, text) in [(json!({"linked":false,"linking":{"code":"AB12"}}), "Enter AB12"), (json!({"linked":false,"linking":null}), "The Plex code expired.")] {
+        b.0.pc.poll = Some(Instant::now());
+        b.0.update(g).unwrap();
+        let k = key(&b, "pc-status-");
+        answer(&mut b, g, &k, Ok(state));
+        assert!(says(&b).0.starts_with(text))
+    }
+    b.0.press(Key::Ok);
+    let k = key(&b, "pc-link-");
+    answer(&mut b, g, &k, Ok(json!({"code":"CD34"})));
+    b.0.pc.poll = Some(Instant::now());
+    b.0.update(g).unwrap();
+    let k = key(&b, "pc-status-");
+    answer(&mut b, g, &k, Ok(json!({"linked":true})));
+    assert!(!b.0.data.contains_key("pc-note"));
+    let k = key(&b, "pc-sections-");
+    answer(&mut b, g, &k, Ok(json!({"sections":[{"key":"1","title":"Films"}]})));
+    assert_eq!(b.0.rows[1].items[0].title, "Films");
+    // Before the service answers: Home from the last time, no complaints, and what was chosen opens afterwards.
+    let (svc, jobs, replies) = Service::isolated();
+    let mut b = (Shell::with_data(svc, Data::new()), jobs, replies);
+    b.0.recall(["settings", "config", "apps", "inputs", "wallpaper"].map(|k| (k.to_owned(), match k {
+        "apps" => json!({"apps":[{"id":"app-1","title":"One"}],"dock":["app-1"]}),
+        "wallpaper" => json!({"id":"w","url":"/wallpaper.jpg?id=w"}),
+        _ => json!({}),
+    })).into());
+    b.0.resume();
+    assert!(b.0.rows.iter().any(|r| r.items.iter().any(|t| t.title == "One")) && b.0.wall.ends_with("id=w"));
+    quiet(&mut b);
+    for k in ["settings", "wallpaper", "home"] {
+        answer(&mut b, g, k, Err("Service unavailable (0/7)".into()))
+    }
+    assert!(b.0.notice.is_none() && b.0.reconnect.is_some());
+    b.0.act(Launch("app-1".into()));
+    assert!(b.1.try_recv().is_err(), "nothing to ask yet");
+    answer(&mut b, g, "home", Ok(json!({"scarlet":true})));
+    let sent: Vec<_> = b.1.try_iter().filter(|j| j.url == "/launch").collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].body.as_ref().unwrap()["id"], "app-1");
+    // Not hours later: another app came in front, or BACK. Settings wait for the service too.
+    for leave in [true, false] {
+        b.0.answered = false;
+        b.0.reconnect = Some(Instant::now() + Duration::from_secs(9));
+        b.0.act(Launch("app-1".into()));
+        assert!(b.0.first_launch.is_some());
+        b.0.act(Save("uiLight", json!(30)));
+        if leave {
+            b.0.suspend();
+            assert_eq!(b.0.wait_ms(500), 500);
+        } else {
+            b.0.press(Key::Back)
+        }
+        quiet(&mut b);
+        b.0.reconnect = Some(Instant::now() + Duration::from_secs(9));
+        answer(&mut b, g, "home", Ok(json!({"scarlet":true})));
+        assert!(b.1.try_iter().all(|j| j.url != "/launch" && j.body.is_none()))
+    }
+    // The service's own answers are all that is kept for the next start.
+    b.0.data.clear();
+    for k in crate::first::KEPT {
+        assert!(crate::first::page(&b.0.data, &[]).is_none());
+        answer(&mut b, g, k, Ok(json!({"url":"/wallpaper.jpg?id=x","inputs":[]})))
+    }
+    assert!(crate::first::page(&b.0.data, &[]).is_some() && b.0.keep_at.is_some());
+    println!("Blue Crimson lists, held titles, adding to Quick Settings, the Wi-Fi switch, defaults and Home before the service OK");
+}
 /// What an open panel asks for and when, and which answers build it again.
 fn check_polling(g: &mut Gpu) {
     let mut b = bench(json!({}));
@@ -2490,4 +2697,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_writes(g);
     check_polling(g);
     check_catalogs(g);
+    check_parity(g);
+    let mut b = bench(json!({}));
+    banners::check(&mut b.0, g);
 }

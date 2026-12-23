@@ -1,13 +1,43 @@
 # Tasks
 
-## Now (round of 2026-12-23: service and Aurora 2.8.0, Scarlet 0.3.0, branch `Crimson`)
+## Now (round of 2026-12-23, Scarlet 0.3.1; service and Aurora 2.8.0; branch `Crimson`; uncommitted until git-pusher commits)
+
+Stop state: Scarlet 0.3.1 is on the TV since about 12:16 local, and Scarlet is Home by the owner's request. HDMI 3 was in front at the deploy and stayed. The cold start with 0.3.1 is not measured yet: a restart waits for the owner's word. Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
+
+Done in 0.3.1:
+- [x] A. Cold start shortened: fonts read a part at a time (`scarlet/src/faces.rs`); compiled shaders kept in `shaders.bin` (`scarlet/src/gl.rs`); Home kept and shown until the service answers (`scarlet/src/first.rs`). Baseline 0.3.0 (restart at 11:10): Scarlet visible 41.07 s after power-on. Relaunch to visible: 0.3.0 1546 to 1945 ms; 0.3.1 245 and 256 ms warm, 405 and 430 ms with empty caches. Expected after a restart about 39 s; not measured yet.
+- [x] B. Highlighted HDMI button text on Home was blurry: enlarged text is drawn at its final size (`scarlet/src/gl.rs`, `text()`). Seen on the screen.
+- [x] C. Blue Crimson list pages: TV eight across with the title under focus; Anime seven across with covers that open (`scarlet/src/crimson_pages.rs`). Seen on the screen: TV and Movies, Anime and Discover. "Loading…" and a streaming service's list not seen.
+- [x] D. Scarlet is Home on the TV (`tools/home-launcher.ps1 -To scarlet`). Seen on the screen.
+- [x] E. Quick Settings: add by long press (hold menu and the add list) (`scarlet/src/drawer.rs`). Seen on the screen.
+- [x] F. Wi-Fi panel has Aurora's switch (`scarlet/src/system.rs`). Panel seen; the switch itself not pressed (it is the only connection).
+- [x] G. Parity with Aurora, every past request and the fixes they ask for: [docs/parity-2026-12-23.md](docs/parity-2026-12-23.md).
+- [x] H. PC page says why it is empty and links Plex by a code (`scarlet/src/pc.rs`). Message seen on the screen; heading and linking with a real code not seen.
+- [x] I. New files `scarlet/src/banners.rs`, `faces.rs`, `first.rs`. Banners not seen on the screen.
+- [x] J. Reviews: layouter-2.0 8.3, 9.3, 9.6 PASS; coder-2.0 8.3, 9.3, 9.0, 9.6 PASS.
+- [x] K. Checks: 304 of 304 JavaScript tests on the PC; native checks exit 0 on the TV. Frame meter on the screen, before the last review fixes: Home with drawer 59.95 fps, TV 59.94, Anime 59.95, at most one late frame per 30 s.
+- [x] L. Deployed about 12:16 local; installed files compared with the checkout (78 the same). The reports kept on the TV were not filed: GitHub CLI not found on the PC.
+- [x] M. Wi-Fi repair of 2.8.0 (task 4 below) fixed a real dropout after the wake at 09:09:47 UTC; the TV answers again 11 s later. Seen on the TV.
+
+Open:
+- [ ] 21a. Restart with 0.3.1 to measure the cold start (expected about 39 s). Waits for the owner's word (the owner was using HDMI 3).
+- [ ] 21b. File the reports kept on the TV once GitHub CLI is on the PC.
+- [ ] Wi-Fi switch pressed on the screen (`scarlet/src/system.rs`).
+- [ ] PC heading and Plex linking with a real code; PC page with the real Plex server (`scarlet/src/pc.rs`).
+- [ ] Banners on the screen (`scarlet/src/banners.rs`).
+- [ ] "Loading…" and a streaming service's list in Blue Crimson (`scarlet/src/crimson_pages.rs`).
+- [ ] Last review fixes on the screen.
+- [ ] Idea from coder-2.0: read single characters instead of groups of 16 in `scarlet/src/faces.rs`. First measure 50 different syllables on the C4.
+- [ ] Not tried on the screen: sound, HDMI-signal and voice TV settings (ask first); Bluetooth disconnect (`tv/bluetooth.js`); hosted episode player; Tempest and other themes.
+
+## Earlier: round of 2026-12-23, Scarlet 0.3.0 (superseded by the block above)
 
 Stop state: the owner's 23 tasks of this round are built, reviewed (both gates 9.6), checked and deployed (2026-12-23 07:10; Aurora stayed Home). Tasks 1 to 20, 22 and 23 are not seen on the screen yet. Task 21 (cold start) is put aside until the owner gives full control of the TV. Closed by this round: Blue Crimson parts B1 to B10 (now layouts and themes per part, first designs Tempest), the setting `crimson`, the native previews (`scarletTvGrid`, `scarletAnimeGrid`) and the Fast panels setting (`nativePanels`). The deploy result is added at the end of the round. Details in [HANDOFF.md](HANDOFF.md) and [the round's facts](docs/verification/round-2026-12-23.md).
 
 - [x] 1. Debugger agent (`.claude/agents/debugger.md`) went over the Rust code and the service. Findings only; the main session confirmed them and coder-2.0 fixed them (install goes on past a skipped package; reports carry no Wi-Fi name, Plex server name, IPv6 address or plex.direct host; power state asked every 30 s; the old SSH self-check is gone; more in HANDOFF). Not seen on the screen yet.
 - [x] 2. Aurora and Scarlet are separate. Home is chosen on the PC with `tools/home-launcher.ps1 -To scarlet|aurora` (POST `/scarlet/home`, `tv/aurorad.js`). Safety nets: Aurora opens when Scarlet does not start; the web overlay answers when the native panel fails twice. Not seen on the screen yet.
 - [x] 3. Aurora parts left Scarlet: catalogs and title pages are always native; hosted episodes play in Scarlet's own web player (`scarlet/player/`); `settings.json` and `drawer.json` are Scarlet's own (`scarlet/assets/`). Removed: `aurora-ui.json`, `verify-ui.cjs`, the settings `scarletTvGrid`, `scarletAnimeGrid`, `nativePanels`, `crimson`, the TMDB row and "Check for updates" (the last still has a row in `app/settings-ui.js`, to confirm). Not seen on the screen yet.
-- [x] 4. SSH dropout, root cause: the TV's Wi-Fi link stays up and the router answers, but nothing passes to the router's wired side until the TV joins Wi-Fi again. Fix: `lanPresence` in `tv/ssh.js` (ARP to the computers that used SSH; if none answers but the router does, the TV rejoins Wi-Fi; rest 2 min, 30 min after three tries; while something plays at most one short try of 0.3 s, and Wi-Fi is never switched off and on then). `tv/plex-route.js`: the static route to the Plex computer goes while that computer answers directly. Tested live on the TV: the SSH session survived the rejoin. Not seen on the screen yet.
+- [x] 4. SSH dropout, root cause: the TV's Wi-Fi link stays up and the router answers, but nothing passes to the router's wired side until the TV joins Wi-Fi again. Fix: `lanPresence` in `tv/ssh.js` (ARP to the computers that used SSH; if none answers but the router does, the TV rejoins Wi-Fi; rest 2 min, 30 min after three tries; while something plays at most one short try of 0.3 s, and Wi-Fi is never switched off and on then). `tv/plex-route.js`: the static route to the Plex computer goes while that computer answers directly. Tested live on the TV: the SSH session survived the rejoin. A real dropout after the wake at 09:09:47 UTC is fixed: the TV answers again 11 s later.
 - [x] 5. Pointer: the Magic Remote sends absolute coordinates (EV_ABS); a move of 24 units or more now counts as activity (`pointerMoved`, `tv/aurorad.js`). Not seen on the screen yet.
 - [x] 6. YouTube: the service listens to media events (`com.webos.media`, getForegroundAppInfo subscription); when a preview ends, the countdown starts from zero (`noteMedia`, `tv/aurorad.js`). Not seen on the screen yet.
 - [x] 7. Recently opened: PC, TV and Anime are not listed; a switch for each under Launcher settings > Recently opened (`recentMenus`, `tv/scarlet.js`; names `menu:plex`, `menu:tv`, `menu:anime`). Not seen on the screen yet.
@@ -24,7 +54,7 @@ Stop state: the owner's 23 tasks of this round are built, reviewed (both gates 9
 - [x] 18. Anime's settings wheel asks again every 0.7 s while it is open and empty (it used to read once and give up). In Scarlet's player the service answered only while Aurora was in front; fixed (`catalogInFront`, `tv/aurorad.js`). Not seen on the screen yet.
 - [x] 19. Settings used in Aurora carried over at the first start (`migrate`, `tv/scarlet.js`) and once by hand after the deploy (TV catalogue preferences, the wheel's order, Midnight for TV and Anime). Not seen on the screen yet.
 - [x] 20. HDMI 4 ready everywhere and hidden. HDMI inputs > HDMI 1 to 4: show on Home, show in the picker, name and icon (`scarlet/src/settings.rs`). Not seen on the screen yet.
-- [ ] 21. Cold start: PUT ASIDE until the owner gives full control of the TV. Known: Aurora is in front 40 to 42 s after power-on (39.9 to 41.9 s on 2026-12-08 and 2026-12-12); webOS shows its first app at 13 s and starts nothing of ours before about 35 s. Scarlet's own start takes 47 to 50 ms once launched, so about the same 40 to 42 s is expected. Not measured with Scarlet as Home.
+- [x] 21. Cold start: shortened in 0.3.1 (see Now, item A). The restart with 0.3.1 stays open (21a). Known: Aurora is in front 40 to 42 s after power-on (39.9 to 41.9 s on 2026-12-08 and 2026-12-12); webOS shows its first app at 13 s and starts nothing of ours before about 35 s. Scarlet's own start takes 47 to 50 ms once launched, so about the same 40 to 42 s is expected. Not measured with Scarlet as Home.
 - [x] 22. Layouter went over every setting; structure accepted as in 12. Not seen on the screen yet.
 - [x] 23. Rules: native Rust everywhere except hosted episodes; image decoding 64-bit; the shell stays 32-bit (webOS SDL, GLES and luna libraries); the service is still Node (moving it to scarletd, 64-bit Rust, stays a long-term item). Not seen on the screen yet.
 

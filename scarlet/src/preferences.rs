@@ -63,7 +63,7 @@ pub(super) fn hint(m: &Menu, tiles: bool) -> &'static str {
         (true, false) if tiles => "◀ ▶ ▲ ▼ move it · OK saves · BACK cancels",
         (true, _) => "▲ ▼ move it · OK saves · BACK cancels",
         (_, true) if m.groups[m.group].key != "power" => "Hold OK on a category to move it",
-        (_, false) if row.items.len() > 1 && row.selected().is_some_and(|t| !t.id.is_empty()) => "Hold OK on a setting to move it",
+        (_, false) if row.items.len() > 1 && row.selected().is_some_and(|t| !t.id.is_empty()) => "Hold OK on a setting to move or reset it",
         _ => "",
     }
 }
@@ -381,6 +381,20 @@ pub(super) fn options(
     let Options(section) = m.kind else {
         return false;
     };
+    // Switches slide, as on the settings pages. A list that has just opened starts where they stand.
+    let row = &mut m.groups[0];
+    let first = row.zoom.first().copied();
+    if row.zoom.len() != row.items.len() {
+        row.zoom = row.items.iter().map(|t| if t.checked { 100. } else { 0. }).collect();
+        if let (Section::Wifi, Some(first), Some(knob)) = (section, first, row.zoom.first_mut()) {
+            // The networks come and go; its switch does not.
+            *knob = first
+        }
+    }
+    let mut sliding = false;
+    for (knob, t) in row.zoom.iter_mut().zip(&row.items).filter(|(_, t)| t.toggle) {
+        sliding |= ease(knob, if t.checked { 100. } else { 0. }, dt)
+    }
     if dialog::is(m.kind) {
         dialog::draw(g, m, hits, progress);
         return false;
@@ -394,6 +408,8 @@ pub(super) fn options(
     let x = if inside { 1220. } else { edge - pw + 40. * (1. - progress) };
     let first_hit = hits.len();
     let row = &m.groups[0];
+    // Wi-Fi's switch stands across from the title, not in the list.
+    let head = usize::from(section == Section::Wifi && row.items[0].toggle);
     let profiles = section == Section::Profiles;
     let reserve = if m.wrapped.help.is_empty() {
         0.
@@ -401,16 +417,20 @@ pub(super) fn options(
         14. + 24. * m.wrapped.help.len() as f32
     };
     let pc = section == Section::PcEpisodes;
+    let titles = m.wrapped.title.len().clamp(1, 2);
+    let lower = 30. * (titles - 1) as f32;
+    // As tall as its rows, to the pixel: 101 above the list, 1 below it, no gap after the last row.
+    let fit = 92. + lower + reserve;
     let h = if inside {
         864.
     } else if profiles || pc {
         780.
     } else if privacy {
         // Ends above the toast line (y 957). Beside a settings page it is as tall as its rows.
-        (91. + 70. * row.items.len() as f32 + reserve).clamp(if m.beside.is_some() { 160. } else { 780. }, 900.)
+        (fit + 70. * row.items.len() as f32).clamp(if m.beside.is_some() { 160. } else { 780. }, 900.)
     } else {
         // Beside a settings page it is as tall as its rows; over Quick Settings it covers the drawer.
-        let rows = 91. + 70. * row.items.len() as f32 + reserve;
+        let rows = fit + 6. * head as f32 + 70. * (row.items.len() - head) as f32;
         match (m.beside.is_some(), section) {
             (true, Section::Volume | Section::TvBar) => 340.,
             (true, Section::Sleep) => 752.,
@@ -431,11 +451,9 @@ pub(super) fn options(
     }
     g.panel(panel, 34., false);
     hits.push((panel, Focus::Card));
-    let titles = m.wrapped.title.len().clamp(1, 2);
     for (i, line) in m.wrapped.title.iter().take(2).enumerate() {
         g.text(line, [x + 23., 55. + 30. * i as f32, pw - 46., 30.], 24, WHITE, false);
     }
-    let lower = 30. * (titles - 1) as f32;
     if section == Section::Volume || section == Section::TvBar {
         let volume = section == Section::Volume;
         let level = if volume {
@@ -619,22 +637,40 @@ pub(super) fn options(
     } else if inside {
         (110. + lower, 64., h - 122. - reserve - lower)
     } else {
-        (101. + lower, 70., h - 102. - reserve - lower)
+        // The ring of Wi-Fi's switch needs a little air above the list.
+        let air = 6. * head as f32;
+        (101. + lower + air, 70., h - 102. - reserve - lower - air)
     };
+    // Whole rows only: none is cut by the help under it.
+    let whole = ((height + step - tall) / step).floor() * step - (step - tall);
+    let long = (row.items.len() - head) as f32 * step - (step - tall) > whole;
+    let height = if long && !pc { whole } else { height };
     let end = start + height;
-    let goal = (row.at as f32 * step - height * 0.5 + 30.).clamp(
+    let goal = (row.at.saturating_sub(head) as f32 * step - height * 0.5 + 30.).clamp(
         0.,
-        (row.items.len() as f32 * step - (step - tall) - height).max(0.),
+        ((row.items.len() - head) as f32 * step - (step - tall) - height).max(0.),
     );
+    let goal = if pc { goal } else { (goal / step).round() * step };
     let moving = ease(&mut m.scroll, goal, dt);
+    if head == 1 {
+        // Aurora's switch, across from the title. OK or a click on it.
+        let t = &row.items[0];
+        let q = [x + pw - 23. - 68., 50., 68., 40.];
+        if row.at == 0 {
+            g.rect(grow(q, 6.), 26., WHITE);
+            g.rect(grow(q, 3.), 23., [0.114, 0.114, 0.114, 1.])
+        }
+        dimmed(g, t.dim, |g| switch(g, q, t.checked, false, row.zoom[0] / 100.));
+        hits.push((grow(q, 6.), Focus::Option(0, 0)))
+    }
     g.clip(Some([x + 1., start - 20., pw - 2., height + 32.]));
     for (i, t) in row
         .items
         .iter()
         .enumerate()
-        .skip((m.scroll / step) as usize)
+        .skip(head.max((m.scroll / step) as usize))
     {
-        let y = start + i as f32 * step - m.scroll;
+        let y = start + (i - head) as f32 * step - m.scroll;
         if y >= end {
             break;
         }
@@ -648,7 +684,11 @@ pub(super) fn options(
         }
         // The choice in use has the same mark in every list.
         let tick = t.note == "✓";
-        let w = if tick { 24. } else { g.measure(&t.note, 18).min(pw * 0.55) };
+        let w = if tick { 24. } else if t.toggle { 68. } else { g.measure(&t.note, 18).min(pw * 0.55) };
+        if t.toggle {
+            let q = [x + pw - 40. - w, y + (tall - 40.) / 2., 68., 40.];
+            dimmed(g, t.dim, |g| switch(g, q, t.checked, on, row.zoom[i] / 100.))
+        }
         if tick {
             let c = if on { INK } else { g.accent() };
             g.icon("media-check", [x + pw - 44. - w, y + (tall - 24.) / 2., 24., 24.], c)
@@ -661,7 +701,7 @@ pub(super) fn options(
             false,
         );
         g.text(
-            if tick { "" } else { &t.note },
+            if tick || t.toggle { "" } else { &t.note },
             [x + pw - 44. - w, y, w + 1., tall],
             18,
             [color[0], color[1], color[2], 0.7],
@@ -687,13 +727,19 @@ pub(super) fn options(
         )
     }
     g.clip(None);
-    let mut ty = start + (row.items.len() as f32 * step - 10.).min(height) + 14.;
+    let mut ty = start + ((row.items.len() - head) as f32 * step - 10.).min(height) + 14.;
+    if goal + height + 1. < (row.items.len() - head) as f32 * step - (step - tall) {
+        g.text("▼", [x + 23., end + 4., pw - 46., 14.], 14, SUB, true)
+    }
+    if long && !pc {
+        ty += 14.
+    }
     for line in &m.wrapped.help {
         g.text(line, [x + 23., ty, pw - 46., 24.], 18, [1., 1., 1., 0.65], true);
         ty += 24.;
     }
     lower_hits(g, &mut hits[first_hit..], drop);
-    moving
+    moving | sliding
 }
 /// Ends the way down that a list beside a settings page lies lower.
 fn lower_hits(g: &mut Gpu, hits: &mut [(Rect, Focus)], drop: f32) {

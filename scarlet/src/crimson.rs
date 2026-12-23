@@ -100,13 +100,13 @@ pub(super) fn header(g: &mut Gpu, r: &mut Row, page: Page, (focused, dt): (bool,
         let q = [x, 50., g.measure(&t.title, 22) + 48., 48.];
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let k = 1. + r.zoom[j] * 0.0004;
-        g.zoom = [k, x + q[2] * 0.5, 74.];
+        g.zoom = [k, x + q[2] * 0.5, 74., 1.04];
         if on {
             g.focus(home::grow_by(q, k), 24. * k)
         }
         let here = matches!(t.action, Go(p) if p == page);
         g.text(&t.title, q, 22, if on { INK } else if here { WHITE } else { [1., 1., 1., 0.82] }, true);
-        g.zoom = [1., 0., 0.];
+        g.zoom = crate::gl::PLAIN_ZOOM;
         if here && !on {
             let c = g.accent();
             g.rect([x + q[2] * 0.5 - 12., 93., 24., 3.], 1.5, c)
@@ -159,7 +159,7 @@ pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focus
             pill(g, q)
         }
         let c = if on { INK } else { WHITE };
-        g.zoom = [k, x + 120., 764.];
+        g.zoom = [k, x + 120., 764., 1.05];
         let icon = home::grow_by([x + 24., 746., 36., 36.], k);
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
             g.icon(t.glyph, icon, c);
@@ -175,7 +175,7 @@ pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focus
             g.text(&t.note, [x + 72., 766., 120., 22.], 18, faint, false);
             g.measure(&t.note, 18)
         };
-        g.zoom = [1., 0., 0.];
+        g.zoom = crate::gl::PLAIN_ZOOM;
         if let Some([red, green, blue, _]) = t.dot {
             let dim = if on { 0.6 } else { 1. };
             let q = home::grow_by([x + 82. + dx, if twice { 760. } else { 772. }, 10., 10.], 1.);
@@ -394,7 +394,7 @@ pub(super) fn picker(g: &mut Gpu, menu: &mut Menu, current: Option<&str>, progre
         }
         let c = solid(g);
         g.rect(q, 20. * k, if !here { c } else if g.look.skin.is_some() { [0.149, 0.216, 0.427, 1.] } else { [c[0] + 0.08, c[1] + 0.08, c[2] + 0.08, 1.] });
-        g.zoom = [k, x + 120., top + 67.5];
+        g.zoom = [k, x + 120., top + 67.5, 1.06];
         let at = |q: Rect| {
             let (cx, cy) = (x + 120., top + 67.5);
             [cx + (q[0] - cx) * k, cy + (q[1] - cy) * k, q[2] * k, q[3] * k]
@@ -418,7 +418,7 @@ pub(super) fn picker(g: &mut Gpu, menu: &mut Menu, current: Option<&str>, progre
         let line = if port.is_empty() { state.to_owned() } else { format!("{port} · {state}") };
         let faint = sub(g);
         g.text(&line, [x + 38., top + 94., 182., 24.], 18, faint, false);
-        g.zoom = [1., 0., 0.];
+        g.zoom = crate::gl::PLAIN_ZOOM;
         g.rect(at([x + 20., top + 101., 10., 10.]), 5. * k, t.dot.unwrap_or([0.6, 0.63, 0.7, 1.]));
         hits.push((q, Focus::Option(0, i)))
     }

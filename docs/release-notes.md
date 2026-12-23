@@ -1,3 +1,19 @@
+## Scarlet 0.3.1
+
+**Starts much faster.** From launch to visible in 0.25 to 0.43 s; it took 1.5 to 1.9 s. After power-on Home shows your wallpaper, apps and inputs from the last time at once, while the TV service is still starting. An app you choose in that moment opens as soon as the service is there.
+
+**Blue Crimson in all of TV and Anime.** Movies, Shows, Library, Discover, Schedule, Search and the streaming services have the layout now, not only the first page.
+
+**Sharper text** on highlighted buttons, such as the HDMI buttons on Home.
+
+**On par with Aurora.** Compared option by option ([the list](parity-2026-12-23.md)). New in Scarlet:
+- **Quick Settings:** hold OK on any tile or button to add tiles, buttons and apps.
+- **Wi-Fi:** a real switch across from the title.
+- **TV and Anime:** hold OK on a title for My list and to remove it from Continue watching. Website links under Connection.
+- **Settings:** hold OK on a setting to put it back to its default; on Overall theme also to copy a style to Default. Panels show switches instead of the words On and Off.
+- **Notification banners** for the weather, strong wind and new apps (System → Notification banners).
+- **PC:** the page says why there are no titles, and links Plex with a code.
+
 ## Scarlet 0.3.0 and Aurora 2.8.0
 
 Scarlet is the native launcher. Aurora and Scarlet are separate now: neither has a switch into the other. Choose which one is Home on the PC with `tools/home-launcher.ps1`.

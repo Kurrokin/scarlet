@@ -281,6 +281,11 @@ impl Hero {
         moving
     }
 }
+/// Where Blue Crimson's tabs start, for what stands left of them (`header`).
+pub(super) fn tabs_left(g: &mut Gpu, row: &Row) -> f32 {
+    let n = row.items.len() - 3;
+    1640. - row.items[..n].iter().map(|t| if t.glyph.is_empty() { 56. + g.measure(&t.title, 20) } else { 50. }).sum::<f32>()
+}
 /// Play, My list and Details with their names, then the marks: every hero but Watched's.
 pub(super) fn actions(
     g: &mut Gpu,
@@ -380,14 +385,17 @@ pub(super) fn facts(g: &mut Gpu, item: &Value, note: &str, [x, y, w, h]: Rect, s
     let end = x + w;
     let mut left = x;
     for (i, (text, color)) in parts.iter().filter(|p| !p.0.is_empty()).enumerate() {
-        if i > 0 {
-            g.rect([left + 15.4, y + h / 2. - 2.3, 4.6, 4.6], 2.3, [0.82, 0.82, 0.843, 1.]);
-            left += 35.4
-        }
-        let n = (g.measure(text, size) + 1.).min(end - left);
-        if n < 40. {
+        // What does not fit goes together with its dot; a short word that fits stays ("TV").
+        let start = if i > 0 { left + 35.4 } else { left };
+        let whole = g.measure(text, size) + 1.;
+        let n = whole.min(end - start);
+        if n < whole && n < 40. {
             return;
         }
+        if i > 0 {
+            g.rect([left + 15.4, y + h / 2. - 2.3, 4.6, 4.6], 2.3, [0.82, 0.82, 0.843, 1.]);
+        }
+        left = start;
         g.text(text, [left, y, n, h], size, *color, false);
         left += n
     }

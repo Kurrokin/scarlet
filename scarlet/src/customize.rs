@@ -21,6 +21,8 @@ pub enum Section {
     /// A page of Launcher settings, beside the page it was opened on.
     Page(&'static str),
     AddApp,
+    /// The tiles, buttons and apps Quick Settings does not show.
+    AddQuick,
     Hidden,
     Profiles,
     Picture,
@@ -125,9 +127,6 @@ pub fn options(data: &Data, section: Section) -> Row {
                 if let Sub(next) = t.action {
                     t.action = Show(Options(Page(next)))
                 }
-                if t.toggle {
-                    t.note = if t.checked { "On" } else { "Off" }.into()
-                }
                 t.glyph = ""
             }
             return page;
@@ -231,6 +230,21 @@ pub fn options(data: &Data, section: Section) -> Row {
             let on = state["searching"] == true;
             v.push(Tile::new("Search for devices", Device(json!({"search":!on}))).note(if on { "Searching…" } else { "" }));
             "Bluetooth"
+        }
+        AddQuick => {
+            let names = &spec()["names"];
+            for (grid, key) in [(true, "grid"), (false, "buttons")] {
+                let on = shown(cfg, grid);
+                for b in list(&spec()[key]) {
+                    let id = strv(if grid { b } else { &b[0] });
+                    if !on.iter().any(|v| v == id) {
+                        let t = Tile::new(names[id].as_str().unwrap_or(id), ToggleShortcut(grid, id.into()));
+                        v.push(t.note(if grid { "Tile" } else { "Button" }))
+                    }
+                }
+            }
+            v.push(Tile::new("An app", Show(Options(AddApp))).note("›"));
+            "Add to Quick Settings"
         }
         AddApp => {
             for a in apps {

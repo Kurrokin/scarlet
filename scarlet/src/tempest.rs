@@ -22,13 +22,13 @@ pub(super) fn header(
         let q = [x, 54., g.measure(&t.title, 20) + 44., 44.];
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let k = 1. + r.zoom[j] * 0.0004;
-        g.zoom = [k, x + q[2] * 0.5, 76.];
+        g.zoom = [k, x + q[2] * 0.5, 76., 1.04];
         if on {
             g.lit(home::grow_by(q, k), 22. * k)
         }
         let here = matches!(t.action, Go(p) if p == page);
         g.text(&t.title, q, 20, if on { INK } else if here { WHITE } else { [1., 1., 1., 0.82] }, true);
-        g.zoom = [1., 0., 0.];
+        g.zoom = crate::gl::PLAIN_ZOOM;
         if here && !on {
             let c = g.accent();
             g.rect([x + q[2] * 0.5 - 12., 93., 24., 3.], 1.5, c)
@@ -102,7 +102,7 @@ pub(super) fn ports(
         } else {
             g.glass(q, 20.)
         }
-        g.zoom = [k, x + w * 0.5, 726.];
+        g.zoom = [k, x + w * 0.5, 726., 1.05];
         let icon = [q[0] + 18. * k, q[1] + 14. * k, 36. * k, 36. * k];
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
             g.icon(t.glyph, grow(icon, -1.), c);
@@ -111,7 +111,7 @@ pub(super) fn ports(
         g.text(&t.title, [x + 68., 705., w - 84., 24.], 20, c, false);
         g.text(&state, [x + 68., 730., w - 84., 20.], 16, [c[0], c[1], c[2], 0.74], false);
         let dx = g.measure(&state, 16);
-        g.zoom = [1., 0., 0.];
+        g.zoom = crate::gl::PLAIN_ZOOM;
         if let Some([r, gr, b, _]) = t.dot {
             let at = |v: f32, mid: f32| mid + (v - mid) * k;
             g.rect([at(x + 76. + dx, x + w * 0.5), at(737., 726.), 8. * k, 8. * k], 4. * k, [r, gr, b, 1.])
@@ -234,7 +234,7 @@ pub(super) fn picker(g: &mut Gpu, menu: &mut Menu, current: Option<&str>, progre
             plate(g, q, 28. * k)
         }
         let c = if on { INK } else { WHITE };
-        g.zoom = [k, rest[0] + w * 0.5, y + 90.];
+        g.zoom = [k, rest[0] + w * 0.5, y + 90., 1.06];
         let at = |v: f32| rest[0] + w * 0.5 + (v - rest[0] - w * 0.5) * k;
         let down = |v: f32| y + 90. + (v - y - 90.) * k;
         if manage {
@@ -256,7 +256,7 @@ pub(super) fn picker(g: &mut Gpu, menu: &mut Menu, current: Option<&str>, progre
                 g.rect([at(rest[0] + 8.), down(y + 72.), 4. * k, 36. * k], 2. * k, c)
             }
         }
-        g.zoom = [1., 0., 0.];
+        g.zoom = crate::gl::PLAIN_ZOOM;
         hits.push((q, Focus::Option(0, i)))
     }
     moving

@@ -420,13 +420,15 @@ impl Shell {
         let catalog = self.page.catalog();
         let layout = catalog_layout(&self.data, self.page);
         let browse = catalog && self.data.contains_key("browse");
+        // Blue Crimson has a page of its own for lists too.
+        let own_list = browse && layout == "Blue Crimson";
         let gallery = catalog && !browse && layout == "Gallery";
         let side = catalog && !browse && layout == "Apple TV";
         let prime = catalog && !browse && layout == "Prime Video";
         let spotlight = catalog && !browse && layout == "Spotlight";
-        let grid = browse || gallery;
-        // Blue Crimson draws the first page of a catalog itself; lists, search and loading keep the grid.
-        let shelved = catalog && !browse && layout == "Blue Crimson" && self.rows.len() > 1;
+        let grid = browse && !own_list || gallery;
+        // Blue Crimson draws the pages of a catalog itself, once there is something on them.
+        let shelved = catalog && layout == "Blue Crimson" && self.rows.len() > 1;
         let watched = catalog && self.rows.get(1).is_some_and(|r| r.key == "featured");
 
         let glass = glass_layout(cfg);
@@ -494,7 +496,7 @@ impl Shell {
             _ => [1., 0.333, 0.431, 1.],
         };
         let theme = catalog::Theme {
-            layout: if browse { "" } else { layout },
+            layout: if browse && !own_list { "" } else { layout },
             aurora: !dark && !liquid_catalog,
             plain: (dark || liquid_catalog) && !site && layout != "Blue Crimson",
             over_art: !grid && !spotlight,
@@ -568,15 +570,10 @@ impl Shell {
                             "Browse anime"
                         }
                     } else {
-                        strv(&get(&self.data, "browse")["section"])
+                        listed(get(&self.data, "browse")).0
                     };
                     g.title(title, [88.32, 115., 350., 60.], 50, WHITE, false);
-                    let view = get(&self.data, "browse");
-                    let text = if title == "Schedule" {
-                        strv(&view["result"]["date"])
-                    } else {
-                        strv(&view["summary"])
-                    };
+                    let text = listed(get(&self.data, "browse")).1;
                     g.text(text, [455., 118., 1370., 55.], 23, SUB, false);
                 } else if watched {
                     // The hero leaves as the page scrolls; nothing of it passes behind the header.
@@ -596,7 +593,10 @@ impl Shell {
                     }
                     g.alpha = 1.
                 } else if shelved {
+                    let view = get(&self.data, "browse");
                     let shelves = crimson_pages::Shelves {
+                        list: browse.then(|| listed(view)),
+                        quiet: panel_open,
                         at: self.at,
                         theme,
                         data: &self.data,
@@ -608,6 +608,8 @@ impl Shell {
                     } else {
                         crimson_pages::anime(g, &mut images, &mut self.rows, shelves, &mut self.hits)
                     }
+                } else if own_list {
+                    crimson_pages::heading(g, &self.rows[0], listed(get(&self.data, "browse")))
                 } else if let Some(row) = self.rows.get(self.at.max(1)) {
                     moving |= if spotlight {
                         catalog::preview(g, &mut images, &mut self.hero, row, dt)
@@ -626,9 +628,9 @@ impl Shell {
                     }
                 }
                 if side {
-                    catalog::side(g, &self.rows[0], self.at == 0, &mut self.hits)
+                    catalog::side(g, &self.rows[0], self.at == 0 && !panel_open, &mut self.hits)
                 } else {
-                    catalog::header(g, &self.rows[0], self.at == 0, theme, &mut self.hits);
+                    catalog::header(g, &self.rows[0], self.at == 0 && !panel_open, theme, &mut self.hits);
                 }
             } else {
                 // Under an open panel nothing on Home looks focused.
@@ -675,6 +677,11 @@ impl Shell {
             }
             if shelved {
                 // Drawn above, under its header.
+            } else if self.page == Pc && self.data.contains_key("pc-note") {
+                if part(cfg, "pc") {
+                    g.text("PC", [96., 44., 800., 64.], 44, WHITE, false)
+                }
+                pc_grid::note(g, &self.rows[1], self.at == 1 && !panel_open, strv(&get(&self.data, "pc-note")["text"]), &mut self.hits)
             } else if self.page == Pc && part(cfg, "pc") {
                 moving |= crimson_pages::pc(g, &mut images, &mut self.rows, &mut self.hits, &mut self.pc, (self.at, dt));
             } else if self.page == Pc {
@@ -1550,6 +1557,11 @@ impl Shell {
             dress(g, top_cfg, Glass::Sheet);
             gallery::context(g, menu, &mut self.hits, shown);
         }
+        if self.banner_due() {
+            dress(g, top_cfg, Glass::Sheet);
+            moving |= self.draw_banner(g);
+            g.alpha = 1.
+        }
         if let Some((msg, end)) = &self.notice {
             // Aurora's toast: near the top, as wide as its text, in and out over 0.25 s.
             let left = end
@@ -1567,4 +1579,11 @@ impl Shell {
         }
         moving | self.intro.draw(g) | std::mem::take(&mut g.fading)
     }
+}
+/// The name of the list a catalog shows, and its day or its filters.
+fn listed(view: &Value) -> (&str, &str) {
+    let title = strv(&view["section"]);
+    // A streaming service's list has its name.
+    let name = strv(&view["label"]);
+    (if name.is_empty() { title } else { name }, strv(if title == "Schedule" { &view["result"]["date"] } else { &view["summary"] }))
 }

@@ -1,5 +1,7 @@
 #[path = "fireworks.rs"]
 mod fireworks;
+#[path = "banners.rs"]
+mod banners;
 #[path = "intro.rs"]
 mod intro;
 #[path = "panel.rs"]
@@ -325,7 +327,7 @@ fn concerns(kind: Panel, key: &str) -> bool {
         Options(Remote | Bind(_)) => key == "remote",
         Options(Bluetooth) => key == "bluetooth",
         Options(Wifi) => matches!(key, "wifi" | "networks"),
-        Options(AddApp | Hidden) => key == "apps",
+        Options(AddApp | AddQuick | Hidden) => key == "apps",
         Options(Picture) => key == "picture",
         Options(Volume) => key == "volume",
         Options(Sleep) => key == "sleep",
@@ -438,6 +440,13 @@ pub struct Shell {
     queued_settings: Option<Value>,
     saving_settings: bool,
     reconnect: Option<Instant>,
+    banners: banners::Banners,
+    /// The service has answered since this start; before that Home shows what it said last time (first.rs).
+    answered: bool,
+    /// Chosen before the service was there: opens as soon as it is.
+    first_launch: Option<Value>,
+    keep_at: Option<Instant>,
+    kept: (String, Option<Instant>),
     start: Instant,
     #[cfg(feature = "frame-meter")]
     stand_in: bool,
@@ -450,9 +459,52 @@ impl Shell {
         if panel {
             s.open_panel()
         } else {
+            s.recall_wind();
+            s.recall(crate::first::recall(&crate::first::folder()));
             s.resume();
         }
         s
+    }
+    /// Home as it was, until the service answers.
+    fn recall(&mut self, last: Vec<(String, Value)>) {
+        if last.is_empty() {
+            return;
+        }
+        for (k, v) in last {
+            if k == "wallpaper" {
+                self.wall = strv(&v["url"]).to_owned()
+            }
+            self.data.insert(k, v);
+        }
+        crate::model::dress(&mut self.data);
+        self.intro.configure(get(&self.data, "settings")["intro"] == true);
+        self.update_clock(true);
+        self.rebuild()
+    }
+    /// Until the next try to reach the service: short while it starts together with the TV.
+    fn pause(&self) -> Duration {
+        Duration::from_millis(if self.answered { 2000 } else { 700 })
+    }
+    /// Home for the next start, a while after it changed and not more often than every five minutes.
+    fn keep_home(&mut self) {
+        self.keep_at = None;
+        let (apps, inputs) = (get(&self.data, "apps"), get(&self.data, "inputs"));
+        let dock = list(&apps["dock"]);
+        let icons = list(&apps["apps"])
+            .iter()
+            .filter(|a| dock.contains(&a["id"]))
+            .map(|a| &a["icon"])
+            .chain(list(&inputs["inputs"]).iter().map(|v| &v["tvIcon"]))
+            .chain(["ps5", "pc", "streamer"].iter().map(|k| &inputs["logos"][*k]))
+            .map(|v| strv(v).to_owned());
+        let pictures = crate::first::pictures(icons, &self.wall);
+        let Some(page) = crate::first::page(&self.data, &pictures).filter(|p| *p != self.kept.0) else { return };
+        self.kept = (page.clone(), Some(Instant::now()));
+        std::thread::spawn(move || {
+            if let Err(e) = crate::first::keep(&crate::first::folder(), &page, &pictures) {
+                eprintln!("Home for the next start was not kept: {e}")
+            }
+        });
     }
     fn with_data(svc: Service, data: Data) -> Self {
         let now = Instant::now();
@@ -519,6 +571,11 @@ impl Shell {
             queued_settings: None,
             saving_settings: false,
             reconnect: None,
+            banners: Default::default(),
+            answered: false,
+            first_launch: None,
+            keep_at: None,
+            kept: (String::new(), None),
             start: now,
             held: None,
             context_menu: None,
@@ -556,9 +613,21 @@ impl Shell {
         self.request(&key, &format!("/catalog-list/{kind}"), edit);
         self.wait.contains(&key)
     }
-    fn toggle_list(&mut self) {
+    /// Takes a title out of Continue watching and Recently watched, with its place.
+    fn forget_title(&mut self, id: &str) {
         let saved = get(&self.data, &format!("list-{}", self.page.kind()));
-        let selected = get(&self.data, "selection");
+        if let Some(entry) = list(&saved["recent"]).iter().find(|v| v["key"] == id || v["anime_id"] == id) {
+            let mut body = json!({"revision":saved["revision"],"removeRecent":id});
+            for k in ["n", "season", "time"] {
+                if !entry[k].is_null() {
+                    body[k] = entry[k].clone()
+                }
+            }
+            self.sync_list(Some(body));
+        }
+    }
+    fn toggle_list(&mut self, selected: Value, season: Value) {
+        let saved = get(&self.data, &format!("list-{}", self.page.kind()));
         if selected["catalog"] != self.page.kind() {
             return;
         }
@@ -571,10 +640,7 @@ impl Shell {
         let add = !list(&saved["items"]).iter().any(|v| v[field] == *id);
         let mut item = json!({(field):id,"title":{"english":selected["title"]},"format":selected["format"],"season_year":selected["year"],"anime":selected["anime"]});
         if self.page == Tv {
-            item["season"] = get(&self.data, "detail")["result"]["title"]["season"]
-                .as_u64()
-                .map(Value::from)
-                .unwrap_or_else(|| selected["season"].clone());
+            item["season"] = if season.is_u64() { season } else { selected["season"].clone() };
             item["cover"] = selected["cover"].clone();
             item["banner"] = selected["banner"].clone()
         } else {
@@ -655,7 +721,12 @@ impl Shell {
         }
     }
     fn send(&mut self, id: &str, v: Value) {
-        self.request("launch", "/launch", Some(json!({"id":id,"params":v})))
+        let launch = json!({"id":id,"params":v});
+        if self.starting() {
+            self.first_launch = Some(launch);
+            return self.say("Opens in a moment…")
+        }
+        self.request("launch", "/launch", Some(launch))
     }
     /// An episode whose server only plays in a page of its own: Scarlet's web player (scarlet/player). It comes back here.
     fn web_player(&mut self, route: Value) {
@@ -769,7 +840,7 @@ impl Shell {
         if section == "Provider" {
             let p = get(&self.data, "provider");
             query["provider"] = p["key"].clone();
-            state["summary"] = json!(format!("{}   {}", strv(&p["name"]), summary));
+            state["label"] = p["name"].clone();
         }
         query["kind"] = json!(kind);
         query["offset"] = json!(offset);
@@ -942,6 +1013,7 @@ impl Shell {
         if self.panel_mode() {
             return self.send(&format!("menu:{}", p.kind()), json!({}));
         }
+        self.first_launch = None;
         // A tab that opens an app: the page stays as it is under it.
         if p.catalog() {
             let mode = strv(&get(&self.data, "settings")[format!("{}Tab", p.kind())]);
@@ -956,7 +1028,7 @@ impl Shell {
                         json!({}),
                     )
                 }
-                "browser" if p == Tv => return self.act(Site("https://watched.cx/tvui")),
+                "browser" if p == Tv => return self.act(Site("https://watched.cx/tvui".into())),
                 "livetv" if p == Tv => return self.send("com.webos.app.livetv", json!({})),
                 _ => {}
             }
@@ -1310,6 +1382,9 @@ impl Shell {
         if p == Options(Section::Wifi) {
             self.read_wifi()
         }
+        if p == Options(Section::AddQuick) && !self.data.contains_key("apps") {
+            self.request("apps", "/apps?home=1", None)
+        }
         if p == Options(Section::Picture) {
             self.request("picture", "/picture", None)
         }
@@ -1600,7 +1675,14 @@ impl Shell {
             self.data.remove("pending-season");
         }
     }
+    /// Home shows what it had the last time, and the service is not there yet.
+    fn starting(&self) -> bool {
+        !self.answered && !self.panel_mode() && (self.reconnect.is_some() || self.wait.contains("home"))
+    }
     fn save_settings(&mut self, body: Value) {
+        if self.starting() {
+            return self.say("The TV is still starting. Try again in a moment");
+        }
         let Some(changes) = body.as_object() else {
             return;
         };
@@ -1667,7 +1749,7 @@ impl Shell {
             return self.say("Loading season…");
         }
         match a {
-            Library(_) | MorePc | PcTitle(..) | PcSeries(..) => self.pc_action(a),
+            Library(_) | MorePc | PcTitle(..) | PcSeries(..) | PcLink(_) => self.pc_action(a),
             PcSettings => self.send("com.aurora.pcplayer", json!({"aurora":{"settings":true}})),
             Remap(body) => self.remap(body),
             PrivacyChange(body) => self.privacy(body),
@@ -1721,9 +1803,9 @@ impl Shell {
                         }
                     }
                     1 => {
-                        self.data.insert("selection".into(), item);
+                        self.data.insert("selection".into(), item.clone());
                         self.data.remove("detail");
-                        self.toggle_list();
+                        self.toggle_list(item, Value::Null);
                     }
                     3 => {
                         let paused = get(&self.data, "featured-paused") != true;
@@ -1824,27 +1906,29 @@ impl Shell {
                 }
             }
             RemoveRecent => {
-                let saved = get(&self.data, &format!("list-{}", self.page.kind()));
-                let id = &get(&self.data, "selection")["initialId"];
-                if let Some(entry) = list(&saved["recent"])
-                    .iter()
-                    .find(|v| v["key"] == *id || v["anime_id"] == *id)
-                {
-                    let mut body = json!({"revision":saved["revision"],"removeRecent":id});
-                    for k in ["n", "season", "time"] {
-                        if !entry[k].is_null() {
-                            body[k] = entry[k].clone()
-                        }
-                    }
-                    self.sync_list(Some(body));
-                }
+                let id = strv(&get(&self.data, "selection")["initialId"]).to_owned();
+                self.forget_title(&id)
             }
             ReadPost(title, text) => {
                 self.data
                     .insert("article".into(), json!({"title":title,"text":text}));
                 self.show(Article)
             }
-            ToggleList => self.toggle_list(),
+            ToggleList => {
+                let season = get(&self.data, "detail")["result"]["title"]["season"].clone();
+                self.toggle_list(get(&self.data, "selection").clone(), season)
+            }
+            ListTitle(item) => self.toggle_list(item, Value::Null),
+            ForgetTitle(id) => self.forget_title(&id),
+            Store(k, v) => self.store(k, v),
+            CopyStyle(from) => {
+                self.request("settings", "/settings", Some(from.map_or(json!({"overallTheme":"mylook"}), |v| json!({"mylookSource":v}))));
+            }
+            MoveRow => {
+                if let Some(m) = self.menus.last_mut() {
+                    m.reordering = true
+                }
+            }
             TypeKey => self.search_key(Key::Ok),
             Browse(section) => self.browse(section),
             Detail(item) => {
@@ -2078,8 +2162,15 @@ impl Shell {
             && !self.closing
         {
             let b = self.drawer.buttons.get(self.drawer.at)?;
-            if !b.group.is_empty() || b.id == "screenOff" {
-                return Some((&b.id, false));
+            return Some((&b.id, false));
+        }
+        // A held OK on a title opens its menu, on the first page and in every list.
+        if self.page.catalog() && self.menus.is_empty() && self.at > 0 && self.context_menu.is_none() && !self.closing {
+            let r = &self.rows[self.at];
+            if !matches!(r.key, "featured" | "hero") {
+                if let Detail(item) = &r.selected()?.action {
+                    return Some((strv(&item["initialId"]), false));
+                }
             }
         }
         if self.page.catalog()
@@ -2106,7 +2197,20 @@ impl Shell {
             self.request("left", &format!("/scarlet/left?page={}", self.page.kind()), None)
         }
     }
+    /// Something took the keys while Scarlet is still in sight: an app chosen during the start still opens.
+    pub fn lose_focus(&mut self) {
+        let chosen = self.first_launch.take();
+        self.suspend();
+        self.first_launch = chosen
+    }
     pub fn suspend(&mut self) {
+        // What was chosen, said or shown before another app came in front is over.
+        self.first_launch = None;
+        self.notice = None;
+        self.banner_away();
+        if self.answered && self.keep_at.is_some() {
+            self.keep_home()
+        }
         self.play_featured = None;
         if self.player.active() {
             self.stop_video()
@@ -2158,6 +2262,7 @@ impl Shell {
             let left = end.saturating_duration_since(Instant::now()).as_millis() as i32;
             max.min(if left > 250 { left - 249 } else { left + 1 })
         });
+        let max = self.banner_wait().map_or(max, |ms| max.min(ms));
         self.held.as_ref().map_or(max, |h| {
             max.min(HOLD.saturating_sub(h.start.elapsed()).as_millis() as i32 + 1)
         })
@@ -2194,7 +2299,7 @@ impl Shell {
         match self.menus.last_mut() {
             Some(m) if m.kind == Options(Section::Picture) => self.preset_menu(&id),
             Some(m) if m.kind == Options(Section::Profiles) => self.profile_menu(&id),
-            Some(m) if matches!(m.kind, Launcher | Television) => m.reordering = true,
+            Some(m) if matches!(m.kind, Launcher | Television) => self.setting_menu(),
             Some(m) if m.kind == Quick => self.drawer_hold(),
             _ => self.context(),
         }
@@ -2228,6 +2333,9 @@ impl Shell {
         if self.page.catalog() && matches!(k, Key::Green) {
             self.pointer_rest = Some((Instant::now(), None));
             return;
+        }
+        if matches!(k, Key::Back) {
+            self.first_launch = None
         }
         if self.context_menu.is_some() {
             match k {
@@ -2825,10 +2933,14 @@ impl Shell {
     }
     pub fn update(&mut self, g: &mut Gpu) -> Result<bool, String> {
         // At cold boot webOS can start the native app before the local daemon.
-        // Retry reads only. Never replay a launch, setting change or other action.
+        // Retry reads only. Never replay a setting change or another action. An app chosen before
+        // the service was there opens once, unless the viewer went elsewhere meanwhile (first_launch).
         if self.reconnect.is_some_and(|at| Instant::now() >= at) {
             self.reconnect = None;
             self.resume();
+        }
+        if self.answered && self.keep_at.is_some_and(|at| Instant::now() >= at) {
+            self.keep_home()
         }
         if self.volume_due.is_some_and(|t| Instant::now() >= t) && !self.wait.contains("volume") {
             self.volume_due = None;
@@ -2837,7 +2949,10 @@ impl Shell {
         if self.tv_due.is_some_and(|t| Instant::now() >= t) && !self.wait.contains("tvset-write") {
             self.send_slide()
         }
-        let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due);
+        // A banner and a toast need a frame of their own to come and to go.
+        let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due)
+            || self.banner_moves()
+            || self.notice.as_ref().is_some_and(|(_, end)| end.saturating_duration_since(Instant::now()) <= Duration::from_millis(250));
         if self.at == 1
             && self.page.catalog()
             && self.menus.is_empty()
@@ -2880,6 +2995,9 @@ impl Shell {
                 Some(Inputs | ManageInputs) => self.request("inputs", "/inputs", None),
                 _ => {}
             }
+        }
+        if self.page == Pc && self.pc.poll.is_some_and(|t| Instant::now() >= t) {
+            self.ask_plex()
         }
         if self.page == Walls && self.wall_poll.is_some_and(|t| Instant::now() >= t) {
             self.wall_poll = None;
@@ -3417,7 +3535,7 @@ impl Shell {
                             dirty = true;
                         } else {
                             dirty |= self.stop_saver();
-                            self.reconnect = Some(Instant::now() + Duration::from_secs(2));
+                            self.reconnect = Some(Instant::now() + self.pause());
                         }
                         continue;
                     }
@@ -3441,16 +3559,34 @@ impl Shell {
                             v
                         }
                         Err(e) => {
+                            let waiting = !changed && !self.answered && !self.panel_mode() && crate::first::KEPT.contains(&k.as_str());
                             if k == "home"
+                                || waiting
                                 || ((k == "apps" || k == "settings") && !self.data.contains_key(&k))
                             {
-                                self.reconnect = Some(Instant::now() + Duration::from_secs(2));
+                                self.reconnect = Some(Instant::now() + self.pause());
                             } else {
                                 self.say(&e);
                             }
                             continue;
                         }
                     };
+                    if k == "home" && !self.answered {
+                        self.answered = true;
+                        // Asked for before the service was there: again now, not in a minute.
+                        self.failed.clear();
+                        if self.page != Home && !self.data.contains_key(self.page.kind()) {
+                            self.load()
+                        }
+                        if let Some(launch) = self.first_launch.take() {
+                            self.request("launch", "/launch", Some(launch))
+                        }
+                    }
+                    if !self.panel_mode() && crate::first::KEPT.contains(&k.as_str()) {
+                        let now = Instant::now();
+                        let next = self.kept.1.map_or(now, |at| at + Duration::from_secs(300));
+                        self.keep_at.get_or_insert(next.max(now + Duration::from_secs(20)));
+                    }
                     if k == "home" && v["scarlet"] == true {
                         self.listen()
                     }
@@ -3468,6 +3604,8 @@ impl Shell {
                                 self.loaded.clear();
                                 g.clear_wall()?
                             }
+                            // Home for the next start needs it (keep_home).
+                            self.data.insert(k, v);
                         }
                         "walls" => {
                             self.wall_poll = (v["refreshing"] == true)
@@ -3511,6 +3649,9 @@ impl Shell {
                             self.data.insert(k.clone(), v);
                             if settings {
                                 crate::model::dress(&mut self.data)
+                            }
+                            if k == "apps" {
+                                self.app_banner()
                             }
                             if sleep && !self.wheel.touched {
                                 let column = self.wheel.column;

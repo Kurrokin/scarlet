@@ -1,8 +1,25 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 · Aurora 2.8.0 (service and launcher), Scarlet 0.3.0 · branch Crimson_
+_Round of 2026-12-23 · service and Aurora 2.8.0, Scarlet 0.3.1 (0.3.0 earlier the same day) · branch Crimson_
 
-## Stop point 2026-12-23 · branch Crimson
+## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.1
+
+**On the TV since about 12:16 local:** Scarlet 0.3.1, service and Aurora 2.8.0. Scarlet is Home by the owner's request; HDMI 3 was in front at the deploy and stayed. Installed files compared with the checkout: 78 the same. Nothing is committed yet: git-pusher commits this round after the records. Numbers are in [the round's record](docs/verification/round-2026-12-23.md).
+
+**Where work stopped.** Code, deploy and checks are finished for 0.3.1. Nothing in the code is half-done. The work stopped at the cold-start measurement: the restart with 0.3.1 is the one step left, and it waits for the owner's word, because the owner was using HDMI 3. The baseline is 0.3.0 with Scarlet visible 41.07 s after power-on (restart at 11:10 local); expected with 0.3.1 about 39 s. Changes: `scarlet/src/faces.rs` (fonts a part at a time), `scarlet/src/gl.rs` (`Shaders` keeps compiled shaders in `shaders.bin`; `text()` draws enlarged text at its final size), `scarlet/src/first.rs` (Home kept in Scarlet's own folder, mode 600, and shown until the service answers; settings refused with a message until then), `scarlet/src/crimson_pages.rs` (TV eight across, Anime seven across), `scarlet/src/pc.rs` (says why the PC page is empty and links Plex by a code), new `scarlet/src/banners.rs`.
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. Ask the owner for the word to restart the TV with 0.3.1. Measure the cold start the same way as the 0.3.0 baseline (app manager, launch, Scarlet visible, service listening). Record it in TASKS.md item 21a.
+2. With the owner present, look on the screen at what is not yet seen: the Wi-Fi switch pressed (`scarlet/src/system.rs`); the PC heading and Plex linking with a real code, then the PC page with the real Plex server; banners; "Loading…" and a streaming service's list in Blue Crimson; the last review fixes.
+3. Measure 50 different syllables on the C4 before any change to `scarlet/src/faces.rs`. Only then consider the coder-2.0 idea of reading single characters instead of groups of 16.
+4. File the reports kept on the TV once GitHub CLI is installed on the PC (not found on 2026-12-23).
+5. Still not tried on the screen, each only with the owner's OK: sound, HDMI-signal and voice TV settings; Bluetooth disconnect; the hosted episode player; Tempest and other themes.
+
+**Verified and how.** 304 of 304 JavaScript tests on the PC. Native checks exit 0 on the TV (offscreen, `SCARLET_PBUFFER=1`). Frame meter on the screen before the last review fixes: Home with drawer 59.95 fps, TV 59.94, Anime 59.95, at most one late frame per 30 s. Fonts: slowest part 2.8 ms (LG's font) and 6.1 ms (the signs); 2268 characters compared to the pixel. On the screen: Home with the highlighted HDMI button, TV and Movies, Anime and Discover, Quick Settings with the hold menu and the add list, the Wi-Fi panel, Launcher settings with the hold menu, the PC page's message, Quick Settings and the input picker over HDMI 3 (on screen after 20 and 4 ms in the service log), YouTube thumbnails Normal and Small (setting restored). The Wi-Fi repair of 2.8.0 fixed a real dropout after the wake at 09:09:47 UTC; the TV answered again 11 s later.
+
+**Not verified.** The cold start with 0.3.1 (not measured). The Wi-Fi switch pressed, banners, "Loading…", a streaming service's list, the PC heading, Plex linking with a real code, and the last review fixes on the screen.
+
+## Earlier stop point · 2026-12-23 · Scarlet 0.3.0 (superseded by the stop point above)
 
 **On the TV since 2026-12-23 07:10:** service and Aurora 2.8.0, Scarlet 0.3.0 installed and matching the checkout. Aurora is Home: the owner set it back at 05:06, and the deploy left that alone. To make Scarlet Home: `.\tools\home-launcher.ps1 -To scarlet` (it opens Scarlet at once). Settings from before: `/media/developer/aurora/settings-before-2.8.0.json`. Both gates passed at 9.6; numbers in the [round's record](docs/verification/round-2026-12-23.md).
 

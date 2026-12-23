@@ -7,6 +7,10 @@ pub(super) struct Shelves<'a> {
     pub theme: catalog::Theme<'a>,
     pub data: &'a Data,
     pub dt: f32,
+    /// Name and summary of a list: the pages behind the tabs (Movies, Library, Discover, …), a service or a search.
+    pub list: Option<(&'a str, &'a str)>,
+    /// Under an open panel nothing here looks focused.
+    pub quiet: bool,
     /// How far down it is, how fast it moves and where to.
     pub scroll: (&'a mut f32, &'a mut f32, &'a mut f32),
 }
@@ -30,6 +34,34 @@ fn hit(hits: &mut Vec<(Rect, Focus)>, [x, y, w, h]: Rect, top: f32, f: Focus) {
         hits.push(([l, t, r - l, b - t], f))
     }
 }
+/// The name of a list, where the first page of Anime has its own, and what it is filtered by.
+pub(super) fn heading(g: &mut Gpu, header: &Row, (title, summary): (&str, &str)) {
+    let end = catalog::tabs_left(g, header) - 24.;
+    g.text(title, [96., 44., 500., 64.], 44, WHITE, false);
+    let x = 96. + g.measure(title, 44) + 28.;
+    g.text(summary, [x, 58., (end - x).max(0.), 52.], 21, SUB, false)
+}
+/// The buttons that end a list; without titles they say so.
+fn tools(g: &mut Gpu, r: &Row, i: usize, on: bool, y: f32, hits: &mut Vec<(Rect, Focus)>) {
+    let mut x = 96.;
+    for (j, t) in r.items.iter().enumerate() {
+        let q = [x, y, g.measure(&t.title, 22) + 60., 60.];
+        let on = on && j == r.at;
+        if on {
+            g.focus(q, 17.)
+        } else {
+            g.leaf(q, 17.)
+        }
+        g.text(&t.title, q, 22, if on { INK } else { WHITE }, true);
+        hit(hits, q, 0., Focus::Body(i, j));
+        x += q[2] + 16.
+    }
+}
+/// A list without titles: what happened, and what can be done.
+fn nothing(g: &mut Gpu, r: &Row, on: bool, hits: &mut Vec<(Rect, Focus)>) {
+    g.title(&r.title, [96., 190., 1200., 44.], 34, WHITE, false);
+    tools(g, r, 1, on, 262., hits)
+}
 /// TV: the title under focus fills the page, with one shelf at a time under it.
 pub(super) fn tv(
     g: &mut Gpu,
@@ -39,21 +71,32 @@ pub(super) fn tv(
     s: Shelves<'_>,
     hits: &mut Vec<(Rect, Focus)>,
 ) -> bool {
-    let Shelves { at, theme, data, dt, scroll: (pos, speed, goal) } = s;
+    let Shelves { at, theme, data, dt, list, quiet, scroll: (pos, speed, goal) } = s;
+    if let Some(list) = list {
+        heading(g, &rows[0], list);
+        if rows[1].key == "tools" {
+            nothing(g, &rows[1], at == 1 && !quiet, hits);
+            return false;
+        }
+    }
+    // At the buttons that end a list its last titles stay.
+    let shelf = if rows[at].key == "tools" { at - 1 } else { at };
     let own = usize::from(rows[1].key == "hero");
     let mut moving = false;
     // A row without titles of its own (the services) leaves the featured title on the page.
-    let row = &rows[at.max(1)];
+    let row = &rows[shelf.max(1)];
     let tile = if row.key == "hero" { row.items.first() } else { row.selected() };
     let tile = tile.filter(|t| matches!(t.action, Detail(_))).or(rows[1].items.first());
     if let Some((t, item)) = tile.and_then(|t| if let Detail(item) = &t.action { Some((t, item)) } else { None }) {
         moving |= hero.draw(g, images, strv(&item["banner"]), [1280, 720], [560., 0., 1360., 765.], catalog::Look::Left, dt);
         let kicker = if matches!(row.key, "hero" | "services") { "Trending now" } else { &row.title };
         let c = g.look.skin.map_or(theme.accent, |s| s.kicker);
-        g.bold(|g| g.label(kicker, [98., 150., 700., 33.], 19, c, 2.6));
+        if list.is_none() {
+            g.bold(|g| g.label(kicker, [98., 150., 700., 33.], 19, c, 2.6))
+        }
         catalog::headline(g, &t.title, [96., 192., 720., 84.], [72, 54, 40], 720., [188., 234.]);
         catalog::meta(g, item, &t.note, [96., 298., 720., 34.], 22, WHITE);
-        catalog::paragraph(g, strv(&item["description"]), [96., 344., 716., 32.], 22, SUB, if at <= own { 3 } else { 5 });
+        catalog::paragraph(g, strv(&item["description"]), [96., 344., 716., 32.], 22, SUB, if own == 1 && at <= 1 { 3 } else { 5 });
     }
     if own == 1 {
         // The buttons act on the featured title: while a shelf shows another one they are not there.
@@ -64,12 +107,12 @@ pub(super) fn tv(
         if let Some(Detail(item)) = r.items.first().map(|t| &t.action).filter(|_| shown > 0.) {
             g.alpha = shown;
             let on = (catalog::saved(data, item), false);
-            catalog::actions(g, r, at == 1, on, theme, [96., 470.], hits);
+            catalog::actions(g, r, at == 1 && !quiet, on, theme, [96., 470.], hits);
             g.alpha = 1.
         }
     }
     let first = 1 + own;
-    *goal = rows[first..at.max(first)].iter().map(|r| rail(r.key, "Blue Crimson")[4]).sum();
+    *goal = rows[first..shelf.max(first)].iter().map(|r| rail(r.key, "Blue Crimson")[4]).sum();
     moving |= glide(pos, speed, *goal, dt);
     let mut y = 590. - *pos;
     for (i, r) in rows.iter_mut().enumerate().skip(first) {
@@ -84,13 +127,20 @@ pub(super) fn tv(
         if g.alpha <= 0. {
             continue;
         }
+        if r.key == "tools" {
+            if i == at {
+                g.alpha = 1.
+            }
+            tools(g, r, i, i == at && !quiet, top, hits);
+            continue;
+        }
         let total = r.items.len() as f32 * pitch - (pitch - w - inset);
         // Whole cards: the first one lies under the title of its shelf.
         r.target = (((r.at as f32 * pitch - 710.) / pitch).round() * pitch).clamp(0., (total - 1728.).max(0.));
         moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
         r.prepare_zoom();
         let services = r.key == "services";
-        let cards = if services {
+        let cards = if services || r.key == "list" {
             top
         } else {
             g.title(&r.title, [96., top, 1400., 40.], 30, WHITE, false);
@@ -105,6 +155,7 @@ pub(super) fn tv(
             let on = i == at && j == r.at;
             if services {
                 let q = [x, cards, w, h];
+                let on = on && !quiet;
                 if on {
                     g.focus(q, 17.)
                 } else {
@@ -124,13 +175,15 @@ pub(super) fn tv(
             if r.key == "ranked" {
                 numeral(g, j + 1, [x - inset, cards])
             }
-            images.card(g, q, t, on, true, if r.key == "wide" { 18. } else { 16. });
+            images.card(g, q, t, on && !quiet, true, if r.key == "wide" { 18. } else { 16. });
             marks(g, t, q);
             if r.key != "ranked" {
-                g.title(&t.title, [x + 2., cards + h + 12., w - 4., 28.], 22, WHITE, false);
+                // The larger posters of a list reach a little lower under focus.
+                let under = cards + h + if r.key == "list" { 14. } else { 12. };
+                g.title(&t.title, [x + 2., under, w - 4., 28.], 22, WHITE, false);
                 // A poster is too narrow for the kind of title as well: its shelf says that already.
                 let note = if r.key == "wide" { &t.note } else { t.note.split_once("  ·  ").map_or(t.note.as_str(), |(_, rest)| rest) };
-                g.text(note, [x + 2., cards + h + 42., w - 4., 24.], 18, SUB, false)
+                g.text(note, [x + 2., under + 30., w - 4., 24.], 18, SUB, false)
             }
             hit(hits, q, 0., Focus::Body(i, j))
         }
@@ -155,17 +208,36 @@ fn numeral(g: &mut Gpu, n: usize, [x, y]: [f32; 2]) {
 }
 /// Anime: shelves of covers; the one under focus opens like a book, with what it is about beside its picture.
 pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: Shelves<'_>, hits: &mut Vec<(Rect, Focus)>) -> bool {
-    let Shelves { at, dt, scroll: (pos, speed, goal), theme, .. } = s;
-    const SHELF: f32 = 450.;
-    // The last two shelves share the screen.
-    *goal = at.saturating_sub(1).min(rows.len().saturating_sub(3)) as f32 * SHELF;
+    let Shelves { at, dt, scroll: (pos, speed, goal), theme, list, quiet, .. } = s;
+    // The rows of a list have no names of their own.
+    let shelf = if list.is_some() { 380. } else { 450. };
+    // Seven covers of a list end where the page does.
+    let pitch = if list.is_some() { 249.333 } else { 252. };
+    if let Some(list) = list {
+        heading(g, &rows[0], list);
+        if rows[1].key == "tools" {
+            nothing(g, &rows[1], at == 1 && !quiet, hits);
+            return false;
+        }
+    }
+    // The last two shelves share the screen, in a list with the buttons under them.
+    let last = if rows[rows.len() - 1].key == "tools" { 4 } else { 3 };
+    *goal = at.saturating_sub(1).min(rows.len().saturating_sub(last)) as f32 * shelf;
     let mut moving = glide(pos, speed, *goal, dt);
     // The plain header of the dark themes starts at the left itself.
-    if !theme.plain {
+    if !theme.plain && list.is_none() {
         g.text("Anime", [96., 44., 500., 64.], 44, WHITE, false)
     }
+    if let Some(t) = rows[at.max(1)].selected().filter(|t| !g.cached(&t.icon)) {
+        // The cover under focus is asked for before those around it.
+        images.want(&t.icon, 278, 418)
+    }
+    if list.is_some() {
+        // Nothing passes behind the name of the list and the tabs.
+        g.clip(Some([0., 116., 1920., 964.]))
+    }
     for (i, r) in rows.iter_mut().enumerate().skip(1) {
-        let top = (132. + (i - 1) as f32 * SHELF - *pos).round();
+        let top = (132. + (i - 1) as f32 * shelf - *pos).round();
         if top > 1080. {
             break;
         }
@@ -174,25 +246,36 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
         if g.alpha <= 0. {
             continue;
         }
-        r.target = r.at.saturating_sub(1) as f32 * 252.;
+        if r.key == "tools" {
+            tools(g, r, i, i == at && !quiet, top, hits);
+            continue;
+        }
+        r.target = match list {
+            None => r.at.saturating_sub(1) as f32 * 252.,
+            // A row of a list is as wide as the page; it moves only as far as the open cover needs.
+            Some(_) if i == at => (96. + r.at as f32 * pitch + 660. - 1824.).max(0.),
+            Some(_) => 0.,
+        };
         moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
         r.prepare_zoom();
-        g.title(&r.title, [96., top, 1200., 44.], 34, WHITE, false);
-        let y = top + 56.;
+        if list.is_none() {
+            g.title(&r.title, [96., top, 1200., 44.], 34, WHITE, false)
+        }
+        let y = if list.is_some() { top } else { top + 56. };
         let mut x = 96. - r.scroll;
         for (j, t) in r.items.iter_mut().enumerate() {
             let on = i == at && j == r.at;
             moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
             let z = r.zoom[j] / 100.;
             let q = [x.round(), y, 232. + 428. * z, 348.];
-            x += 252. + 428. * z;
+            x += pitch + 428. * z;
             if q[0] > 1930. {
                 break;
             }
             if q[0] + q[2] < -10. {
                 continue;
             }
-            if on {
+            if on && !quiet {
                 g.halo(q, 20., 12., 28., 0.5);
                 if g.midnight {
                     g.ring(q, 20.)
@@ -219,6 +302,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
             hit(hits, q, 0., Focus::Body(i, j))
         }
     }
+    g.clip(None);
     g.alpha = 1.;
     moving
 }
@@ -248,18 +332,22 @@ fn leaf(g: &mut Gpu, t: &mut Tile, [x, y]: [f32; 2], end: f32, shown: f32) {
     });
     let alpha = g.alpha;
     g.alpha = alpha * shown.min(1.);
+    let down = if text.title.len() > 1 { 0. } else { -34. };
+    // Without a description everything stands together in the middle.
+    let bare = text.about.is_empty();
+    let y = if bare { y + (348. - (102. + down + 76.)) / 2. - 24. } else { y };
     for (i, line) in text.title.iter().enumerate() {
         g.title(line, [x, y + 24. + 34. * i as f32, 376., 34.], 28, WHITE, false)
     }
-    let down = if text.title.len() > 1 { 0. } else { -34. };
+    let low = if bare { y + 24. + 102. + down + 20. } else { y + 276. };
     // Rating, year and kind on one line; the genres have their own.
     catalog::facts(g, item, &t.note, [x, y + 98. + down, 376., 28.], 19, WHITE, false);
     for (i, line) in text.about.iter().enumerate() {
         g.text(line, [x, y + 134. + down + 27. * i as f32, 392., 27.], 19, SUB, false)
     }
-    g.text(strv(&item["genres"]), [x, y + 276., 376., 26.], 18, SUB, false);
+    g.text(strv(&item["genres"]), [x, low, 376., 26.], 18, SUB, false);
     let c = g.look.skin.map_or(g.accent(), |s| s.kicker);
-    g.bold(|g| g.text(&text.episode, [x, y + 304., 376., 28.], 19, c, false));
+    g.bold(|g| g.text(&text.episode, [x, low + 28., 376., 28.], 19, c, false));
     g.alpha = alpha;
     t.leaf = Some(text)
 }
