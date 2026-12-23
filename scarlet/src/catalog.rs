@@ -13,6 +13,8 @@ pub(super) struct Theme<'a> {
     pub over_art: bool,
     /// Without the chips of the layout (title pages).
     pub tabs_only: bool,
+    /// TV (the owner, 2026-12-23): the tabs stand at the left edge, search and the rest stay at the right one.
+    pub left: bool,
     pub accent: Color,
 }
 impl Theme<'_> {
@@ -89,20 +91,17 @@ pub(super) fn header(
                 46.
             }
         };
-        let nav = row.items[..split]
-            .iter()
-            .map(|t| width(g, t) + 4.)
-            .sum::<f32>()
-            + 10.;
+        let nav = tabs_wide(g, row, split);
         let tools = 160.;
         // Blue Crimson keeps the tabs at the right edge, 10 px lower.
         let (x, dy) = if theme.layout == "Blue Crimson" { (1810. - nav - tools, 10.) } else { ((1920. - nav - tools - 14.) / 2., 0.) };
+        let (x, right) = if theme.left { (96., 1824. - tools) } else { (x, x + nav + 14.) };
         g.glass([x, 34. + dy, nav, 60.], 30.);
-        g.glass([x + nav + 14., 34. + dy, tools, 60.], 30.);
+        g.glass([right, 34. + dy, tools, 60.], 30.);
         let mut left = x + 7.;
         for (j, t) in row.items[..end].iter().enumerate() {
             if j == split {
-                left = x + nav + 21.
+                left = right + 7.
             }
             let w = width(g, t);
             let q = [left, 41. + dy, w, 46.];
@@ -281,10 +280,14 @@ impl Hero {
         moving
     }
 }
-/// Where Blue Crimson's tabs start, for what stands left of them (`header`).
-pub(super) fn tabs_left(g: &mut Gpu, row: &Row) -> f32 {
-    let n = row.items.len() - 3;
-    1640. - row.items[..n].iter().map(|t| if t.glyph.is_empty() { 56. + g.measure(&t.title, 20) } else { 50. }).sum::<f32>()
+/// How wide the tabs are, for what stands beside them.
+fn tabs_wide(g: &mut Gpu, row: &Row, n: usize) -> f32 {
+    10. + row.items[..n].iter().map(|t| if t.glyph.is_empty() { 56. + g.measure(&t.title, 20) } else { 50. }).sum::<f32>()
+}
+/// The room Blue Crimson's tabs leave for the name of the page: right of them on TV, left of them on Anime.
+pub(super) fn beside_tabs(g: &mut Gpu, row: &Row, left: bool) -> (f32, f32) {
+    let nav = tabs_wide(g, row, row.items.len() - 3);
+    if left { (96. + nav + 32., 1640.) } else { (96., 1626. - nav) }
 }
 /// Play, My list and Details with their names, then the marks: every hero but Watched's.
 pub(super) fn actions(

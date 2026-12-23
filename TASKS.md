@@ -1,6 +1,20 @@
 # Tasks
 
-## Now (Scarlet 0.3.6, service and Aurora 2.8.4, 2026-12-23; branch `Crimson`; 0.3.5 committed as 0fc8df6; 0.3.6 as 6e169b1; main and Crimson are the same on GitHub, on the owner's word; details in HANDOFF.md)
+## Now (Scarlet 0.3.7, service and Aurora 2.8.5, 2026-12-23; branch `Crimson`; installed 19:04 local, committed with this record; main at 3768ca8 (0.3.6); details in HANDOFF.md)
+
+Stop state: Scarlet 0.3.7 is on the TV. 78 of 78 files match the kit; the five service pages answer 200. Tests: 352 of 352 JavaScript on the PC; 44 of 44 files on the TV's Node; native checks exit 0.
+
+- [x] 26a. TV page tabs at the left edge, search/refresh/settings at the right; list name not repeated beside the tabs (`catalog.rs` `Theme.left`, `beside_tabs()`; `crimson_pages.rs` `heading()`). Anime unchanged. Reviewed: layouter 9.6. Seen only in hidden pictures.
+- [x] 26b. Bluetooth switch `btOpen` (Bluetooth page, across from the title). Off: no search, TV not found, new connections refused (409), self-connecting headphones or gamepads disconnected again; connected devices stay; power untouched; Magic Remote and nameless inputs never disconnected; counts only in Home (`tv/bluetooth.js`, `tv/aurorad.js` `btOpen()`). Tested on the TV with the switch off: hidden, search refused, remote still paired; hidden again within 2.5 s when made visible from outside; on again: visible. Layouter 9.6.
+- [x] 26c. Wallpaper icon next to the power button in Quick Settings, all three designs: OK holds (blue, white ring); ◀ ▶ or wheel change; OK without a change opens the gallery; OK after a change keeps it; Back lets go; over an input the name is said. Second city moved under the clock; corner buttons 48 px there (`drawer.rs`, `quick.rs`, `crimson.rs`, `check_wall_icon`). The owner first asked for it next to the clock, then changed it. Coder 9.7; layouter 9.5. Seen only in hidden pictures.
+- [ ] 26d. Bluetooth switch off: keys of the real remote not confirmed; also after standby and waking with it (nobody pressed a key during the 90 s test).
+- [ ] 26e. A real headphone or gamepad connecting while off not confirmed (in the simulation one that never gives up stays connected most of the time).
+- [ ] 26f. The 0.3.7 pages (tabs, Bluetooth page, wallpaper icon) not seen on the TV's screen; only hidden pictures.
+- [ ] 26g. Default drawer taller than the screen: the last row of round buttons is cut (it scrolls); older than 0.3.7. Layouter suggests taking the Wallpaper tile out of the default; the owner decides.
+- [ ] 26h. If the remote fails with the switch off: `btOpen` true in the service's `settings.json` over SSH, or POST `{"btOpen":true}` to `/settings`.
+- [ ] 26i. Older open items: the real ••• press in a normal session; the Settings and ••• buttons open LG's panels until the service is up (about 32 to 49 s); AirPlay page stops asking for the name after another page lies over it; a reopened panel shows old switch states briefly; Bluetooth connect and disconnect with the owner's headphones; a phone playing over AirPlay, Cast or Miracast; strong-wind and new-app banners; Privacy page reads (measure first); TV firmware update (run `node /media/developer/aurora/first-app.js off` first); GitHub release workflow; the PC-focus idea (not built).
+
+## Earlier: round of 2026-12-23, Scarlet 0.3.6 (superseded by the block above; main at 3768ca8 is 0.3.6, not 070dc15)
 
 Stop state: Scarlet 0.3.6 is on the TV, restarted about 17:56 local. Visible 10.89 s after power-on. Tests: 345 of 345 JavaScript on the PC; 331 passed, 0 failed on the TV's Node; native checks exit 0.
 

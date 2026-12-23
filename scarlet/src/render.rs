@@ -502,12 +502,14 @@ impl Shell {
             plain: (dark || liquid_catalog) && !site && layout != "Blue Crimson",
             over_art: !grid && !spotlight,
             tabs_only: false,
+            left: self.page == Tv,
             accent,
         };
         let title_theme = catalog::Theme {
             layout: if layout == "Blue Crimson" { layout } else { "" },
             over_art: true,
             tabs_only: true,
+            left: self.page == Tv,
             ..theme
         };
         // Every face while the profile pages are open, so the picker never shows an empty disc for long; otherwise only
@@ -616,7 +618,7 @@ impl Shell {
                         crimson_pages::anime(g, &mut images, &mut self.rows, shelves, &mut self.hits)
                     }
                 } else if own_list {
-                    crimson_pages::heading(g, &self.rows[0], listed(get(&self.data, "browse")))
+                    crimson_pages::heading(g, &self.rows[0], theme.left, listed(get(&self.data, "browse")))
                 } else if let Some(row) = self.rows.get(self.at.max(1)) {
                     moving |= if spotlight {
                         catalog::preview(g, &mut images, &mut self.hero, row, dt)

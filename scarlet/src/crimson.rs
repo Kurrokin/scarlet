@@ -442,7 +442,7 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
         }
         g.text(&clock.quick_temp, [x + if icon { 66. } else { 36. } + w, y + 18., 90., 52.], 24, WHITE, false)
     }
-    g.text(&clock.date, [x + 20., y + 72., 296., 26.], 20, WHITE, false);
+    g.text(&clock.date, [x + 20., y + 72., 224., 26.], 20, WHITE, false);
     g.text(&clock.quick, [x + 20., y + 98., 296., 24.], 18, faint, false);
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;
@@ -480,6 +480,13 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
             continue;
         }
         let blue = g.look.skin.map(|s| s.on).or(g.look.on).unwrap_or([0.239, 0.545, 1., 1.]);
+        // The wallpaper icon after OK: ◀ ▶ belong to it now.
+        if on && d.adjusting && b.id == "wallTop" {
+            g.rect(grow(big, 3.), r + 3., WHITE);
+            g.rect(big, r, blue);
+            g.text("◀ ▶", big, 20, WHITE, true);
+            continue;
+        }
         if on {
             g.focus(big, r)
         } else if b.on && round {
@@ -529,7 +536,7 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
     let line = if d.moving {
         "◀ ▶ ▲ ▼ move it · OK puts it here"
     } else if d.adjusting {
-        "◀ ▶ changes it · OK opens the gallery"
+        d.adjust_hint()
     } else {
         &d.buttons[d.at].line
     };

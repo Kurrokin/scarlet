@@ -29,6 +29,8 @@ pub(super) struct Drawer {
     pub offset: f32,
     pub goal: f32,
     pub adjusting: bool,
+    /// The wallpaper was changed since the icon beside the power button was pressed: OK keeps it, and does not open the gallery.
+    pub swapped: bool,
     pub moving: bool,
     pub avatar: String,
     pub avatar_color: [f32; 4],
@@ -94,6 +96,8 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     let on = match id {
         "wifi" => status["wifi"]["on"] == true || status["wired"] == true,
         "dnd" => cfg["dnd"] == true,
+        // In use while something is connected, also when nothing new may come in.
+        "bluetooth" => cfg["btOpen"] != false || list(&get(data, "bluetooth")["devices"]).iter().any(|d| d["connected"] == true),
         "uiDim" => crate::model::ui_light(cfg) < 100,
         "dashboard" | "game" => game,
         "eco" => pic["pictureMode"] == "eco",
@@ -127,7 +131,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
         "bluetooth" => list(&get(data, "bluetooth")["devices"])
             .iter()
             .find(|d| d["connected"] == true)
-            .map_or("Devices", |d| strv(&d["name"]))
+            .map_or(if on { "On" } else { "Off" }, |d| strv(&d["name"]))
             .into(),
         "dashboard" => format!("Optimizer {}", if game { "on" } else { "off" }),
         "wallpaperCycle" => "OK to adjust".into(),
@@ -174,7 +178,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     let line = match (group, id) {
         (_, "pictureCycle") => "◀ ▶ changes it · OK opens".to_owned(),
         (_, "brightness") => "◀ ▶ changes the brightness".into(),
-        (_, "wallpaperCycle") => "OK, then ◀ ▶ changes it".into(),
+        (_, "wallpaperCycle" | "wallTop") => "OK, then ◀ ▶ changes it".into(),
         ("grid", "voiceBig" | "webosBig") => "OK switches it · hold OK to edit".into(),
         ("grid", _) => "OK opens it · hold OK to edit".into(),
         (_, "volume") => get(data, "volume")["volume"].as_u64().map_or(title.clone(), |v| format!("{title} · {v}")),
@@ -214,6 +218,14 @@ impl Drawer {
         let b = self.buttons.iter().find(|b| b.id == "brightness").map_or([23., 0., 394., 0.], |b| b.q);
         (self.place()[0] + b[0] + 74., b[2] - 146.)
     }
+    /// What ◀ ▶ and OK do while the wallpaper is being changed.
+    pub fn adjust_hint(&self) -> &'static str {
+        if self.swapped && self.buttons[self.at].id == "wallTop" {
+            "◀ ▶ changes it · OK keeps it"
+        } else {
+            "◀ ▶ changes it · OK opens the gallery"
+        }
+    }
     /// The same buttons on the deck: tiles in four columns, brightness and the round buttons right of them.
     fn lay_deck(&mut self) {
         let (mut col, mut row, mut round) = (0, 0, 0);
@@ -248,6 +260,7 @@ impl Drawer {
             match b.id.as_str() {
                 "profile" => b.q = [28., below, 58., 58.],
                 "screenOff" => b.q = [if profile { 98. } else { 28. }, below, 58., 58.],
+                "wallTop" => b.q = [if profile { 168. } else { 98. }, below, 58., 58.],
                 _ => {}
             }
         }
@@ -283,6 +296,7 @@ impl Drawer {
                 (_, "brightness") => b.q = [20., y, 440., 60.],
                 (_, "profile") => b.q = [400., 24., 60., 60.],
                 (_, "screenOff") => b.q = [if profile { 328. } else { 400. }, 24., 60., 60.],
+                (_, "wallTop") => b.q = [if profile { 256. } else { 328. }, 24., 60., 60.],
                 _ => {}
             }
         }
@@ -316,15 +330,14 @@ impl Drawer {
         let src = spec();
         let mut v = Vec::new();
         let profile = cfg["profilesOff"] != true;
-        v.push(button(
-            data,
-            "screenOff",
-            "screenOff",
-            "",
-            [if profile { 289. } else { 359. }, 23., 58., 58.],
-        ));
+        // The second city stands under the clock, so everything beside it moves up.
+        let top = if strv(&cfg["ccClockZone"]).is_empty() { 28. } else { 18. };
+        let corner = |i: f32| [369. - 58. * i, top, 48., 48.];
+        let last = f32::from(u8::from(profile));
+        v.push(button(data, "wallTop", "image", "", corner(last + 1.)));
+        v.push(button(data, "screenOff", "screenOff", "", corner(last)));
         if profile {
-            v.push(button(data, "profile", "user", "", [359., 23., 58., 58.]));
+            v.push(button(data, "profile", "user", "", corner(0.)));
             let list = list(&cfg["profiles"]["list"]);
             let p = list
                 .iter()
@@ -509,7 +522,7 @@ impl Shell {
         let b = &d.buttons[d.at];
         let mut items = vec![];
         match b.id.as_str() {
-            "wallpaper" => items.push(choice("Wallpaper gallery", "walls", Go(Walls))),
+            "wallpaper" | "wallTop" => items.push(choice("Wallpaper gallery", "walls", Go(Walls))),
             "sleep" => items.push(choice("Cancel sleep timer", "recent", CancelSleep)),
             "screensaver" => items.push(choice("Screensaver settings", "spark", Show(Options(Section::Page("care-saver"))))),
             "screenOff" => return self.show(Options(Section::Ask("restart"))),
@@ -718,7 +731,8 @@ impl Shell {
             if matches!(id.as_str(), "brightness" | "pictureCycle") {
                 return self.drawer_picture(&id, dir);
             }
-            if d.adjusting && id == "wallpaperCycle" {
+            if d.adjusting && matches!(id.as_str(), "wallpaperCycle" | "wallTop") {
+                d.swapped = true;
                 if !self.writes.contains("wallpaper") {
                     self.request("wallpaper", "/wallpaper", Some(json!({"direction":dir})))
                 }
@@ -726,11 +740,12 @@ impl Shell {
             }
         }
         if !matches!(k, Key::Ok) {
-            d.at = d.neighbor(k);
-            d.reveal();
-            if d.buttons[d.at].id != "wallpaperCycle" {
-                d.adjusting = false;
+            let to = d.neighbor(k);
+            if to != d.at {
+                d.adjusting = false
             }
+            d.at = to;
+            d.reveal();
             return;
         }
         match id.as_str() {
@@ -738,8 +753,12 @@ impl Shell {
             "recent" => self.show(Recent),
             "apps" => self.go(Apps),
             "walls" => self.go(Walls),
-            "wallpaperCycle" if !d.adjusting => d.adjusting = true,
-            "wallpaperCycle" => self.go(Walls),
+            "wallpaperCycle" | "wallTop" if !d.adjusting => (d.adjusting, d.swapped) = (true, false),
+            "wallTop" if d.swapped => d.adjusting = false,
+            "wallpaperCycle" | "wallTop" => {
+                d.adjusting = false;
+                self.go(Walls)
+            }
             "wallpaper" => {
                 if !self.writes.contains("wallpaper") {
                     self.request("wallpaper", "/wallpaper", Some(json!({"random":true})))

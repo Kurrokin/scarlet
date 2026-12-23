@@ -666,7 +666,7 @@
   ],
   "bluetooth": [
    "Bluetooth",
-   "Connect or disconnect a device.",
+   "Connect a device, or let nothing new in.",
    "bluetooth"
   ],
   "feature.airplay": [

@@ -1,6 +1,6 @@
 {
   "id": "com.aurora.launcher",
-  "version": "2.8.4",
+  "version": "2.8.5",
   "vendor": "Aurora",
   "type": "web",
   "main": "index.html",

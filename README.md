@@ -1,4 +1,10 @@
-# Scarlet 0.3.6 for webOS
+# Scarlet 0.3.7 for webOS
+
+## Scarlet 0.3.7 (2026-12-23)
+
+- **Bluetooth switch.** Bluetooth page, across from the title: off means no search, the TV cannot be found, new connections are refused, and a headphone or gamepad that connects by itself is disconnected again. The Magic Remote is never affected. Power is never switched.
+- **Wallpaper icon** next to the power button in Quick Settings: press OK, then ◀ ▶ or the wheel to change the wallpaper; OK without a change opens the gallery.
+- **TV page tabs** stand at the left edge.
 
 ## Scarlet 0.3.6 (2026-12-23)
 

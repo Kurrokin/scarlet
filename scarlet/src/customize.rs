@@ -228,7 +228,12 @@ pub fn options(data: &Data, section: Section) -> Row {
         Bind(id) => return crate::shell::remote::choices(data, id),
         Bluetooth => {
             let state = get(data, "bluetooth");
-            for d in list(&state["devices"]) {
+            let open = cfg["btOpen"] != false;
+            // Across from the title. Off lets nothing new in; Bluetooth itself, and with it the remote, stays on.
+            let mut top = Tile::new("Bluetooth", Save("btOpen", json!(!open)));
+            (top.toggle, top.checked) = (true, open);
+            v.push(top);
+            for d in list(&state["devices"]).iter().filter(|d| open || d["connected"] == true) {
                 let note = match (strv(&d["busy"]), d["connected"] == true) {
                     ("connecting", _) => "Connecting…",
                     ("disconnecting", _) => "Disconnecting…",
@@ -240,8 +245,14 @@ pub fn options(data: &Data, section: Section) -> Row {
                 v.push(Tile::new(strv(&d["name"]), Device(json!({"address":d["address"]}))).note(note))
             }
             let on = state["searching"] == true;
-            v.push(Tile::new("Search for devices", Device(json!({"search":!on}))).note(if on { "Searching…" } else { "" }));
-            "Bluetooth"
+            v.push(if open {
+                Tile::new("Search for devices", Device(json!({"search":!on}))).note(if on { "Searching…" } else { "" })
+            } else {
+                Tile::new("Let new devices in", Save("btOpen", json!(true)))
+            });
+            let mut list = Row::new("Bluetooth", v);
+            list.at = 1;
+            return list;
         }
         AddQuick => {
             let names = &spec()["names"];

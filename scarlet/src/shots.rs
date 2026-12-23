@@ -284,6 +284,13 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
                 s.press(Key::Down);
                 cam.shot(&mut s, g, &format!("real-{name}-{k}-{n}"))
             }
+            if page == Tv {
+                // The title page has the same tabs.
+                s.press(Key::Ok);
+                cam.shot(&mut s, g, &format!("real-{name}-tv-title"));
+                s.menus.clear();
+                s.slide = 0.
+            }
             // A list behind the tabs, its last titles with the buttons, and the same while it loads and without titles.
             let section = if page == Tv { "Movies" } else { "Discover" };
             let Some(found) = std::fs::read(format!("{dir}/{k}-list.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
@@ -339,6 +346,20 @@ fn blue_crimson(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
             cam.shot(s, g, "ordinary-home");
             s.show(Quick);
             cam.shot(s, g, "ordinary-quick");
+            // A second city, and the wallpaper icon held.
+            s.data.insert("settings".into(), settings("glass", "aurora", json!({"ccClockZone":"America/New_York"})));
+            s.update_clock(true);
+            s.go(Home);
+            s.show(Quick);
+            s.drawer.at = 0;
+            cam.shot(s, g, "ordinary-quick-city");
+            s.press(Key::Ok);
+            cam.shot(s, g, "ordinary-quick-wall");
+            s.data.insert("settings".into(), settings("glass", "midnight", json!({})));
+            s.drawer.rebuild(&s.data);
+            cam.shot(s, g, "ordinary-midnight-wall");
+            s.press(Key::Back);
+            cam.shot(s, g, "ordinary-midnight-icon");
         }
         s.data.insert("settings".into(), settings("glass", overall, json!({"layouts":layouts,"ccClockZone":"Asia/Tokyo"})));
         s.places.clear();
@@ -384,7 +405,10 @@ fn blue_crimson(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
                 cam.shot(s, g, &format!("{name}-quick-{short}"));
             }
         }
-        s.drawer.moving = false;
+        (s.drawer.moving, s.drawer.adjusting, s.drawer.dirty) = (false, true, true);
+        s.drawer.at = s.drawer.buttons.iter().position(|b| b.id == "wallTop").unwrap();
+        cam.shot(s, g, &format!("{name}-quick-wall"));
+        s.drawer.adjusting = false;
         s.drawer.dirty = true;
         cam.time(s, g, &format!("{name} Quick"), &[Key::Right, Key::Right, Key::Up]);
         s.go(Home);
@@ -581,6 +605,16 @@ fn casting(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &st
             cam.shot(s, g, &format!("cast-{name}-{id}"));
             s.back()
         }
+        for open in [true, false] {
+            s.data.get_mut("settings").unwrap()["btOpen"] = json!(open);
+            s.data.insert("bluetooth".into(), json!({"on":true,"searching":false,"devices":[{"address":"aa:bb:cc:dd:ee:01","name":"Headphones","kind":"audio","known":true,"connected":!open},{"address":"aa:bb:cc:dd:ee:02","name":"Game pad","kind":"input","known":true,"connected":false}]}));
+            s.show(Options(Section::Bluetooth));
+            cam.shot(s, g, &format!("cast-{name}-bluetooth-{}", if open { "on" } else { "off" }));
+            s.back()
+        }
+        s.refresh_drawer();
+        cam.shot(s, g, &format!("cast-{name}-quick-bluetooth-off"));
+        s.data.remove("bluetooth");
         s.go(Home);
         s.act(LgScreen("com.palm.app.settings".into(), json!({}), ""));
         cam.shot(s, g, &format!("cast-{name}-ask"));

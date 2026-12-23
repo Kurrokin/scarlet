@@ -389,7 +389,7 @@ pub(super) fn options(
     let first = row.zoom.first().copied();
     if row.zoom.len() != row.items.len() {
         row.zoom = row.items.iter().map(|t| if t.checked { 100. } else { 0. }).collect();
-        if let (Section::Wifi | Section::Cast(_), Some(first), Some(knob)) = (section, first, row.zoom.first_mut()) {
+        if let (Section::Wifi | Section::Bluetooth | Section::Cast(_), Some(first), Some(knob)) = (section, first, row.zoom.first_mut()) {
             // The networks come and go; its switch does not.
             *knob = first
         }
@@ -412,7 +412,7 @@ pub(super) fn options(
     let first_hit = hits.len();
     let row = &m.groups[0];
     // Wi-Fi's switch stands across from the title, not in the list.
-    let head = usize::from(matches!(section, Section::Wifi | Section::Cast(_)) && row.items[0].toggle);
+    let head = usize::from(matches!(section, Section::Wifi | Section::Bluetooth | Section::Cast(_)) && row.items[0].toggle);
     let profiles = section == Section::Profiles;
     let reserve = if m.wrapped.help.is_empty() {
         0.

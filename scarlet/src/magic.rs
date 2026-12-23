@@ -301,6 +301,8 @@ impl Shell {
                 Some(Recent) if self.recent_lane < 2 && !crate::model::tempest(get(&self.data, "settings"), "recents") => k = sideways(k),
                 Some(Options(Section::Volume | Section::TvBar)) => k = louder(k),
                 Some(Quick) if self.over_bar() => k = louder(k),
+                // While the wallpaper is being changed the wheel changes it as well.
+                Some(Quick) if self.drawer.adjusting => k = sideways(k),
                 _ => {}
             }
         }

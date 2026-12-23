@@ -5,11 +5,14 @@
  * disconnected from here. Sound follows a speaker that was connected here, and goes back to where it was afterwards. */
 const AUDIO = 'luna://com.webos.service.btaudiosrc/';
 const INPUT = 'luna://com.webos.service.bthidmanager/';
+const ADAPTER = 'luna://com.webos.service.bluetooth2/adapter/';
 const SOUND = 'luna://com.webos.settingsservice/getSystemSettings';
 const ROUTE = 'luna://com.webos.service.apiadapter/audio/changeSoundOutput';    // as tv-settings.js changes it
 const MAC = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 const WIRELESS = /^(?:bt_|tv_speaker_b(?:luetooth|t))/;
 const SEARCH_MS = 25000, CONNECT_MS = 25000;
+// The Magic Remote. It is in neither manager's list; should it ever be, it is left alone all the same.
+const REMOTE = /^LGE?[ -]?(?:MR|M-)|\bAN-?MR\d|magic remote/i;
 
 module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promise(r => setTimeout(r, ms)), now = Date.now,
   remember = () => {}, recall = () => '' }) {
@@ -20,15 +23,16 @@ module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promis
   async function known() {
     const [audio, input, adapter] = await Promise.all([
       luna(AUDIO + 'getPairedDevices', {}, 4000), luna(INPUT + 'getPairedDeviceLists', {}, 4000),
-      luna('luna://com.webos.service.bluetooth2/adapter/getStatus', {}, 4000)
+      luna(ADAPTER + 'getStatus', {}, 4000)
     ]);
     const devices = [];
     for (const d of audio.devices || [])
       if (MAC.test(d.address)) devices.push({ address: d.address, name: clean(d.name), kind: 'audio', known: true, connected: d.state === 'connected' });
     for (const d of input.deviceLists || [])
-      if (d.isPaired && MAC.test(d.deviceAddr)) devices.push({ address: d.deviceAddr, name: clean(d.deviceName), kind: 'input', known: true, connected: d.isConnected === true });
+      if (d.isPaired && MAC.test(d.deviceAddr) && !REMOTE.test(clean(d.deviceName))) devices.push({ address: d.deviceAddr, name: clean(d.deviceName), kind: 'input', known: true, connected: d.isConnected === true });
     // audio, input: whether that half of the list is an answer. A silent TV says nothing about what is connected.
     return { devices, audio: audio.returnValue !== false, input: input.returnValue !== false, on: adapter.adapters ? adapter.adapters.some(a => a.powered) : null,
+      visible: !!adapter.adapters?.some(a => a.discoverable),
       answered: audio.returnValue !== false || input.returnValue !== false };
   }
   async function status() {
@@ -49,7 +53,7 @@ module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promis
       heard = now();
       output().then(at => { if (at && !WIRELESS.test(at) && at !== recall()) remember(at); }).catch(() => {});
     }
-    return { on, searching: !!search, devices };
+    return { on, open: !closed, searching: !!search, devices };
   }
   function stopSearch() {
     if (!search) return;
@@ -57,6 +61,90 @@ module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promis
     clearTimeout(s.timer);
     s.streams.forEach(stop => stop());
     luna(INPUT + 'cancelDiscovery', {}, 3000).catch(() => {});
+  }
+  /* The switch of Quick Settings (owner, 2026-12-23): off lets nothing new in, and is not Bluetooth off. The Magic Remote is a
+   * Bluetooth LE device on the same adapter: without power, or closed for the devices it knows, the TV would lose its remote. So
+   * off means: no search, the TV cannot be found, and a headphone or gamepad that comes by itself is disconnected again. What is
+   * connected when it is switched off stays until it leaves. */
+  let closed = null;                       // while off: what is allowed, who listens, when each was cut
+  // One after the other: a "hide" that is still on its way must not land after "show".
+  let shown = Promise.resolve();
+  const show = on => shown = shown.then(() => luna(ADAPTER + 'setState', { discoverable: on }, 4000)).catch(() => {});
+  async function guard() {
+    const c = closed;
+    if (!c) return;
+    if (c.busy) { c.again = true; return; }
+    c.busy = true;
+    try {
+      const k = await known();
+      if (closed !== c) return;
+      if (k.visible) await show(false);
+      // Where the sound goes back to when a headphone has to leave: the last place it had without one.
+      if (k.audio && !k.devices.some(d => d.kind === 'audio' && d.connected)) {
+        const at = await output();
+        if (at && !WIRELESS.test(at) && at !== recall()) remember(at);
+      }
+      let next = Infinity;
+      for (const kind of ['audio', 'input']) {
+        if (!k[kind]) continue;            // no answer says nothing about who is here
+        const here = k.devices.filter(d => d.kind === kind && d.connected);
+        const allowed = c.allowed[kind] ||= new Set(here.map(d => d.address));
+        for (const address of allowed) if (!here.some(d => d.address === address)) allowed.delete(address);
+        for (const d of here) {
+          if (closed !== c) return;
+          if (allowed.has(d.address)) continue;
+          // Chosen in the list just before the switch went off: that one was wanted.
+          if (c.wanted === d.address && now() < c.until) { allowed.add(d.address); continue; }
+          if (kind === 'input' && !d.name) continue;      // nobody knows what it is: it could be the remote
+          const t = c.tried.get(d.address) || { times: 0, next: -Infinity };
+          if (now() < t.next) { next = Math.min(next, t.next); continue; }
+          // Five times at once; one that keeps coming back after that waits 10 s, 20 s and so on, at most a minute.
+          const times = now() - t.next > 300000 ? 1 : t.times + 1;
+          c.tried.set(d.address, { times, next: now() + (times <= 5 ? 1000 : Math.min(60000, 5000 * 2 ** (times - 5))) });
+          log('Bluetooth: new connections are off,', kind, 'disconnected');
+          const was = kind === 'audio' ? await output() : '';
+          const gone = await change(d, false);
+          // Only sound that went to the headphone comes back: what the viewer chose meanwhile stays.
+          if (gone && kind === 'audio' && (WIRELESS.test(was) || WIRELESS.test(await output()))) await routeSound(false, 'bt_');
+        }
+      }
+      if (next < Infinity && !(c.due > now() && c.due <= next)) { c.due = next; wait(next - now()).then(check); }
+    } finally {
+      c.busy = false;
+      if (c.again && closed === c) { c.again = false; later(); }
+    }
+  }
+  const check = () => guard().catch(err => log('Bluetooth:', err.message));
+  // The three listeners tell of one change together: one look for all of them.
+  const later = () => {
+    const c = closed;
+    if (!c || c.coming) return;
+    c.coming = true;
+    wait(300).then(() => { c.coming = false; check(); });
+  };
+  /** starting: the TV was just switched on, so what is connected came by itself. */
+  function open(on, starting = false) {
+    if (on === !closed) return;
+    if (on) {
+      const c = closed; closed = null;
+      clearInterval(c.timer);
+      c.streams.forEach(stop => stop());
+      show(true);
+      return;
+    }
+    stopSearch(); found.clear(); failed = null;
+    closed = { allowed: starting ? { audio: new Set(), input: new Set() } : {}, streams: [], tried: new Map(), busy: false, again: false, due: 0, coming: false,
+      wanted: job?.connect ? job.address : '', until: now() + CONNECT_MS, timer: setInterval(check, 60000) };
+    if (closed.timer.unref) closed.timer.unref();
+    const c = closed;
+    // A listener that ends (its service started again) comes back after 5 s.
+    for (const uri of [AUDIO + 'getPairedDevices', INPUT + 'subscribeDevicesStatus', ADAPTER + 'getStatus']) {
+      let stop;
+      const start = () => { stop = stream(uri, { subscribe: true }, later, () => { if (closed === c) wait(5000).then(() => { if (closed === c) { start(); later(); } }); }); };
+      start();
+      c.streams.push(() => stop());
+    }
+    check();
   }
   function startSearch() {
     if (search) return;
@@ -118,6 +206,7 @@ module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promis
     try {
       const device = (await known()).devices.find(d => d.address === address) || found.get(address);
       if (!device) throw new Error('That device is no longer there. Search again');
+      if (closed && !device.connected) throw new Error('New Bluetooth connections are off');
       mine.connect = !device.connected;
       failed = null;
       if (mine.connect) stopSearch();              // a connection and a search disturb each other
@@ -131,7 +220,11 @@ module.exports = function bluetooth({ luna, stream, log, wait = ms => new Promis
     return status();
   }
   return {
-    status, toggle,
-    search(on) { if (on) startSearch(); else stopSearch(); return status(); }
+    status, toggle, open,
+    search(on) {
+      if (on && closed) throw new Error('New Bluetooth connections are off');
+      if (on) startSearch(); else stopSearch();
+      return status();
+    }
   };
 };

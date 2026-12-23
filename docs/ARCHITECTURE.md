@@ -1,5 +1,13 @@
 # Architecture
 
+## Scarlet 0.3.7 (2026-12-23)
+
+**Bluetooth switch (`btOpen`).** A setting on the Bluetooth page, across from the title. Off: `tv/bluetooth.js` `open()` and `guard()` stop the search, the TV is not discoverable (only "discoverable" is sent; power is never touched), new connections from the list are refused (409), and a headphone or gamepad that connects by itself is disconnected, with its sound going back. Connected devices stay. The Magic Remote is a paired BLE device on the same adapter: it never reaches the list, and LG remote names and nameless input devices are never disconnected. The switch counts only while Scarlet is Home. `tv/aurorad.js` `btOpen()` holds the state; `listen(..., onEnd)` reports when a connection ends. Quick Settings read the tile's state when they open. Fallback if the remote ever fails with the switch off: `btOpen` true in the service's `settings.json` over SSH, or POST `{"btOpen":true}` to `/settings`.
+
+**Wallpaper icon.** In Quick Settings, next to the power button, in all three designs (`wallTop` in `scarlet/src/drawer.rs`, `quick.rs`, `crimson.rs`; `check_wall_icon`). OK holds it; ◀ ▶ or the wheel change the wallpaper; OK without a change opens the gallery; OK after a change keeps it; Back lets go. Over an input the wallpaper's name is said. The second city sits under the clock in the ordinary drawer; corner buttons 48 px there.
+
+**TV page tabs.** Home to Services and Filters stand at the left edge (`scarlet/src/catalog.rs` `Theme.left`, `beside_tabs()`); in lists the name is not repeated beside them (`crimson_pages.rs` `heading()`).
+
 ## Scarlet 0.3.6 (2026-12-23)
 
 **Read later.** The ••• page asked for all TV settings at once and was acknowledged after 570 ms. It now reads the settings 0.3 s after it stands (`read_later`): acknowledged in 6 to 17 ms.

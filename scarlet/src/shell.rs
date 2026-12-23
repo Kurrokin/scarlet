@@ -269,7 +269,7 @@ impl Menu {
         for (n, old) in fresh.iter_mut().zip(&self.groups) {
             n.restore(old);
             // Bluetooth devices change places while the list is open: focus stays on the device, never on its place.
-            if let Some(t) = old.selected().filter(|_| old.items.len() > 1) {
+            if let Some(t) = old.selected().filter(|_| old.items.len() > 1 + usize::from(old.items[0].toggle)) {
                 let same = |x: &Tile| matches!((&x.action, &t.action), (Device(a), Device(b)) if a["address"] == b["address"]);
                 n.at = n.items.iter().position(same).unwrap_or(n.at)
             }
@@ -340,7 +340,7 @@ fn concerns(kind: Panel, key: &str) -> bool {
         Quick | Keyboard | Article => false,
         Options(Providers) => key == "tv",
         Options(Remote | Bind(_)) => key == "remote",
-        Options(Bluetooth) => key == "bluetooth",
+        Options(Bluetooth) => matches!(key, "bluetooth" | "settings"),
         Options(Wifi) => matches!(key, "wifi" | "networks"),
         Options(Cast(_)) => matches!(key, "features" | "connection"),
         Options(AddApp | AddQuick | Hidden) => key == "apps",
@@ -1527,6 +1527,7 @@ impl Shell {
                 ("status", "/status"),
                 ("pixel", "/pixel-cleaning"),
                 ("features", "/connection-features"),
+                ("bluetooth", "/bluetooth"),
             ] {
                 self.request(key, url, None)
             }
@@ -3230,7 +3231,7 @@ impl Shell {
                     }
                     if k == "bluetooth" && result.is_err() {
                         // Read again every 1.5 s: one message at a time, and none while the service is still starting.
-                        if self.notice.is_none() && !self.starting() {
+                        if self.notice.is_none() && !self.starting() && self.menus.iter().any(|m| m.kind == Options(Section::Bluetooth)) {
                             let busy = result.as_ref().is_err_and(|e| e.contains("(409/"));
                             self.say(if busy { "Bluetooth is busy. Try again" } else { "Bluetooth did not answer" })
                         }
@@ -3757,7 +3758,14 @@ impl Shell {
                         self.listen()
                     }
                     match k.as_str() {
-                        "wallpaper" if self.panel_mode() => continue,
+                        "wallpaper" if self.panel_mode() => {
+                            // Nothing of the wallpaper is on screen here: its name says that it changed.
+                            if changed {
+                                let name = strv(&v["title"]);
+                                self.say(&if name.is_empty() { "Wallpaper changed".to_owned() } else { format!("Wallpaper: {name}") })
+                            }
+                            continue;
+                        }
                         "wallpaper" => {
                             if let Some(walls) = self.data.get_mut("walls") {
                                 walls["current"] = v["id"].clone();

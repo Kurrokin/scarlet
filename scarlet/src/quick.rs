@@ -24,18 +24,21 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             top += 24.
         }
         g.text(&clock.quick, [x + 28., top, 290., 24.], 18, [1., 1., 1., 0.8], false)
-    } else if y + 81. > 28. {
+    } else if y + 95. > 28. {
+        // Three buttons share this line: a second city stands below it, where its name has room.
+        let mid = y + if clock.quick.is_empty() { 52. } else { 42. };
         let cw = g.measure(&clock.time, 40);
         g.text(
             &clock.time,
-            [x + 29., y + 23., cw + 1., 58.],
+            [x + 29., mid - 29., cw + 1., 58.],
             40,
             WHITE,
             false,
         );
-        let details = [&clock.date, &clock.quick_temp, &clock.quick];
-        let mut top = y + 52. - 11.25 * details.iter().filter(|t| !t.is_empty()).count() as f32;
-        let max_w = d.buttons.first().map_or(289., |b| b.q[0]) - cw - 52.;
+        g.text(&clock.quick, [x + 29., y + 68., 388., 22.5], 18, [1., 1., 1., 0.8], false);
+        let details = [&clock.date, &clock.quick_temp];
+        let mut top = mid - 11.25 * details.iter().filter(|t| !t.is_empty()).count() as f32;
+        let max_w = d.buttons.first().map_or(289., |b| b.q[0]) - cw - 45.;
         for (i, text) in details.into_iter().enumerate() {
             if text.is_empty() {
                 continue;
@@ -43,7 +46,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             let w = if i == 1 && !clock.icon.is_empty() {
                 g.icon(
                     clock.icon,
-                    [x + 45. + cw, top + 0.75, 21., 21.],
+                    [x + 41. + cw, top + 0.75, 21., 21.],
                     [1., 1., 1., 0.8],
                 );
                 27.
@@ -52,7 +55,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             };
             g.text(
                 text,
-                [x + 45. + cw + w, top, max_w - w, 22.5],
+                [x + 41. + cw + w, top, max_w - w, 22.5],
                 18,
                 if i == 0 { WHITE } else { [1., 1., 1., 0.8] },
                 false,
@@ -67,8 +70,12 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             continue;
         }
         let on = d.at == i;
-        let c = if on { INK } else { WHITE };
-        let bg = if on {
+        // The wallpaper icon after OK: ◀ ▶ belong to it now.
+        let held = on && d.adjusting && b.id == "wallTop";
+        let c = if on && !held { INK } else { WHITE };
+        let bg = if held {
+            g.look.skin.map(|s| s.on).or(g.look.on).unwrap_or([0.239, 0.545, 1., 1.])
+        } else if on {
             [1., 1., 1., 0.94]
         } else if let Some(on) = g.look.on.filter(|_| b.on) {
             on
@@ -114,7 +121,9 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                     }
                 }
             } else {
-                if on {
+                if held {
+                    g.rect(grow(r, 3.), 36., WHITE)
+                } else if on {
                     g.ring(r, 32.)
                 }
                 if on && g.liquid && !g.midnight {
@@ -127,7 +136,11 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                 } else {
                     g.leaf_of(r, 32., bg)
                 }
-                g.icon(&b.icon, grow(q, -16.), c);
+                if held {
+                    g.text("◀ ▶", r, 19, c, true)
+                } else {
+                    g.icon(&b.icon, grow(q, -16. * w / 58.), c)
+                }
             }
         } else if b.id == "brightness" {
             if on {
@@ -218,7 +231,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
     let hint = if d.moving {
         "◀ ▶ ▲ ▼ move it  ·  OK puts it here"
     } else if d.adjusting {
-        "◀ ▶ changes it · OK opens the gallery"
+        d.adjust_hint()
     } else {
         &d.buttons[d.at].hint
     };

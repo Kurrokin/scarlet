@@ -787,10 +787,10 @@ fn check_early(g: &mut Gpu) {
     let jobs: Vec<_> = b.1.try_iter().collect();
     let film = jobs.iter().find(|j| j.key.starts_with("browse-")).map(|j| j.key.clone()).expect("Movies is asked for");
     let asked: Vec<_> = jobs.into_iter().map(|j| j.url).collect();
-    for url in ["/catalog-list/tv", "/catalog-index/tv", "/catalog/tv", "/catalog/anime", "/picture", "/volume", "/sleep", "/status", "/wifi/state"] {
+    for url in ["/catalog-list/tv", "/catalog-index/tv", "/catalog/tv", "/catalog/anime", "/picture", "/volume", "/sleep", "/status", "/wifi/state", "/bluetooth"] {
         assert_eq!(asked.iter().filter(|u| *u == url).count(), 1, "{url} is asked for once more: {asked:?}")
     }
-    assert!(!asked.iter().any(|u| u.starts_with("/cmd/") || u == "/bluetooth"));
+    assert!(!asked.iter().any(|u| u.starts_with("/cmd/")));
     let shelf = json!([{"key":"tv-1","title":{"english":"Title"},"n":2,"time":60,"durationSec":120}]);
     answer(&mut b, g, &film, Ok(json!({"result":{"results":shelf,"total":1}})));
     assert!(b.0.rows.len() > 1 && b.0.rows.iter().all(|r| r.title != "No titles available"));
@@ -861,6 +861,82 @@ fn check_early(g: &mut Gpu) {
         assert_eq!(b.0.rows[0].selected().unwrap().title, tab)
     }
     println!("Pages and panels opened before the service wait quietly and are read when it is there OK");
+}
+/// The wallpaper icon beside the power button (owner, 2026-12-23): OK holds it, ◀ ▶ change the wallpaper, OK again opens the gallery, unless
+/// the wallpaper was changed.
+fn check_wall_icon(g: &mut Gpu) {
+    for layout in ["", "tempest", "crimson"] {
+        let mut b = bench(json!({"layouts":{"quick":layout}}));
+        b.0.go(Home);
+        b.0.show(Quick);
+        let icon = b.0.drawer.buttons.iter().position(|b| b.id == "wallTop").unwrap();
+        let q = |id: &str| b.0.drawer.buttons.iter().find(|b| b.id == id).unwrap().q;
+        let ([x, y, w, _], [px, py, pw, _]) = (q("wallTop"), q("screenOff"));
+        assert!(y == py && w == pw && (x + w - px).abs().min((px + pw - x).abs()) <= 12., "{layout}: next to the power button");
+        b.0.drawer.at = icon;
+        quiet(&mut b);
+        let sent = |b: &Bench| b.1.try_iter().filter(|j| j.url == "/wallpaper").map(|j| j.body.unwrap()).collect::<Vec<_>>();
+        let quick = |b: &Bench| b.0.menus.last().is_some_and(|m| m.kind == Quick);
+        // The deck has it in its bottom corner. Not pressed yet: the arrows move the focus.
+        let away = if layout == "tempest" { Key::Up } else { Key::Down };
+        b.0.press(away);
+        assert!(b.0.drawer.at != icon && sent(&b).is_empty());
+        b.0.drawer.at = icon;
+        b.0.press(Key::Ok);
+        assert!(b.0.drawer.adjusting);
+        for (key, dir) in [(Key::Right, 1), (Key::Left, -1)] {
+            b.0.press(key);
+            assert_eq!((b.0.drawer.at, sent(&b)), (icon, vec![json!({"direction":dir})]));
+            answer(&mut b, g, "wallpaper", Ok(json!({"id":"w","url":"/wallpaper.jpg?id=w"})));
+            assert!(b.0.drawer.adjusting && b.0.drawer.at == icon)
+        }
+        // Changed: OK keeps it, and Back only lets go.
+        b.0.press(Key::Ok);
+        assert!(!b.0.drawer.adjusting && quick(&b));
+        b.0.press(Key::Ok);
+        b.0.press(Key::Back);
+        assert!(!b.0.drawer.adjusting && quick(&b));
+        b.0.press(Key::Ok);
+        b.0.press(away);
+        assert!(!b.0.drawer.adjusting && b.0.drawer.at != icon);
+        // Pressed twice without a change: the gallery.
+        b.0.drawer.at = icon;
+        b.0.press(Key::Ok);
+        b.0.press(Key::Ok);
+        assert!(b.0.page == Walls && !b.0.drawer.adjusting, "{layout}")
+    }
+    println!("The wallpaper icon beside the power button in all three designs OK")
+}
+/// TV's tabs stand at the left edge, search and the rest at the right one, on the first page and in lists; Anime's stay.
+fn check_tabs(g: &mut Gpu) {
+    for layouts in [json!({}), json!({"tv":"crimson","anime":"crimson"})] {
+        let mut b = bench(json!({"overallTheme":"glass","theme":"glass","layouts":layouts}));
+        b.0.data.insert("anime".into(), json!({"result":{"trending":[],"rows":[]}}));
+        for (page, list) in [(Tv, false), (Tv, true), (Anime, false)] {
+            // Some of Anime's other designs have their tabs at the left anyway.
+            if page == Anime && !crate::model::crimson(get(&b.0.data, "settings"), "anime") {
+                continue;
+            }
+            b.0.go(page);
+            quiet(&mut b);
+            if list {
+                b.0.data.insert("provider".into(), json!({"key":"netflix","name":"A service with a long name"}));
+                b.0.browse("Provider");
+                quiet(&mut b)
+            }
+            b.0.at = 0;
+            b.0.frame(g, 1. / 60.);
+            let n = b.0.rows[0].items.iter().position(|t| matches!(t.action, Channel(_))).unwrap_or(b.0.rows[0].items.len());
+            let place = |j: usize| b.0.hits.iter().find(|h| h.1 == Focus::Body(0, j)).unwrap().0;
+            let (first, tabs, tools, last) = (place(0), place(n - 4), place(n - 3), place(n - 1));
+            assert!(tabs[0] + tabs[2] < tools[0] && last[0] + last[2] <= 1824., "{page:?} {list}");
+            assert_eq!(first[0] < 110., page == Tv, "{page:?} {list} {first:?}");
+            if page == Tv {
+                assert!(tools[0] > 1660.)
+            }
+        }
+    }
+    println!("TV's tabs at the left, search at the right, Anime as before OK");
 }
 /// AirPlay and the like as tiles with a page of their own, the ••• button, and the question before LG's settings.
 fn check_cast(g: &mut Gpu) {
@@ -1557,10 +1633,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.data.get_mut("settings").unwrap()["uiLight"] = json!(100);
     frame(&mut s, g);
     assert_eq!(s.drawer.buttons[s.drawer.at].id, "input");
-    assert_eq!(s.drawer.buttons[2].id, "wifi");
-    assert_eq!(s.drawer.buttons[2].q[2], 394.);
-    assert_eq!(s.drawer.buttons[2].note, "Test");
-    assert_eq!(s.drawer.buttons[3].note, "Night");
+    assert_eq!(s.drawer.buttons[3].id, "wifi");
+    assert_eq!(s.drawer.buttons[3].q[2], 394.);
+    assert_eq!(s.drawer.buttons[3].note, "Test");
+    assert_eq!(s.drawer.buttons[4].note, "Night");
     s.press(Key::Right);
     assert_eq!(s.drawer.buttons[s.drawer.at].id, "volume");
     hold(&mut s);
@@ -1574,7 +1650,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(save.body.unwrap()["ccOrder"]["round"][0], "volume");
     let settings = get(&s.data, "settings").clone();
     reply(&mut s, g, "settings", settings);
-    s.drawer.at = 3;
+    s.drawer.at = 4;
     s.press(Key::Ok);
     assert_eq!(s.menus.last().unwrap().kind, Options(Section::Picture));
     assert_eq!(jobs.try_recv().unwrap().url, "/picture");
@@ -1948,13 +2024,30 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     reply(&mut s, g, "bluetooth", device("", false));
     frame(&mut s, g);
     let row = &s.menus[0].groups[0];
-    assert_eq!((row.items[0].title.as_str(), row.items[0].note.as_str()), ("Buds", "Not connected"));
-    s.press(Key::Up);
+    assert_eq!((row.at, row.items[1].title.as_str(), row.items[1].note.as_str()), (1, "Buds", "Not connected"));
+    assert!(row.items[0].toggle && row.items[0].checked);
     s.press(Key::Ok);
     let job = jobs.try_recv().unwrap();
     assert_eq!((job.url.as_str(), job.body), ("/bluetooth", Some(json!({"address":"aa:bb:cc:dd:ee:01"}))));
     reply(&mut s, g, "bluetooth", device("connecting", false));
-    assert_eq!(s.menus[0].groups[0].items[0].note, "Connecting…");
+    assert_eq!(s.menus[0].groups[0].items[1].note, "Connecting…");
+    // The switch: nothing new comes in, and what is connected can still be let go. It is a setting, never the TV's Bluetooth.
+    reply(&mut s, g, "bluetooth", device("", true));
+    s.press(Key::Up);
+    s.press(Key::Ok);
+    let job = jobs.try_iter().find(|j| j.url == "/settings").unwrap();
+    assert_eq!(job.body.unwrap(), json!({"btOpen":false}));
+    let titles = |s: &Shell| s.menus[0].groups[0].items.iter().map(|t| t.title.clone()).collect::<Vec<_>>();
+    assert_eq!(titles(&s), ["Bluetooth", "Buds", "Let new devices in"]);
+    reply(&mut s, g, "bluetooth", device("", false));
+    assert_eq!(titles(&s), ["Bluetooth", "Let new devices in"]);
+    let kept = get(&s.data, "settings").clone();
+    reply(&mut s, g, "settings", kept);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert_eq!(jobs.try_iter().find(|j| j.url == "/settings").unwrap().body.unwrap(), json!({"btOpen":true}));
+    let kept = get(&s.data, "settings").clone();
+    reply(&mut s, g, "settings", kept);
     s.press(Key::Back);
     println!("Bluetooth list, connecting and Back OK");
     println!("Every part in every theme and layout, the card, the deck, tiles, lists and columns OK");
@@ -3101,6 +3194,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
                 | "inputs"
                 | "status"
                 | "features"
+                | "bluetooth"
                 | "pixel"
                 | "volume"
                 | "picture"
@@ -3223,6 +3317,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_parity(g);
     check_early(g);
     check_cast(g);
+    check_tabs(g);
+    check_wall_icon(g);
     check_lists_left(g);
     check_settings_ways(g);
     check_unseen();

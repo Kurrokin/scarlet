@@ -1,8 +1,36 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 · service and Aurora 2.8.4, Scarlet 0.3.6 (0.3.5, 0.3.4, 0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
+_Round of 2026-12-23 · service and Aurora 2.8.5, Scarlet 0.3.7 (0.3.6, 0.3.5, 0.3.4, 0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
 
-## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.6
+## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.7
+
+**On the TV:** Scarlet 0.3.7, service and Aurora 2.8.5. Installed at 19:04 local. The input in front stayed in front. 78 of 78 installed files match the kit; all five service pages answer 200. Committed on Crimson with this record. main is at 3768ca8 (Scarlet 0.3.6), per the coordinator.
+
+**What 0.3.7 changes:**
+1. **TV page tabs.** Home to Services and Filters stand at the left edge; search, refresh and settings stay at the right. In lists the name is not repeated beside the tabs; only the filters stand there. Anime is unchanged. (`scarlet/src/catalog.rs` `Theme.left`, `beside_tabs()`; `scarlet/src/crimson_pages.rs` `heading()`.)
+2. **Bluetooth switch** (owner's request), on the Bluetooth page across from the title, kept as setting `btOpen`. Off: no search, the TV cannot be found, new connections from the list are refused (409), and a headphone or gamepad that connects by itself is disconnected again, with its sound going back. What was connected stays. Bluetooth power is never touched; only "discoverable" is sent. The Magic Remote is a paired BLE device on the same adapter: it never reaches the list, and LG remote names and nameless input devices are never disconnected. The switch counts only while Scarlet is Home. The tile names the connected device and says On or Off; Quick Settings read it when they open. (`tv/bluetooth.js` `open()`/`guard()`, `tv/aurorad.js` `btOpen()`, `listen(..., onEnd)`.)
+3. **Wallpaper icon in Quick Settings, next to the power button**, in all three designs. (The owner first asked for it next to the clock, then changed it.) OK holds it (blue, white ring); ◀ ▶ or the wheel change the wallpaper; OK without a change opens the gallery; OK after a change keeps it (our decision); Back lets go. Over an input the wallpaper's name is said. The Wallpaper tile stays as it was. The second city moved under the clock in the ordinary drawer; the corner buttons are 48 px there. (`wallTop` in `scarlet/src/drawer.rs`, `quick.rs`, `crimson.rs`; `check_wall_icon`.)
+
+**If the remote ever fails with the switch off:** set `btOpen` to true in the service's `settings.json` over SSH, or POST `{"btOpen":true}` to `/settings`
+
+**Checks.** 352 of 352 JavaScript tests on the PC; 44 of 44 files on the TV's Node; native checks exit 0 on the TV. coder-2.0 9.7. layouter-2.0: tabs 9.6, Bluetooth page 9.6, wallpaper icon 9.5. On the TV with the switch off: hidden; power on; search refused; the remote still paired. Made visible from outside, it was hidden again within 2.5 s. With the switch on: visible again.
+
+**Not confirmed, still open:**
+- The keys of the real remote while the switch is off, and after standby and waking with it (nobody pressed a key during the 90 s test).
+- A real headphone or gamepad connecting while off (in the simulation one that never gives up stays connected most of the time).
+- The new pages were seen in hidden pictures only, not on the TV's screen.
+- Open, older than this change: with the default choice of tiles the ordinary drawer is taller than the screen and its last row of round buttons is cut (it scrolls). Layouter suggests taking the Wallpaper tile out of the default; that is the owner's decision.
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. Main is still at 0.3.6: update it only when the owner says so.
+2. Press the remote with the Bluetooth switch off, then after standby and wake, and note the result.
+3. Look at the new pages and the wallpaper icon on the TV's screen.
+4. The owner decides about the default drawer height and the Wallpaper tile.
+5. The older open items in TASKS.md "Now" (remote ••• press, Privacy page reads, firmware update, release workflow, and the rest).
+
+**Verified and how.** See "Checks" above. The older checks of 0.3.6 are in the stop point below.
+
+## Earlier stop point · 2026-12-23 · Scarlet 0.3.6 (superseded by the stop point above)
 
 **On the TV:** Scarlet 0.3.6, service and Aurora 2.8.4. Installed and restarted about 17:56 local (one restart). HDMI 3 was in front and stayed. Scarlet 0.3.5 (commit 0fc8df6, service 2.8.3) was before it. Committed and pushed to Crimson as 6e169b1; main fast-forwarded to Crimson with this record by git-pusher on the owner's word ("Update main").
 

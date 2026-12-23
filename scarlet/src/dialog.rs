@@ -71,6 +71,7 @@ pub(super) fn detail(data: &Data, kind: Panel) -> String {
         Options(Section::Bluetooth) => match get(data, "bluetooth") {
             v if v.is_null() => "Reading the TV’s devices…",
             v if v["on"] == false => "Bluetooth is off on this TV.",
+            _ if get(data, "settings")["btOpen"] == false => "Off: nothing new can find or join the TV. What is connected stays, and so does the remote.",
             _ => "OK connects or disconnects a device. A new one must be in pairing mode.",
         }
         .into(),

@@ -346,7 +346,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   tvSettingsOrder: 'object', nativeTvSettings: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
-  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', ccCastTilesManaged: 'boolean', askLgSettings: 'boolean', picturePresets: 'object',
+  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', ccCastTilesManaged: 'boolean', askLgSettings: 'boolean', btOpen: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean',
   ccDimButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
   hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', youtubeThumbs: 'string',
@@ -384,6 +384,8 @@ function settingsResponse() {
   if (mylookTheme) result.mylookBase = mylookTheme.appearance.overallTheme;
   return result;
 }
+// Only Scarlet has the Bluetooth switch: with Aurora as Home nobody could switch it on again.
+const btOpen = () => settings.btOpen !== false || settings.scarletHome !== true;
 function saveSettings(change) {
   const oldHome = settings.scarletHome, oldPower = settings.startOnLauncher;
   Object.keys(SETTING_TYPES).forEach(function (k) {
@@ -436,6 +438,7 @@ function saveSettings(change) {
   else delete settings.pictureHidden;
   writeJSON(SETTINGS_FILE, settings);
   youtube?.update();
+  if (typeof change.btOpen === 'boolean' || oldHome !== settings.scarletHome) bluetooth?.open(btOpen());
   if (oldHome !== settings.scarletHome || oldPower !== settings.startOnLauncher) refreshBootActivity();
   if (oldHome !== settings.scarletHome) { panelMisses = 0; if (settings.scarletHome !== true) endPanel('Aurora is Home'); else prepareOnInput(); }
   return settings;
@@ -1583,7 +1586,7 @@ process.once('SIGTERM', () => {
   process.kill(process.pid, 'SIGTERM');
 });
 // One subscription that ends when the function returned here is called (a Bluetooth search).
-function listen(uri, params, onMsg) {
+function listen(uri, params, onMsg, onEnd) {
   const p = cp.spawn('luna-send', ['-i', uri, JSON.stringify(params || {})], { stdio: ['ignore', 'pipe', 'ignore'] });
   subscriptions.add(p);
   let buf = '';
@@ -1595,7 +1598,7 @@ function listen(uri, params, onMsg) {
     }
   });
   p.on('error', err => log('listening:', uri, err.message));
-  p.on('close', () => subscriptions.delete(p));
+  p.on('close', () => { subscriptions.delete(p); if (!exiting) onEnd?.(); });
   return () => p.kill();
 }
 function subscribe(uri, params, onMsg, onStart) {
@@ -2318,6 +2321,7 @@ const connections = require('./connectivity')({
   })
 });
 connections.start();
+bluetooth?.open(btOpen(), uptimeS() < 120);
 
 /* ---------------------------------------------------------- Plex library (tv/plex.js) */
 let plex = null;

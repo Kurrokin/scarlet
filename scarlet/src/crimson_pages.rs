@@ -35,10 +35,16 @@ fn hit(hits: &mut Vec<(Rect, Focus)>, [x, y, w, h]: Rect, top: f32, f: Focus) {
     }
 }
 /// The name of a list, where the first page of Anime has its own, and what it is filtered by.
-pub(super) fn heading(g: &mut Gpu, header: &Row, (title, summary): (&str, &str)) {
-    let end = catalog::tabs_left(g, header) - 24.;
-    g.text(title, [96., 44., 500., 64.], 44, WHITE, false);
-    let x = 96. + g.measure(title, 44) + 28.;
+pub(super) fn heading(g: &mut Gpu, header: &Row, left: bool, (title, summary): (&str, &str)) {
+    let (start, end) = catalog::beside_tabs(g, header, left);
+    // Right beside the tabs the one that is on says the name already: only the filters stand there.
+    if left && header.items.iter().any(|t| t.checked && t.glyph.is_empty() && t.title == title) {
+        g.text(summary, [start, 48., (end - start).max(0.), 52.], 22, SUB, false);
+        return;
+    }
+    let room = (end - start).clamp(0., 500.);
+    g.text(title, [start, 44., room, 64.], 44, WHITE, false);
+    let x = start + g.measure(title, 44).min(room) + 28.;
     g.text(summary, [x, 58., (end - x).max(0.), 52.], 21, SUB, false)
 }
 /// The buttons that end a list; without titles they say so.
@@ -73,7 +79,7 @@ pub(super) fn tv(
 ) -> bool {
     let Shelves { at, theme, data, dt, list, quiet, scroll: (pos, speed, goal) } = s;
     if let Some(list) = list {
-        heading(g, &rows[0], list);
+        heading(g, &rows[0], theme.left, list);
         if rows[1].key == "tools" {
             nothing(g, &rows[1], at == 1 && !quiet, hits);
             return false;
@@ -214,7 +220,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
     // Seven covers of a list end where the page does.
     let pitch = if list.is_some() { 249.333 } else { 252. };
     if let Some(list) = list {
-        heading(g, &rows[0], list);
+        heading(g, &rows[0], theme.left, list);
         if rows[1].key == "tools" {
             nothing(g, &rows[1], at == 1 && !quiet, hits);
             return false;
