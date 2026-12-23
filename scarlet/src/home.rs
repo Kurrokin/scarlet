@@ -67,99 +67,54 @@ pub(super) fn header(
         hits.push((q, Focus::Body(0, j)));
         x += w + 4.
     }
-    let quick = focused && r.at == n;
-    let mut right = 1864.;
-    if !glass {
-        let q = [right - 60., 34., 60., 60.];
-        if quick {
-            g.rect(grow(q, 2.4), 32.4, WHITE)
-        } else {
-            g.glass(q, 30.)
-        }
-        g.icon(
-            "sliders",
-            grow(q, if quick { -14.88 } else { -16. }),
-            if quick { INK } else { WHITE },
-        );
-        hits.push((q, Focus::Body(0, n)));
-        right -= 74.
-    }
-    let profile = cfg["profilesOff"] != true;
-    let pad = if !profile {
-        24.
-    } else if glass {
-        18.
-    } else {
-        11.
-    };
-    let clock_w = g.measure(&clock.time, 20);
-    let extras = [&clock.home, &clock.temp];
-    let icon_w = if !clock.temp.is_empty() && !clock.icon.is_empty() {
-        27.
-    } else {
-        0.
-    };
-    let extra_w = icon_w
-        + extras
-            .iter()
-            .filter(|e| !e.is_empty())
-            .map(|e| g.measure(e, 18) + 30.)
-            .sum::<f32>();
-    let qwidth = clock_w
-        + extra_w
-        + pad
-        + (if glass && profile { 18. } else { 24. })
-        + 2.
-        + if profile { 52. } else { 0. };
-    let q = [right - qwidth, 34., qwidth, h];
-    if glass && quick {
-        if g.midnight {
-            g.shadow(q, h * 0.5, 10., 28., 0.267)
-        } else {
-            g.shadow(q, h * 0.5, 18., 44., 0.28)
-        }
-        g.lit(q, h * 0.5)
+    // Quick Settings: only its symbol.
+    let on = focused && r.at == n;
+    let q = [1864. - h, 34., h, h];
+    if on && glass {
+        g.focus(q, h * 0.5)
+    } else if on {
+        g.rect(grow(q, 2.4), h * 0.5 + 2.4, WHITE)
     } else {
         surface(g, q, h * 0.5)
     }
+    g.icon("sliders", grow(q, -(h - 27.) * 0.5), if on { INK } else { WHITE });
     hits.push((q, Focus::Body(0, n)));
-    g.text(
-        &clock.time,
-        [
-            q[0] + if glass && profile { 19. } else { 25. },
-            34.,
-            clock_w,
-            h,
-        ],
-        20,
-        if glass && quick { INK } else { WHITE },
-        true,
-    );
-    let mut left = q[0] + if glass && profile { 19. } else { 25. } + clock_w;
-    for (i, e) in extras.into_iter().enumerate() {
-        if e.is_empty() {
-            continue;
-        }
-        let mut tint = if glass && quick { INK } else { WHITE };
-        tint[3] = 0.44;
-        g.text("·", [left, 34., 30., h], 18, tint, true);
-        tint[3] = 0.8;
-        if i == 1 && icon_w > 0. {
-            g.icon(
-                clock.icon,
-                [left + 30., 34. + (h - 21.) * 0.5, 21., 21.],
-                tint,
-            );
-            left += icon_w;
-        }
-        let w = g.measure(e, 18);
-        g.text(e, [left + 30., 34., w + 1., h], 18, tint, false);
-        left += w + 30.;
-    }
-    if profile {
-        face(g, cfg, [right - pad - 39., 34. + h * 0.5 - 19., 38., 38.])
-    }
+    time(g, cfg, clock, h);
     moving
+}
+/// The clock on the left: the time, the weather beside it, another city, and whose Scarlet it is.
+fn time(g: &mut Gpu, cfg: &Value, clock: &clock::Clock, h: f32) {
+    let mut parts: Vec<(&str, u16)> = vec![(&clock.time, 26)];
+    let weather = !clock.temp.is_empty();
+    let icon = weather && !clock.bare && !clock.icon.is_empty();
+    if weather {
+        parts.push((&clock.temp, 20))
+    }
+    if !clock.home.is_empty() {
+        parts.push((&clock.home, 20))
+    }
+    let person = cfg["profilesOff"] != true;
+    let first = if person { 60. } else { 24. };
+    let gap = |i: usize| if i == 0 { 0. } else { 34. } + if i == 1 && icon { 28. } else { 0. };
+    let w = first + 24. + parts.iter().enumerate().map(|(i, (t, size))| g.measure(t, *size) + gap(i)).sum::<f32>();
+    surface(g, [56., 34., w, h], h * 0.5);
+    if person {
+        face(g, cfg, [56. + (h - 38.) * 0.5, 34. + (h - 38.) * 0.5, 38., 38.])
+    }
+    let mut x = 56. + first;
+    for (i, (text, size)) in parts.into_iter().enumerate() {
+        if i > 0 {
+            g.text("·", [x, 34., 34., h], 20, [1., 1., 1., 0.44], true);
+            x += 34.
+        }
+        if i == 1 && icon {
+            g.icon(clock.icon, [x, 34. + (h - 22.) * 0.5, 22., 22.], [1., 1., 1., 0.85]);
+            x += 28.
+        }
+        let w = g.measure(text, size);
+        g.text(text, [x, 34., w + 1., h], size, [1., 1., 1., if i == 0 { 1. } else { 0.85 }], false);
+        x += w
+    }
 }
 /// The face of the profile in use.
 pub(super) fn face(g: &mut Gpu, cfg: &Value, a: Rect) {
@@ -238,17 +193,17 @@ pub(super) fn ports(
             g.icon(t.glyph, grow(icon, -1.), color);
             images.want(&t.icon, 72, 72);
         }
-        g.text(&t.title, [x + 67., y + 14.5, w - 88., 21.], 18, color, false);
+        g.text(&t.title, [x + 67., y + 11.5, w - 88., 22.], 18, color, false);
         g.text(
             &t.note,
-            [x + 67., y + 34.5, w - 88., 14.],
-            12,
+            [x + 67., y + 33.5, w - 88., 18.],
+            15,
             [color[0], color[1], color[2], 0.65],
             false,
         );
         if let Some(dot) = t.dot {
-            let dx = g.measure(&t.note, 12);
-            let q = [x + 73. + dx, y + 38., 7., 7.];
+            let dx = g.measure(&t.note, 15);
+            let q = [x + 75. + dx, y + 39.5, 7., 7.];
             let (cx, cy) = (x + w * 0.5, y + 31.);
             let q = [cx + (q[0] - cx) * scale, cy + (q[1] - cy) * scale, 7. * scale, 7. * scale];
             g.rect(q, 3.5 * scale, [dot[0], dot[1], dot[2], 0.65])

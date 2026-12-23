@@ -177,3 +177,16 @@ test('held green toggles player settings exactly once per press',()=>{
   run("for(let i=0;i<2;i++){const e={keyCode:404,preventDefault(){}};remoteColor(e);remoteColor({...e,repeat:true});fire();releaseGreen(e)}");
   assert.equal(run('toggles'),2);
 });
+
+test('coming back to the TV or Anime menu reads the catalog again after ten minutes, not every time',()=>{
+  for(const kind of ['tv','anime']){
+    const source=readFileSync(join(__dirname,'../app/catalog/'+kind+'.js'),'utf8'),start=source.indexOf('function onForeground(){');
+    const context=vm.createContext({document:{hidden:false},state:{ready:true},watch:null,solo:false,lastSync:0,foregroundTimer:0,reads:0,Date,
+      clearTimeout(){},setTimeout:f=>f(),showControls(){},applyLastPlayback(){},refreshCatalog(){context.reads++}});
+    vm.runInContext(source.slice(start,source.indexOf('\n}',start)+2),context);
+    const back=ago=>{context.lastSync=Date.now()-ago;context.reads=0;context.onForeground();return context.reads};
+    assert.deepEqual([back(5000),back(9*60000),back(11*60000)],[0,0,1],kind);
+    context.solo=true;assert.equal(back(11*60000),0,kind);
+    assert.doesNotMatch(source,/Back to Aurora/);
+  }
+});

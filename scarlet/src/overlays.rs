@@ -66,7 +66,8 @@ pub(super) fn picker(
     for (i, t) in row.items.iter().enumerate() {
         let q = [x + 25., y, w - 50., height];
         let active = row.at == i;
-        let note = g.measure(&t.note, 16).min(q[2] * 0.52);
+        let size = if manage { 18 } else { 16 };
+        let note = g.measure(&t.note, size).min(q[2] * 0.52);
         let radius = if !manage && theme == "regular" { 9. } else { 18. };
         if active {
             g.focus(q, radius)
@@ -83,7 +84,7 @@ pub(super) fn picker(
         g.text(
             &t.note,
             [x + w - note - 45., y, note, height],
-            16,
+            size,
             if active { INK } else { SUB },
             false,
         );

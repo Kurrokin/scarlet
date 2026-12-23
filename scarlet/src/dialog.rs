@@ -2,41 +2,53 @@
 //! profile picture picker. Colours, radii and spacing are the web ones.
 use super::*;
 
-/// (question, button, explanation)
-fn ask(id: &str) -> (&'static str, &'static str, &'static str) {
+/// (question, the first button, the others with what they confirm, explanation)
+type Question = (&'static str, &'static str, &'static [(&'static str, &'static str)], &'static str);
+fn ask(id: &str) -> Question {
     match id {
-        "restart" => ("Restart the TV now?", "Restart", ""),
+        "restart" => ("Restart the TV now?", "Cancel", &[("Restart", "restart")], ""),
         "off" => (
             "Turn the TV off now?",
-            "Turn off",
+            "Cancel",
+            &[("Turn off", "off")],
             "Every open app is closed first (the browser, the PC player, streaming apps), so nothing is left running.",
         ),
-        "tvundo" => ("Put back every TV setting changed here?", "Put back", "Each value the TV had before its first change in these pages comes back, also for other inputs and picture modes."),
+        "tvundo" => (
+            "Put back every TV setting changed here?",
+            "Cancel",
+            &[("Put back", "tvundo")],
+            "Each value the TV had before its first change in these pages comes back, also for other inputs and picture modes.",
+        ),
         "report" => (
             "Send a report to GitHub?",
-            "Send",
-            "The repository is public. The report holds the version, the TV's memory, the app in front and the recent log, with addresses, titles and keys removed. A restart after a kernel fault sends one by itself.",
+            "Cancel",
+            &[("Send", "report")],
+            "The report holds the version, the TV’s memory, the app in front and the recent log, with addresses, titles and keys removed. A restart after a kernel fault sends one by itself.",
         ),
-        _ => ("", "Reset", ""),
+        "pixel" => (
+            "Run Pixel Cleaning?",
+            "Cancel",
+            &[("When the TV is off", "pixel-later"), ("Now", "pixel-now")],
+            "It takes about ten minutes. The screen goes dark and the TV must stay plugged in.",
+        ),
+        "remove" => ("Delete this app?", "Cancel", &[("Delete", "remove")], "The app and what it saved on this TV go. It can be installed again from its store."),
+        "skin-on" => ("Use the Blue Crimson layouts too?", "Only the colours", &[("Layouts too", "skin-on")], "Each one can be changed under Layouts."),
+        "skin-off" => ("Put the ordinary layouts back too?", "Keep them", &[("Put back", "skin-off")], "Some parts still have the Blue Crimson layout."),
+        _ => (
+            "Restore the default look?",
+            "Cancel",
+            &[("Restore", "appearance")],
+            "Themes, layouts and glass go back to how Scarlet came. Your apps, wallpapers and other settings stay.",
+        ),
     }
 }
 pub(crate) fn question(data: &Data, id: &'static str) -> Row {
-    let (mut title, mut yes, _) = ask(id);
-    if id == "appearance" {
-        title = match strv(&get(data, "settings")["overallTheme"]) {
-            "mylook" => {
-                yes = "Restore";
-                "Restore the Default theme’s saved appearance?"
-            }
-            "glass" => "Reset Liquid Glass appearance to defaults?",
-            "midnight" => "Reset Midnight appearance to defaults?",
-            _ => "Reset Aurora appearance to defaults?",
-        }
-    }
-    Row::new(
-        title,
-        vec![Tile::new("Cancel", ClosePanel), Tile::new(yes, Confirm(id))],
-    )
+    let (title, no, yes, _) = ask(id);
+    let name = strv(&get(data, "removing")["title"]);
+    let title = if id == "remove" && !name.is_empty() { format!("Delete {name}?") } else { title.into() };
+    let mut v = vec![Tile::new(no, ClosePanel)];
+    v.extend(yes.iter().map(|(label, what)| Tile::new(label, Confirm(what))));
+    Row::new(&title, v)
 }
 pub(super) fn is(kind: Panel) -> bool {
     matches!(
@@ -53,23 +65,24 @@ pub(super) fn is(kind: Panel) -> bool {
 /// The explanation under the question.
 pub(super) fn detail(data: &Data, kind: Panel) -> String {
     match kind {
-        Options(Section::Ask(id)) => ask(id).2.into(),
+        Options(Section::Ask(id)) => ask(id).3.into(),
         Options(Section::Bluetooth) => match get(data, "bluetooth") {
             v if v.is_null() => "Reading the TV’s devices…",
             v if v["on"] == false => "Bluetooth is off on this TV.",
             _ => "OK connects or disconnects a device. A new one must be in pairing mode.",
         }
         .into(),
-        Options(Section::Crimson) => "A theme and a layout for each screen, one by one or all together. The layouts work with every theme.".into(),
         Options(Section::TvPick) => strv(&tv_settings::open_item(data)["about"]).into(),
         Options(Section::Privacy(page)) => privacy::help(data, page),
+        Options(Section::Wifi) => "Joining another network needs its password; LG’s page asks for it.".into(),
         Options(Section::Pick(key)) => match key {
-            "glassTint" => "Classic is the glass as it was before the tints. None gives the dock the same tint as Quick Settings; a colour tints every glass surface.",
-            "glassClear" => "How much of the glass surfaces’ tint is taken away: more of the frosted wallpaper (or the picture, over HDMI) shows through. Off is the look before 2.6.5.",
-            "screenGlass" => "Quick Settings and the input picker blur a snapshot of the screen behind them. Choose how much shows through. 30% matches the original input picker. Off skips the snapshot.",
-            "settingsDesign" => "How each Launcher settings page looks. Classic is the look from before 2.5.5. The main Launcher settings list stays the same in all of them.",
-            "youtubeThumbs" => "How large the videos on YouTube’s pages are. Also inside YouTube: press GREEN, then Thumbnail size.",
-            "tvTab" | "animeTab" => "Integrated opens inside the launcher. Choose the app to use its own library and preferences. The app must be installed.",
+            "glassTint" => "None keeps the plain glass. Classic is the first look of the dock.",
+            "glassClear" => "Higher shows more of the wallpaper, or of the picture over HDMI.",
+            "screenGlass" => "Higher shows more of the picture. Off opens the panels a little sooner.",
+            "layouts.settings" => "Sidebar and Blue Crimson keep the categories beside the settings.",
+            "layouts.all" => "Tempest has Home, Quick Settings, the input picker and Recently opened.",
+            "youtubeThumbs" => "Also inside YouTube: press GREEN, then Thumbnail size.",
+            "tvTab" | "animeTab" => "The apps have a library and settings of their own and must be installed.",
             _ => "",
         }
         .into(),
@@ -97,13 +110,16 @@ pub(super) fn draw(g: &mut Gpu, m: &Menu, hits: &mut Vec<(Rect, Focus)>, progres
     let (w, h) = if picture {
         (1100., 307.)
     } else {
-        let help = if help > 0. { 16. + 20. * help } else { 0. };
+        let help = if help > 0. { 16. + 24. * help } else { 0. };
         let title = 30. * m.wrapped.title.len().max(1) as f32;
         (640., 34. + title + help + 22. + 56. + 34.)
     };
     let s = 0.96 + 0.04 * progress;
     let (x, y) = (960. - w / 2., 540. - h / 2.);
     let card = [960. - w * s / 2., 540. - h * s / 2., w * s, h * s];
+    if g.look.skin.is_some() {
+        g.rect(card, 34., render::preferences::UNDER)
+    }
     g.panel(card, 34., false);
     hits.push((card, Focus::Card));
     let mut top = y + 34.;
@@ -135,8 +151,8 @@ pub(super) fn draw(g: &mut Gpu, m: &Menu, hits: &mut Vec<(Rect, Focus)>, progres
     if help > 0. {
         top += 16.;
         for line in &m.wrapped.help {
-            g.text(line, [x + 34., top, w - 68., 20.], 15, [1., 1., 1., 0.65], true);
-            top += 20.;
+            g.text(line, [x + 34., top, w - 68., 24.], 18, [1., 1., 1., 0.65], true);
+            top += 24.;
         }
     }
     top += 22.;
@@ -198,14 +214,33 @@ impl Shell {
                 self.request("report", "/report", Some(json!({"kind":"report"})));
                 self.say("Preparing the report…")
             }
+            "pixel-now" | "pixel-later" => {
+                let body = if id == "pixel-now" { json!({"start":true}) } else { json!({"schedule":true}) };
+                self.request("pixel-set", "/pixel-cleaning", Some(body))
+            }
+            "remove" => {
+                let app = get(&self.data, "removing")["id"].clone();
+                self.request("app-remove", "/apps/uninstall", Some(json!({"id":app})));
+                self.say("Deleting the app…")
+            }
+            "skin-on" => {
+                let all: serde_json::Map<_, _> = crate::model::PARTS.iter().map(|p| (p.0.to_owned(), json!("crimson"))).collect();
+                self.save_settings(json!({"layouts":all}));
+                self.rebuild()
+            }
+            "skin-off" => {
+                let mut all = get(&self.data, "settings")["layouts"].clone();
+                if let Some(map) = all.as_object_mut() {
+                    map.retain(|_, v| v != "crimson")
+                }
+                self.save_settings(json!({"layouts":all}));
+                self.rebuild()
+            }
             _ => {
-                let theme = strv(&get(&self.data, "settings")["overallTheme"]).to_owned();
-                self.save_settings(if theme == "mylook" {
-                    json!({"overallTheme":"mylook"})
-                } else {
-                    let theme = if theme.is_empty() { "aurora" } else { &theme };
-                    json!({"overallTheme":theme,"theme":"glass","inputPickerTheme":"overall","inputPickerSize":"medium"})
-                })
+                let theme = if get(&self.data, "settings")["mylookBase"].is_string() { "mylook" } else { "aurora" };
+                self.save_settings(json!({"overallTheme":theme,"themes":{},"layouts":{},"theme":"glass","glassTint":"none","glassTintStrength":"medium",
+                    "glassClear":"10","screenGlass":"30","hdmiStyle":"dark","inputPickerTheme":"overall","inputPickerSize":"medium","settingsDesign":"split"}));
+                self.rebuild()
             }
         }
     }

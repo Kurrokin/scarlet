@@ -47,222 +47,130 @@ fn title(page: &str) -> &'static str {
     match page {
         "promotions" => "LG ads and tips on screen",
         "uploads" => "Diagnostics & usage reports",
-        "agreements" => "Agreements LG tracks you with",
+        "agreements" => "Agreements",
         "services" => "Background services",
-        "extras" => "Remove LG extras",
+        "extras" => "LG extras",
         "lockdown" => "Switch off everything that tracks you?",
-        _ => "Privacy & ads",
+        _ => "Privacy",
     }
+}
+/// One thing that is on or off.
+fn switch(title: &str, on: bool, body: Value) -> Tile {
+    let mut t = Tile::new(title, change(body)).note(on_off(on));
+    (t.toggle, t.checked) = (true, on);
+    t
+}
+/// A row of the first page, with its line and icon.
+fn main_row(mut t: Tile, id: &'static str, glyph: &'static str, about: &str) -> Tile {
+    (t.id, t.glyph, t.about) = (id, glyph, about.into());
+    t
 }
 /// The rows of one privacy page, from the last `/privacy` answer.
 pub(crate) fn page(data: &Data, page: &'static str) -> Row {
     let st = state(data);
-    let mut v = Vec::new();
     if !st.is_object() || st["failed"] == true {
         let waiting = !st.is_object();
-        v.push(
-            Tile::new(
-                if waiting {
-                    "Loading…"
-                } else if st["busy"] == true {
-                    "The TV is busy"
-                } else {
-                    "Privacy needs the Aurora backend"
-                },
-                change(json!({"action":"refresh"})),
-            )
-            .note(if waiting { "" } else { "Retry" }),
-        );
-        return Row::new(title(page), v);
+        let title_now = match (waiting, st["busy"] == true) {
+            (true, _) => "Loading…",
+            (_, true) => "The TV is busy",
+            _ => "The TV service did not answer",
+        };
+        let t = Tile::new(title_now, change(json!({"action":"refresh"}))).note(if waiting { "" } else { "Retry" });
+        return Row::new(title(page), vec![t]);
     }
-    match page {
+    let none = |mut v: Vec<Tile>, text: &str| {
+        if v.is_empty() {
+            v.push(Tile::new(text, ClosePanel))
+        }
+        v
+    };
+    let consent = |f: &Value| {
+        let on = f["enabled"] == true;
+        switch(strv(&f["label"]), on, json!({"action":"consent","key":f["key"],"on":!on}))
+    };
+    let v = match page {
         "promotions" | "uploads" => {
-            let allowed = if page == "uploads" { "Allowed" } else { "Showing" };
-            let blocked = if page == "uploads" { "Blocked" } else { "Hidden" };
-            for r in section(st, page) {
-                let on = r["on"] == true;
-                v.push(
-                    Tile::new(
-                        strv(&r["title"]),
-                        change(json!({"action":"lgSetting","id":r["id"],"on":!on})),
-                    )
-                    .note(if on { allowed } else { blocked }),
-                );
-            }
+            let mut v: Vec<_> = section(st, page)
+                .into_iter()
+                .map(|r| {
+                    let on = r["on"] == true;
+                    switch(strv(&r["title"]), on, json!({"action":"lgSetting","id":r["id"],"on":!on}))
+                })
+                .collect();
             if page == "uploads" {
-                for f in settable_flags(st)
-                    .into_iter()
-                    .filter(|f| f["group"] == "analytics")
-                {
-                    let on = f["enabled"] == true;
-                    v.push(
-                        Tile::new(
-                            strv(&f["label"]),
-                            change(json!({"action":"consent","key":f["key"],"on":!on})),
-                        )
-                        .note(if on { "Allowed" } else { "Blocked" }),
-                    );
-                }
+                v.extend(settable_flags(st).into_iter().filter(|f| f["group"] == "analytics").map(consent))
             }
-            if v.is_empty() {
-                v.push(Tile::new("This TV has none of these settings", ClosePanel));
-            }
+            none(v, "This TV has none of these settings")
         }
-        "agreements" => {
-            for f in settable_flags(st).into_iter().take(MAX_ROWS) {
-                let on = f["enabled"] == true;
-                v.push(
-                    Tile::new(
-                        strv(&f["label"]),
-                        change(json!({"action":"consent","key":f["key"],"on":!on})),
-                    )
-                    .note(if on { "Allowed" } else { "Off" }),
-                );
-            }
-            if v.is_empty() {
-                v.push(Tile::new("This TV did not report its agreements", ClosePanel));
-            }
-        }
-        "services" => {
-            for s in present(st, "services").into_iter().take(MAX_ROWS) {
-                let held = s["disabled"] == true;
-                v.push(
-                    Tile::new(
-                        strv(&s["title"]),
-                        change(json!({"action":"service","id":s["id"],"on":held})),
-                    )
-                    .note(if held {
-                        "Held down"
-                    } else if s["running"] == true {
-                        "Running"
-                    } else {
-                        "Allowed"
-                    }),
-                );
-            }
-            if v.is_empty() {
-                v.push(Tile::new("This TV has none of these services", ClosePanel));
-            }
-        }
+        "agreements" => none(settable_flags(st).into_iter().take(MAX_ROWS).map(consent).collect(), "This TV did not report its agreements"),
+        "services" => none(
+            present(st, "services")
+                .into_iter()
+                .take(MAX_ROWS)
+                .map(|s| {
+                    let held = s["disabled"] == true;
+                    switch(strv(&s["title"]), !held, json!({"action":"service","id":s["id"],"on":held}))
+                })
+                .collect(),
+            "This TV has none of these services",
+        ),
         "extras" => {
-            for x in present(st, "removable").into_iter().take(MAX_ROWS) {
-                let removed = x["removed"] == true;
-                v.push(
-                    Tile::new(
-                        strv(&x["title"]),
-                        change(json!({"action":"removeApp","id":x["id"],"removed":!removed})),
-                    )
-                    .note(if removed { "Removed" } else { "Installed" }),
-                );
-            }
+            let mut v: Vec<_> = present(st, "removable")
+                .into_iter()
+                .take(MAX_ROWS)
+                .map(|x| {
+                    let removed = x["removed"] == true;
+                    switch(strv(&x["title"]), !removed, json!({"action":"removeApp","id":x["id"],"removed":!removed}))
+                })
+                .collect();
             let blocked = st["lgChannelsBlocked"] == true;
-            v.push(
-                Tile::new(
-                    "LG Channels servers",
-                    change(json!({"action":"lgChannels","on":!blocked})),
-                )
-                .note(if blocked { "Blocked" } else { "Allowed" }),
-            );
+            v.push(switch("LG Channels servers", !blocked, json!({"action":"lgChannels","on":!blocked})));
+            v
         }
-        "lockdown" => {
-            v.push(Tile::new("Cancel", ClosePanel));
-            v.push(Tile::new("Switch off", change(json!({"action":"lockdown"}))));
-        }
-        _ => {
-            let ab = &st["adblock"];
-            let blocker_on = ab["mode"] != "off";
-            v.push(
-                Tile::new(
-                    "Ad & telemetry blocker",
-                    change(json!({"action":"adblock","mode":if blocker_on {"off"} else {"ads"}})),
-                )
-                .note(&match (blocker_on, ab["names"].as_u64().unwrap_or(0)) {
-                    (false, _) => "Off".into(),
-                    (true, 0) => "On".into(),
-                    (true, n) => format!("On · {n} servers"),
-                }),
-            );
-            let acr = &st["acr"];
-            let acr_on = acr["on"] == true;
-            v.push(
-                Tile::new(
-                    "Screen recognition (ACR)",
-                    change(json!({"action":"acr","on":!acr_on})),
-                )
-                .note(if acr["on"].is_null() {
-                    "…"
-                } else if acr_on && acr["running"] == true {
-                    "On · running"
-                } else {
-                    on_off(acr_on)
-                }),
-            );
-            let lmt = &st["limitTracking"];
-            v.push(
-                Tile::new(
-                    "Limit ad tracking",
-                    if lmt.is_boolean() {
-                        change(json!({"action":"limitAdTracking","on":lmt != true}))
-                    } else {
-                        Say("This TV has no such setting".into())
-                    },
-                )
-                .note(if lmt.is_boolean() {
-                    on_off(lmt == true)
-                } else {
-                    "Not on this TV"
-                }),
-            );
-            let promos = section(st, "promotions");
-            let ups = section(st, "uploads");
-            let flags = settable_flags(st);
-            let svc = present(st, "services");
-            let extras = present(st, "removable");
-            let of = |n: usize, total: usize, what: &str| {
-                if total == 0 {
-                    "n/a".to_string()
-                } else {
-                    format!("{n} of {total} {what}")
-                }
-            };
-            v.push(
-                Tile::new("LG ads and tips on screen", open("promotions")).note(&of(
-                    count(&promos, |r| r["on"] == true),
-                    promos.len(),
-                    "showing",
-                )),
-            );
-            v.push(
-                Tile::new("Diagnostics & usage reports", open("uploads")).note(&of(
-                    count(&ups, |r| r["on"] == true),
-                    ups.len(),
-                    "allowed",
-                )),
-            );
-            v.push(Tile::new("Agreements", open("agreements")).note(&of(
-                count(&flags, |f| f["enabled"] == true),
-                flags.len(),
-                "allowed",
-            )));
-            v.push(
-                Tile::new("Background services", open("services")).note(&of(
-                    count(&svc, |s| s["disabled"] == true),
-                    svc.len(),
-                    "held down",
-                )),
-            );
-            v.push(Tile::new("Remove LG extras", open("extras")).note(&if extras.is_empty() {
-                "›".to_string()
-            } else {
-                of(count(&extras, |x| x["removed"] == true), extras.len(), "removed")
-            }));
-            v.push(Tile::new("Switch off everything that tracks me", open("lockdown")).note("›"));
-        }
-    }
+        "lockdown" => vec![Tile::new("Cancel", ClosePanel), Tile::new("Switch off", change(json!({"action":"lockdown"})))],
+        _ => main(st),
+    };
     Row::new(title(page), v)
 }
+fn main(st: &Value) -> Vec<Tile> {
+    let ab = &st["adblock"];
+    let on = ab["mode"] != "off";
+    let names = match ab["names"].as_u64() {
+        Some(n) if on && n > 0 => format!("{n} servers of LG and advertisers are blocked."),
+        _ => "Blocks the servers of LG and advertisers by name.".into(),
+    };
+    let mut v = vec![main_row(switch("Ad & telemetry blocker", on, json!({"action":"adblock","mode":if on { "off" } else { "ads" }})), "blocker", "lock", &names)];
+    let acr = &st["acr"];
+    let mut t = switch("Screen recognition", acr["on"] == true, json!({"action":"acr","on":acr["on"] != true}));
+    if acr["on"].is_null() {
+        (t.toggle, t.note) = (false, "…".into())
+    }
+    v.push(main_row(t, "acr", "picture", if acr["on"] == true && acr["running"] == true { "LG looks at the picture now (ACR)." } else { "LG’s service that looks at the picture (ACR)." }));
+    let lmt = &st["limitTracking"];
+    let mut t = switch("Limit ad tracking", *lmt == true, json!({"action":"limitAdTracking","on":*lmt != true}));
+    if !lmt.is_boolean() {
+        t = Tile::new("Limit ad tracking", Say("This TV has no such setting".into())).note("Not on this TV");
+        t.dim = true
+    }
+    v.push(main_row(t, "tracking", "user", "Asks apps not to follow you."));
+    let of = |on: usize, total: usize| if total == 0 { "None".to_owned() } else { format!("{on} of {total} on") };
+    let (promos, ups, flags) = (section(st, "promotions"), section(st, "uploads"), settable_flags(st));
+    let (services, extras) = (present(st, "services"), present(st, "removable"));
+    let on = |r: &Value| r["on"] == true;
+    for (name, sub, note, id, glyph, about) in [
+        ("LG ads and tips on screen", "promotions", of(count(&promos, on), promos.len()), "promotions", "image", "Off hides them."),
+        ("Diagnostics & usage reports", "uploads", of(count(&ups, on), ups.len()), "uploads", "media-info", "What the TV sends to LG."),
+        ("Agreements", "agreements", of(count(&flags, |f| f["enabled"] == true), flags.len()), "agreements", "media-check", "What was agreed to when the TV was set up."),
+        ("Background services", "services", of(count(&services, |s| s["disabled"] != true), services.len()), "services", "webos", "LG’s services that run unseen."),
+        ("LG extras", "extras", of(count(&extras, |x| x["removed"] != true), extras.len()), "extras", "apps", "LG’s own apps; off removes one, and it can come back."),
+    ] {
+        v.push(main_row(Tile::new(name, open(sub)).note(&note), id, glyph, about))
+    }
+    v.push(main_row(Tile::new("Switch off all tracking", open("lockdown")).note("›"), "lockdown", "screenOff", "Everything on this page at once. Asks first."));
+    v
+}
 
-/// Aurora's help note under each privacy page.
+/// The note under each privacy page.
 pub(crate) fn help(data: &Data, page: &str) -> String {
     let st = state(data);
     if !st.is_object() || st["failed"] == true {
@@ -270,7 +178,7 @@ pub(crate) fn help(data: &Data, page: &str) -> String {
     }
     match page {
         "promotions" if !section(st, page).is_empty() => {
-            "OK hides or shows each one. Hidden means LG stops asking the TV to show it."
+            "Off means LG stops asking the TV to show it."
         }
         "uploads" => "Some TVs switch the upload settings back on at each start. Your choice is kept.",
         "agreements" if settable_flags(st).len() > MAX_ROWS => {
@@ -280,9 +188,9 @@ pub(crate) fn help(data: &Data, page: &str) -> String {
             "Switching one off can switch others off that rest on the same agreement."
         }
         "services" if !present(st, "services").is_empty() => {
-            "Nothing is deleted. Held-down services stay off after a reboot until you allow them."
+            "Nothing is deleted. A service that is off stays off after a restart."
         }
-        "extras" => "Removed with LG’s own block list: reversible here, and kept after a reboot. Setup, Settings and inputs are never offered.",
+        "extras" => "Off removes an app with LG’s own block list, also after a restart; on brings it back. Setup, Settings and inputs are never offered.",
         "lockdown" => "Turns the blocker on and switches off screen recognition, personalised ads, ad tracking, LG ads, diagnostics uploads and the telemetry services. Voice and the Content Store are left alone. It changes LG’s agreement records on this TV.",
         "main" => "HDMI is never touched. Ad blocking works on names, so apps and LG’s Content Store keep working.",
         _ => "",

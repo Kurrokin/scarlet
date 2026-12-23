@@ -66,7 +66,6 @@ module.exports = function sshRecovery({ fs, run, log, probe = async () => await 
     }
   };
 };
-module.exports.banner = banner;
 
 /* LAN presence (2.5.5), for "SSH not reachable" while the TV is on Wi-Fi. Reproduced on the C4 on 2026-12-12 (about 07:44 to
    07:49 UTC): the TV was on and still associated to its access point (no disconnect, no channel switch in the kernel log), its
@@ -104,8 +103,21 @@ function sshPeers(text, own) {
   return found;
 }
 const WEEK = 7 * 24 * 3600 * 1000;
-function lanPresence({ fs, run, log, peersFile, now = () => Date.now() }) {
+/* The way back to the wired side (Scarlet, 2026-12-23). The log of the dropout of 2026-12-22, 22:54 UTC: the TV's Wi-Fi link was
+   up, frames kept arriving, the router answered every ping, yet the PC on the router's wired side got nothing back until the
+   Wi-Fi was joined again at 22:55:23 (the owner switched it off and on). On 2026-12-12 the same: the router answered a ping, but
+   nobody answered an ARP request the TV sent to everyone. Pings and announcements do not repair that; joining again does.
+   So the TV asks its SSH computers with ARP, which no firewall drops. When one that answered is gone for two rounds:
+   - nobody answers a request sent to everyone, not even the router: the way is cut. Join again at once.
+   - the router answers it: the computer may only be switched off. Join again once, while nothing plays.
+   A router that answers nothing for three rounds counts as cut too. First the short way (wpa_cli reattach, the same access
+   point, well under a second), then Wi-Fi off and on. At most once in two minutes, and after three attempts that changed
+   nothing, once in half an hour. */
+const REST = 2 * 60000, LONG_REST = 30 * 60000;
+function lanPresence({ fs, run, log, peersFile, rejoin, playing = () => false, now = () => Date.now() }) {
   let answer = '', busy = false, peers = null;
+  let routerMisses = 0, tries = 0, triedAt = -Infinity, joined = false;
+  const heard = new Map();          // address -> rounds without an answer, for computers that answered since the last start
   function loadPeers() {
     if (peers) return peers;
     try { peers = JSON.parse(fs.readFileSync(peersFile, 'utf8')) || {}; } catch (_) { peers = {}; }
@@ -125,6 +137,23 @@ function lanPresence({ fs, run, log, peersFile, now = () => Date.now() }) {
       log('LAN: SSH computers', Object.keys(known).join(', ') || 'none');
     }
   }
+  const asks = (command, args) => run(command, args).then(() => true, () => false);
+  async function repair(route, router, lost, someone) {
+    if (!rejoin || !/^wl/.test(route.iface)) return;
+    const cut = !await asks(ARPING, ['-b', '-c', '3', '-w', '3', '-I', route.iface, route.gateway]);
+    if (!router && (someone || !cut)) return;                            // a router that only ignores pings
+    // While something plays: one short try when the way is cut, which takes 0.3 s. Off and on waits for the end.
+    if (playing() && (!cut || tries)) return;
+    if (now() - triedAt < (tries < 3 ? REST : LONG_REST)) return;
+    triedAt = now(); tries++; joined = true;
+    const how = cut && tries > 1 ? 'switch' : 'reattach';
+    log('LAN:', router ? lost.join(', ') + ' cannot be reached' + (cut ? ', nor anyone else on the network' : '') : 'the router is silent',
+      '-> joining the Wi-Fi again (' + (how === 'switch' ? 'off and on' : 'same access point') + ')');
+    await Promise.resolve(rejoin(how, route.iface)).catch(err => log('LAN: could not join again:', err.message));
+    // A computer that is only switched off is not missed a second time.
+    if (!cut) for (const ip of lost) heard.delete(ip);
+    routerMisses = 0;
+  }
   return async function tick(address) {
     if (busy || !address || !/^\d+\.\d+\.\d+\.\d+$/.test(address)) return;
     let route;
@@ -132,15 +161,27 @@ function lanPresence({ fs, run, log, peersFile, now = () => Date.now() }) {
     if (!route || !/^[\w.-]+$/.test(route.iface)) return;
     busy = true;
     try {
-      if (fs.existsSync(ARPING)) await run(ARPING, ['-U', '-c', '1', '-w', '1', '-I', route.iface, address]).catch(() => {});
+      const arping = fs.existsSync(ARPING);
+      if (arping) await asks(ARPING, ['-U', '-c', '1', '-w', '1', '-I', route.iface, address]);
       const ping = fs.existsSync(PING) ? PING : 'ping';
-      const ok = await run(ping, ['-c', '1', '-W', '2', '-I', route.iface, route.gateway]).then(() => true, () => false);
+      const ok = await asks(ping, ['-c', '1', '-W', '2', '-I', route.iface, route.gateway]);
       const state = 'router ' + route.gateway + (ok ? ' answers' : ' does not answer');
       if (state !== answer) { answer = state; log('LAN:', state); }
+      routerMisses = ok ? 0 : routerMisses + 1;
       learn(address);
+      const lost = [];
       for (const ip of Object.keys(loadPeers())) {
-        if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) await run(ping, ['-c', '1', '-W', '1', '-I', route.iface, ip]).catch(() => {});
+        if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) continue;
+        if (!arping) { await asks(ping, ['-c', '1', '-W', '1', '-I', route.iface, ip]); continue; }
+        if (await asks(ARPING, ['-c', '1', '-w', '1', '-I', route.iface, ip])) {
+          if (joined && heard.get(ip) !== 0) { joined = false; tries = 0; log('LAN:', ip, 'answers again'); }
+          heard.set(ip, 0);
+        } else if (heard.has(ip)) {
+          heard.set(ip, heard.get(ip) + 1);
+          if (heard.get(ip) >= 2) lost.push(ip);
+        }
       }
+      if (lost.length || routerMisses >= 3) await repair(route, ok, lost, [...heard.values()].includes(0));
     } finally {
       busy = false;
     }

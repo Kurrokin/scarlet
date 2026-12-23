@@ -1,5 +1,29 @@
 # Architecture
 
+## Scarlet 0.3.0 and Aurora 2.8.0 (2026-12-23)
+
+**Two programs, one Home.** Aurora and Scarlet are separate. Neither opens the other or has a switch for it. Home is chosen on the PC with `tools/home-launcher.ps1 -To scarlet|aurora` (POST `/scarlet/home`, `tv/aurorad.js`). While Aurora is Home the HDMI panels are Aurora's; while Scarlet is Home they are Scarlet's. Aurora opens when Scarlet does not start. The web overlay answers when the native panel fails twice. A deploy leaves the Home choice alone.
+
+**Scarlet's own parts.** Catalogs and title pages are native. Hosted episodes play in Scarlet's own web player, `scarlet/player/` (package com.aurora.scarlet.player). `scarlet/assets/settings.json` and `drawer.json` are Scarlet's own; `scarlet/icons.cjs` only makes the icon sheet. Removed from the kit: `aurora-ui.json`, `verify-ui.cjs`, the settings `scarletTvGrid`, `scarletAnimeGrid`, `nativePanels`, `crimson`, the TMDB row and "Check for updates" (a row is still in `app/settings-ui.js`, to confirm).
+
+**Settings, places and layouts.** `scarlet/src/settings.rs` reads `scarlet/assets/settings.json`: 13 Launcher categories, 12 TV categories, at most nine rows a page, pages inside pages, hold OK to move a category or setting (`settingsRows`). Each part has `layouts.<part>` and `themes.<part>` for home, quick, picker, recents, tv, anime, pc and settings; Blue Crimson is one theme in the list. `tv/scarlet.js` is the settings bridge. It holds `migrate` (Aurora's settings carried over once at the first start) and the retired keys: the old `crimson` setting is moved into the per-part keys and deleted. `recentMenus` (names `menu:plex|tv|anime`) decides which menus Recently opened lists. `scarlet/src/places.rs` keeps the page, row, scroll and title of PC, TV and Anime while the viewer is elsewhere (`keepPlaces`, default on). `homeReturns` (default off) sends Home back to the submenu left, and a second Home goes to Home. `clockWeather` sets the weather beside the clock in `scarlet/src/clock.rs`.
+
+**Designs.** `scarlet/src/crimson.rs` and `scarlet/src/crimson_pages.rs` draw Blue Crimson (`docs/design-blue-crimson.md`). `scarlet/src/tempest.rs` is the first layout, Tempest (`docs/design-tempest.md`). `scarlet/src/system.rs` holds the panels for Wi-Fi, Pixel Cleaning, updates and deleting an app. Quick Settings, the picker and Recently opened never leave the page underneath (`scarlet/src/navigation_check.rs` covers 7 pages x 3 layouts and every way to close them).
+
+**Service (`tv/`).**
+- `tv/ssh.js` `lanPresence`: when the Wi-Fi link stays up but nothing passes to the router's wired side, the TV checks the computers that used SSH with ARP. If none answers and the router does, the TV rejoins Wi-Fi (`wpa_cli` reattach, then Wi-Fi off and on). It rests 2 minutes, and 30 minutes after three tries, and while something plays it makes at most one short try of 0.3 s and never switches Wi-Fi off and on. Other failures were the TV in Suspend.
+- `tv/plex-route.js`: the static route to the Plex computer goes while that computer answers directly. Sent over the router, its answers (SSH too) would otherwise go the long way.
+- `tv/aurorad.js`: `pointerMoved` (a move of 24 units or more counts as activity; the Magic Remote sends absolute coordinates, EV_ABS); `noteMedia` (media events from the `com.webos.media` subscription; a preview's end starts the countdown from zero); `catalogInFront` (Scarlet's player gets the service's answers while Scarlet is in front); `fromScarlet` and `authorizedApp` (requests from Scarlet itself, from this TV and without any browser header, while Scarlet or its panel is seen, may delete an app, switch Wi-Fi and start Pixel Cleaning; web pages may not).
+- Power state is asked every 30 s instead of 5 s once its subscription answers.
+- `checkSshOutside` and its log line are removed (`test/service-log.test.js` checks that they are gone).
+- The Aurora TV catalogue refreshes at most every 10 minutes. Reports carry no Wi-Fi name, Plex server name, IPv6 address or plex.direct host (`tv/report.js`). The boot script (`tv/init.d/aurora`) restores four more modules.
+
+**Install and release.** `tv/install.sh` goes on past a package that cannot be installed, and says so at the end. A self-update opens nothing over an input. The release archive carries Scarlet's kit, panel and player (`native/package-release.cjs`).
+
+**Panels.** The `nativePanels` setting is retired: the native panels run whenever the panel process is started (`startPanel` in `tv/aurorad.js`). Two failed openings in a row still switch to the web overlay, until aurorad restarts.
+
+**Rules, confirmed 2026-12-23 (`RULES.md` 17).** Native Rust everywhere except hosted episodes. Image decoding is 64-bit. The shell stays 32-bit, because webOS's SDL, GLES and luna libraries are 32-bit only. The service is still Node; moving it to `scarletd` (64-bit Rust) stays a long-term item.
+
 ## Integrated TV and Anime playback in 2.6.10
 
 The catalog owns remote navigation. Opening the wheel never gives focus to the episode frame. `tv/anime-wheel.js` uses the same local webOS connection as the TV player guard. It requires a foreground launcher and matches the exact episode frame. The adapter enumerates player settings and calls the existing selection handler. Each selection checks the displayed group and choice again to guard against a changed menu. A normal subtitle selection replaces a multi-track selection. Blue remembers the last single track for the current player. If the bridge is unavailable before an action, the basic player shortcut is used. An uncertain result after submission is never retried as a second toggle.
@@ -42,7 +66,7 @@ Each rectangle contributes four 64-byte vertices. A shared table of unsigned 16-
 
 ### Native catalog sections
 
-The native launcher consults the existing tab mode before checking scarletTvGrid or scarletAnimeGrid. Only integrated mode uses these flags. The runtime override SCARLET_EXPERIMENTAL_MENUS=1 enables both. The defaults use the complete webOS views.
+The settings `scarletTvGrid` and `scarletAnimeGrid` were removed on 2026-12-23, with the runtime override `SCARLET_EXPERIMENTAL_MENUS`. The native catalog sections are always used; the tab mode no longer chooses between them.
 
 Native filters keep a separate draft until Show results. Applying a filter resets page history, paging carries the applied values and switching sections starts clean. The schedule parser removes repeated series ID, time and episode combinations. The final grid row uses the controls’ height when calculating scroll limits.
 
@@ -64,7 +88,7 @@ In foreground Scarlet, the service offers the screensaver to a capable listener 
 
 In TV and Anime, the shared pointer handler runs before timeline and focus listeners. A manual hide belongs to a single playback session. Hover and cursor notification events cannot reopen the controls. A click releases the pointer, and navigation keys resume the controls. Player settings still open on a held green key.
 
-Launcher settings and TV settings use a shared category renderer in each shell. The web companion supports all four settings designs and independent category orders. The native preview implements split view, tiles, sidebar and classic navigation. The build extracts labels, help, clock zones, control names and glyphs from the companion scripts. Rapid edits coalesce by setting name while a write is pending. The tvSettingsLayout switch routes directly to LG when disabled. Native catalogs forward a title ID and optional season and episode through the existing launcher. Catalog code validates those fields before opening the integrated UI. Advanced web views remain available. See [coverage and checks](verification/scarlet-0.1.md).
+Launcher settings and TV settings use a shared category renderer in each shell. The web companion supports all four settings designs and independent category orders. The native preview implements split view, tiles, sidebar and classic navigation. The build extracts labels, help, clock zones, control names and glyphs from the companion scripts. Rapid edits coalesce by setting name while a write is pending. The `tvSettingsLayout` switch was retired on 2026-12-22. Native catalogs forward a title ID and optional season and episode through the existing launcher. Catalog code validates those fields before opening the integrated UI. Advanced web views remain available. See [coverage and checks](verification/scarlet-0.1.md).
 
 ## 2.6.7
 
@@ -460,8 +484,7 @@ shake shows it for 60 ms only. The TV hides the pointer by itself on an arrow ke
 **A broken stream (Scarlet, 2026-12-23).** `recover()` in `scarlet/src/player.rs` asks for a new stream and goes on from the same place, with the same server, soundtrack and subtitles. It waits 5 s because aurorad and its relay need three to four after a restart, tries once a minute and never starts a paused film. The Caps key (`scarlet/src/search.rs`, `typing.rs`) exists only where a name is typed.
 
 **Magic Remote and Blue Crimson (Scarlet, built 2026-12-22).** The Magic Remote keys are handled in Scarlet (`scarlet/src/magic.rs`).
-Setting `crimson` switches each screen (theme, Home, Quick Settings, picker, Recents, TV, Anime, PC, settings) to Blue Crimson
-on its own; Scarlet draws them (`scarlet/src/crimson.rs`, `crimson_pages.rs`). Liquid Glass tints for both launchers use
+The settings `layouts.<part>` and `themes.<part>` set each part's layout and theme on its own (the setting `crimson` is retired, 2026-12-23); Scarlet draws them (`scarlet/src/crimson.rs`, `crimson_pages.rs`). Liquid Glass tints for both launchers use
 `scarlet/assets/tints.json` and `scarlet/src/tints.rs`.
 
 **Motion.** Quick Settings on Home slides in over 150 ms and out over 100 ms unless delayed or motion is reduced.
@@ -730,7 +753,7 @@ The `tv/plex.js` service still provides Sync PC and compatibility endpoints.
 The backend handles PIN sign-in through `plex.tv/api/v2/pins` and server discovery through `clients.plex.tv/api/v2/resources`.
 It prefers the home network, then internet access and Plex Relay. Concurrent requests share discovery. A failed connection probes
 saved alternatives for the same server, and an authentication rejection refreshes the server token. `tv/plex-route.js` refreshes any
-explicit PC host route after an interface change. The library backend includes sections (sorted Torrents, TV torrent, Movies Torrent, TV Shows,
+explicit PC host route after an interface change, and since 2026-12-23 takes the static route away while the Plex computer answers directly. The library backend includes sections (sorted Torrents, TV torrent, Movies Torrent, TV Shows,
 Movies), items, On Deck, episodes, play info (direct URL when container/codecs suit the TV and not on the relay, else HLS; 720p / 2 Mbit/s
 over the relay), timeline/scrobble, library scan. Posters: episodes use the show poster; files from libraries without an agent
 (`tv.plex.agents.none`) are parsed by name and matched to the user's own libraries, then to `discover.provider.plex.tv` search (cached in
@@ -751,7 +774,7 @@ Remote pointer appearing / hiding), which used to close the fireworks after ~5 s
 
 The input scan (`inputNodes` / `scanInputs` in `tv/aurorad.js`) lists devices from `/sys/class/input` (0.8 ms, no processes). The earlier version opened 19 empty `/dev/input` nodes every 10 s (273 ms and 77 processes per scan on the C4). Deployed on the C4 on 2026-12-22; the late frame every 10 s is gone.
 
-**Native panels over HDMI and other apps (2026-12-22).** Quick Settings, the input picker and Recently opened run as the `scarlet` binary under the name `scarlet-panel` (`/media/developer/aurora/panel`, started by `startPanel` in `tv/aurorad.js` as its own child, not a webOS app). It waits with no window and opens on a button press; the web overlay `com.aurora.cc` is the fallback and still draws the fireworks. Setting `nativePanels`, on by default. Details and measurements: [native panels](scarlet-panel.md).
+**Native panels over HDMI and other apps (2026-12-22).** Quick Settings, the input picker and Recently opened run as the `scarlet` binary under the name `scarlet-panel` (`/media/developer/aurora/panel`, started by `startPanel` in `tv/aurorad.js` as its own child, not a webOS app). It waits with no window and opens on a button press; the web overlay `com.aurora.cc` is the fallback and still draws the fireworks. The setting `nativePanels` is retired (2026-12-23): they are on while Scarlet is Home, and while Aurora is Home its own overlay opens. Details and measurements: [native panels](scarlet-panel.md).
 
 **YouTube and the screensaver.** A preview is never interrupted. The screensaver starts only after the preview ends: `loadedConfirmation` in `tv/idle.js` and `pausedScreensaver` in `tv/aurorad.js`. A preview stuck at "loaded" for 8 s counts as not playing after a full idle time.
 
@@ -855,4 +878,4 @@ restart the supervisor → health-check `/config` → wait for the Home copy to 
 With an input, the PC player or no confirmed foreground in front, the installer stops before it changes anything. With Aurora itself on screen, it replaces Aurora's pages and reopens Aurora at the end (`REOPEN_AURORA`, 2.5.5).
 It skips the optional native IPK when the installed version already carries the launch flags.
 The installer watches each install subscription until its terminal status, then closes the subscriber and fails the deploy on errors.
-Release syntax checks and `test/*.test.js` run on the TV's Node.
+Release syntax checks and `test/*.test.js` run on the TV's Node. Since 2026-12-23 the installer goes on past a package that cannot be installed and says so at the end.

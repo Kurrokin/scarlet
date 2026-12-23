@@ -115,7 +115,7 @@ module.exports = function updater({ base, version, fetchRelease = fetch, run, st
       const listing = await run('tar', ['-tvzf', archive]);
       if (listing.split('\n').filter(Boolean).some(line => !/^[-d]/.test(line))) throw Error('Update contains linked files');
       write({ phase: 'installing', latest: manifest.version, pid });
-      await run('/bin/sh', [path.join(base, 'apply-update.sh'), archive], 360000);
+      await run('/bin/sh', [path.join(base, 'apply-update.sh'), archive], 840000);   // a package that fails takes 3 minutes; start() waits 15
       write({ phase: 'complete', latest: manifest.version });
     } catch (error) { write({ phase: 'error', error: error.message }); throw error; }
   }

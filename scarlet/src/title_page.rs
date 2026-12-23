@@ -14,8 +14,17 @@ pub(super) struct TitlePage<'a> {
     /// The catalog's header; none in the layout with a side bar.
     pub header: Option<(&'a Row, catalog::Theme<'a>)>,
 }
+/// Play with its episode; before the details are in it has none.
+fn whole(t: &Tile) -> &str {
+    if t.about.is_empty() { &t.title } else { &t.about }
+}
 impl TitlePage<'_> {
     pub fn draw(self, g: &mut Gpu, images: &mut Images<'_>, hits: &mut Vec<(Rect, Focus)>) -> bool {
+        if self.menu.words.is_none() {
+            let r = &self.menu.groups[0];
+            self.menu.words = Some(catalog::Words::new(g, self.data, r.items.len() - episode_start(r)))
+        }
+        let words = self.menu.words.as_ref().unwrap();
         let current = self.menu.group;
         // While the header has the focus nothing on the page shows it.
         let focus = if self.menu.side { usize::MAX } else { current };
@@ -62,47 +71,16 @@ impl TitlePage<'_> {
         let mut moving = glide(self.scroll, self.speed, target, self.motion.dt);
         let y = 40. * (1. - self.motion.progress) - *self.scroll;
         let d = get(self.data, "selection");
-        let result = &get(self.data, "detail")["result"];
-        let meta = if d["catalog"] == "anime" {
-            &result["anime"]
-        } else {
-            &result["title"]
-        };
-        let artwork = |kind: &str| {
-            list(&meta["artworks"])
-                .iter()
-                .find(|w| {
-                    w["image_type"] == kind
-                        && strv(&w["url"]).starts_with("https://")
-                        && (kind != "clearart" || w["source"] == "tmdb")
-                })
-                .map(|w| &w["url"])
-                .unwrap_or(&Value::Null)
-        };
-        let banner = [
-            artwork("background"),
-            artwork("fanart"),
-            &meta["banner_image"],
-            &meta["banner"],
-            &d["banner"],
-            &d["cover"],
-        ]
-        .into_iter()
-        .map(strv)
-        .find(|s| !s.is_empty())
-        .unwrap_or("")
-        // The size the shelves use: an original can be a 4K file.
-        .replace("/t/p/original/", "/t/p/w1280/");
-        let banner = banner.as_str();
+        let banner = words.banner.as_str();
         // The title's own colours behind the whole page (Aurora .wdWash); the plain lists have none.
         const WASH: Rect = [-77., -43., 2074., 1166.];
-        let wash = format!("{banner}#wash");
-        if !banner.is_empty() && !g.cached(&wash) {
-            images.want(&wash, 64, 36)
+        let wash = words.wash.as_str();
+        if !banner.is_empty() && !g.cached(wash) {
+            images.want(wash, 64, 36)
         }
         // The details can name another picture than the card did: the first one's colours stay until the new ones are in.
-        let last = format!("{}#wash", self.hero.before(banner));
-        let ready = g.settled(&wash);
+        let ready = g.settled(wash);
+        let last = if ready { String::new() } else { format!("{}#wash", self.hero.before(banner)) };
         if !stills || !ready {
             g.rect([0., 0., 1920., 1080.], 0., [0.02, 0.02, 0.032, 1.])
         }
@@ -110,7 +88,7 @@ impl TitlePage<'_> {
             if !ready {
                 g.image(&last, WASH, 0., true);
             }
-            g.image(&wash, WASH, 0., true);
+            g.image(wash, WASH, 0., true);
         }
         // The hero moves with the page, and each part of it fades out before it reaches the header.
         let alpha = g.alpha;
@@ -145,11 +123,7 @@ impl TitlePage<'_> {
                 let kind = if d["catalog"] == "anime" { "Anime" } else { "TV" };
                 g.text(kind, [100., y + 70., 800., 44.], 27, SUB, false)
             }
-            let logo = if meta["logo"].is_string() {
-                strv(&meta["logo"])
-            } else {
-                strv(artwork("clearart"))
-            };
+            let logo = words.logo.as_str();
             // The logo is the title; the text stands in only when there is none.
             leave(g, y + 200.);
             if logo.is_empty() || images.failed.contains_key(logo) {
@@ -164,42 +138,10 @@ impl TitlePage<'_> {
             } else if !g.logo(logo, [100., y + 182., 550., 170.]) {
                 images.want(logo, 550, 170)
             }
-            let anime = d["catalog"] == "anime";
-            let score = meta["average_score"]
-                .as_f64()
-                .filter(|n| *n > 0.)
-                .map(|n| format!("{:.1}", n / 10.));
-            let names = |k: &str, n: usize| {
-                list(&meta[k])
-                    .iter()
-                    .take(n)
-                    .map(strv)
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            let year = year(&meta["season_year"])
-                .or_else(|| year(&meta["start_date"]["year"]))
-                .or_else(|| year(&d["year"]))
-                .map(|n| n.to_string())
-                .unwrap_or_default();
-            let from = &meta["start_date"];
-            let first = if let (Some(y), Some(m)) = (from["year"].as_u64(), from["month"].as_u64()) {
-                short_date(&format!("{y:04}-{m:02}-{:02}", from["day"].as_u64().unwrap_or(1)))
-            } else {
-                short_date(strv(&meta["released"]))
-            };
-            let first = if first.is_empty() { year.clone() } else { first };
             // The rating, the date and the genre (Aurora .wdEyebrow).
             if leave(g, y + 364.) {
                 let mut left = 102.;
-                let line = [
-                    ("media-star", score.clone().unwrap_or_default()),
-                    ("", if anime { year } else { first.clone() }),
-                    ("", names("genres", 1)),
-                    ("", if anime && meta["dubbed"] == true { "Dub".into() } else { String::new() }),
-                ];
-                for (glyph, text) in line.iter().filter(|(_, t)| !t.is_empty()) {
+                for (glyph, text) in words.line.iter().filter(|(_, t)| !t.is_empty()) {
                     if left > 102. {
                         g.rect([left + 14., y + 380., 4., 4.], 2., [1., 1., 1., 0.62]);
                         left += 32.
@@ -213,73 +155,11 @@ impl TitlePage<'_> {
                     left += w
                 }
             }
-            let kind = match strv(&d["format"]) {
-                "TV" => "Series",
-                kind => kind,
-            };
-            let runtime = meta["runtime"]
-                .as_u64()
-                .or_else(|| meta["duration"].as_u64())
-                .map(|n| format!("{n} min"))
-                .unwrap_or_default();
-            let audio = [("subbed", "Japanese"), ("dubbed", "English dub")]
-                .into_iter()
-                .filter(|(k, _)| meta[*k] == true)
-                .map(|(_, name)| name)
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let rating = score.map(|n| format!("{n} / 10")).unwrap_or_default();
-            // Aurora's own facts, in its order.
-            let facts = if anime {
-                vec![
-                    ("Type", kind.to_owned()),
-                    ("Status", strv(&meta["status"]).to_owned()),
-                    ("First aired", first),
-                    ("Episodes", if rows == 0 { String::new() } else { (r.items.len() - start).to_string() }),
-                    ("Genres", names("genres", 4)),
-                    (
-                        "Studio",
-                        list(&meta["studios"])
-                            .iter()
-                            .filter(|s| s["is_main"] == true)
-                            .map(|s| strv(&s["name"]))
-                            .filter(|s| !s.is_empty())
-                            .take(2)
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    ),
-                    ("Audio", audio),
-                ]
-            } else {
-                vec![
-                    ("Type", kind.to_owned()),
-                    (if movie { "Released" } else { "First aired" }, first),
-                    ("Genres", names("genres", 3)),
-                    ("Rating", rating),
-                    ("Runtime", runtime),
-                    ("Cast", names("cast", 3)),
-                ]
-            };
-            // Up to three lines where one is too short; the panel ends level with the buttons.
-            let facts: Vec<_> = facts
-                .into_iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(label, text)| {
-                    let mut lines = preferences::wrap(g, &text, 19, 274.);
-                    if lines.len() > 3 {
-                        let rest = lines.split_off(2).join(" ");
-                        lines.push(rest)
-                    }
-                    let height = 34. + 24. * lines.len() as f32;
-                    (label, lines, height)
-                })
-                .collect();
-            let height = facts.iter().map(|f| f.2).sum::<f32>();
-            let mut fy = y + 655. - height;
-            if height > 0. && leave(g, fy - 8.) {
-                let q = [1380., fy - 8., 440., height + 16.];
-                g.frost(if ready || !g.cached(&last) { &wash } else { &last }, WASH, q, 24.);
-                for (i, (label, lines, height)) in facts.iter().enumerate() {
+            let mut fy = y + 655. - words.height;
+            if words.height > 0. && leave(g, fy - 8.) {
+                let q = [1380., fy - 8., 440., words.height + 16.];
+                g.frost(if ready || !g.cached(&last) { wash } else { &last }, WASH, q, 24.);
+                for (i, (label, lines, height)) in words.facts.iter().enumerate() {
                     if i > 0 {
                         g.rect([1402., fy, 396., 1.], 0., [1., 1., 1., 0.08])
                     }
@@ -290,13 +170,10 @@ impl TitlePage<'_> {
                     fy += height;
                 }
             }
-            let description = if strv(&meta["description"]).is_empty() {
-                strv(&d["description"])
-            } else {
-                strv(&meta["description"])
-            };
             if leave(g, y + 417.) {
-                catalog::paragraph(g, description, [102., y + 417., 1000., 36.], 25, WHITE, 4)
+                for (i, line) in words.about.iter().enumerate() {
+                    g.text(line, [102., y + 417. + 36. * i as f32, 1000., 36.], 25, WHITE, false)
+                }
             }
             leave(g, y + 589.);
             // Play with its episode, then a capsule of icons; the one under focus says its name below (Aurora .wdCtas).
@@ -308,9 +185,7 @@ impl TitlePage<'_> {
                 left += 6.
             }
             if start > named {
-                let play = r.items[..named].first().map_or(0., |t| {
-                    (g.bold(|g| g.measure(format!("{} {}", t.title, t.note).trim(), 22)) + 90.).min(340.) + 14.
-                });
+                let play = r.items[..named].first().map_or(0., |t| (g.bold(|g| g.measure(whole(t), 22)) + 90.).min(340.) + 14.);
                 let q = [100. + play, y + 589., (start - named) as f32 * 72. + 12., 74.];
                 g.rect(q, 37., [1., 1., 1., 0.2]);
                 g.rect(grow(q, -1.), 36., [0.1, 0.105, 0.14, 0.72])
@@ -328,8 +203,7 @@ impl TitlePage<'_> {
                 let on = focus == 0 && index == r.at;
                 let ink = if on { INK } else { WHITE };
                 let q = if index < named {
-                    let note = format!("{} {}", tile.title, tile.note);
-                    let note = note.trim();
+                    let note = whole(tile);
                     let w = (g.bold(|g| g.measure(note, 22)) + 90.).min(340.);
                     let q = [left, y + 589., w, 74.];
                     if on {
@@ -382,13 +256,12 @@ impl TitlePage<'_> {
             g.alpha = alpha * ((y + 824. - 100.) / 60.).clamp(0., 1.);
             g.title(title, [100., y + 824., 1250., 62.], 36, WHITE, false);
             // Which season these are (Aurora .wdSeason).
-            if let Some(n) = meta["season"].as_u64().filter(|_| rows > 0 && d["catalog"] == "tv") {
-                let name = if n == 0 { "Specials".into() } else { format!("Season {n}") };
-                let w = g.measure(&name, 20) + 40.;
+            if !words.season.is_empty() && rows > 0 && d["catalog"] == "tv" {
+                let w = g.measure(&words.season, 20) + 40.;
                 let q = [1820. - w, y + 833., w, 44.];
                 g.rect(q, 10., [1., 1., 1., 0.12]);
                 g.rect(grow(q, -1.), 9., [0.06, 0.065, 0.09, 0.9]);
-                g.text(&name, q, 20, WHITE, true)
+                g.text(&words.season, q, 20, WHITE, true)
             }
             g.alpha = alpha
         }
@@ -398,7 +271,7 @@ impl TitlePage<'_> {
         // Classic and List: every title starts after the widest number.
         let digits = r.items.last().map_or(1, |t| t.title.split(' ').next().unwrap_or("").len());
         let numbers = g
-            .measure(&"0".repeat(digits.min(4)), 23)
+            .measure(&"0000"[..digits.min(4)], 23)
             .max(if cols == 1 { 61. } else { 0. });
         for (j, t) in r
             .items
@@ -477,11 +350,10 @@ impl TitlePage<'_> {
                 g.rect(disc, 12., [0.957, 0.933, 0.941, 0.95]);
                 g.icon("media-check", grow(disc, -5.), INK)
             }
-            if let Open(route) = &t.action {
-                let text = format!("EP {}", route["episode"]);
-                let badge = [rect[0] + 10., rect[1] + 10., g.measure(&text, 18) + 22., 31.];
+            if !t.about.is_empty() {
+                let badge = [rect[0] + 10., rect[1] + 10., g.measure(&t.about, 18) + 22., 31.];
                 g.rect(badge, 8., [0.035, 0.039, 0.063, 0.88]);
-                g.text(&text, badge, 18, WHITE, true)
+                g.text(&t.about, badge, 18, WHITE, true)
             }
             if t.progress > 0. {
                 // Inside the rounded corners, and moving with the still.

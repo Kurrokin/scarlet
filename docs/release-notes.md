@@ -1,3 +1,31 @@
+## Scarlet 0.3.0 and Aurora 2.8.0
+
+Scarlet is the native launcher. Aurora and Scarlet are separate now: neither has a switch into the other. Choose which one is Home on the PC with `tools/home-launcher.ps1`.
+
+**Scarlet**
+- **Each part has its own theme and layout.** Home, Quick Settings, the input picker, Recently opened, TV, Anime, PC and the settings can each be set in **Launcher settings → Themes** and **Layouts**. The themes are Same as overall, Scarlet, Liquid Glass, Midnight and Blue Crimson. The first new layout is Tempest.
+- **Launcher settings have 13 groups** in a new order, and TV settings have 12. Each page shows at most nine rows. Hold OK on a group or a setting to move it.
+- **Alternate clock** replaces the second clock. The weather can sit beside the clock.
+- **Recently opened** no longer lists PC, TV and Anime. Each one has its own switch.
+- **PC, TV and Anime keep their place** when you leave them (on by default).
+- **Home can return you to where you were** (off by default). Home from another app or input goes back to the page you left; press Home again to go to Home.
+- **Quick Settings, the input picker and Recently opened** stay over the page you are on.
+- **HDMI inputs:** HDMI 1 to 4 can be named, given an icon, and shown on Home or in the picker. HDMI 4 is hidden by default.
+- **Magic Remote:** the pointer works on Home.
+- **Anime:** the settings wheel loads when it is ready. Entering TV or Anime opens one page instead of two.
+- **Hosted episodes** play in Scarlet's own web player.
+- **Settings from Aurora** are carried over the first time you start Scarlet.
+- **Removed:** the Fast panels switch (while Scarlet is Home its panels over HDMI are always the fast ones; while Aurora is Home they are Aurora's own), the native TV and Anime preview switches, and the single Blue Crimson switch (each part now has its own choice).
+
+**Aurora 2.8.0**
+- **Wi-Fi dropouts:** when the TV can be reached through the router but not by the computers on the network (SSH dropouts), the TV rejoins Wi-Fi. It waits 2 minutes after a rejoin, and 30 minutes after three tries. It never does this while something is playing.
+- **Plex route:** the TV drops its fixed route to the Plex computer while that computer answers directly.
+- **Magic Remote:** a clear pointer movement counts as activity for the screensaver.
+- **YouTube:** the screensaver countdown starts from zero when a preview ends.
+- **Reports** no longer carry the Wi-Fi name, the Plex server name, the IPv6 address or the Plex host name.
+- **Install:** the installer goes on past a package that cannot be installed, and says so at the end.
+- **Safety:** web pages cannot delete an app, switch Wi-Fi or start Pixel Cleaning. Only Scarlet itself, on the TV, can ask for these.
+
 ## Aurora 2.6.10 · Playback controls
 
 In Anime, hold Green or open the gear and choose **Edit**. Press OK on a row to hide it or show it again. Left moves it up and Right moves it down. The pointer arrows do the same. Changes save immediately on this TV. **Restore default order and visibility** clears the custom layout. Settings, Edit and Done remain available. Changing the visible rows leaves your playback preferences intact.

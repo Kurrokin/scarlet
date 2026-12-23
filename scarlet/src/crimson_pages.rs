@@ -11,19 +11,17 @@ pub(super) struct Shelves<'a> {
     pub scroll: (&'a mut f32, &'a mut f32, &'a mut f32),
 }
 /// A strip along the bottom of a card with how far it was watched, and its episode in the corner.
-fn marks(g: &mut Gpu, t: &Tile, [x, y, w, h]: Rect, tv: bool) {
+fn marks(g: &mut Gpu, t: &Tile, [x, y, w, h]: Rect) {
     if t.progress > 0. {
         let c = g.accent();
         g.rect([x + 16., y + h - 20., w - 32., 6.], 3., [0., 0., 0., 0.55]);
         g.rect([x + 16., y + h - 20., (w - 32.) * t.progress, 6.], 3., c)
     }
-    let Detail(d) = &t.action else { return };
-    if let Some(n) = d["number"].as_u64().filter(|_| !tv || d["format"] != "Movie") {
-        let text = if tv { format!("S{} E{n}", d["season"].as_u64().unwrap_or(1)) } else { format!("EP {n}") };
-        let wide = g.measure(&text, 18) + 22.;
+    if !t.about.is_empty() {
+        let wide = g.measure(&t.about, 18) + 22.;
         let q = [x + 12., y + h - if t.progress > 0. { 62. } else { 43. }, wide, 31.];
         g.rect(q, 9., [0.043, 0.055, 0.133, 0.86]);
-        g.text(&text, q, 18, WHITE, true)
+        g.text(&t.about, q, 18, WHITE, true)
     }
 }
 fn hit(hits: &mut Vec<(Rect, Focus)>, [x, y, w, h]: Rect, top: f32, f: Focus) {
@@ -127,7 +125,7 @@ pub(super) fn tv(
                 numeral(g, j + 1, [x - inset, cards])
             }
             images.card(g, q, t, on, true, if r.key == "wide" { 18. } else { 16. });
-            marks(g, t, q, true);
+            marks(g, t, q);
             if r.key != "ranked" {
                 g.title(&t.title, [x + 2., cards + h + 12., w - 4., 28.], 22, WHITE, false);
                 // A poster is too narrow for the kind of title as well: its shelf says that already.
@@ -164,7 +162,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
     let mut moving = glide(pos, speed, *goal, dt);
     // The plain header of the dark themes starts at the left itself.
     if !theme.plain {
-        g.text("Anime", [96., 40., 500., 64.], 44, WHITE, false)
+        g.text("Anime", [96., 44., 500., 64.], 44, WHITE, false)
     }
     for (i, r) in rows.iter_mut().enumerate().skip(1) {
         let top = (132. + (i - 1) as f32 * SHELF - *pos).round();
@@ -182,7 +180,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
         g.title(&r.title, [96., top, 1200., 44.], 34, WHITE, false);
         let y = top + 56.;
         let mut x = 96. - r.scroll;
-        for (j, t) in r.items.iter().enumerate() {
+        for (j, t) in r.items.iter_mut().enumerate() {
             let on = i == at && j == r.at;
             moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
             let z = r.zoom[j] / 100.;
@@ -217,7 +215,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
             }
             let cover = [q[0], y, 232., 348.];
             images.card(g, cover, t, false, true, 20.);
-            marks(g, t, cover, false);
+            marks(g, t, cover);
             hit(hits, q, 0., Focus::Body(i, j))
         }
     }
@@ -225,38 +223,45 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
     moving
 }
 /// The text of an open card. It appears once there is room for it.
-fn leaf(g: &mut Gpu, t: &Tile, [x, y]: [f32; 2], end: f32, shown: f32) {
+fn leaf(g: &mut Gpu, t: &mut Tile, [x, y]: [f32; 2], end: f32, shown: f32) {
     let Detail(item) = &t.action else { return };
     if shown <= 0. || end < x {
         return;
     }
+    // Under a title page that comes or goes the page has another font.
+    let face = g.face();
+    let text = t.leaf.take_if(|l| l.face == face).unwrap_or_else(|| {
+        let mut title = g.bold(|g| preferences::wrap(g, &t.title, 28, 376.));
+        if title.len() > 2 {
+            let rest = title.split_off(1).join(" ");
+            title.push(rest)
+        }
+        let number = item["number"].as_u64().map(|n| format!("Episode {n}")).unwrap_or_default();
+        let audio = t.note.split("  ·  ").find(|p| p.starts_with("Sub")).unwrap_or("");
+        let between = if number.is_empty() || audio.is_empty() { "" } else { "  ·  " };
+        Box::new(crate::model::Leaf {
+            face,
+            title,
+            about: catalog::cut(g, strv(&item["description"]), 392., 19, 5),
+            episode: format!("{number}{between}{audio}"),
+        })
+    });
     let alpha = g.alpha;
     g.alpha = alpha * shown.min(1.);
-    let lines = g.bold(|g| preferences::wrap(g, &t.title, 28, 376.));
-    let two = lines.len() > 1;
-    for (i, line) in lines.iter().take(2).enumerate() {
-        let line = if i == 1 { lines[1..].join(" ") } else { line.clone() };
-        g.title(&line, [x, y + 24. + 34. * i as f32, 376., 34.], 28, WHITE, false)
+    for (i, line) in text.title.iter().enumerate() {
+        g.title(line, [x, y + 24. + 34. * i as f32, 376., 34.], 28, WHITE, false)
     }
-    let down = if two { 0. } else { -34. };
+    let down = if text.title.len() > 1 { 0. } else { -34. };
     // Rating, year and kind on one line; the genres have their own.
-    let mut facts = item.clone();
-    facts["genres"] = Value::Null;
-    facts["tag"] = Value::Null;
-    catalog::meta(g, &facts, &t.note, [x, y + 98. + down, 376., 28.], 19, WHITE);
-    catalog::paragraph(g, strv(&item["description"]), [x, y + 134. + down, 392., 27.], 19, SUB, 5);
+    catalog::facts(g, item, &t.note, [x, y + 98. + down, 376., 28.], 19, WHITE, false);
+    for (i, line) in text.about.iter().enumerate() {
+        g.text(line, [x, y + 134. + down + 27. * i as f32, 392., 27.], 19, SUB, false)
+    }
     g.text(strv(&item["genres"]), [x, y + 276., 376., 26.], 18, SUB, false);
-    // Which episode OK leads to, and in which languages it is there.
-    let mut parts = vec![];
-    if let Some(n) = item["number"].as_u64() {
-        parts.push(format!("Episode {n}"))
-    }
-    if let Some(dub) = t.note.split("  ·  ").find(|p| p.starts_with("Sub")) {
-        parts.push(dub.to_owned())
-    }
     let c = g.look.skin.map_or(g.accent(), |s| s.kicker);
-    g.bold(|g| g.text(&parts.join("  ·  "), [x, y + 304., 376., 28.], 19, c, false));
-    g.alpha = alpha
+    g.bold(|g| g.text(&text.episode, [x, y + 304., 376., 28.], 19, c, false));
+    g.alpha = alpha;
+    t.leaf = Some(text)
 }
 /// PC: the title under focus large on the left, the library beside it.
 pub(super) fn pc(
@@ -278,10 +283,10 @@ pub(super) fn pc(
     library.target = library.target.max(before + wide - 1264.).min(before).clamp(0., (total - 1264.).max(0.));
     moving |= ease(&mut library.scroll, library.target, dt);
     let mut x = 560. - library.scroll;
-    g.clip(Some([536., 104., 1384., 80.]));
+    g.clip(Some([536., 116., 1384., 80.]));
     for (j, t) in library.items.iter().enumerate() {
         let on = at == 1 && library.at == j;
-        let q = [x, 120., widths[j], 48.];
+        let q = [x, 132., widths[j], 48.];
         x += q[2] + 10.;
         if on {
             g.focus(q, 16.)
@@ -372,7 +377,7 @@ pub(super) fn pc(
                 g.text(if waiting { "Loading…" } else { "Load more" }, [q[0], q[1] + q[3] * 0.5 + 14., q[2], 30.], 20, c, true)
             } else {
                 images.card(g, q, t, on, true, 18.);
-                marks(g, t, q, false)
+                marks(g, t, q)
             }
             hit(hits, q, 184., Focus::Body(i, j))
         }
@@ -391,18 +396,18 @@ fn large(url: &str) -> String {
 /// Settings in three columns: the categories, the settings of one, and what the one under focus is and can be.
 pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(Rect, Focus)>, progress: f32, dt: f32) -> bool {
     let tv = m.kind == Television;
-    let group = if tv { "tv" } else { "launcher" };
+    let group = crate::settings::group(m.kind);
     let dy = 24. * (1. - progress);
     let shown = entered(m.turned);
     let mut moving = shown < 1.;
-    let r = &mut m.groups[m.group];
+    let r = m.page_mut();
     if r.zoom.len() != r.items.len() {
         r.zoom = r.items.iter().map(|t| if t.checked { 100. } else { 0. }).collect()
     }
     for (knob, t) in r.zoom.iter_mut().zip(&r.items) {
         moving |= ease(knob, if t.checked { 100. } else { 0. }, dt)
     }
-    g.text(if tv { "TV settings" } else { "Settings" }, [96., 48. + dy, 340., 56.], 44, WHITE, false);
+    g.text(if tv { "TV settings" } else { "Launcher settings" }, [96., 61. + dy, 360., 40.], 28, [1., 1., 1., 0.72], false);
     for (i, row) in m.groups.iter().enumerate() {
         let y = 150. + 60. * i as f32 + dy;
         let q = [84., y, 344., 54.];
@@ -424,44 +429,50 @@ pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(R
         } else {
             [1., 1., 1., 0.70]
         };
-        g.icon(preferences::symbol(group, row), [100., y + 14., 26., 26.], c);
+        g.icon(preferences::symbol(group, row.key), [100., y + 14., 26., 26.], c);
         g.text(&row.title, [142., y, 276., 54.], 24, c, false);
         hits.push((q, Focus::Category(i)))
     }
-    if m.side {
-        let hint = if m.reordering { "▲ ▼ move it · OK saves · BACK cancels" } else { "Hold OK on a category to move it" };
-        g.text(hint, [96., 1010. + dy, 360., 28.], 16, SUB, false)
-    }
+    g.text(preferences::hint(m, false), [96., 1010. + dy, 360., 28.], 18, SUB, false);
     let alpha = g.alpha;
     g.alpha = alpha * shown;
     g.lift = 10. * (1. - shown);
     // Twelve rows fit exactly; the list moves by whole ones, so none is ever cut.
     const FIT: usize = 12;
-    let (n, at) = (m.groups[m.group].items.len(), m.groups[m.group].at);
+    let (n, at) = (m.current().items.len(), m.current().at);
     let first = (m.scroll / 72.).round() as usize;
     let first = first.min(at).max((at + 1).saturating_sub(FIT)).min(n.saturating_sub(FIT));
     m.scroll = first as f32 * 72.;
-    let row = &m.groups[m.group];
-    g.text(&row.title, [470., 48. + dy, 700., 56.], 44, WHITE, false);
-    g.text(strv(&crate::settings::spec()["summary"][row.key]), [470., 110. + dy, 700., 28.], 20, SUB, false);
+    preferences::heading(g, m, [470., 48. + dy, 700., 56.]);
+    let row = m.current();
+    // While focus is on the categories the third column says it.
+    if m.sub.is_empty() && !m.side {
+        g.text(strv(&crate::settings::spec()[group][m.groups[m.group].key][2]), [470., 110. + dy, 700., 28.], 20, SUB, false)
+    }
     for (i, t) in row.items.iter().enumerate().skip(first).take(FIT) {
         let y = 160. + 72. * (i - first) as f32 + dy;
         let on = !m.side && at == i;
-        let q = [454., y, 732., 72.];
+        let q = [446., y, 748., 72.];
+        if on && m.reordering {
+            g.rect(grow(q, 4.), 20., [0.5, 0.7, 1., 1.])
+        }
         if on {
             g.focus(q, 16.)
         } else if i > first && (m.side || at + 1 != i) {
             g.rect([470., y, 700., 1.], 0., [1., 1., 1., 0.10])
         }
-        let c = if on { INK } else { WHITE };
+        let mut c = if on { INK } else { WHITE };
+        if t.dim {
+            c[3] = 0.45
+        }
         if preferences::switched(t) {
             g.text(&t.title, [470., y, 600., 72.], 24, c, false);
             let k = row.zoom.get(i).copied().unwrap_or(0.) / 100.;
-            preferences::switch(g, [1102., y + 16., 68., 40.], t.checked, on, k)
+            preferences::dimmed(g, t.dim, |g| preferences::switch(g, [1102., y + 16., 68., 40.], t.checked, on, k))
         } else {
             let size = if t.note == "›" { 30 } else { 20 };
             let w = g.measure(&t.note, size).min(330.);
-            g.text(&t.note, [1170. - w, y, w + 1., 72.], size, [c[0], c[1], c[2], 0.76], false);
+            g.text(&t.note, [1170. - w, y, w + 1., 72.], size, [c[0], c[1], c[2], 0.76 * c[3]], false);
             g.text(&t.title, [470., y, 676. - w, 72.], 24, c, false)
         }
         hits.push((q, Focus::Option(m.group, i)))
@@ -474,13 +485,13 @@ pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(R
     g.lift = 0.;
     g.alpha = alpha * m.pane;
     if g.alpha > 0. {
-        detail(g, data, row, group, m.side, dy)
+        detail(g, data, m.current(), (group, m.groups[m.group].key), m.side, dy)
     }
     g.alpha = alpha;
     moving
 }
 /// The third column: the setting under focus, or the category while focus is on those.
-fn detail(g: &mut Gpu, data: &Data, row: &Row, group: &str, side: bool, dy: f32) {
+fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), side: bool, dy: f32) {
     let Some(t) = row.selected() else { return };
     let q = [1220., 160. + dy, 604., 864.];
     g.panel(q, 32., g.liquid);
@@ -488,11 +499,9 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, group: &str, side: bool, dy: f32)
     let plate = [x, y, 104., 104.];
     g.rect(plate, 28., [1., 1., 1., 0.10]);
     let spec = crate::settings::spec();
-    let [_, line, glyph] = crate::settings::meta(&t.title);
-    let icon = match &*glyph {
-        _ if side => preferences::symbol(group, row),
+    let icon = match t.glyph {
+        _ if side => preferences::symbol(group, category),
         "" => "sliders",
-        "dnd" => "moon",
         s => s,
     };
     g.icon(icon, grow(plate, -20.), WHITE);
@@ -504,9 +513,7 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, group: &str, side: bool, dy: f32)
     }
     top += 8.;
     let about = if side {
-        strv(&spec["summary"][row.key])
-    } else if t.about.is_empty() {
-        &*line
+        strv(&spec[group][category][2])
     } else {
         &t.about
     };
@@ -547,11 +554,13 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, group: &str, side: bool, dy: f32)
     if more > 0 {
         g.text(&format!("+ {} more", more + 1), [x, top, 460., 48.], 18, SUB, false)
     }
-    let hint = match (preferences::switched(t), t.checked) {
-        (true, true) => "On · OK switches it off",
-        (true, false) => "Off · OK switches it on",
-        _ if choices.is_empty() => "OK opens it",
-        _ => "OK changes it",
+    let hint = match (&t.action, preferences::switched(t), t.checked) {
+        (Say(_), ..) => return,
+        (_, true, true) => "On · OK switches it off",
+        (_, true, false) => "Off · OK switches it on",
+        (Choice(_) | TvOpen(_), ..) => "OK changes it",
+        (Command(_) | StartSaver(_) | Refresh(_) | TvRead, ..) => "OK does it now",
+        _ => "OK opens it",
     };
     g.text(hint, foot, 18, SUB, false)
 }

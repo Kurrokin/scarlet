@@ -18,7 +18,6 @@ pub(super) struct Player {
     hover: Option<u64>,
     seek_to: Option<(u64, Instant)>,
     seek_due: Option<(u64, Instant)>,
-    reread: bool,
     auto_next: bool,
     next: Option<Value>,
     season_request: Option<(String, u64)>,
@@ -66,8 +65,17 @@ pub(super) struct Player {
     subtitle_ms: u64,
     last_real: u64,
     saved: Value,
+    /// The title as Continue watching keeps it: all its names, its pictures, and whether it is Anime.
+    card: Value,
     seek_step: u64,
     waiting: Option<Instant>,
+}
+/// A position on its way to the service. It goes only when the service has it, or refused it twice.
+pub(super) struct Unsaved {
+    body: Value,
+    /// This one is under way; otherwise it waits for the answer to an earlier one.
+    sent: bool,
+    refused: bool,
 }
 fn adjacent(detail: &Value, route: &Value) -> (Option<Value>, Option<Value>) {
     let Some(current) = route["episode"].as_u64() else {
@@ -814,8 +822,7 @@ impl Shell {
             || get(&self.data, "list-tv")["ready"] != true
             || !get(&self.data, "list-tv")["recent"].is_array()
         {
-            self.aurora(route);
-            return;
+            return self.web_player(route);
         }
         if self.player.active() {
             return;
@@ -843,6 +850,10 @@ impl Shell {
             .cloned()
             .unwrap_or(Value::Null);
         let same = saved["n"] == route["episode"] && saved["season"] == route["season"];
+        let names = &get(&self.data, "detail")["result"]["title"]["title"];
+        let names = if names.is_object() { names.clone() } else { json!({"english":selected["title"]}) };
+        let anime = selected["anime"] == true || saved["anime"] == true;
+        let card = json!({"title":names,"cover":selected["cover"],"banner":selected["banner"],"format":selected["format"],"season_year":selected["year"],"anime":anime});
         let ms = |k: &str| {
             if same {
                 (saved[k].as_f64().unwrap_or(0.) * 1000.) as u64
@@ -870,9 +881,8 @@ impl Shell {
             .find(|url| url.starts_with("https://"))
             .map(|url| format!("{url}#hero"))
             .unwrap_or_default();
-        let aurora_theme = !midnight(get(&self.data, "settings"))
-            && prefs["theme"] != "Midnight"
-            && prefs["theme"] != "Liquid Glass";
+        let aurora_theme = !midnight(crate::model::look(&self.data, "tv"))
+            && crate::model::theme(crate::model::look(&self.data, "tv")) != "glass";
         let episode_label = if selected["format"] == "Movie" {
             "Movie".to_owned()
         } else {
@@ -931,6 +941,7 @@ impl Shell {
             aurora_theme,
             seq,
             saved,
+            card,
             clock,
             duration,
             bar: strv(&catalog_prefs(&self.data, Tv)["bar"]).to_owned(),
@@ -1094,7 +1105,7 @@ impl Shell {
         }
         if !crate::ums::busy() && !self.wait.contains("list-tv") && !self.relay_away() {
             if shared {
-                self.aurora(route)
+                self.web_player(route)
             } else {
                 self.open_episode(route)
             }
@@ -1104,88 +1115,105 @@ impl Shell {
     }
     fn record_video(&mut self) {
         let p = &self.player;
-        if !p.started || p.clock < 1000 || (!self.writing_progress && p.clock == p.checkpoint) {
+        if !p.started || p.clock < 1000 || (self.unsaved.is_none() && p.clock == p.checkpoint) {
             return;
         }
         let saved = get(&self.data, "list-tv");
-        let card = get(&self.data, "selection");
         let mut old = json!({});
         for field in ["n", "season", "time"] {
             if !p.saved[field].is_null() {
                 old[field] = p.saved[field].clone()
             }
         }
-        let mark = json!({"key":p.route["initialId"],"title":{"english":card["title"]},"cover":card["cover"],"banner":card["banner"],"format":card["format"],"season_year":card["year"],"season":p.route["season"],"n":p.route["episode"],"time":p.clock as f64/1000.,"durationSec":p.duration as f64/1000.});
+        let mut mark = p.card.clone();
+        for (k, v) in [
+            ("key", p.route["initialId"].clone()),
+            ("season", p.route["season"].clone()),
+            ("n", p.route["episode"].clone()),
+            ("time", json!(p.clock as f64 / 1000.)),
+            ("durationSec", json!(p.duration as f64 / 1000.)),
+        ] {
+            mark[k] = v
+        }
         let body = json!({"revision":saved["revision"],"progress":mark,"previous":old});
-        if self.writing_progress {
-            self.final_position = Some(body);
-            return;
-        }
-        if self.wait.contains("list-tv") {
-            return;
-        }
-        self.request("list-tv", "/catalog-list/tv", Some(body));
-        self.writing_progress = self.wait.contains("list-tv");
+        // Behind another change of the list it waits for that answer (progress_reply).
+        let busy = self.writes.contains("list-tv") || self.unsaved.is_some();
         self.player.last_save = Some(Instant::now());
-    }
-    // A refused write means our revision is old. Read the list once so the next checkpoint can succeed.
-    pub(super) fn reread_list(&mut self) {
-        if !std::mem::replace(&mut self.player.reread, true) {
-            self.request("list-tv", "/catalog-list/tv", None);
-            self.writing_progress = self.wait.contains("list-tv");
+        self.unsaved = Some(Unsaved { body, sent: false, refused: false });
+        if !busy {
+            self.send_position()
         }
     }
+    fn send_position(&mut self) {
+        let Some(position) = &mut self.unsaved else { return };
+        position.sent = true;
+        let body = position.body.clone();
+        self.request("list-tv", "/catalog-list/tv", Some(body));
+        if !self.wait.contains("list-tv") {
+            self.unsaved = None
+        }
+    }
+    /// An answer about the list while a position is on its way.
     pub(super) fn progress_reply(&mut self, result: Option<&Value>) {
-        self.writing_progress = false;
+        let Some(Unsaved { mut body, sent, refused }) = self.unsaved.take() else { return };
         let Some(saved) = result.filter(|v| v["recent"].is_array()) else {
-            self.final_position = None;
+            // The list changed somewhere else, or the answer got lost: it is read once more and the position goes out again.
+            if !refused {
+                self.request("list-tv", "/catalog-list/tv", None);
+                self.unsaved = self.wait.contains("list-tv").then_some(Unsaved { body, sent: false, refused: true })
+            }
             return;
         };
-        self.player.reread = false;
         self.data.insert("list-tv".into(), saved.clone());
         let entry = |id: &Value| list(&saved["recent"]).iter().find(|v| v["key"] == *id);
         if let Some(card) = entry(&self.player.route["initialId"]) {
             self.player.saved = card.clone();
             self.player.checkpoint = (card["time"].as_f64().unwrap_or(0.) * 1000.).round() as u64;
         }
-        if let Some(mut body) = self.final_position.take() {
-            if let Some(card) = entry(&body["progress"]["key"]) {
-                if ["time", "n", "season"]
-                    .iter()
-                    .all(|k| body["progress"][*k] == card[*k])
-                {
-                    return;
-                }
-                body["previous"] = json!({});
-                for k in ["time", "n", "season"] {
-                    if !card[k].is_null() {
-                        body["previous"][k] = card[k].clone()
-                    }
-                }
-                body["revision"] = saved["revision"].clone();
-                self.request("list-tv", "/catalog-list/tv", Some(body));
-                self.writing_progress = self.wait.contains("list-tv");
+        // The title may not be in the list yet.
+        let card = entry(&body["progress"]["key"]).unwrap_or(&Value::Null);
+        let there = ["time", "n", "season"].iter().all(|k| body["progress"][*k].as_f64() == card[*k].as_f64());
+        if sent || there {
+            return;
+        }
+        body["previous"] = json!({});
+        for k in ["time", "n", "season"] {
+            if !card[k].is_null() {
+                body["previous"][k] = card[k].clone()
             }
         }
+        body["revision"] = saved["revision"].clone();
+        self.unsaved = Some(Unsaved { body, sent: false, refused });
+        self.send_position()
     }
     pub fn finish_video(&mut self) {
         if self.player.active() {
             self.stop_video()
         }
         let until = Instant::now() + Duration::from_millis(450);
-        while self.writing_progress && Instant::now() < until {
-            match self
-                .svc
-                .rx
-                .recv_timeout(until.saturating_duration_since(Instant::now()))
-            {
-                Ok(Reply::Data(k, result)) if k == "list-tv" => {
-                    self.wait.remove(&k);
-                    self.progress_reply(result.as_ref().ok());
-                }
+        while self.unsaved.is_some() && Instant::now() < until {
+            match self.svc.rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(reply) => self.put_aside(reply),
                 Err(_) => break,
-                _ => {}
             }
+        }
+    }
+    /// Out of sight no frame is drawn and no answer read, except for the last position: that must not wait for the viewer to
+    /// come back.
+    pub fn save_unseen(&mut self) {
+        while self.unsaved.is_some() {
+            let Ok(reply) = self.svc.rx.try_recv() else { return };
+            self.put_aside(reply)
+        }
+    }
+    fn put_aside(&mut self, reply: Reply) {
+        match reply {
+            Reply::Data(k, result) if k == "list-tv" => {
+                if self.answered(&k).is_some() {
+                    self.progress_reply(result.as_ref().ok())
+                }
+            }
+            other => self.aside_replies.push_back(other),
         }
     }
     pub(super) fn stop_video(&mut self) {
@@ -1224,7 +1252,7 @@ impl Shell {
             self.transition_video(route, shared);
             return true;
         }
-        if !self.writing_progress
+        if self.unsaved.is_none()
             && self
                 .player
                 .last_save
@@ -1535,7 +1563,7 @@ impl Shell {
                     } else {
                         "auto"
                     };
-                    self.adjust_catalog(setting, 1)
+                    self.adjust_catalog(Tv, setting, 1)
                 }
                 Key::Ok | Key::Left | Key::Right if (2..=4).contains(&p.option) => p.choose_source(
                     ["quality", "language", "name"][p.option - 2],
@@ -1545,7 +1573,7 @@ impl Shell {
                     self.change_caption(Some(matches!(key, Key::Left)));
                 }
                 Key::Ok | Key::Left | Key::Right if p.option == 6 => {
-                    self.adjust_catalog("size", if matches!(key, Key::Left) { -1 } else { 1 });
+                    self.adjust_catalog(Tv, "size", if matches!(key, Key::Left) { -1 } else { 1 });
                     self.player.captions.size = catalog_prefs(&self.data, Tv)["size"]
                         .as_u64()
                         .unwrap_or(50)
@@ -1751,7 +1779,7 @@ impl Shell {
                 } else {
                     "auto"
                 };
-                self.adjust_catalog(setting, 1)
+                self.adjust_catalog(Tv, setting, 1)
             } else if click {
                 p.controls = None;
                 self.video_key(Key::Ok)
@@ -1761,6 +1789,83 @@ impl Shell {
     }
 }
 
+/// The last position reaches the service whatever is under way, with the whole card of its title.
+#[cfg(feature = "diagnostics")]
+pub(super) fn check_position(g: &mut Gpu) {
+    let (svc, jobs, replies) = Service::isolated();
+    let mut s = Shell::with_data(svc, Data::new());
+    s.intro = intro::Intro::Done;
+    let refused = || Err::<Value, String>("Service unavailable (409/0)".into());
+    let saved = |revision: u64, time: Option<f64>| {
+        let recent = time.map_or(json!([]), |t| json!([{"key":"tv-7","title":{"english":"Name"},"season":1,"n":2,"time":t,"durationSec":1400}]));
+        Ok::<Value, String>(json!({"ready":true,"revision":revision,"items":[],"recent":recent}))
+    };
+    s.data.insert("settings".into(), json!({"scarletTvPrefs":{"nativeVideo":true,"titles":"Original"}}));
+    s.data.insert("tv".into(), json!({"result":{"trending":[{"key":"tv-7","title":{"english":"Name","original":"Namae"},"anime":true}]}}));
+    s.go(Tv);
+    let route = json!({"catalog":"tv","initialId":"tv-7","episode":2,"season":1});
+    let play = |s: &mut Shell, clock: u64| {
+        s.data.insert("list-tv".into(), saved(4, None).unwrap());
+        s.data.insert("selection".into(), json!({"catalog":"tv","initialId":"tv-7","title":"Namae","cover":"https://example.invalid/c","anime":true}));
+        s.data.insert("detail".into(), json!({"result":{"title":{"key":"tv-7","season":1,"title":{"english":"Name","original":"Namae"}},"episodes":[{"n":2,"play":true}]}}));
+        s.wait.clear();
+        s.writes.clear();
+        s.unsaved = None;
+        while jobs.try_recv().is_ok() {}
+        s.open_episode(route.clone());
+        assert_eq!(jobs.try_recv().unwrap().body.unwrap()["kind"], "play");
+        (s.player.started, s.player.clock, s.player.duration) = (true, clock, 1400000);
+    };
+    let position = |s: &mut Shell| {
+        let _ = &s;
+        let job = jobs.try_recv().unwrap();
+        assert_eq!(job.url, "/catalog-list/tv");
+        job.body
+    };
+    // The whole card, and a write refused because the list changed: read once, then sent again with what it is now.
+    play(&mut s, 60000);
+    s.stop_video();
+    let body = position(&mut s).unwrap();
+    assert_eq!((&body["progress"]["anime"], &body["progress"]["title"]["english"], &body["progress"]["title"]["original"]), (&json!(true), &json!("Name"), &json!("Namae")));
+    replies.send(Reply::Data("list-tv".into(), refused())).unwrap();
+    s.update(g).unwrap();
+    assert!(position(&mut s).is_none(), "the list is read again");
+    replies.send(Reply::Data("list-tv".into(), saved(9, Some(20.)))).unwrap();
+    s.update(g).unwrap();
+    let again = position(&mut s).unwrap();
+    assert_eq!((&again["revision"], &again["previous"]["time"], &again["progress"]["time"]), (&json!(9), &json!(20.), &json!(60.)));
+    // Refused twice: no third time.
+    replies.send(Reply::Data("list-tv".into(), refused())).unwrap();
+    s.update(g).unwrap();
+    assert!(s.unsaved.is_none());
+    // Closed while an earlier position is under way: the last one follows, also when nothing is drawn any more.
+    play(&mut s, 60000);
+    s.record_video();
+    assert_eq!(position(&mut s).unwrap()["progress"]["time"], 60.);
+    s.player.clock = 75000;
+    s.suspend();
+    assert!(jobs.try_recv().is_err() && !s.player.active());
+    replies.send(Reply::Data("apps".into(), Ok(json!({"apps":[{"id":"late"}],"dock":[]})))).unwrap();
+    replies.send(Reply::Data("list-tv".into(), saved(5, Some(60.)))).unwrap();
+    s.save_unseen();
+    let last = position(&mut s).unwrap();
+    assert_eq!((&last["revision"], &last["previous"]["time"], &last["progress"]["time"]), (&json!(5), &json!(60.), &json!(75.)));
+    replies.send(Reply::Data("list-tv".into(), saved(6, Some(75.)))).unwrap();
+    s.save_unseen();
+    assert!(s.unsaved.is_none() && jobs.try_recv().is_err());
+    s.update(g).unwrap();
+    assert_eq!(get(&s.data, "apps")["apps"][0]["id"], "late", "other answers wait for the page");
+    // Closed while the list is only being read.
+    play(&mut s, 60000);
+    s.sync_list(None);
+    assert!(position(&mut s).is_none());
+    s.stop_video();
+    assert_eq!(position(&mut s).unwrap()["progress"]["time"], 60.);
+    replies.send(Reply::Data("list-tv".into(), saved(4, None))).unwrap();
+    s.update(g).unwrap();
+    assert!(s.wait.contains("list-tv"), "the older answer does not count");
+    println!("The last position: its card, a refusal, closing, leaving and a list being read OK");
+}
 #[cfg(feature = "diagnostics")]
 pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     let route = json!({"season":1,"episode":12,"initialId":"tv-99"});

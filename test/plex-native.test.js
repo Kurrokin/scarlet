@@ -86,7 +86,7 @@ test('refreshes the configured Plex route when the TV changes interfaces', async
     if (args[3] === 'default') return 'default via 192.0.2.1 dev wlan0\n';
     if (args[2] === 'show') return '192.0.2.4 via 192.0.2.1 dev eth0 proto static\n';
     return '';
-  }, () => {});
+  }, () => {}, null, async () => false);
   assert.deepEqual(await Promise.all([check(), check()]), [true, true]);
   assert.equal(calls.length, 3);
   assert.deepEqual(calls[2], ['-4', 'route', 'replace', '192.0.2.4/32', 'via', '192.0.2.1', 'dev', 'wlan0', 'proto', 'static']);
@@ -100,11 +100,54 @@ test('the Plex route follows the server to a new home address, never off the hom
     if (args[3] === 'default') return 'default via 192.0.2.1 dev wlan0\n';
     if (args[2] === 'show') return '';
     return '';
-  }, line => logs.push(line), () => lan);
+  }, line => logs.push(line), () => lan, async () => false);
+  assert.equal(await check(), false, 'one check without an answer is not enough');
+  assert.deepEqual(calls[0], ['-4', 'route', 'del', '192.0.2.4/32', 'via', '192.0.2.1', 'proto', 'static'], 'the old address needs no route');
   assert.equal(await check(), true);
-  assert.deepEqual(calls[2], ['-4', 'route', 'add', '192.0.2.5/32', 'via', '192.0.2.1', 'dev', 'wlan0', 'proto', 'static']);
+  assert.deepEqual(calls.at(-1), ['-4', 'route', 'add', '192.0.2.5/32', 'via', '192.0.2.1', 'dev', 'wlan0', 'proto', 'static']);
   assert.match(logs[0], /192\.0\.2\.5 now \(configured 192\.0\.2\.4\)/);
   calls.length = 0; lan = '198.51.100.7';
   await check();
-  assert.equal(calls[1][3], '192.0.2.4/32', 'an address on another network keeps the configured route');
+  assert.deepEqual(calls.map(args => args[2] + ' ' + args[3]), ['del 192.0.2.5/32', 'show default', 'show 192.0.2.4/32'],
+    'an address on another network keeps the configured route');
+});
+
+test('the Plex route goes while the server answers directly, and comes back after two checks without an answer', async () => {
+  const asked = [], logs = [], changes = [];
+  let table = '192.0.2.4 via 192.0.2.1 dev wlan0 proto static\n', answers = true;
+  const check = createPlexRoute(() => '192.0.2.4 192.0.2.1', async args => {
+    if (args[3] === 'default') return 'default via 192.0.2.1 dev wlan0\n';
+    if (args[2] === 'show') return table;
+    changes.push(args.slice(2).join(' '));
+    table = args[2] === 'del' ? '' : '192.0.2.4 via 192.0.2.1 dev wlan0 proto static\n';
+    return '';
+  }, line => logs.push(line), () => '', async (host, device) => { asked.push(host + ' ' + device); return answers; });
+  assert.equal(await check(), true);
+  assert.deepEqual(asked, ['192.0.2.4 wlan0']);
+  assert.deepEqual(changes, ['del 192.0.2.4/32 via 192.0.2.1 proto static']);
+  assert.match(logs[0], /^Plex LAN route removed: /);
+  assert.equal(await check(), false, 'nothing to remove');
+  answers = false;
+  assert.equal(await check(), false);
+  answers = true; await check(); answers = false;
+  assert.equal(await check(), false, 'an answer in between starts the count again');
+  assert.equal(changes.length, 1);
+  assert.equal(await check(), true);
+  assert.equal(changes[1], 'add 192.0.2.4/32 via 192.0.2.1 dev wlan0 proto static');
+  assert.equal(await check(), false, 'it stays while nobody answers');
+  assert.equal(changes.length, 2);
+});
+
+test('a route somebody else made is never removed or replaced', async () => {
+  for (const line of ['192.0.2.4 via 192.0.2.1 dev wlan0 proto dhcp', '192.0.2.4 via 192.0.2.9 dev wlan0 proto static', '192.0.2.4 dev eth0 scope link'])
+    for (const answers of [true, false]) {
+      const changes = [];
+      const check = createPlexRoute(() => '192.0.2.4 192.0.2.1', async args => {
+        if (args[3] === 'default') return 'default via 192.0.2.1 dev wlan0\n';
+        if (args[2] === 'show') return line + '\n';
+        changes.push(args); return '';
+      }, () => {}, null, async () => answers);
+      for (let i = 0; i < 3; i++) assert.equal(await check(), false);
+      assert.deepEqual(changes, [], line);
+    }
 });

@@ -1,6 +1,8 @@
 use super::*;
 use crate::settings::{design, spec};
 
+/// What lies under Blue Crimson's glass where a page is behind it.
+pub(crate) const UNDER: [f32; 4] = [0.063, 0.071, 0.180, 1.];
 /// Glass and Midnight pages sit on plates; the Classic look has none.
 fn card(g: &mut Gpu, q: Rect, liquid: bool) {
     if liquid || g.midnight {
@@ -8,16 +10,27 @@ fn card(g: &mut Gpu, q: Rect, liquid: bool) {
     }
 }
 pub(super) fn switched(t: &Tile) -> bool {
-    matches!(t.action, Save(..) | TvSet(..)) && t.note.is_empty()
+    t.toggle
 }
-pub(super) fn symbol(group: &str, row: &Row) -> &'static str {
-    if row.key == "power" {
-        return "screenOff";
-    }
-    match strv(&spec()[group]["ico"][row.key]) {
+/// The icon of a category.
+pub(super) fn symbol(group: &str, key: &str) -> &'static str {
+    match strv(&spec()[group][key][1]) {
         "dnd" => "moon",
+        "" => "sliders",
         s => s,
     }
+}
+/// A heading that says where the page is: "HDMI inputs › HDMI 1", the way there fainter.
+pub(super) fn heading(g: &mut Gpu, m: &Menu, [x, y, w, h]: Rect) {
+    let title = &m.current().title;
+    let Some(parent) = m.parent() else {
+        return g.text(title, [x, y, w, h], 44, WHITE, false);
+    };
+    let way = format!("{parent}  ›  ");
+    let size = if g.measure(&way, 44) + g.measure(title, 44) > w { 34 } else { 44 };
+    let first = g.measure(&way, size);
+    g.text(&way, [x, y, first + 1., h], size, [1., 1., 1., 0.58], false);
+    g.text(title, [x + first, y, w - first, h], size, WHITE, false)
 }
 /// Aurora's switch: 68 x 40 with a 32 px knob that slides.
 pub(super) fn switch(g: &mut Gpu, q: Rect, checked: bool, on: bool, knob: f32) {
@@ -34,12 +47,33 @@ pub(super) fn switch(g: &mut Gpu, q: Rect, checked: bool, on: bool, knob: f32) {
     }
     g.rect([q[0] + 4. + 28. * knob, q[1] + 4., 32., 32.], 16., WHITE);
 }
+/// A switch that does nothing now is as faint as its name.
+pub(super) fn dimmed(g: &mut Gpu, dim: bool, draw: impl FnOnce(&mut Gpu)) {
+    let alpha = g.alpha;
+    if dim {
+        g.alpha *= 0.45
+    }
+    draw(g);
+    g.alpha = alpha
+}
+/// What a held OK does here; nothing where nothing moves.
+pub(super) fn hint(m: &Menu, tiles: bool) -> &'static str {
+    let row = m.current();
+    match (m.reordering, m.side) {
+        (true, false) if tiles => "◀ ▶ ▲ ▼ move it · OK saves · BACK cancels",
+        (true, _) => "▲ ▼ move it · OK saves · BACK cancels",
+        (_, true) if m.groups[m.group].key != "power" => "Hold OK on a category to move it",
+        (_, false) if row.items.len() > 1 && row.selected().is_some_and(|t| !t.id.is_empty()) => "Hold OK on a setting to move it",
+        _ => "",
+    }
+}
 fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, classic: bool) {
     let [x, y, w, h] = q;
     let c = if on { INK } else { WHITE };
     let sub = if on { [0.12, 0.12, 0.12, 0.76] } else { SUB };
-    let [_, line, glyph] = crate::settings::meta(&t.title);
-    let about = if t.about.is_empty() { &*line } else { t.about.as_str() };
+    // A setting that does nothing now stays in its place, faint.
+    let c = [c[0], c[1], c[2], if t.dim { 0.45 } else { 1. }];
+    let about = t.about.as_str();
     let toggle = switched(t);
     let radius = if tiles { 28. } else { 20. };
     if on {
@@ -47,19 +81,15 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
     } else {
         g.leaf(q, radius)
     }
-    let icon = match &*glyph {
-        "" => "sliders",
-        "dnd" => "moon",
-        i => i,
-    };
+    let icon = if t.glyph.is_empty() { "sliders" } else { t.glyph };
     let (width, left, top) = if tiles {
         g.icon(icon, [x + 21., y + 17., 42., 42.], c);
         (w - 42., x + 21., y + 68.)
     } else if classic {
-        (w - 270., x + 22., y + (h - 30.) * 0.5)
+        (w - 370., x + 22., y + (h - 30.) * 0.5)
     } else {
         let alone = about.is_empty();
-        (w - 270., x + 28., y + if alone { (h - 30.) / 2. } else { 13. })
+        (w - 370., x + 28., y + if alone { (h - 30.) / 2. } else { (h - 60.) / 2. - 1. })
     };
     if tiles {
         // Three lines in all: a long title takes two of them, else the description does (Aurora wraps both).
@@ -70,12 +100,12 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
             g.text(&line, [left, y, width, 28.], 23, c, false);
             y += 28.
         }
-        let about = wrap(g, about, 17, width);
+        let about = wrap(g, about, 19, width);
         let lines = if title.len() > 1 { 1 } else { 2 };
         for i in 0..about.len().min(lines) {
             let line = if i + 1 == lines { about[i..].join(" ") } else { about[i].clone() };
-            g.text(&line, [left, y + 4., width, 23.], 17, sub, false);
-            y += 23.
+            g.text(&line, [left, y + 4., width, 25.], 19, sub, false);
+            y += 25.
         }
     } else {
         g.text(
@@ -89,8 +119,8 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
     if !classic && !tiles {
         g.text(
             about,
-            [left, top + 34., width, 25.],
-            18,
+            [left, top + 33., width + 100., 27.],
+            20,
             sub,
             false,
         );
@@ -101,7 +131,7 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
         } else {
             [x + w - 96., y + (h - 40.) / 2., 68., 40.]
         };
-        switch(g, q, t.checked, on, knob);
+        dimmed(g, t.dim, |g| switch(g, q, t.checked, on, knob));
         return;
     }
     let value = match (toggle, t.checked) {
@@ -113,9 +143,9 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
     let (size, faint) = if value == "›" && !classic {
         (32, 0.55)
     } else {
-        (20, 0.76)
+        (22, 0.76)
     };
-    let limit = if tiles { w - 42. } else { 230. };
+    let limit = if tiles { w - 42. } else { 330. };
     let measured = g.measure(value, size).min(limit);
     g.text(
         value,
@@ -126,7 +156,7 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
             34.,
         ],
         size,
-        [c[0], c[1], c[2], faint],
+        [c[0], c[1], c[2], faint * c[3]],
         false,
     );
 }
@@ -144,19 +174,18 @@ pub(super) fn draw(
     let tiles = look == "tiles";
     let classic = look == "classic";
     let tv = m.kind == Television;
-    let group = if tv { "tv" } else { "launcher" };
-    let heading = if tv { "TV settings".to_owned() } else { format!("{} settings", crate::settings::brand(data)) };
-    let heading = heading.as_str();
+    let group = crate::settings::group(m.kind);
+    let title = if tv { "TV settings" } else { "Launcher settings" };
     let glass = g.liquid;
     let dy = 32. * (1. - progress);
-    veil(g, get(data, "settings"), glass);
+    veil(g, crate::model::look(data, "settings"), glass);
     if look == "columns" {
         return crimson_pages::settings(g, data, m, hits, progress, dt);
     }
     // A page or category that just changed fades in, 10 px up, over 0.16 s.
     let shown = entered(m.turned);
     let alpha = g.alpha;
-    let r = &mut m.groups[m.group];
+    let r = m.page_mut();
     if r.zoom.len() != r.items.len() {
         r.zoom = r
             .items
@@ -175,7 +204,7 @@ pub(super) fn draw(
         let (x, y, w, cols, pitch, top) = if side {
             (96., 54. + dy, 420., 1, 62., 76.)
         } else {
-            (330., 76. + dy, 1260., 2, 86., 128.)
+            (330., 54. + dy, 1260., 2, 96., 128.)
         };
         let height = if side {
             972.
@@ -185,14 +214,14 @@ pub(super) fn draw(
         card(g, [x, y, w, height], glass);
         if side {
             g.label(
-                heading,
+                title,
                 [x + 34., y + 34., w - 60., 30.],
                 17,
                 [1., 1., 1., 0.58],
                 2.4,
             )
         } else {
-            g.text(heading, [x + 56., y + 40., w - 60., 56.], 44, WHITE, false)
+            g.text(title, [x + 56., y + 40., w - 60., 56.], 44, WHITE, false)
         }
         for (i, row) in m.groups.iter().enumerate() {
             let q = if side {
@@ -202,7 +231,7 @@ pub(super) fn draw(
                     x + 56. + (i % cols) as f32 * 581.,
                     y + top + (i / cols) as f32 * pitch,
                     567.,
-                    72.,
+                    84.,
                 ]
             };
             let active = m.group == i && m.side;
@@ -218,31 +247,26 @@ pub(super) fn draw(
                 g.leaf(q, 18.)
             }
             g.icon(
-                symbol(group, row),
+                symbol(group, row.key),
                 [q[0] + 19., q[1] + q[3] / 2. - 14., 28., 28.],
                 color,
             );
-            g.text(
-                &row.title,
-                [q[0] + 63., q[1], q[2] - 108., q[3]],
-                22,
-                color,
-                false,
-            );
+            if side {
+                g.text(&row.title, [q[0] + 63., q[1], q[2] - 78., q[3]], 22, color, false)
+            } else {
+                g.text(&row.title, [q[0] + 63., q[1] + 11., q[2] - 118., 30.], 24, color, false);
+                let line = strv(&spec()[group][row.key][2]);
+                g.text(line, [q[0] + 63., q[1] + 43., q[2] - 118., 26.], 18, [color[0], color[1], color[2], 0.72], false);
+            }
             if !side {
                 g.text("›", [q[0] + q[2] - 50., q[1], 38., q[3]], 24, color, true);
             }
             hits.push((q, Focus::Category(i)));
         }
-        let hint = if m.reordering {
-            "Move with the arrows · OK saves · BACK cancels"
-        } else {
-            "Hold OK on a category to move it."
-        };
         g.text(
-            hint,
+            if side || !m.reordering { hint(m, tiles) } else { "◀ ▶ ▲ ▼ move it · OK saves · BACK cancels" },
             [x + 12., y + height - 62., w - 24., 35.],
-            if side { 15 } else { 20 },
+            if side { 18 } else { 20 },
             SUB,
             true,
         );
@@ -252,30 +276,27 @@ pub(super) fn draw(
     }
     m.wrap(g, data);
     let row = &m.groups[m.group];
-    let summary = strv(&spec()["summary"][row.key]);
+    let summary = if m.sub.is_empty() { strv(&spec()[group][row.key][2]) } else { "" };
     let (x, y, w, h, pitch, columns) = if side {
         card(g, [548., 54. + dy, 1276., 972.], glass);
         g.alpha = alpha * shown;
         g.lift = 10. * (1. - shown);
-        g.text(&row.title, [594., 90. + dy, 1180., 52.], 44, WHITE, false);
+        heading(g, m, [594., 90. + dy, 1180., 52.]);
         g.text(summary, [594., 146. + dy, 1180., 30.], 21, SUB, false);
-        (594., 200. + dy, 1184., 800., 96., 1)
+        (594., 200. + dy, 1184., 800., 88., 1)
     } else if tiles || classic {
         let width = if tiles { 1580. } else { 1100. };
         let left = (1920. - width) / 2.;
-        card(g, [left, 76. + dy, width, 928.], glass);
-        g.text(
-            &row.title,
-            [left + 56., 118. + dy, width - 112., 56.],
-            44,
-            WHITE,
-            false,
-        );
+        card(g, [left, 54. + dy, width, 972.], glass);
+        heading(g, m, [left + 56., 96. + dy, width - 112., 56.]);
+        // Not under the list that opens over it.
+        g.text(hint(m, tiles), [left + 56., 982. + dy, width - 112., 28.], 18, [SUB[0], SUB[1], SUB[2], SUB[3] * m.pane], true);
         (
             left + 52.,
-            204. + dy,
+            182. + dy,
             width - 104.,
-            754.,
+            // Nine rows of the Classic look fit exactly.
+            if tiles { 770. } else { 776. },
             if tiles { 244. } else { 86. },
             if tiles { 4 } else { 1 },
         )
@@ -285,24 +306,26 @@ pub(super) fn draw(
         g.alpha = alpha * shown;
         g.lift = 10. * (1. - shown);
         g.rect([133., 125. + dy, 132., 132.], 36., [1., 1., 1., 0.12]);
-        g.icon(symbol(group, row), [161., 153. + dy, 76., 76.], WHITE);
-        g.text(&row.title, [132., 286. + dy, 408., 70.], 54, WHITE, false);
-        for (i, line) in m.wrapped.help.iter().enumerate() {
-            let top = 372. + dy + 34. * i as f32;
-            g.text(line, [132., top, 408., 34.], 24, SUB, false);
+        g.icon(symbol(group, row.key), [161., 153. + dy, 76., 76.], WHITE);
+        if let Some(parent) = m.parent() {
+            // A page inside the category: where it belongs, then its own name.
+            g.text(&format!("{parent}  ›"), [132., 282. + dy, 408., 30.], 22, [1., 1., 1., 0.62], false);
+            for (i, line) in wrap(g, &m.current().title, 40, 408.).iter().take(2).enumerate() {
+                g.text(line, [132., 316. + dy + 48. * i as f32, 420., 48.], 40, WHITE, false)
+            }
+        } else {
+            g.text(&row.title, [132., 286. + dy, 408., 70.], 54, WHITE, false);
+            for (i, line) in m.wrapped.help.iter().enumerate() {
+                g.text(line, [132., 372. + dy + 34. * i as f32, 408., 34.], 24, SUB, false);
+            }
         }
-        (658., 94. + dy, 1138., 892., 96., 1)
+        g.text(hint(m, tiles), [132., 968. + dy, 440., 28.], 18, SUB, false);
+        (658., 100. + dy, 1138., 880., 96., 1)
     };
-    let split = look == "split";
+    let row = m.current();
     let mut pos = 0f32;
     let mut target = 0.;
-    let mut prev = std::borrow::Cow::from("");
-    for (i, item) in row.items.iter().enumerate() {
-        let [label, ..] = crate::settings::meta(&item.title);
-        if split && (i == 0 || label != prev) {
-            pos += 48.;
-            prev = label;
-        }
+    for i in 0..row.items.len() {
         if i == row.at {
             target = pos;
         }
@@ -317,21 +340,8 @@ pub(super) fn draw(
     // The sidebar's list runs to the edge of its card, as Aurora's does.
     g.clip(Some([x - 12., y - 8., w + 24., h + if side { 32. } else { 16. }]));
     let mut top = y - m.scroll;
-    let mut prev = std::borrow::Cow::from("");
     let width = (w + 18.) / columns as f32 - 18.;
     for (i, item) in row.items.iter().enumerate() {
-        let [label, ..] = crate::settings::meta(&item.title);
-        if split && (i == 0 || prev != label) {
-            g.label(
-                if label.is_empty() { &row.title } else { &label },
-                [x + 4., top, w, 42.],
-                16,
-                [1., 1., 1., 0.58],
-                2.2,
-            );
-            top += 48.;
-            prev = label;
-        }
         let q = [
             x + (i % columns) as f32 * (width + 18.),
             top,
@@ -342,7 +352,11 @@ pub(super) fn draw(
         let end = (top + q[3]).min(y + h);
         if end > start {
             let knob = row.zoom.get(i).copied().unwrap_or(0.) / 100.;
-            control(g, item, q, !m.side && row.at == i, knob, tiles, classic);
+            let here = !m.side && row.at == i;
+            if here && m.reordering {
+                g.rect(grow(q, 4.), if tiles { 32. } else { 24. }, [0.5, 0.7, 1., 1.])
+            }
+            control(g, item, q, here, knob, tiles, classic);
             hits.push(([q[0], start, width, end - start], Focus::Option(m.group, i)));
         }
         if (i + 1) % columns == 0 {
@@ -376,17 +390,15 @@ pub(super) fn options(
     // From the settings in columns it opens in the third one, 132 px lower, and does not slide.
     let inside = m.inside;
     let pw = if inside { 604. } else if privacy { 680. } else { 440. };
-    let x = if inside { 1220. } else { 1892. - pw + 40. * (1. - progress) };
+    let edge = m.beside.map_or(1892., |b| b.0);
+    let x = if inside { 1220. } else { edge - pw + 40. * (1. - progress) };
     let first_hit = hits.len();
-    if inside {
-        g.lift += 132.
-    }
     let row = &m.groups[0];
     let profiles = section == Section::Profiles;
     let reserve = if m.wrapped.help.is_empty() {
         0.
     } else {
-        14. + 20. * m.wrapped.help.len() as f32
+        14. + 24. * m.wrapped.help.len() as f32
     };
     let pc = section == Section::PcEpisodes;
     let h = if inside {
@@ -394,12 +406,29 @@ pub(super) fn options(
     } else if profiles || pc {
         780.
     } else if privacy {
-        // Ends above the toast line (y 957).
-        (91. + 70. * row.items.len() as f32 + reserve).clamp(780., 900.)
+        // Ends above the toast line (y 957). Beside a settings page it is as tall as its rows.
+        (91. + 70. * row.items.len() as f32 + reserve).clamp(if m.beside.is_some() { 160. } else { 780. }, 900.)
     } else {
-        (91. + 70. * row.items.len() as f32 + reserve).clamp(780., 1024.)
+        // Beside a settings page it is as tall as its rows; over Quick Settings it covers the drawer.
+        let rows = 91. + 70. * row.items.len() as f32 + reserve;
+        match (m.beside.is_some(), section) {
+            (true, Section::Volume | Section::TvBar) => 340.,
+            (true, Section::Sleep) => 752.,
+            (true, _) => rows.min(960.),
+            _ => rows.clamp(780., 1024.),
+        }
     };
+    let drop = match m.beside {
+        _ if inside => 132.,
+        Some((_, top)) => (top - 28.).clamp(60., 1020. - h).max(28.) - 28.,
+        None => 0.,
+    };
+    g.lift += drop;
     let panel = [x, 28., pw, h];
+    // Blue Crimson's glass over its own light is thin: the rows beside it must not show through.
+    if m.beside.is_some() && g.look.skin.is_some() {
+        g.rect(panel, 34., UNDER)
+    }
     g.panel(panel, 34., false);
     hits.push((panel, Focus::Card));
     let titles = m.wrapped.title.len().clamp(1, 2);
@@ -417,19 +446,24 @@ pub(super) fn options(
         if let Some((share, text)) = level {
             // The bar, its track and the number; wider inside the settings in columns.
             let (q, left, long, number, tw) = if inside {
-                ([x + 23., 112., 558., 72.], x + 42., 440., [x + 494., 112., 60., 72.], 558.)
+                ([x + 23., 112., 558., 72.], x + 42., 460., [x + 506., 112., 64., 72.], 558.)
             } else {
                 ([x + 17., 112., 406., 72.], x + 36., 305., [x + 355., 112., 48., 72.], 394.)
             };
             let small = if inside { 18 } else { 15 };
-            g.rect(q, 23., WHITE);
+            if inside {
+                g.focus(q, 23.)
+            } else {
+                g.rect(q, 23., WHITE)
+            }
             g.rect([left, 142., long, 12.], 6., [0., 0., 0., 0.16]);
+            let fill = if g.look.skin.is_some() { g.accent() } else { [0.184, 0.486, 0.941, 1.] };
             let width = long * share;
             if width > 0. {
                 g.rect(
                     [left, 142., width, 12.],
                     6_f32.min(width / 2.),
-                    [0.184, 0.486, 0.941, 1.],
+                    fill,
                 )
             }
             g.text(&text, number, 18, INK, true);
@@ -444,15 +478,15 @@ pub(super) fn options(
                 let about = wrap(g, strv(&i["about"]), small, tw);
                 for (n, line) in about.iter().take(3).enumerate() {
                     let at = if inside { 238. + 26. * n as f32 } else { 232. + 20. * n as f32 };
-                    g.text(line, [x + 23., at, tw, if inside { 26. } else { 20. }], small, [1., 1., 1., 0.65], true)
+                    g.text(line, [x + 23., at, tw, if inside { 26. } else { 20. }], small, [1., 1., 1., 0.65], !inside)
                 }
             }
             g.text(
-                if volume { "◀ ▶ changes the volume" } else { "◀ ▶ changes it · Back is done" },
+                if volume { "◀ ▶ changes the volume" } else { "◀ ▶ changes it · BACK when done" },
                 [x + 23., 200., tw, if inside { 28. } else { 24. }],
                 small,
                 SUB,
-                true,
+                !inside,
             );
             hits.push((q, Focus::Option(0, 0)));
         } else {
@@ -464,9 +498,7 @@ pub(super) fn options(
                 true,
             )
         }
-        if inside {
-            lower_hits(g, &mut hits[first_hit..])
-        }
+        lower_hits(g, &mut hits[first_hit..], drop);
         return false;
     }
     if section == Section::Sleep {
@@ -532,6 +564,7 @@ pub(super) fn options(
             SUB,
             true,
         );
+        lower_hits(g, &mut hits[first_hit..], drop);
         return false;
     }
     if profiles {
@@ -577,6 +610,7 @@ pub(super) fn options(
             SUB,
             true,
         );
+        lower_hits(g, &mut hits[first_hit..], drop);
         return false;
     }
     let tall = if inside { 56. } else { 60. };
@@ -612,7 +646,13 @@ pub(super) fn options(
         } else {
             g.leaf(q, 18.)
         }
-        let w = g.measure(&t.note, 16);
+        // The choice in use has the same mark in every list.
+        let tick = t.note == "✓";
+        let w = if tick { 24. } else { g.measure(&t.note, 18).min(pw * 0.55) };
+        if tick {
+            let c = if on { INK } else { g.accent() };
+            g.icon("media-check", [x + pw - 44. - w, y + (tall - 24.) / 2., 24., 24.], c)
+        }
         g.text(
             &t.title,
             [x + 43., y, if pc { 354. } else { pw - 102. - w }, tall],
@@ -621,9 +661,9 @@ pub(super) fn options(
             false,
         );
         g.text(
-            &t.note,
+            if tick { "" } else { &t.note },
             [x + pw - 44. - w, y, w + 1., tall],
-            16,
+            18,
             [color[0], color[1], color[2], 0.7],
             false,
         );
@@ -641,7 +681,7 @@ pub(super) fn options(
         g.text(
             "Hold OK on an app in Apps to hide it here.",
             [x + 23., 185., 394., 28.],
-            15,
+            18,
             SUB,
             true,
         )
@@ -649,19 +689,17 @@ pub(super) fn options(
     g.clip(None);
     let mut ty = start + (row.items.len() as f32 * step - 10.).min(height) + 14.;
     for line in &m.wrapped.help {
-        g.text(line, [x + 23., ty, pw - 46., 20.], 15, [1., 1., 1., 0.65], true);
-        ty += 20.;
+        g.text(line, [x + 23., ty, pw - 46., 24.], 18, [1., 1., 1., 0.65], true);
+        ty += 24.;
     }
-    if inside {
-        lower_hits(g, &mut hits[first_hit..])
-    }
+    lower_hits(g, &mut hits[first_hit..], drop);
     moving
 }
-/// Ends the 132 px that a list inside the settings in columns lies lower.
-fn lower_hits(g: &mut Gpu, hits: &mut [(Rect, Focus)]) {
-    g.lift -= 132.;
+/// Ends the way down that a list beside a settings page lies lower.
+fn lower_hits(g: &mut Gpu, hits: &mut [(Rect, Focus)], drop: f32) {
+    g.lift -= drop;
     for (q, _) in hits {
-        q[1] += 132.
+        q[1] += drop
     }
 }
 

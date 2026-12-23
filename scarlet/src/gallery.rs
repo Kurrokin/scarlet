@@ -65,15 +65,18 @@ pub(super) fn header(
     g: &mut Gpu,
     data: &Data,
     selected: Option<usize>,
+    // Under Blue Crimson's header the row lies lower and ends with the pictures.
+    low: bool,
     hits: &mut Vec<(Rect, Focus)>,
 ) {
+    let (left, right, top) = if low { (104., 1816., 132.) } else { (120., 1800., 116.) };
     let walls = get(data, "walls");
     let filter = strv(get(data, "filter"));
     let refreshing = walls["refreshing"] == true;
     let title = "Bing wallpapers";
     let width = g.measure(title, 29);
-    g.text(title, [120., 116., width + 1., 43.], 29, WHITE, false);
-    let mut x = 145. + width;
+    g.text(title, [left, top, width + 1., 43.], 29, WHITE, false);
+    let mut x = left + 25. + width;
     let refresh = if refreshing {
         "Refreshing…"
     } else {
@@ -89,12 +92,18 @@ pub(super) fn header(
     for (i, (label, on)) in controls.enumerate() {
         let w = (g.measure(label, 18) + 40.).max(55.);
         if i == 6 {
-            x = 1800. - w - 48. - g.measure("Rotation", 18);
+            x = right - w - 48. - g.measure("Rotation", 18);
         }
-        let q = [x, 116., w, 43.];
+        let q = [x, top, w, 43.];
         let active = selected == Some(i);
         if active {
             g.focus(q, 21.5)
+        } else if let Some(skin) = g.look.skin {
+            if on {
+                g.picked(q, 21.5, skin.on)
+            } else {
+                g.leaf(q, 21.5)
+            }
         } else {
             g.rect(
                 q,
@@ -106,12 +115,12 @@ pub(super) fn header(
                 },
             )
         }
-        if !active && !on {
+        if !active && !on && g.look.skin.is_none() {
             g.rect(grow(q, -1.), 20.5, [0.09, 0.09, 0.09, 0.7]);
         }
         let c = if active { INK } else { WHITE };
         if i == 5 {
-            g.icon("star", [x + (w - 21.) / 2., 127., 21., 21.], c)
+            g.icon("star", [x + (w - 21.) / 2., top + 11., 21., 21.], c)
         } else {
             g.text(label, q, 18, c, true)
         }
@@ -131,7 +140,7 @@ pub(super) fn header(
     } else {
         String::new()
     };
-    g.text(&message, [120., 176., 1680., 22.], 16, SUB, false);
+    g.text(&message, [left, top + if low { 54. } else { 60. }, 1680., 22.], 16, SUB, false);
 }
 
 pub(super) fn badges(g: &mut Gpu, t: &Tile, q: Rect) {

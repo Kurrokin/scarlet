@@ -24,6 +24,11 @@ mod typing;
 mod timer;
 #[path = "tv_settings.rs"]
 pub(crate) mod tv_settings;
+#[path = "places.rs"]
+mod places;
+#[path = "system.rs"]
+pub(crate) mod system;
+pub(crate) use system::last_cleaned;
 use crate::customize::{self, Section};
 #[path = "catalog_settings.rs"]
 pub(crate) mod catalog_settings;
@@ -44,8 +49,8 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
-    time::{Duration, Instant},
+    collections::{HashMap, HashSet, VecDeque},
+    time::{Duration, Instant, SystemTime},
 };
 use Action::*;
 use Page::*;
@@ -94,6 +99,10 @@ struct Menu {
     kind: Panel,
     groups: Vec<Row>,
     group: usize,
+    /// Settings: the pages opened from the category, the last one on screen.
+    sub: Vec<Row>,
+    /// A panel opened from a settings page stands beside its row: its right edge and top.
+    beside: Option<(f32, f32)>,
     side: bool,
     reordering: bool,
     scroll: f32,
@@ -109,7 +118,12 @@ struct Menu {
     /// Recently opened as a list: what it held, and the rows that still move up after one closed.
     seen: Vec<String>,
     shift: (usize, f32),
+    /// The most apps it held since it opened, and the input Manage inputs was reached from.
+    most: usize,
+    was: usize,
     wrapped: Wrapped,
+    /// What a title page says about its title, worked out when that changes and not for every frame.
+    words: Option<render::catalog::Words>,
 }
 /// The title and explanation as lines, measured once after the menu's content changes.
 #[derive(Default)]
@@ -143,6 +157,8 @@ impl Menu {
             kind,
             groups: panels(data, kind),
             group: 0,
+            sub: vec![],
+            beside: None,
             side: matches!(kind, Launcher | Television),
             reordering: false,
             scroll: 0.,
@@ -153,7 +169,10 @@ impl Menu {
             inside: false,
             seen: vec![],
             shift: (0, 0.),
+            most: 0,
+            was: 0,
             wrapped: Wrapped::default(),
+            words: None,
         }
     }
     fn wrap(&mut self, g: &mut Gpu, data: &Data) {
@@ -161,7 +180,7 @@ impl Menu {
             return;
         }
         if matches!(self.kind, Launcher | Television) {
-            let summary = strv(&crate::settings::spec()["summary"][self.current().key]);
+            let summary = strv(&crate::settings::spec()[crate::settings::group(self.kind)][self.groups[self.group].key][2]);
             self.wrapped = Wrapped {
                 ready: true,
                 group: self.group,
@@ -183,11 +202,22 @@ impl Menu {
             ready: true,
             group: self.group,
             title: render::preferences::wrap(g, &self.groups[0].title, 24, width),
-            help: render::preferences::wrap(g, &dialog::detail(data, self.kind), 15, width),
+            help: render::preferences::wrap(g, &dialog::detail(data, self.kind), 18, width),
         }
     }
     fn current(&self) -> &Row {
-        &self.groups[self.group]
+        self.sub.last().unwrap_or(&self.groups[self.group])
+    }
+    fn page_mut(&mut self) -> &mut Row {
+        match self.sub.last_mut() {
+            Some(row) => row,
+            None => &mut self.groups[self.group],
+        }
+    }
+    /// The page this one was opened from.
+    fn parent(&self) -> Option<&str> {
+        let n = self.sub.len();
+        (n > 0).then(|| if n > 1 { &self.sub[n - 2].title } else { &self.groups[self.group].title }.as_str())
     }
     fn refresh(&mut self, d: &Data) {
         // The keys never change while the keyboard is open, and Caps is kept in them.
@@ -195,23 +225,32 @@ impl Menu {
             return;
         }
         self.wrapped.ready = false;
+        self.words = None;
         let mut fresh = panels(d, self.kind);
         if matches!(self.kind, Launcher | Television) {
-            self.group = fresh
-                .iter()
-                .position(|r| r.key == self.current().key)
-                .unwrap_or(0);
+            // The focus stays on its row, also when others come or go.
+            let keep = |r: &mut Row, old: &Row| {
+                r.restore(old);
+                if let Some(t) = old.selected() {
+                    let same = |n: &Tile| if t.id.is_empty() { n.title == t.title } else { n.id == t.id };
+                    if let Some(pos) = r.items.iter().position(same) {
+                        r.at = pos;
+                    }
+                }
+            };
+            let here = self.groups[self.group].key;
+            self.group = fresh.iter().position(|r| r.key == here).unwrap_or(0);
             for r in &mut fresh {
                 if let Some(old) = self.groups.iter().find(|o| o.key == r.key) {
-                    r.restore(old);
-                    if let Some(t) = old.selected() {
-                        if let Some(pos) = r.items.iter().position(|n| n.title == t.title) {
-                            r.at = pos;
-                        }
-                    }
+                    keep(r, old)
                 }
             }
             self.groups = fresh;
+            for old in &mut self.sub {
+                let mut r = crate::settings::sub(d, old.key);
+                keep(&mut r, old);
+                *old = r
+            }
             return;
         }
         for (n, old) in fresh.iter_mut().zip(&self.groups) {
@@ -224,13 +263,6 @@ impl Menu {
         }
         self.groups = fresh;
         self.group = self.group.min(self.groups.len() - 1);
-    }
-}
-fn page_params(p: Page) -> Value {
-    if p.catalog() {
-        json!({"catalog":p.kind()})
-    } else {
-        json!({"view":p.kind()})
     }
 }
 fn step(i: usize, inc: i32, len: usize) -> usize {
@@ -275,6 +307,38 @@ fn glide(pos: &mut f32, speed: &mut f32, to: f32, dt: f32) -> bool {
     true
 }
 const HOLD: Duration = Duration::from_millis(550);
+/// A catalog older than this is read again when its page opens.
+const STALE: Duration = Duration::from_secs(3 * 3600);
+/// Whether an answer can change what a panel shows: the episodes of a long season are not built again for the volume.
+fn concerns(kind: Panel, key: &str) -> bool {
+    use Section::*;
+    if key == "settings" {
+        return true;
+    }
+    match kind {
+        Episodes => key == "detail",
+        Recent => matches!(key, "recent" | "apps" | "inputs"),
+        Inputs | ManageInputs => key == "inputs",
+        // Quick Settings has refresh_drawer; what is typed or read here comes from nowhere else.
+        Quick | Keyboard | Article => false,
+        Options(Providers) => key == "tv",
+        Options(Remote | Bind(_)) => key == "remote",
+        Options(Bluetooth) => key == "bluetooth",
+        Options(Wifi) => matches!(key, "wifi" | "networks"),
+        Options(AddApp | Hidden) => key == "apps",
+        Options(Picture) => key == "picture",
+        Options(Volume) => key == "volume",
+        Options(Sleep) => key == "sleep",
+        Options(TvPick | TvBar) => key == "tvset",
+        Options(Privacy(_)) => key == "privacy",
+        Options(PcEpisodes | Rate(_) | Feed(_) | Filters | FilterValues(_) | Profiles | PersonPicture(_) | PersonDelete(_) | Power | Ask(_)) => false,
+        // The settings show a little of almost everything, but nothing of these.
+        Launcher | Television | Options(Page(_) | Pick(_)) => !matches!(
+            key,
+            "detail" | "tv" | "anime" | "recent" | "status" | "picture" | "volume" | "sleep" | "bluetooth" | "wifi" | "networks" | "remote"
+        ),
+    }
+}
 struct HomePress {
     start: Instant,
     pointer: bool,
@@ -285,13 +349,14 @@ pub struct Shell {
     player: player::Player,
     magic: magic::Magic,
     panel: Option<panel::Window>,
-    writing_progress: bool,
+    /// The last position in a title, until the service has it (player.rs).
+    unsaved: Option<player::Unsaved>,
     caption_keep: Option<String>,
     asked: bool,
     /// A stream that broke: when, the episode, where it was and its source (player.rs recover).
     broken: Option<(Instant, Value, u64, Value)>,
-    final_position: Option<Value>,
     pc: pc::State,
+    places: Vec<places::Place>,
     intro: intro::Intro,
     held: Option<HomePress>,
     context_menu: Option<controls::Context>,
@@ -303,6 +368,7 @@ pub struct Shell {
     idle_hits: Vec<(Rect, Focus)>,
     moving_dock: bool,
     drawer: drawer::Drawer,
+    drawer_dress: Option<(bool, bool, crate::tints::Look, [f32; 4])>,
     queued_picture: Option<Value>,
     queued_rotation: Option<Value>,
     rotation_before: Option<Value>,
@@ -318,10 +384,17 @@ pub struct Shell {
     play_featured: Option<u64>,
     browse_id: u64,
     next_grid: Option<Value>,
-    experimental_menus: bool,
     svc: Service,
     data: Data,
     wait: HashSet<String>,
+    /// Those of `wait` that change something.
+    writes: HashSet<String>,
+    /// Reads that a change went out behind: their answer is older than what is on screen.
+    outdated: HashSet<String>,
+    /// Answers that came while the page was out of sight.
+    aside_replies: VecDeque<Reply>,
+    /// When TV and Anime were last read. The time of day: it goes on while the TV sleeps.
+    catalog_at: HashMap<String, SystemTime>,
     pictures: HashSet<String>,
     pub drain_replies: bool,
     failed: HashMap<String, Instant>,
@@ -389,24 +462,26 @@ impl Shell {
             player: player::Player::default(),
             magic: Default::default(),
             panel: None,
-            writing_progress: false,
+            unsaved: None,
             caption_keep: None,
             asked: false,
             broken: None,
-            final_position: None,
             pc: pc::State::default(),
+            places: vec![],
             intro: intro::Intro::Waiting,
             serial: 0,
             featured_at: now,
             play_featured: None,
             browse_id: 0,
             next_grid: None,
-            experimental_menus: cfg!(feature = "diagnostics")
-                || std::env::var("SCARLET_EXPERIMENTAL_MENUS").as_deref() == Ok("1"),
             svc,
             rows: rows(&data, Home),
             data,
             wait: HashSet::new(),
+            writes: HashSet::new(),
+            outdated: HashSet::new(),
+            aside_replies: VecDeque::new(),
+            catalog_at: HashMap::new(),
             pictures: HashSet::new(),
             drain_replies: false,
             failed: HashMap::new(),
@@ -454,6 +529,7 @@ impl Shell {
             idle_hits: vec![],
             moving_dock: false,
             drawer: drawer::Drawer::default(),
+            drawer_dress: None,
             queued_picture: None,
             queued_rotation: None,
             rotation_before: None,
@@ -466,25 +542,29 @@ impl Shell {
             last_dock: None,
         }
     }
-    fn sync_list(&mut self, edit: Option<Value>) {
+    /// Reads or changes My list of the page. False when a change did not go out.
+    fn sync_list(&mut self, edit: Option<Value>) -> bool {
         if !self.page.catalog() {
-            return;
+            return false;
         }
         let kind = self.page.kind();
         let key = format!("list-{kind}");
-        if self.wait.contains(&key) {
-            if edit.is_some() {
-                self.say("Updating My list…")
-            }
-            return;
+        if edit.is_some() && self.writes.contains(&key) {
+            self.say("Updating My list…");
+            return false;
         }
-        self.request(&key, &format!("/catalog-list/{kind}"), edit)
+        self.request(&key, &format!("/catalog-list/{kind}"), edit);
+        self.wait.contains(&key)
     }
     fn toggle_list(&mut self) {
         let saved = get(&self.data, &format!("list-{}", self.page.kind()));
         let selected = get(&self.data, "selection");
-        if saved["ready"] != true || selected["catalog"] != self.page.kind() {
+        if selected["catalog"] != self.page.kind() {
             return;
+        }
+        if saved["ready"] != true {
+            self.sync_list(None);
+            return self.say("My list is not ready yet. Try again in a moment");
         }
         let id = &selected["initialId"];
         let field = if self.page == Tv { "key" } else { "anime_id" };
@@ -503,15 +583,16 @@ impl Shell {
         }
         self.sync_list(Some(
             json!({"revision":saved["revision"],"add":add,"item":item}),
-        ))
+        ));
     }
     pub fn resume(&mut self) {
         if self.panel_mode() {
             return;
         }
         if get(&self.data, "settings")["scarlet"] == true {
-            self.sync_list(None)
+            self.sync_list(None);
         }
+        self.renew_catalog();
         for (k, u) in [
             ("settings", "/settings"),
             ("home", "/home"),
@@ -546,10 +627,27 @@ impl Shell {
                     panel.writes.insert(k.to_owned());
                 }
             }
-            self.wait.insert(k.into());
+            // A change does not wait for a read of the same thing: both go down one lane, and only the later answer counts.
+            if !self.wait.insert(k.into()) && writing && !self.writes.contains(k) {
+                self.outdated.insert(k.into());
+            }
+            if writing {
+                self.writes.insert(k.into());
+            }
         } else {
             self.say("Please try again")
         }
+    }
+    /// Takes note of an answer. None: it is older than a change under way. Otherwise whether it answers a change.
+    fn answered(&mut self, k: &str) -> Option<bool> {
+        if self.outdated.remove(k) {
+            return None;
+        }
+        self.wait.remove(k);
+        if let Some(p) = &mut self.panel {
+            p.writes.remove(k);
+        }
+        Some(self.writes.remove(k))
     }
     fn controls(&mut self) {
         for k in ["picture", "volume", "sleep"] {
@@ -559,21 +657,20 @@ impl Shell {
     fn send(&mut self, id: &str, v: Value) {
         self.request("launch", "/launch", Some(json!({"id":id,"params":v})))
     }
-    fn aurora(&mut self, mut params: Value) {
-        if !self.panel_mode()
-            && (params.get("catalog").is_some()
-                || params["view"] == "plex"
-                || params["open"] == "pixelCleaning")
-        {
-            params["returnToScarlet"] = Value::Bool(true);
+    /// An episode whose server only plays in a page of its own: Scarlet's web player (scarlet/player). It comes back here.
+    fn web_player(&mut self, route: Value) {
+        let mut params = json!({});
+        for k in ["catalog", "initialId", "episode", "season"] {
+            if !route[k].is_null() {
+                params[k] = route[k].clone()
+            }
         }
-        let launcher = strv(&get(&self.data, "home")["launcherId"]);
-        let id = if launcher.is_empty() {
-            "com.aurora.launcher".into()
-        } else {
-            launcher.to_owned()
-        };
-        self.send(&id, params)
+        self.send("com.aurora.scarlet.player", params)
+    }
+    /// The settings changed: what is worked out from them follows.
+    fn put_settings(&mut self, v: Value) {
+        self.data.insert("settings".into(), v);
+        crate::model::dress(&mut self.data)
     }
     fn browse(&mut self, requested: &str) {
         if !self.page.catalog() {
@@ -603,6 +700,9 @@ impl Shell {
             self.vertical = 0.;
             self.sync_list(None);
             return;
+        }
+        if requested == "Top" {
+            return self.to_top();
         }
         let offset = old["offset"].as_u64().unwrap_or(0);
         let mut pages = if matches!(requested, "Next" | "Previous" | "Refresh") {
@@ -650,7 +750,7 @@ impl Shell {
             && old["section"] == section
             && !old["result"].is_null()
         {
-            return self.aurora(json!({"catalog":self.page.kind(),"section":section}));
+            return self.to_top();
         }
         let filters = match requested {
             "Apply" | "Search" => get(&self.data, "filter-draft").clone(),
@@ -701,6 +801,14 @@ impl Shell {
         self.vertical = 0.;
         self.scroll_goal = 0.;
     }
+    /// The first row of the page, for its own tab pressed again.
+    fn to_top(&mut self) {
+        self.at = usize::from(self.rows.len() > 1);
+        if let Some(r) = self.rows.get_mut(self.at) {
+            r.at = 0
+        }
+        self.scroll_goal = 0.;
+    }
     fn request_grid(&mut self) {
         if self.wait.iter().any(|key| key.starts_with("browse-")) {
             return;
@@ -721,17 +829,27 @@ impl Shell {
         }
         let k = self.page.kind();
         if self.page.catalog() {
-            if !self.wait.contains(k) {
-                self.request(
-                    k,
-                    &format!("/catalog/{k}"),
-                    Some(json!({"kind":"home","host":catalog_prefs(&self.data,self.page)["host"],"api":catalog_prefs(&self.data,self.page)["api"]!=false})),
-                )
-            }
+            self.read_catalog(k)
+        } else if self.page == Pc {
+            self.open_pc()
         } else if self.page == Walls {
             self.request(k, "/wallpapers", None)
         } else {
             self.resume()
+        }
+    }
+    fn read_catalog(&mut self, key: &str) {
+        if !self.wait.contains(key) {
+            let (k, prefs) = (self.page.kind(), catalog_prefs(&self.data, self.page));
+            let body = json!({"kind":"home","host":prefs["host"],"api":prefs["api"]!=false});
+            self.request(key, &format!("/catalog/{k}"), Some(body))
+        }
+    }
+    /// The page opens again after hours: what it has stays on screen until the new titles are there.
+    fn renew_catalog(&mut self) {
+        let old = |at: &SystemTime| at.elapsed().is_ok_and(|t| t > STALE);
+        if self.page.catalog() && self.catalog_at.get(self.page.kind()).is_some_and(old) {
+            self.read_catalog(&format!("renew-{}", self.page.kind()))
         }
     }
     fn listen(&mut self) {
@@ -744,7 +862,7 @@ impl Shell {
         let start = if std::mem::replace(&mut self.asked, true) { "" } else { "&start=1" };
         self.request(
             "keys",
-            &format!("/scarlet/keys?saver={saver}&recents=1{start}"),
+            &format!("/scarlet/keys?saver={saver}&recents=1{start}&page={}", self.page.kind()),
             None,
         )
     }
@@ -783,7 +901,6 @@ impl Shell {
             if !matches!(mode, "" | "integrated") {
                 return false;
             }
-            self.experimental_menus = true;
         }
         if p == Pc && get(&self.data, "settings")["pcAppearance"] != "previous" {
             return false;
@@ -823,19 +940,9 @@ impl Shell {
     }
     fn go(&mut self, p: Page) {
         if self.panel_mode() {
-            return self.aurora(page_params(p));
+            return self.send(&format!("menu:{}", p.kind()), json!({}));
         }
-        self.title_history.clear();
-        if self.player.active() {
-            self.stop_video()
-        }
-        self.hits.clear();
-        self.cancel_press();
-        if self.moving_dock {
-            self.move_dock(Key::Ok);
-        }
-        self.context_menu = None;
-        self.preview_speed = None;
+        // A tab that opens an app: the page stays as it is under it.
         if p.catalog() {
             let mode = strv(&get(&self.data, "settings")[format!("{}Tab", p.kind())]);
             match mode {
@@ -849,19 +956,25 @@ impl Shell {
                         json!({}),
                     )
                 }
-                "browser" | "livetv" => return self.aurora(page_params(p)),
-                _ if !self.experimental_menus
-                    && get(&self.data, "settings")[if p == Tv {
-                        "scarletTvGrid"
-                    } else {
-                        "scarletAnimeGrid"
-                    }] != true =>
-                {
-                    return self.aurora(page_params(p))
-                }
+                "browser" if p == Tv => return self.act(Site("https://watched.cx/tvui")),
+                "livetv" if p == Tv => return self.send("com.webos.app.livetv", json!({})),
                 _ => {}
             }
         }
+        if self.player.active() {
+            self.stop_video()
+        }
+        if self.page != p {
+            self.keep_place()
+        }
+        self.title_history.clear();
+        self.hits.clear();
+        self.cancel_press();
+        if self.moving_dock {
+            self.move_dock(Key::Ok);
+        }
+        self.context_menu = None;
+        self.preview_speed = None;
         if self.page != p {
             self.page_at = Instant::now();
             self.page_shown = false;
@@ -936,6 +1049,13 @@ impl Shell {
         }
         if p == Walls {
             self.at = 0;
+        }
+        self.renew_catalog();
+        if self.take_place() {
+            if p == Pc {
+                self.renew_pc()
+            }
+            return;
         }
         if p == Pc {
             self.open_pc();
@@ -1084,6 +1204,8 @@ impl Shell {
         }
     }
     fn show(&mut self, p: Panel) {
+        // Where the row stands that a list opens beside.
+        let row = self.option_anchor([0., 128., 0., 0.]);
         self.hits.clear();
         if p == Television && get(&self.data, "settings")["nativeTvSettings"] == false {
             return self.send("com.palm.app.settings", json!({}));
@@ -1139,13 +1261,27 @@ impl Shell {
                     | Section::Remote
             )
         );
-        let inside = matches!(p, Options(_))
-            && plain
-            && !dialog::is(p)
-            && self.layout("settings")
-            && self.menus.iter().any(|m| matches!(m.kind, Launcher | Television));
+        let design = crate::settings::design(&self.data);
+        let from = self.menus.iter().any(|m| matches!(m.kind, Launcher | Television));
+        let inside = matches!(p, Options(_)) && plain && !dialog::is(p) && design == "columns" && from;
+        // From the other designs a list stands at the right edge of the page, level with its row.
+        let beside = (matches!(p, Options(s) if s != Section::Remote) && !dialog::is(p) && !inside && from).then(|| {
+            // The panel with its gap; Privacy's is wider.
+            let wide = if matches!(p, Options(Section::Privacy(_))) { 698. } else { 458. };
+            let right = match design {
+                "sidebar" | "columns" => 1824.,
+                // A tile has the list at its right, or at its left where there is no room.
+                "tiles" if row[2] > 0. && row[0] + row[2] + wide <= 1750. => row[0] + row[2] + wide,
+                "tiles" if row[2] > 0. => row[0] - 18.,
+                "tiles" => 1750.,
+                "classic" => 1510.,
+                _ => 1836.,
+            };
+            (right, row[1])
+        });
         self.menus.push(Menu::new(&self.data, p));
-        self.menus.last_mut().unwrap().inside = inside;
+        let menu = self.menus.last_mut().unwrap();
+        (menu.inside, menu.beside) = (inside, beside);
         if p == Options(Section::Remote) {
             self.request("remote", "/remote", None)
         }
@@ -1157,14 +1293,22 @@ impl Shell {
             }
         }
         if p == Launcher {
-            for (key, url) in [("update", "/update"), ("media", "/media/status")] {
+            for (key, url) in [("update", "/update"), ("walls", "/wallpapers"), ("inputs", "/inputs")] {
                 if !self.data.contains_key(key) {
                     self.request(key, url, None)
                 }
             }
         }
         if p == Television {
-            self.read_tv()
+            self.read_tv();
+            for (key, url) in [("features", "/connection-features"), ("pixel", "/pixel-cleaning"), ("inputs", "/inputs")] {
+                if !self.data.contains_key(key) {
+                    self.request(key, url, None)
+                }
+            }
+        }
+        if p == Options(Section::Wifi) {
+            self.read_wifi()
         }
         if p == Options(Section::Picture) {
             self.request("picture", "/picture", None)
@@ -1201,9 +1345,9 @@ impl Shell {
             self.read_for(p)
         }
     }
-    /// One part of Blue Crimson is on.
+    /// A part has one of its other layouts: Blue Crimson or Tempest.
     fn layout(&self, part: &str) -> bool {
-        crate::model::crimson(get(&self.data, "settings"), part)
+        crate::model::crimson(get(&self.data, "settings"), part) || crate::model::tempest(get(&self.data, "settings"), part)
     }
     /// What Recently opened, the inputs and Quick Settings show.
     fn read_for(&mut self, p: Panel) {
@@ -1256,11 +1400,12 @@ impl Shell {
         self.rows[1].at = target.min(self.rows[1].items.len() - 1);
     }
     fn back(&mut self) {
+        // Whoever leaves does not get the preview that is still on its way.
+        self.preview_speed = None;
         self.hits.clear();
         if self.menus.last().is_some_and(|m| m.kind == Options(Section::Bluetooth)) && get(&self.data, "bluetooth")["searching"] == true {
             self.request("bluetooth", "/bluetooth", Some(json!({"search":false})))
         }
-        self.preview_speed = None;
         if self.menus.last().is_some_and(|m| m.kind == Episodes) {
             if let Some((item, detail, group, at, scroll)) = self.title_history.pop() {
                 self.serial += 1;
@@ -1295,6 +1440,19 @@ impl Shell {
             self.go(Home)
         } else {
             self.show(Recent)
+        }
+    }
+    /// Quick Settings, the picker or Recently opened goes, with what was opened from it. The page, title or settings below stay
+    /// exactly as they were.
+    fn dismiss(&mut self, kind: Panel) {
+        self.hits.clear();
+        match self.menus.iter().position(|m| m.kind == kind) {
+            Some(0) => self.closing = true,
+            Some(i) => {
+                let gone = self.menus.drain(i..).next();
+                self.leaving = gone.filter(|m| matches!(m.kind, Inputs | ManageInputs)).map(|m| (m, Instant::now()))
+            }
+            None => {}
         }
     }
     /// Title pages keep the catalog's header, except in the layout with a side bar.
@@ -1458,6 +1616,7 @@ impl Shell {
         self.saving_settings = true;
         if let Some(cfg) = self.data.get_mut("settings").and_then(Value::as_object_mut) {
             cfg.extend(changes.clone());
+            crate::model::dress(&mut self.data);
             self.refresh_drawer();
             for menu in &mut self.menus {
                 menu.refresh(&self.data)
@@ -1596,7 +1755,34 @@ impl Shell {
                 self.data.insert("filter-draft".into(), json!({}));
                 self.browse("Apply");
             }
-            CatalogChange(k) => self.adjust_catalog(k, 1),
+            CatalogChange(p, k) => self.adjust_catalog(p, k, 1),
+            Refresh(kind) => {
+                self.say("Reading the catalog again…");
+                self.catalog_changed(if kind == "tv" { Tv } else { Anime }, true)
+            }
+            Sub(id) => self.open_page(id),
+            WifiPower(on) => self.wifi_power(on),
+            ReadWifi => self.read_wifi(),
+            DeleteApp(id, title) => self.delete_app(id, title),
+            PortHome(i, on) => {
+                let mut all = get(&self.data, "settings")["homeInputs"].clone();
+                if !all.is_object() {
+                    all = json!({})
+                }
+                all[PORTS[i]] = json!(on);
+                self.save_settings(json!({"homeInputs":all}));
+                self.rebuild()
+            }
+            Connection(id, on) => {
+                if self.writes.contains("features") {
+                    return self.say("One moment…");
+                }
+                if let Some(f) = self.data.get_mut("features") {
+                    f[&id]["enabled"] = json!(on)
+                }
+                self.redraw_menus();
+                self.request("features", "/connection-features", Some(json!({"id":id,"enabled":on})))
+            }
             Channel(i) => {
                 if crate::model::catalog_layout(&self.data, self.page) == "Gallery" {
                     self.data.insert("gallery-tab".into(), json!(i));
@@ -1631,15 +1817,10 @@ impl Shell {
                 self.browse("Provider");
             }
             MarkTitle(field, id, value) => {
-                let key = format!("list-{}", self.page.kind());
-                if self.page.catalog() && !self.wait.contains(&key) {
-                    let revision = &get(&self.data, &key)["revision"];
-                    self.sync_list(Some(
-                        json!({"revision":revision,"mark":{"field":field,"id":id,"value":value}}),
-                    ));
-                    if self.wait.contains(&key) {
-                        self.back()
-                    }
+                let revision = &get(&self.data, &format!("list-{}", self.page.kind()))["revision"];
+                let edit = json!({"revision":revision,"mark":{"field":field,"id":id,"value":value}});
+                if self.sync_list(Some(edit)) {
+                    self.back()
                 }
             }
             RemoveRecent => {
@@ -1655,7 +1836,7 @@ impl Shell {
                             body[k] = entry[k].clone()
                         }
                     }
-                    self.sync_list(Some(body))
+                    self.sync_list(Some(body));
                 }
             }
             ReadPost(title, text) => {
@@ -1697,44 +1878,30 @@ impl Shell {
                     && !self.data.contains_key("browse")
                     && self.rows.len() > 1 =>
             {
-                self.aurora(page_params(p))
+                self.to_top()
             }
             Go(p) => self.go(p),
             Show(p) => self.show(p),
+            // PC, TV or Anime from Recently opened, here in Scarlet itself.
+            Launch(id) if id.starts_with("menu:") && self.panel.is_none() => self.open_place(&id[5..]),
             Launch(id) => self.send(&id, json!({})),
-            // Pressed before the details arrived: play as soon as they do.
-            PlayTitle(route) if route.is_null() => self.play_featured = Some(self.serial),
+            Site(url) => self.send("com.webos.app.browser", json!({"target":url})),
+            // Pressed before the details arrived: play as soon as they do. When they did not come they are asked for again.
+            PlayTitle(route) if route.is_null() => {
+                if !self.wait.contains(&format!("detail-{}", self.serial)) {
+                    self.detail(None)
+                }
+                self.play_featured = Some(self.serial)
+            }
             Open(params) | PlayTitle(params) => self.open_episode(params),
             Device(v) => self.request("bluetooth", "/bluetooth", Some(v)),
             Command(n) => self.request("cmd", &format!("/cmd/{n}"), None),
             Adjust(k) => self.change(k, 1),
-            Choice(k @ ("clockZone" | "ccClockZone")) => self.show(Options(Section::Zones(k))),
-            Choice(k) => self.setting_choices(k),
-            // The Home launcher switch goes through the backend, which also opens the chosen launcher.
-            Save("scarletHome", v) => {
-                if self.wait.contains("scarlet-home") {
-                    return self.say("Switching…");
-                }
-                self.say(if v == true { "Switching to Scarlet…" } else { "Switching to Aurora…" });
-                self.request("scarlet-home", "/scarlet/home", Some(json!({"on":v == true})));
-                if self.wait.contains("scarlet-home") {
-                    self.data.insert("home-switching".into(), json!(true));
-                    for menu in &mut self.menus {
-                        menu.refresh(&self.data)
-                    }
-                }
-            }
+            Choice(k) => self.show(Options(Section::Pick(k))),
             Save(k, v) => self.save_settings(json!({(k):v})),
             SetZone(k, v) => {
                 self.back();
-                self.act(Save(
-                    k,
-                    if matches!(k, "idleSeconds" | "pausedIdleSeconds" | "uiLight") {
-                        json!(v.parse::<u32>().unwrap_or(15))
-                    } else {
-                        json!(v)
-                    },
-                ))
+                self.store(k, v)
             }
             SwitchProfile(id) => self.switch_profile(&id),
             ClosePanel => self.back(),
@@ -1756,10 +1923,7 @@ impl Shell {
                 self.preview_speed = Some(speed);
                 self.act(Save("fwSpeed", json!(speed)))
             }
-            StartSaver(None) => {
-                self.back();
-                self.act(Command("screensaver-start"))
-            }
+            StartSaver(None) => self.act(Command("screensaver-start")),
             ToggleShortcut(grid, id) => self.save_settings(customize::visibility(
                 get(&self.data, "settings"),
                 grid,
@@ -1775,15 +1939,16 @@ impl Shell {
                 if let Some(m) = self
                     .menus
                     .last_mut()
-                    .filter(|m| m.kind == Options(Section::Buttons))
+                    .filter(|m| m.current().key == "quick-apps")
                 {
-                    m.groups[0].at = m.groups[0].items.len() - 1;
+                    m.page_mut().at = m.current().items.len() - 1;
                 }
             }
             Wall(id) => {
-                if !self.wait.contains("wallpaper") {
-                    self.request("wallpaper", "/wallpaper", Some(json!({"id":id})))
+                if self.writes.contains("wallpaper") {
+                    return self.say("One moment…");
                 }
+                self.request("wallpaper", "/wallpaper", Some(json!({"id":id})))
             }
             Preset(id) => self.apply_preset(&id),
             AdvancedPicture => self.send("com.palm.app.settings", json!({"target":"AddOptions"})),
@@ -1811,7 +1976,7 @@ impl Shell {
                 }
             }
             EditWall(body) => {
-                if !self.wait.contains("walls") {
+                if !self.writes.contains("walls") {
                     self.wall_poll = None;
                     self.request("walls", "/wallpapers", Some(body))
                 } else {
@@ -1831,11 +1996,7 @@ impl Shell {
                 self.drawer.dirty = true;
             }
             CancelSleep => self.request("sleep", "/sleep", Some(json!({"minutes":0}))),
-            Visibility(id, hide) => {
-                if !self.wait.contains("inputs") {
-                    self.request("inputs", "/inputs", Some(json!({"id":id,"hidden":hide})))
-                }
-            }
+            Visibility(id, hide) => self.request("inputs", "/inputs", Some(json!({"id":id,"hidden":hide}))),
             SetInput(id, kind) => {
                 self.request("inputs", "/inputs", Some(json!({"id":id,"kind":kind})))
             }
@@ -1899,13 +2060,16 @@ impl Shell {
             .last()
             .filter(|m| matches!(m.kind, Launcher | Television))
         {
-            if self.context_menu.is_none()
-                && m.side
-                && !m.reordering
-                && m.current().key != "power"
-                && !self.closing
-            {
-                return Some((m.current().key, false));
+            if self.context_menu.is_none() && !m.reordering && !self.closing {
+                if m.side && m.groups[m.group].key != "power" {
+                    return Some((m.groups[m.group].key, false));
+                }
+                // A setting can be moved on its page.
+                if !m.side && m.current().items.len() > 1 {
+                    if let Some(t) = m.current().selected().filter(|t| !t.id.is_empty()) {
+                        return Some((t.id, false));
+                    }
+                }
             }
         }
         if self.menus.last().is_some_and(|m| m.kind == Quick)
@@ -1933,6 +2097,13 @@ impl Shell {
         match &r.selected()?.action {
             Launch(id) | Wall(id) => Some((id.as_str(), r.title == "Inputs")),
             _ => None,
+        }
+    }
+    /// Another app comes in front. The service hears which page was left, for the Home button and Recently opened: the question
+    /// that tells it otherwise can be 9 s old.
+    pub fn leave_note(&mut self) {
+        if !self.panel_mode() {
+            self.request("left", &format!("/scarlet/left?page={}", self.page.kind()), None)
         }
     }
     pub fn suspend(&mut self) {
@@ -1978,7 +2149,10 @@ impl Shell {
         } else {
             max
         };
-        let max = self.tv_due.map_or(max, |at| max.min(at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1));
+        // While a change is under way its answer rings, not the time.
+        let max = self.tv_due.filter(|_| !self.wait.contains("tvset-write")).map_or(max, |at| {
+            max.min(at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1)
+        });
         // A toast starts to fade a quarter of a second before it goes.
         let max = self.notice.as_ref().map_or(max, |(_, end)| {
             let left = end.saturating_duration_since(Instant::now()).as_millis() as i32;
@@ -2073,19 +2247,11 @@ impl Shell {
             self.closing = false
         }
         match k {
-            Key::Quick if self.menus.first().is_some_and(|m| m.kind == Quick) => {
-                self.closing = true;
-                return;
-            }
+            Key::Quick if self.menus.iter().any(|m| m.kind == Quick) => return self.dismiss(Quick),
             Key::Quick => return self.show(Quick),
             Key::Full => return self.item_options(),
             Key::Inputs if self.menus.iter().any(|m| m.kind == Inputs) => {
-                // Only the picker goes; a page or title below it stays.
-                match self.menus.iter().position(|m| m.kind == Inputs) {
-                    Some(i) if i > 0 => self.menus.truncate(i),
-                    _ => self.closing = true,
-                }
-                return;
+                return self.dismiss(Inputs);
             }
             Key::Inputs => return self.show(Inputs),
             Key::Settings => return self.show(Launcher),
@@ -2167,7 +2333,19 @@ impl Shell {
                 }
                 return;
             }
-            let cards = m.kind == Inputs && crate::model::crimson(get(&self.data, "settings"), "picker");
+            // The inputs as tiles in a row: Up goes to Manage inputs, Down back to the tile.
+            if m.kind == Inputs && crate::model::crimson(get(&self.data, "settings"), "picker") && !matches!(k, Key::Ok | Key::Back) {
+                let r = &mut m.groups[0];
+                let manage = r.items.len() - 1;
+                match k {
+                    Key::Left | Key::Right if r.at < manage => r.at = step(r.at, dir, manage),
+                    Key::Up if r.at < manage => (m.was, r.at) = (r.at, manage),
+                    Key::Down if r.at == manage && manage > 0 => r.at = m.was.min(manage - 1),
+                    _ => {}
+                }
+                return;
+            }
+            let cards = m.kind == Inputs && crate::model::tempest(get(&self.data, "settings"), "picker");
             let groups = m.groups.len();
             let r = &mut m.groups[m.group];
             if m.kind == Episodes && !matches!(k, Key::Ok | Key::Back) {
@@ -2217,9 +2395,9 @@ impl Shell {
                 Key::Up | Key::Down => r.at = step(r.at, dir, r.items.len()),
                 Key::Left | Key::Right if cards => r.at = step(r.at, dir, r.items.len()),
                 Key::Back => self.back(),
-                Key::Left | Key::Right if matches!(a, CatalogChange(_)) => {
-                    if let CatalogChange(name) = a {
-                        self.adjust_catalog(name, dir)
+                Key::Left | Key::Right if matches!(a, CatalogChange(..)) => {
+                    if let CatalogChange(p, name) = a {
+                        self.adjust_catalog(p, name, dir)
                     }
                 }
                 Key::Left | Key::Right if matches!(a, Adjust(_)) => {
@@ -2229,8 +2407,7 @@ impl Shell {
                 }
                 Key::Ok if m.kind == Inputs && matches!(a, Launch(_)) => {
                     if self.panel.is_none() {
-                        self.menus.clear();
-                        self.slide = 0.;
+                        self.dismiss(Inputs)
                     }
                     self.act(a);
                 }
@@ -2262,7 +2439,7 @@ impl Shell {
                 self.at = self.rows.len() - 1;
                 return;
             }
-            if glass_layout(get(&self.data, "settings")) {
+            if glass_layout(crate::model::look(&self.data, "home")) {
                 return self.go(Apps);
             }
         }
@@ -2281,7 +2458,7 @@ impl Shell {
             && get(&self.data, "picking") != true
             && matches!(k, Key::Up)
             && self.at == 1
-            && glass_layout(get(&self.data, "settings"))
+            && glass_layout(crate::model::look(&self.data, "home"))
         {
             return self.go(Home);
         }
@@ -2518,14 +2695,31 @@ impl Shell {
                     if m.kind == Episodes && i < m.groups.len() && j < m.groups[i].items.len() {
                         m.group = i
                     }
-                    if m.reordering || i != m.group || j >= m.current().items.len() {
+                    if i != m.group || j >= m.current().items.len() {
                         return false;
+                    }
+                    if m.reordering {
+                        // A picked-up setting follows the pointer; a category does not go into its page.
+                        if m.side {
+                            return false;
+                        }
+                        let row = m.page_mut();
+                        let at = row.at;
+                        row.shift(at, j);
+                        if click {
+                            self.press(Key::Ok)
+                        }
+                        return true;
                     }
                     m.side = false;
                     if m.kind == Options(Section::Sleep) && j == 0 {
                         self.wheel.column = usize::from(x >= 1672.)
                     }
-                    m.groups[i].at = j
+                    if matches!(m.kind, Launcher | Television) {
+                        m.page_mut().at = j
+                    } else {
+                        m.groups[i].at = j
+                    }
                 }
             }
             Focus::Control(i) => {
@@ -2677,19 +2871,14 @@ impl Shell {
         }
 
         if self.inputs_poll.is_some_and(|when| Instant::now() >= when) {
-            self.inputs_poll = None;
-            if self.menus.last().is_some_and(|m| m.kind == Options(Section::Bluetooth)) && !self.closing {
-                self.request("bluetooth", "/bluetooth", None);
-                self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
-            }
-            if self
-                .menus
-                .last()
-                .is_some_and(|m| matches!(m.kind, Inputs | ManageInputs))
-                && !self.closing
-            {
-                self.request("inputs", "/inputs", None);
-                self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
+            // Under another panel nothing is asked, but it goes on once that has left.
+            let open = |m: &Menu| matches!(m.kind, Inputs | ManageInputs | Options(Section::Bluetooth));
+            let open = !self.closing && self.menus.iter().any(open);
+            self.inputs_poll = open.then(|| Instant::now() + Duration::from_millis(1500));
+            match self.menus.last().filter(|_| open).map(|m| m.kind) {
+                Some(Options(Section::Bluetooth)) => self.request("bluetooth", "/bluetooth", None),
+                Some(Inputs | ManageInputs) => self.request("inputs", "/inputs", None),
+                _ => {}
             }
         }
         if self.page == Walls && self.wall_poll.is_some_and(|t| Instant::now() >= t) {
@@ -2712,17 +2901,14 @@ impl Shell {
         // Workers push an SDL wake when publishing a reply. Several wakes can
         // coalesce before drawing, so recheck once after each texture upload.
         self.drain_replies = false;
-        while let Ok(reply) = self.svc.rx.try_recv() {
+        while let Some(reply) = self.aside_replies.pop_front().or_else(|| self.svc.rx.try_recv().ok()) {
             match reply {
                 Reply::Captions(k, track) => {
                     self.wait.remove(&k);
                     dirty |= self.player.captions.receive(&k, track);
                 }
                 Reply::Data(k, result) => {
-                    self.wait.remove(&k);
-                    if let Some(p) = &mut self.panel {
-                        p.writes.remove(&k);
-                    }
+                    let Some(changed) = self.answered(&k) else { continue };
                     if k == "panel-idle" {
                         self.idle_event(result);
                         dirty = true;
@@ -2746,20 +2932,11 @@ impl Shell {
                     if k == "media-active" {
                         continue;
                     }
-                    if k == "scarlet-home" {
-                        self.data.remove("home-switching");
-                        match result {
-                            Ok(v) if v["settings"].is_object() => {
-                                self.data.insert("settings".into(), v["settings"].clone());
-                            }
-                            Ok(_) => self.request("settings", "/settings", None),
-                            Err(_) => self.say("Could not switch the Home launcher"),
-                        }
-                        for menu in &mut self.menus {
-                            menu.refresh(&self.data)
-                        }
+                    if self.system_reply(&k, &result) {
                         dirty = true;
-                        continue;
+                        if result.is_err() || matches!(k.as_str(), "wifi-set" | "pixel-set" | "app-remove") {
+                            continue;
+                        }
                     }
                     if k == "tvset-write" {
                         self.tv_reply(result);
@@ -2785,7 +2962,7 @@ impl Shell {
                         let busy = result.as_ref().err().is_some_and(|e| e.ends_with("/28)"));
                         if get(&self.data, "privacy")["adblock"].is_object() {
                             // Keep the page and its focus; say what happened.
-                            self.say(if busy { "The TV is busy. Try again in a moment." } else { "This needs the Aurora backend" });
+                            self.say(if busy { "The TV is busy. Try again in a moment." } else { "The TV service did not answer" });
                         } else {
                             self.data.insert(k, json!({"failed":true,"busy":busy}));
                             for menu in &mut self.menus {
@@ -2845,12 +3022,10 @@ impl Shell {
                         }
                         continue;
                     }
-                    if k == "list-tv" && self.writing_progress {
+                    if k == "list-tv" && self.unsaved.is_some() {
                         self.progress_reply(result.as_ref().ok());
-                        if self.player.active() {
-                            if result.is_err() {
-                                self.reread_list()
-                            }
+                        // The page follows when the title has ended, and a refusal when the position went out a second time.
+                        if self.player.active() || (result.is_err() && self.wait.contains(&k)) {
                             continue;
                         }
                     }
@@ -2890,6 +3065,15 @@ impl Shell {
                                             m.groups[m.group].at = 0
                                         }
                                     }
+                                    dirty = true
+                                }
+                            }
+                            // It changed somewhere else meanwhile, so this change was refused. The next press works on the new list.
+                            Err(e) if changed && e.contains("(409/") => {
+                                let url = format!("/catalog-list/{}", &k[5..]);
+                                self.request(&k, &url, None);
+                                if current {
+                                    self.say("My list has just changed. Try again");
                                     dirty = true
                                 }
                             }
@@ -3050,6 +3234,12 @@ impl Shell {
                             }
                         }
                         "detail".into()
+                    } else if let Some(kind) = k.strip_prefix("renew-") {
+                        // The titles from before are still there; the next opening asks again.
+                        if result.is_err() {
+                            continue;
+                        }
+                        kind.to_owned()
                     } else {
                         k
                     };
@@ -3094,7 +3284,7 @@ impl Shell {
                         dirty = true;
                         continue;
                     }
-                    if matches!(k.as_str(), "update" | "media") && result.is_err() {
+                    if k == "update" && result.is_err() {
                         continue;
                     }
                     if k == "weather" {
@@ -3122,10 +3312,6 @@ impl Shell {
                         self.saving_settings = false;
                         if let Some(speed) = self.preview_speed.take() {
                             if !self.closing
-                                && self
-                                    .menus
-                                    .last()
-                                    .is_some_and(|m| m.kind == Options(Section::Saver))
                                 && result.as_ref().is_ok_and(|v| v["fwSpeed"] == speed)
                             {
                                 self.act(StartSaver(None))
@@ -3160,9 +3346,12 @@ impl Shell {
                             self.request("picture", "/picture", Some(body));
                             continue;
                         }
-                        if result.is_err() {
-                            self.data.remove("picture");
-                            self.refresh_drawer();
+                        // Refused: what was drawn ahead is not true, so the TV is asked what it has. Until then the values stay.
+                        if result.is_err() && changed {
+                            self.request("picture", "/picture", None);
+                            self.say("The TV did not take this picture setting");
+                            dirty = true;
+                            continue;
                         }
                     }
                     if k == "dock" {
@@ -3215,7 +3404,11 @@ impl Shell {
                                     let dimmed = crate::model::ui_light(get(&self.data, "settings")) < 100;
                                     self.act(Save("uiLight", json!(if dimmed { 100 } else { 30 })))
                                 }
-                                "home" => self.go(Home),
+                                "home" => {
+                                    self.go(Home)
+                                }
+                                // A submenu chosen in Recently opened over another app.
+                                "page" => self.open_place(strv(&event["page"])),
                                 "quick" => self.press(Key::Quick),
                                 "inputs" => self.press(Key::Inputs),
                                 "recents" => self.show_recents(),
@@ -3312,7 +3505,13 @@ impl Shell {
                                 && self.menus.last().is_some_and(|m| m.kind == Episodes);
                             let sleep = k == "sleep";
                             let settings = k == "settings";
-                            self.data.insert(k, v);
+                            if matches!(k.as_str(), "tv" | "anime") {
+                                self.catalog_at.insert(k.clone(), SystemTime::now());
+                            }
+                            self.data.insert(k.clone(), v);
+                            if settings {
+                                crate::model::dress(&mut self.data)
+                            }
                             if sleep && !self.wheel.touched {
                                 let column = self.wheel.column;
                                 self.wheel = timer::Wheel::new(&self.data);
@@ -3326,8 +3525,13 @@ impl Shell {
                             if rebuild {
                                 self.rebuild()
                             }
-                            self.refresh_drawer();
-                            for menu in &mut self.menus {
+                            if matches!(
+                                k.as_str(),
+                                "settings" | "apps" | "picture" | "status" | "features" | "bluetooth" | "sleep" | "pixel" | "volume"
+                            ) {
+                                self.refresh_drawer()
+                            }
+                            for menu in self.menus.iter_mut().filter(|m| concerns(m.kind, &k)) {
                                 menu.refresh(&self.data)
                             }
                             if play {

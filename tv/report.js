@@ -4,8 +4,8 @@
    previous_fault_kernel_logs.tar.gz). A report holds Aurora's version, the TV's uptime and memory, the app in front, the
    tail of /tmp/aurorad.log and, for a kernel fault, its panic lines and the largest processes.
 
-   The repository is public, so a report is cleaned first: addresses (IP, MAC), watched.cx and Plex paths, titles in
-   quotes and anything that looks like a key or token are removed.
+   The repository is public, so a report is cleaned first: addresses (IP, MAC), the names of the Wi-Fi network and the Plex
+   server, watched.cx and Plex paths, titles in quotes and anything that looks like a key or token are removed.
 
    Where it goes: with a GitHub token in /media/developer/aurora/github-report-token (fine-grained, this repository only,
    Issues: read and write; deploy.ps1 -GitHubReportToken copies it), straight to an issue labelled "crash-report".
@@ -15,14 +15,36 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const cp = require('child_process');
+const { isIPv6 } = require('net');
 
 const REPO = 'Kurrokin/scarlet';
 const FAULT_LOG = '/var/spool/klog-formatter/previous_fault_kernel_logs.tar.gz';
 const AURORAD_LOG = '/tmp/aurorad.log';
 const KEEP = 20;
 
-function clean(text) {
-  return String(text || '')
+// Node and the TV write an address with its port or a colon behind it ("fe80::1:32400", "fe80::1: no answer").
+function hideIPv6(text) {
+  return text.replace(/(?<![\w:.])[0-9a-f:.]{2,60}(?:%[\w.-]+)?(?!\w)/gi, found => {
+    if (found.split(':').length < 3) return found;
+    for (const end of [/$/, /[:.]+$/, /:\d+[:.]*$/]) {
+      const address = found.replace(end, '');
+      if (isIPv6(address)) return '<ip>' + found.slice(address.length);
+    }
+    return found;
+  });
+}
+// names: what this TV's Wi-Fi network and Plex server are called now, so they are found in any line.
+function clean(text, names = []) {
+  text = String(text || '');
+  for (const name of names) {
+    if (typeof name !== 'string' || name.trim().length < 2) continue;
+    text = text.replace(new RegExp('(?<!\\w)' + name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\w)', 'gi'), '<name>');
+  }
+  return hideIPv6(text)
+    .replace(/\bconnected to [^\n]+/gi, 'connected to <name>')
+    .replace(/\b(e?ssid["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^,;}\n]+)/gi, '$1<name>')
+    .replace(/\bserver .*\((home network|Plex relay|internet)\)/g, 'server <name> ($1)')      // tv/plex.js
+    .replace(/\b[\w.-]+\.plex\.direct\b/gi, '<plex address>')                                // holds the server's address
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '<ip>')
     .replace(/\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b/gi, '<mac>')
     .replace(/https?:\/\/watched\.cx\/[^\s|)"']*/gi, 'watched.cx/<page>')
@@ -48,7 +70,7 @@ function describeFault(text) {
   return description.concat(selected.slice(-40)).join('\n').trim();
 }
 
-module.exports = function reports({ base, log, version, foreground, memory, run = defaultRun, request = defaultRequest }) {
+module.exports = function reports({ base, log, version, foreground, memory, names = () => [], run = defaultRun, request = defaultRequest }) {
   const dir = path.join(base, 'reports');
   const tokenFile = path.join(base, 'github-report-token');
   const stateFile = path.join(dir, 'state.json');
@@ -73,20 +95,20 @@ module.exports = function reports({ base, log, version, foreground, memory, run 
     return describeFault(out);
   }
   async function build(kind, note) {
-    const mem = memory();
+    const mem = memory(), scrub = text => clean(text, names());
     const lines = [
       '**Kind:** ' + kind, '**Aurora:** ' + version, '**When:** ' + new Date().toISOString(),
       '**TV uptime:** ' + Math.round(require('os').uptime() / 60) + ' min', '**In front:** ' + (foreground() || '?'),
       '**Memory:** ' + mem.available + ' MB available, ' + mem.swapFree + ' MB swap free'
     ];
     if (kind === 'kernel-fault') lines.push('', 'The app, uptime and free memory above were read after the restart.');
-    if (note) lines.push('', '**From the owner:** ' + clean(note).slice(0, 500));
+    if (note) lines.push('', '**From the owner:** ' + scrub(note).slice(0, 500));
     const fault = kind === 'kernel-fault' || fs.existsSync(FAULT_LOG) ? await faultSummary() : '';
     if (fault) {
       const at = fs.statSync(FAULT_LOG).mtime.toISOString();
-      lines.push('', '### Last kernel fault (' + at + ', `' + FAULT_LOG + '`)', '```', clean(fault), '```');
+      lines.push('', '### Last kernel fault (' + at + ', `' + FAULT_LOG + '`)', '```', scrub(fault), '```');
     }
-    lines.push('', '### aurorad log (last 150 lines, cleaned)', '```', clean(tail(AURORAD_LOG, 150)), '```');
+    lines.push('', '### aurorad log (last 150 lines, cleaned)', '```', scrub(tail(AURORAD_LOG, 150)), '```');
     return lines.join('\n');
   }
   function keep(title, body) {

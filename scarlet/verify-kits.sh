@@ -3,6 +3,7 @@
 # Run after building both kits. This check never connects to a device.
 set -eu
 cd "$(dirname "$0")"
+VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' appinfo.json)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 check_ipk() {
@@ -17,7 +18,7 @@ check_ipk() {
 for profile in shared native-preview; do
   dest="$work/$profile"
   mkdir "$dest"
-  tar xzf "dist/Scarlet-0.1-$profile-webOS.tar.gz" -C "$dest"
+  tar xzf "dist/Scarlet-$VER-$profile-webOS.tar.gz" -C "$dest"
   cmp README.md "$dest/SCARLET.md"
   for file in tv/aurorad.js tv/catalog-list.js tv/catalog-tv-api.js tv/scarlet-panel.js tv/init.d/aurora tv/install.sh THIRD_PARTY_NOTICES.md; do
     cmp "../$file" "$dest/$file"

@@ -43,9 +43,10 @@ SELF_UPDATE=${AURORA_SELF_UPDATE:-0}
 # are replaced and Aurora is opened again at the end (REOPEN_AURORA). Other apps and inputs are still left in place.
 REOPEN_AURORA=0
 case "$BEFORE" in
-  com.aurora.launcher|com.aurora.cc|com.webos.app.home)
+  com.aurora.launcher|com.webos.app.home)
     echo "Aurora is on screen: it reloads after the update."
     REOPEN_AURORA=1 ;;
+  com.aurora.cc) echo "Aurora's panel or screensaver is on screen: it closes for the update, what is below it stays." ;;
   ''|com.webos.app.livetv|com.beb.plxnative|airplay|miracast|com.webos.app.miracast)
     echo "Aurora deployment is waiting for a confirmed foreground it can leave in place."
     exit 1 ;;
@@ -68,7 +69,7 @@ node --check "$SRC/tv/pixel-cleaning.js" || exit 1
 node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/plex-route.js" || exit 1
 node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
-for file in scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js; do node --check "$SRC/tv/$file" || exit 1; done
+for file in scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js; do node --check "$SRC/tv/$file" || exit 1; done
 node --check "$SRC/tv/broadcast.js" || exit 1
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/wallpapers.js" || { echo "wallpapers.js has a syntax error - nothing changed"; exit 1; }
@@ -76,7 +77,7 @@ node --check "$SRC/tv/tv-settings.js" && node --check "$SRC/tv/bluetooth.js" || 
 node --check "$SRC/tv/remote.js" || exit 1
 node --check "$SRC/tv/report.js" || exit 1
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/plex-route.js" "$SRC/tv/home.js" "$BASE/"
-cp "$SRC/tv/scarlet-panel.js" "$SRC/tv/catalog-worker.js" "$SRC/tv/catalog-list.js" "$SRC/tv/catalog-tv.js" "$SRC/tv/catalog-tv-api.js" "$SRC/tv/catalog-anime.js" "$BASE/"
+cp "$SRC/tv/scarlet.js" "$SRC/tv/scarlet-panel.js" "$SRC/tv/catalog-worker.js" "$SRC/tv/catalog-list.js" "$SRC/tv/catalog-tv.js" "$SRC/tv/catalog-tv-api.js" "$SRC/tv/catalog-anime.js" "$BASE/"
 # Aurora TV Player guard (2.6.3): attaches to the player page over the local DevTools port
 cp "$SRC/tv/tvplayer-guard.js" "$SRC/tv/anime-wheel.js" "$SRC/tv/tvplayer-page.js" "$SRC/tv/stream-relay.js" "$SRC/tv/youtube.js" "$SRC/tv/youtube-page.js" "$BASE/"
 cp "$SRC/tv/idle.js" "$SRC/tv/wallpapers.js" "$SRC/tv/broadcast.js" "$BASE/"
@@ -88,13 +89,16 @@ cp "$SRC/tv/picture-presets.js" "$SRC/tv/tv-settings.js" "$SRC/tv/bluetooth.js" 
 # The Liquid Glass look for LG's settings screens is gone: give LG's own stylesheets back if a copy is still mounted over them.
 for sheet in $(grep -o " /usr/palm/applications/com\.\(palm\.app\.settings\|webos\.app\.[a-z]*settings\)/[^ ]*\.css " /proc/mounts); do umount "$sheet" || umount -l "$sheet" || echo "Left mounted: $sheet"; done
 rm -rf "$BASE/tv-settings-glass" "$BASE/tv-settings-glass.js" "$BASE/tv-settings-glass.css"
-cp "$SRC/tv/updater.js" "$SRC/tv/updater-worker.js" "$SRC/tv/apply-update.sh" "$SRC/tv/release.json" "$BASE/"
+OLD_RELEASE=$(cat "$BASE/release.json" 2>/dev/null || true)
+cp "$SRC/tv/updater.js" "$SRC/tv/updater-worker.js" "$SRC/tv/release.json" "$BASE/"
+# A self-update runs this file right now: a new file beside it, or its shell would read on in the new text.
+cp "$SRC/tv/apply-update.sh" "$BASE/apply-update.sh.new" && mv "$BASE/apply-update.sh.new" "$BASE/apply-update.sh"
 # Remote buttons (Launcher settings > Remote buttons) and bug reports (2.5.3)
 cp "$SRC/tv/remote.js" "$SRC/tv/report.js" "$BASE/"
 cp "$SRC/tv/keybinds.json" "$BASE/keybinds-aurora.json"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
-for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js broadcast.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings.js bluetooth.js updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
+for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js broadcast.js scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings.js bluetooth.js updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done
@@ -223,17 +227,21 @@ if [ -f "$SRC/dist/panel/scarlet-panel" ]; then
   done
   chmod 755 "$BASE/panel"
 fi
-# Scarlet is kept, not installed: Launcher settings > System > Home launcher installs it when the viewer chooses it.
+# Scarlet is kept, not installed: making it Home (tools/home-launcher.ps1 on the PC) installs it.
 mkdir -p "$BASE/kits"
 for KIT in "$SRC"/dist/optional/com.aurora.scarlet_*_arm.ipk; do
   [ -f "$KIT" ] || continue
   rm -f "$BASE"/kits/com.aurora.scarlet_*_arm.ipk
   cp "$KIT" "$BASE/kits/" && echo "Kept $(basename "$KIT") for the Home launcher switch."
 done
+# A package that cannot be installed now is skipped and the rest goes on (2026-12-23): the service's files are replaced already, so
+# the local key and the restart below must always follow. The install then ends with an error, at the very end.
+SKIPPED='' CLOSED_AURORA=0 UNCOVERED=''
+skip() { echo "Skipped $APPID: $1."; SKIPPED="$SKIPPED $APPID"; }
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
   FRONT=$(foreground_app)
-  background_guard "$FRONT"
+  if ! (background_guard "$FRONT"); then skip "a background update never touches it now"; continue; fi
   # Aurora's own launcher and overlay are installed even while they are on screen (the owner, 2026-12-12: "deploy even if
   # screen is on aurora"): the page is closed, installed and Aurora is opened again at the end. Other apps (the PC player
   # with a film) still wait.
@@ -242,16 +250,31 @@ for IPK in "$SRC"/dist/*.ipk; do
       if [ "$FRONT" = "$APPID" ]; then
         luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$APPID\"}" >/dev/null 2>&1 </dev/null || true
         sleep 1
-        REOPEN_AURORA=1
+        CLOSED_AURORA=1
+        # The launcher comes back at the end; a panel does not. What webOS itself shows in between is not the viewer's choice.
+        if [ "$APPID" = com.aurora.launcher ]; then
+          REOPEN_AURORA=1
+          for i in 1 2 3; do
+            UNCOVERED=$(foreground_app)
+            case "$UNCOVERED" in ''|"$APPID") sleep 1 ;; *) break ;; esac
+          done
+        fi
       fi
       FRONT=${FRONT:-none} ;;
   esac
   # Nothing in front because this run closed Aurora itself (above) is not a TV in use (2.6.3: the PC player package after
   # the launcher was deferred then, and the whole install stopped there).
-  if { [ -z "$FRONT" ] && [ "${REOPEN_AURORA:-0}" != 1 ]; } || { [ "$FRONT" = "$APPID" ] && [ "$APPID" != com.aurora.launcher ] && [ "$APPID" != com.aurora.cc ]; }; then
-    echo "Installation of $APPID deferred because the TV may be using it."
-    exit 1
-  fi
+  if [ -z "$FRONT" ] && [ "$REOPEN_AURORA" != 1 ] && [ "$CLOSED_AURORA" != 1 ]; then skip "the TV did not say what is on screen"; continue; fi
+  case "$APPID" in
+    com.aurora.launcher|com.aurora.cc) ;;
+    *) case "$FRONT" in
+         "$APPID") skip "it is on screen and stays open"; continue ;;
+         com.aurora.cc|com.aurora.scarlet.panel)     # a panel or the screensaver: the app below it is on screen too
+           case "$(luna-send -n 1 -w 3000 luna://com.webos.applicationManager/running '{}' 2>/dev/null </dev/null || true)" in
+             ''|*"\"$APPID\""*) skip "it may be on screen, below a panel"; continue ;;
+           esac ;;
+       esac ;;
+  esac
   if [ -f "$BASE/home-standalone" ] && [ "$INDEPENDENT" = 0 ] && [ "$APPID" = com.aurora.launcher ]; then continue; fi
   if [ "$APPID" = com.beb.plxnative ]; then
     NATIVE_INFO=/media/developer/apps/usr/palm/applications/com.beb.plxnative/appinfo.json
@@ -270,7 +293,7 @@ for IPK in "$SRC"/dist/*.ipk; do
   fi
   echo "Installing $APPID ..."
   # Keep the subscription alive through "installed", then close it explicitly.
-  cp "$IPK" /tmp/aurora.ipk
+  cp "$IPK" /tmp/aurora.ipk || { rm -f /tmp/aurora.ipk; skip "its package could not be copied to /tmp"; continue; }
   rm -f /tmp/aurora-install.log
   luna-send -i luna://com.webos.appInstallService/dev/install "{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/aurora.ipk\",\"subscribe\":true}" > /tmp/aurora-install.log 2>&1 </dev/null &
   INSTALL_PID=$!
@@ -284,7 +307,7 @@ for IPK in "$SRC"/dist/*.ipk; do
   wait "$INSTALL_PID" 2>/dev/null || true
   rm -f /tmp/aurora.ipk
   if grep -q '"installed"' /tmp/aurora-install.log 2>/dev/null; then echo "$APPID installed."
-  else echo "$APPID install failed:"; tail -n 5 /tmp/aurora-install.log; exit 1; fi
+  else tail -n 5 /tmp/aurora-install.log || true; skip "its install failed (above)"; fi
   rm -f /tmp/aurora-install.log
   # Close the background copies of the page that was replaced.
   case "$APPID" in
@@ -292,8 +315,14 @@ for IPK in "$SRC"/dist/*.ipk; do
   esac
 done
 
+# The updater offers what is newer than release.json. With a package missing the old version stays there, so it offers this one again.
+if [ -n "$SKIPPED" ] && [ -n "$OLD_RELEASE" ]; then
+  printf '%s\n' "$OLD_RELEASE" > "$BASE/release.json"
+  cp "$BASE/release.json" "$RECOVERY/release.json"
+fi
+
 # Give the installed launcher (and its staged Home copy) access to privileged local actions.
-node - "$BASE" "$INDEPENDENT" <<'NODE'
+node - "$BASE" "$INDEPENDENT" <<'NODE' || SKIPPED="$SKIPPED local-key"
 const fs = require('fs');
 const path = require('path');
 const keyFile = path.join(process.argv[2], 'app-local-key');
@@ -310,8 +339,10 @@ const apps = ['/media/developer/apps/usr/palm/applications/com.aurora.launcher',
 for (const app of apps) {
   const manifest = path.join(app, 'appinfo.json');
   if (!fs.existsSync(manifest)) continue;
-  const version = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
-  fs.writeFileSync(path.join(app, 'app-local.js'), keySource + 'window.auroraVersion = ' + JSON.stringify(version) + ';\n');
+  try {
+    const version = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
+    fs.writeFileSync(path.join(app, 'app-local.js'), keySource + 'window.auroraVersion = ' + JSON.stringify(version) + ';\n');
+  } catch (e) { console.log('No local key for ' + path.basename(app) + ': ' + e.message); process.exitCode = 1; }     // a failed package
 }
 NODE
 
@@ -364,6 +395,11 @@ EXPECTED='"taken":true'
 [ "$INDEPENDENT" = 1 ] && EXPECTED='"stockBlocked":true'
 while [ $i -lt 25 ]; do curl -s -m 2 http://127.0.0.1:7777/home | grep -q "$EXPECTED" && break; sleep 1; i=$((i+1)); done
 FG=$(foreground_app)
+# Someone who went to an input or another app while this ran stays there (RULES.md 4).
+case "$FG" in
+  ''|com.aurora.launcher|com.webos.app.home|"$UNCOVERED") ;;
+  *) REOPEN_AURORA=0 ;;
+esac
 close_background_aurora com.aurora.launcher
 if curl -s -m 2 http://127.0.0.1:7777/home | grep -q '"taken":true'; then
   close_background_aurora com.webos.app.home
@@ -377,4 +413,8 @@ if [ "$REOPEN_AURORA" = 1 ]; then
 elif [ -n "$FG" ]; then echo "$FG is on screen: left alone."
 else echo "The foreground app could not be confirmed. No app was opened." ; fi
 rm -rf "$SRC"
+if [ -n "$SKIPPED" ]; then
+  echo "Not finished:$SKIPPED. Everything else is installed and running. Install again later for the rest."
+  exit 1
+fi
 echo "Done."

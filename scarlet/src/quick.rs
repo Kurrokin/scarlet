@@ -1,5 +1,9 @@
 use super::*;
 use crate::shell::drawer::Drawer;
+/// A round button, not a tile.
+fn circle(b: &drawer::Button) -> bool {
+    b.q[2] == b.q[3]
+}
 
 fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Clock, (x, from): (f32, f32)) {
     let [_, _, width, height] = d.place();
@@ -69,8 +73,8 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
         } else if let Some(on) = g.look.on.filter(|_| b.on) {
             on
         } else if let Some(skin) = g.look.skin.filter(|_| b.on) {
-            if w == 58. { skin.on } else { skin.chosen }
-        } else if b.on && w == 58. {
+            if circle(b) { skin.on } else { skin.chosen }
+        } else if b.on && circle(b) {
             [0.239, 0.545, 1., 1.]
         } else if b.on && b.id == "dashboard" {
             [0.157, 0.388, 0.718, 1.]
@@ -82,11 +86,11 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
         if on && d.moving {
             g.rect(
                 grow(q, 5.),
-                if w == 58. { 34. } else { 25. },
+                if circle(b) { 34. } else { 25. },
                 [0.5, 0.7, 1., 1.],
             );
         }
-        if w == 58. {
+        if circle(b) {
             let r = grow(q, if on { 2.9 } else { 0. });
             if b.id == "profile" {
                 if on && g.midnight {
@@ -187,7 +191,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             g.icon(&b.icon, grow(ico, -9.), if b.on { WHITE } else { c });
             let x = q[0] + 64.;
             let picture = b.id == "pictureCycle";
-            let two = b.id == "pixelCleaningBig";
+            let two = b.note.contains('\n');
             let arrows = wide && (picture || (b.id == "wallpaperCycle" && d.adjusting));
             let width = w - 76. - if arrows { 58. } else { 0. };
             let line = q[1] + h * 0.5 - if two { 32. } else { 22. };
@@ -212,9 +216,9 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
         }
     }
     let hint = if d.moving {
-        "◀ ▶ ▲ ▼ move  ·  OK puts it here"
+        "◀ ▶ ▲ ▼ move it  ·  OK puts it here"
     } else if d.adjusting {
-        "◀ ▶ changes it · OK opens gallery · Back ends"
+        "◀ ▶ changes it · OK opens the gallery"
     } else {
         &d.buttons[d.at].hint
     };
@@ -243,6 +247,7 @@ pub(super) fn draw(
     let away = 1. - progress;
     let (x, y) = if d.deck { (left, up + 36. * away) } else { (left + 40. * away, up) };
     if d.dirty || !g.drawer_valid || old != d.offset {
+        let surface = if d.card { crimson::quick } else { surface };
         if g.start_drawer([left, up, width, height]) {
             surface(g, images, d, clock, (left, up));
             g.end_drawer();
@@ -251,7 +256,7 @@ pub(super) fn draw(
             surface(g, images, d, clock, (x, y));
         }
     }
-    g.shadow([x, y, width, height], if d.deck { 36. } else { 34. }, 18., 48., 0.30);
+    g.shadow([x, y, width, height], if d.card { 40. } else if d.deck { 36. } else { 34. }, 18., 48., 0.30);
     if g.drawer_valid {
         g.draw_drawer(x, y, progress);
     }
@@ -259,7 +264,7 @@ pub(super) fn draw(
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;
         let top = y + t - d.offset;
-        let pinned = if d.height > 1024. { 44. } else { 0. };
+        let pinned = if d.height > 1024. { if d.card { 52. } else { 44. } } else { 0. };
         let end = (top + h).min(y + height - pinned);
         if end > top.max(y) {
             hits.push((

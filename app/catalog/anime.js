@@ -23,8 +23,10 @@ const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="'+(k==='play'||
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean=x=>String(x||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 function load(k,d){try{const value=JSON.parse(localStorage.getItem('aurora.anime.'+k));return Array.isArray(d)?(Array.isArray(value)?value.filter(x=>x&&typeof x==='object'):d):value??d}catch{return d}}
-function save(k,v){try{localStorage.setItem('aurora.anime.'+k,JSON.stringify(v));if(k==='saved'||k==='ratings'||k==='watchedTitles')window.frameElement?.catalog?.syncList?.();if(k==='preferences')window.frameElement?.catalog?.syncPreferences?.(v)}catch{notify('TV storage is full')}}
+function save(k,v){try{localStorage.setItem('aurora.anime.'+k,JSON.stringify(v));if(k==='saved'||k==='ratings'||k==='watchedTitles')window.frameElement?.catalog?.syncList?.();if(k==='preferences')window.frameElement?.catalog?.syncPreferences?.(v);if(k==='recent')window.frameElement?.catalog?.syncRecent?.();if(k==='wheelLayout')window.frameElement?.catalog?.syncWheel?.(v)}catch{notify('TV storage is full')}}
 const cfg=Object.assign({showFallback:false,theme:'Aurora Liquid Glass',layout:'Cinema',episodeLayout:'Title page',host:domains[0],lang:'dub',size:50,auto:true,nextSeason:true,autoplay:true,skip:false,titles:'English'},load('preferences',{}));
+// Scarlet's player (scarlet/player/host.js): only the player. Leaving an episode closes it; no page of this menu is drawn.
+const solo=!!window.frameElement?.catalog?.solo;
 let refreshTask,foregroundTimer,scanGeneration=0;
 let updatesList=load('newTitles',[]),lastSync=load('lastSync',0);
 let host=cfg.host, saved=load('saved',[]), historyList=load('recent',[]);
@@ -57,7 +59,7 @@ const head=t=>'<div class="kicker">'+esc(t)+'</div>';
 const empty=(h,t)=>'<div class="empty"><h2>'+esc(h)+'</h2><p>'+esc(t)+'</p></div>';
 const chosen=(a,label,on)=>btn(a,esc(label),'btn chip '+(on?'selected':''));
 function header(clear=false){
-  return '<header class="'+(clear?'':'solid')+'"><nav>'+round('exitCatalog','back','Back to Aurora')+['Home','Discover','Schedule','Library'].map(p=>btn('page:'+p,p,state.page===p?'active':'')).join('')+'</nav><div class="tools">'+round('search','search','Search')+round('refresh','refresh','Refresh catalog and episodes')+(cfg.showFallback?round('web','globe','Open ReAnime website'):'')+round('settings','settings','Settings')+'</div></header>';
+  return '<header class="'+(clear?'':'solid')+'"><nav>'+round('exitCatalog','back','Back')+['Home','Discover','Schedule','Library'].map(p=>btn('page:'+p,p,state.page===p?'active':'')).join('')+'</nav><div class="tools">'+round('search','search','Search')+round('refresh','refresh','Refresh catalog and episodes')+(cfg.showFallback?round('web','globe','Open ReAnime website'):'')+round('settings','settings','Settings')+'</div></header>';
 }
 function reduceAnime(a){const {anime_id,title,cover_image,banner_image,season_year,format,average_score,subbed,dubbed,anilist_id,mal_id,episode}=a;return {anime_id,title,cover_image,banner_image,season_year,format,average_score,subbed,dubbed,anilist_id,mal_id,episode}}
 function toggle(a){
@@ -555,9 +557,10 @@ async function refreshCatalog(manual=false){
 function onForeground(){
   if(watch)showControls();
   clearTimeout(foregroundTimer);
-  foregroundTimer=setTimeout(()=>{if(!document.hidden&&state.ready&&!watch&&Date.now()-lastSync>600000)refreshCatalog()},250);
+  foregroundTimer=setTimeout(()=>{if(!document.hidden&&state.ready&&!watch&&Date.now()-lastSync>600000&&!solo)refreshCatalog()},250);
 }
 function loading(){
+  if(solo)return;
   if(state.page==='Home'&&!homeData){
     if(!app.querySelector('.startup'))app.innerHTML='<div class="startup" role="status" aria-label="Loading"><div class="spinner"></div></div>';
     return;
@@ -590,8 +593,8 @@ async function navigate(page,extra={},mode='push'){
         state.start=Math.max(0,Math.floor(data.episodes.findIndex(e=>e.n===n)/chunkSize())*chunkSize());
       }
     }
-    state.ready=true;render();
-    if(page==='Detail')wdTrack()?.classList.add('intro');
+    state.ready=true;if(!solo)render();
+    if(!solo&&page==='Detail')wdTrack()?.classList.add('intro');
     if(extra.search)focus($('#query'));
     if(extra.play)startEpisode(extra.ep||resumeNumber());
   }catch(e){
@@ -604,6 +607,7 @@ async function navigate(page,extra={},mode='push'){
 
 
 function loadError(){
+  if(solo){app.innerHTML='<div class="center"><h2>Couldn’t open this title</h2><p>'+esc(state.failure)+'</p><div class="actions">'+btn('retry','Try again','btn primary')+btn('exitCatalog','Back')+'</div></div>';focus(app.querySelector('.primary'));return}
   app.innerHTML=header()+'<div class="center"><h2>Couldn’t load '+esc(state.page)+'</h2><p>'+esc(state.failure)+'</p><div class="actions">'+btn('retry','Try again','btn primary')+btn('domains','Change domain')+(cfg.showFallback?btn('web','Open in browser'):'')+'</div></div>';
   focus(app.querySelector('.primary'));
 }
@@ -672,6 +676,7 @@ function disposePlayer(){
 function endPlayer(){
   const number=watch?.n;
   disposePlayer();
+  if(solo)return frameElement.catalog.close();
   if(state.page==='Detail'&&state.ready){
     const index=state.data.episodes.findIndex(e=>e.n===number);
     state.start=Math.max(0,Math.floor(index/chunkSize())*chunkSize());
@@ -710,8 +715,9 @@ function togglePlayerMenu(){
   if(!watch||watch.closing||watch.reloading)return;
   if(overlay.innerHTML){closeSheet();return}
   clearTimeout(controlsTimer);
+  watch.wheelTries=0;
   playerWheel();
-  refreshWheel();
+  refreshWheel(-1,-1,true);
 }
 // Order and visibility belong to the TV. Store no player addresses or track data.
 const savedWheel=load('wheelLayout',{});
@@ -806,9 +812,20 @@ function wheelGroup(i){
   sheet(row.title,row.options.map((name,j)=>setting('pick:'+i+':'+j,name,row.selected===j?'Selected':'')).join('')+
     setting('wheel:return','Back'),'pick:'+i+':'+Math.max(0,row.selected));
 }
+/* The embedded player builds its settings a moment after it starts. The wheel opened before that got one answer, "not there yet",
+ * and kept saying Retry until it was opened again. While it is open and empty it now asks again until they are there. */
+function waitForWheel(w){
+  clearTimeout(w.wheelTimer);
+  if(w!==watch||w.menu?.length||!overlay.innerHTML||w.editRows||w.closing||document.hidden)return;
+  w.wheelTries=(w.wheelTries||0)+1;
+  if(w.wheelTries>60){w.menuError=true;if(overlay.querySelector('[data-action="wheel:refresh"]'))playerWheel(document.activeElement?.dataset.action);return}
+  w.wheelTimer=setTimeout(()=>{if(w===watch&&overlay.innerHTML&&!w.menu?.length)refreshWheel(-1,-1,true)},700);
+}
 async function refreshWheel(group=-1,index=-1,quiet=false,picked=null){
   const w=watch,source=w?.source;
-  if(!source?.url||document.hidden)return;
+  if(!w||document.hidden)return;
+  // Opened while the server is still being looked up.
+  if(!source?.url||!player.querySelector('iframe'))return waitForWheel(w);
   // The labels shown when the viewer chose, so a menu refreshed in between cannot shift the pick onto another track.
   const expected=group>=0?picked||[w.menu?.[group]?.title,w.menu?.[group]?.options?.[index]]:null;
   if(w.wheelBusy){
@@ -840,18 +857,17 @@ async function refreshWheel(group=-1,index=-1,quiet=false,picked=null){
     if(!active())return;
     const u=w.pickUndo;
     if(group>=0&&u&&u[0]===group&&w.menu?.[group]){w.menu[group].selected=u[1];w.menu[group].value=u[2];w.pickUndo=null}
-    w.menuError=true;
-    if(!quiet)notify('Player options unavailable. Try again after playback starts.');
+    // Still starting: the open wheel waits for it. A choice or a caption key says that it did not work.
+    const starting=!w.menu?.length;
+    w.menuError=!starting;
+    if(!quiet&&group!==-1)notify(starting?'The player is still starting. Try again in a moment.':'The player did not take that setting. Try again.');
   }finally{
     if(!active())return;
     w.wheelBusy=false;
     const queued=w.pickQueued||w.pickSteps?.shift();w.pickQueued=null;
     if(queued)refreshWheel(queued[0],queued[1],false,queued[2]);
     else if(w.toggleQueued){w.toggleQueued=false;refreshWheel(-2)}
-    else if(quiet&&w.menuError&&!w.retriedWheel){
-      w.retriedWheel=true;
-      setTimeout(()=>{if(active()&&w.menuError)refreshWheel(-1,-1,true)},1200);
-    }
+    else if(!w.menu?.length)waitForWheel(w);
     if(overlay.innerHTML&&!w.editRows&&!overlay.querySelector('[data-action^="pick:"]')){
       const rows=()=>[...overlay.querySelectorAll('.setting')],was=document.activeElement,at=rows().indexOf(was);
       const wanted=was?.dataset.action||(group>=0?'group:'+group:undefined);
@@ -878,7 +894,7 @@ function wheelAction(a,v,j){
   }
   if(a==='wheel'){
     if(v==='return')return playerWheel();
-    if(v==='refresh')return refreshWheel();
+    if(v==='refresh'){watch.wheelTries=0;watch.menuError=false;return refreshWheel(-1,-1,true)}
     if(v==='captions')return toggleCaptions();
     if(v==='faster'||v==='slower')return send('shortcut',v==='faster'?'speedUp':'speedDown');
     if(['auto','nextSeason','autoplay','skip'].includes(v)){
@@ -1152,7 +1168,7 @@ function loadRendition(time,play){
   if(!old)return;
   const fresh=old.cloneNode(false);
   fresh.src=streamURL(watch.source,play&&!document.hidden);
-  watch.menu=null;watch.wheelBusy=false;watch.toggleQueued=false;watch.pickQueued=null;watch.pickSteps=null;watch.retriedWheel=false;watch.menuError=false;watch.normalized=false;watch.ended=false;watch.lastStatus='';
+  watch.menu=null;watch.wheelBusy=false;watch.toggleQueued=false;watch.pickQueued=null;watch.pickSteps=null;watch.wheelTries=0;watch.menuError=false;watch.normalized=false;watch.ended=false;watch.lastStatus='';
   watch.seek=time;
   watch.seekSent=false;watch.pauseAfterSeek=!play;
   watch.playing=false;
@@ -1200,7 +1216,7 @@ async function startEpisode(n,continuous=false){
   const muted=watch?.muted||false,kept=continuous?watch?.source:null;
   if(watch)disposePlayer();
   const a=current(),e=state.data.episodes.find(o=>o.n===n);
-  if(!e||!e.play){notify('This episode is unavailable.');return}
+  if(!e||!e.play){notify('This episode is unavailable.');if(solo)setTimeout(()=>frameElement.catalog.close(),1800);return}
   const id=++serial;
   remotePointer.wake();watch={a,n,time:0,durationSec:0,playing:false,muted,label:e.t||'',row:'timeline',pausedStart:!cfg.autoplay&&!continuous};
   prepareSeason(watch);requestMarkers(watch);

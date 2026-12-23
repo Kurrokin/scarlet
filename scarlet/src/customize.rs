@@ -12,29 +12,23 @@ pub enum Section {
     Providers,
     Rate(Option<u64>),
     Feed(&'static str),
-    Catalog(crate::model::Page),
     Filters,
     FilterValues(&'static str),
     Remote,
     Bind(usize),
     Bluetooth,
-    Tabs,
-    Crimson,
-    Buttons,
-    Grid,
+    Wifi,
+    /// A page of Launcher settings, beside the page it was opened on.
+    Page(&'static str),
     AddApp,
     Hidden,
     Profiles,
-    Rotation,
-    RotateBy(&'static str),
     Picture,
     Volume,
     TvPick,
     TvBar,
     Sleep,
     Power,
-    Saver,
-    Zones(&'static str),
     Privacy(&'static str),
     Ask(&'static str),
     Pick(&'static str),
@@ -71,7 +65,7 @@ pub fn shown(cfg: &Value, grid: bool) -> Vec<Value> {
     }
     ids
 }
-fn toggle(mut ids: Vec<Value>, id: &str) -> Value {
+pub fn toggle(mut ids: Vec<Value>, id: &str) -> Value {
     if ids.iter().any(|v| v == id) {
         ids.retain(|v| v != id)
     } else {
@@ -112,20 +106,33 @@ pub fn options(data: &Data, section: Section) -> Row {
         Privacy(page) => return crate::shell::privacy::page(data, page),
         Ask(id) => return crate::shell::dialog::question(data, id),
         Pick(key) => {
-            // The setting's name and value come from the row that opened the list.
-            let row = get(data, "pick");
-            let mut at = 0;
-            for (i, (id, label)) in crate::settings::choices(key, cfg).into_iter().enumerate() {
-                let on = label == strv(&row["value"]);
-                if on {
-                    at = i
-                }
-                v.push(Tile::new(label, SetZone(key, id)).note(if on { "✓" } else { "" }));
+            let now = crate::settings::current(data, key);
+            for (id, label) in crate::settings::choices(key, cfg) {
+                let mut t = Tile::new(label, SetZone(key, id)).note(if id == now { "✓" } else { "" });
+                t.checked = id == now;
+                v.push(t)
             }
-            let mut list = Row::new(strv(&row["title"]), v);
-            list.at = at;
+            let rows = &crate::settings::spec()["rows"];
+            let id = if key.starts_with("port.") { "port.kind" } else { key };
+            let mut list = Row::new(strv(&rows[id][0]), v);
+            list.at = list.items.iter().position(|t| t.checked).unwrap_or(0);
             return list;
         }
+        Page(id) => {
+            // The same page as in Launcher settings, as a panel.
+            let mut page = crate::settings::sub(data, id);
+            for t in &mut page.items {
+                if let Sub(next) = t.action {
+                    t.action = Show(Options(Page(next)))
+                }
+                if t.toggle {
+                    t.note = if t.checked { "On" } else { "Off" }.into()
+                }
+                t.glyph = ""
+            }
+            return page;
+        }
+        Wifi => return crate::shell::system::wifi(data),
         TvPick => return crate::shell::tv_settings::choices(data),
         TvBar => {
             let title = strv(&crate::shell::tv_settings::open_item(data)["title"]);
@@ -203,7 +210,6 @@ pub fn options(data: &Data, section: Section) -> Row {
             }
             return Row::new("Streaming services", items);
         }
-        Catalog(page) => return crate::shell::catalog_settings::panel(data, page),
         Filters => return crate::filters::panel(data, None),
         FilterValues(k) => return crate::filters::panel(data, Some(k)),
         PcEpisodes => return crate::shell::pc::episodes(data),
@@ -226,66 +232,6 @@ pub fn options(data: &Data, section: Section) -> Row {
             v.push(Tile::new("Search for devices", Device(json!({"search":!on}))).note(if on { "Searching…" } else { "" }));
             "Bluetooth"
         }
-        Crimson => {
-            let parts = crate::model::CRIMSON;
-            let on = |id: &str| crate::model::crimson(cfg, id);
-            let state = |on: bool| if on { "On" } else { "Off" };
-            let all = parts.iter().all(|p| on(p.0));
-            let every: serde_json::Map<_, _> = parts.iter().filter(|_| !all).map(|p| (p.0.to_owned(), json!(true))).collect();
-            v.push(Tile::new("Everywhere", Save("crimson", Value::Object(every))).note(state(all)));
-            for (id, name) in parts {
-                let mut next = if cfg["crimson"].is_object() { cfg["crimson"].clone() } else { json!({}) };
-                next[id] = json!(!on(id));
-                v.push(Tile::new(name, Save("crimson", next)).note(state(on(id))))
-            }
-            "Blue Crimson"
-        }
-        Tabs => {
-            let hidden = list(&cfg["headerHidden"]);
-            for (id, name) in crate::model::TABS {
-                let state = if hidden.iter().any(|v| v == id) {
-                    "Hidden"
-                } else {
-                    "Shown"
-                };
-                v.push(
-                    Tile::new(name, Save("headerHidden", toggle(hidden.to_vec(), id))).note(state),
-                );
-            }
-            "Header tabs"
-        }
-        Grid | Buttons => {
-            let grid = section == Grid;
-            let ids = shown(cfg, grid);
-            for b in list(&spec()[if grid { "grid" } else { "buttons" }]) {
-                let id = if grid { strv(b) } else { strv(&b[0]) };
-                let name = spec()["names"][id].as_str().unwrap_or(id);
-                let on = ids.iter().any(|v| v == id);
-                let note = match (grid, on) {
-                    (true, true) => "Shown",
-                    (true, false) => "Hidden",
-                    (false, true) => "On",
-                    _ => "Off",
-                };
-                v.push(Tile::new(name, ToggleShortcut(grid, id.into())).note(note));
-            }
-            if grid {
-                "Large quick settings shortcuts"
-            } else {
-                let shortcuts = list(&cfg["ccApps"]);
-                for id in shortcuts.iter().filter_map(Value::as_str) {
-                    v.push(
-                        Tile::new(
-                            &format!("{} (app)", title(id)),
-                            Save("ccApps", toggle(shortcuts.to_vec(), id)),
-                        )
-                        .note("Remove"),
-                    );
-                }
-                v.push(Tile::new("+ Add an app shortcut", Show(Options(AddApp))).note("›"));
-                "Quick settings buttons"
-            }
-        }
         AddApp => {
             for a in apps {
                 let id = strv(&a["id"]);
@@ -299,7 +245,7 @@ pub fn options(data: &Data, section: Section) -> Row {
                     ""
                 }));
             }
-            "Add an app to quick settings"
+            "Add an app to Quick Settings"
         }
         Hidden => {
             for id in list(&cfg["hiddenLauncherApps"])
@@ -336,48 +282,9 @@ pub fn options(data: &Data, section: Section) -> Row {
                     .note("+"),
                 )
             }
-            "Switch profile"
+            "Profile"
         }
         Picture => return crate::picture::menu(data),
-        Rotation => {
-            let r = &get(data, "walls")["rotation"];
-            if r.is_object() {
-                for (k, label) in [
-                    ("enabled", "Rotate wallpapers"),
-                    ("minutes", "Change every"),
-                    ("category", "Wallpaper category"),
-                    ("random", "Random order"),
-                ] {
-                    if matches!(k, "enabled" | "random") {
-                        let on = r[k] == true;
-                        v.push(Tile::new(label, Rotate(k, json!(!on))).note(if on {
-                            "On"
-                        } else {
-                            "Off"
-                        }));
-                    } else {
-                        let current = rotation_values(k)
-                            .into_iter()
-                            .find(|(id, _)| id == &r[k])
-                            .map_or("", |(_, label)| label);
-                        v.push(Tile::new(label, Show(Options(RotateBy(k)))).note(current))
-                    }
-                }
-            }
-            "Wallpaper rotation"
-        }
-        RotateBy(k) => {
-            let r = &get(data, "walls")["rotation"];
-            for (id, name) in rotation_values(k) {
-                let check = if id == r[k] { "✓" } else { "" };
-                v.push(Tile::new(name, Rotate(k, id)).note(check));
-            }
-            if k == "minutes" {
-                "Change every"
-            } else {
-                "Wallpaper category"
-            }
-        }
         Volume => {
             v.push(Tile::new("Volume", ClosePanel));
             "Volume"
@@ -391,58 +298,13 @@ pub fn options(data: &Data, section: Section) -> Row {
             };
             v.push(Tile::new("Time", ClosePanel));
             v.push(Tile::new("Cancel sleep timer", CancelSleep).note(&status));
-            v.push(Tile::new("Turn TV off now", Show(Options(Power))).note("›"));
-            "Turn off at"
+            v.push(Tile::new("Turn off the TV now", Show(Options(Ask("off")))).note("›"));
+            "Sleep timer"
         }
         Power => {
             v.push(Tile::new("Cancel", ClosePanel));
             v.push(Tile::new("Turn off", ConfirmPower));
             "Turn off the TV now?"
-        }
-        Saver => {
-            for (name, title) in [
-                ("off", "0 fireworks · black screen"),
-                ("calm", "Calm, one at a time"),
-                ("slow", "One at a time"),
-                ("normal", "Normal"),
-                ("lively", "Lively"),
-            ] {
-                let active = cfg["fwSpeed"].as_str().unwrap_or("slow") == name;
-                v.push(Tile::new(title, StartSaver(Some(name))).note(if active {
-                    "✓"
-                } else {
-                    ""
-                }));
-            }
-            for (key, label, default) in [
-                ("idleSeconds", "Starts after", 15),
-                ("pausedIdleSeconds", "After a title is paused", 15),
-            ] {
-                let n = cfg[key].as_u64().unwrap_or(default).to_string();
-                let name = crate::settings::choices(key, cfg)
-                    .into_iter()
-                    .find(|(id, _)| *id == n)
-                    .map(|(_, s)| s)
-                    .unwrap_or("Custom");
-                v.push(Tile::new(label, Choice(key)).note(name));
-            }
-            v.push(Tile::new("Start now", StartSaver(None)).note("›"));
-            "Screensaver"
-        }
-        Zones(key) => {
-            let current = cfg[key].as_str().unwrap_or("");
-            for (id, label) in crate::settings::choices(key, cfg) {
-                v.push(Tile::new(label, SetZone(key, id)).note(if id == current {
-                    "✓"
-                } else {
-                    ""
-                }));
-            }
-            if key == "clockZone" {
-                "Second clock"
-            } else {
-                "Second clock in Quick Settings"
-            }
         }
     };
     if v.is_empty() {
@@ -459,35 +321,14 @@ pub fn span(n: i64) -> String {
     }
 }
 
-fn rotation_values(k: &str) -> Vec<(Value, &'static str)> {
-    if k == "minutes" {
-        [
-            (1, "1 minute"),
-            (5, "5 minutes"),
-            (15, "15 minutes"),
-            (30, "30 minutes"),
-            (60, "1 hour"),
-            (180, "3 hours"),
-            (360, "6 hours"),
-            (720, "12 hours"),
-            (1440, "1 day"),
-        ]
-        .into_iter()
-        .map(|(n, s)| (json!(n), s))
-        .collect()
-    } else {
-        crate::model::FILTERS
-            .iter()
-            .map(|(id, name)| {
-                (
-                    json!(id),
-                    if *id == "favorites" {
-                        "Favorites"
-                    } else {
-                        *name
-                    },
-                )
-            })
-            .collect()
-    }
-}
+pub const MINUTES: [(&str, &str); 9] = [
+    ("1", "1 minute"),
+    ("5", "5 minutes"),
+    ("15", "15 minutes"),
+    ("30", "30 minutes"),
+    ("60", "1 hour"),
+    ("180", "3 hours"),
+    ("360", "6 hours"),
+    ("720", "12 hours"),
+    ("1440", "1 day"),
+];

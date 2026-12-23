@@ -60,7 +60,7 @@
     localStorage.setItem(name,JSON.stringify(Object.assign({},local,patch)));
   }
   A.syncCatalogOptions = function(kind, prefs) {
-    if (A.overlay || !A.cfgLoaded || !cfg.scarlet || !['tv','anime'].includes(kind)) return;
+    if (A.overlay || !A.cfgLoaded || !cfg.scarlet || cfg.scarletHome === true || !['tv','anime'].includes(kind)) return;
     var key = kind === 'tv' ? 'scarletTvPrefs' : 'scarletAnimePrefs';
     if (!prefs) {
       try { importOptions(kind,cfg[key]); prefs = JSON.parse(localStorage.getItem('aurora.' + kind + '.preferences')); } catch (_) { return; }
@@ -85,7 +85,8 @@
   }
   const libraryWrites={tv:Promise.resolve(),anime:Promise.resolve()},listRevisions={};
   A.syncList=function(kind,changed){
-    if (A.overlay || !cfg.scarlet || !['tv','anime'].includes(kind)) return Promise.resolve();
+    // While Scarlet is Home the library is Scarlet's own; Aurora keeps the one in this page.
+    if (A.overlay || !cfg.scarlet || cfg.scarletHome === true || !['tv','anime'].includes(kind)) return Promise.resolve();
     return libraryWrites[kind]=libraryWrites[kind].then(async function(){
       const path='/catalog-list/'+kind,name='aurora.'+kind+'.saved',field=kind==='tv'?'key':'anime_id';
       const remote=await A.api(path+"?changes=1",undefined,2500);
@@ -139,7 +140,7 @@
   A.prepareCatalog=async function(kind){
     if(A.overlay)return;
     if(!A.cfgLoaded)await reloadSettings();
-    if(!cfg.scarlet)return;
+    if(!cfg.scarlet||cfg.scarletHome===true)return;
     await Promise.all([A.syncList(kind),settingWrites.then(()=>A.api('/settings',undefined,2500)).then(function(remote){
       const key=kind==='tv'?'scarletTvPrefs':'scarletAnimePrefs';
       if(remote[key]?.native){importOptions(kind,remote[key]);cfg[key]=remote[key];A.syncCatalogOptions(kind)}

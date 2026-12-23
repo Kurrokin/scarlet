@@ -365,25 +365,21 @@ pub(super) fn saved(data: &Data, item: &Value) -> bool {
         .any(|v| v["key"] == item["initialId"] || v["anime_id"] == item["initialId"])
 }
 /// The line under a hero's title (Aurora .meta): the rating in gold, year, format, genres and a small tag.
-pub(super) fn meta(g: &mut Gpu, item: &Value, note: &str, [x, y, w, h]: Rect, size: u16, color: Color) {
-    let mut parts = vec![];
-    if let Some(score) = item["score"].as_f64().filter(|n| *n > 0.) {
-        parts.push((format!("★ {:.1}", score / 10.), [1., 0.835, 0.443, 1.]))
-    }
-    if let Some(year) = year(&item["year"]) {
-        parts.push((year.to_string(), color))
-    }
-    for key in ["format", "genres"] {
-        if !strv(&item[key]).is_empty() {
-            parts.push((strv(&item[key]).to_owned(), color))
-        }
-    }
-    if parts.is_empty() {
+pub(super) fn meta(g: &mut Gpu, item: &Value, note: &str, q: Rect, size: u16, color: Color) {
+    facts(g, item, note, q, size, color, true)
+}
+/// The same line, for a place that shows the genres somewhere else without them and the tag.
+pub(super) fn facts(g: &mut Gpu, item: &Value, note: &str, [x, y, w, h]: Rect, size: u16, color: Color, whole: bool) {
+    let score = item["score"].as_f64().filter(|n| *n > 0.).map(|n| format!("★ {:.1}", n / 10.)).unwrap_or_default();
+    let year = year(&item["year"]).map(|n| n.to_string()).unwrap_or_default();
+    let genres = if whole { strv(&item["genres"]) } else { "" };
+    let parts = [(score.as_str(), [1., 0.835, 0.443, 1.]), (year.as_str(), color), (strv(&item["format"]), color), (genres, color)];
+    if parts.iter().all(|p| p.0.is_empty()) {
         return g.text(note, [x, y, w, h], size, color, false);
     }
     let end = x + w;
     let mut left = x;
-    for (i, (text, color)) in parts.iter().enumerate() {
+    for (i, (text, color)) in parts.iter().filter(|p| !p.0.is_empty()).enumerate() {
         if i > 0 {
             g.rect([left + 15.4, y + h / 2. - 2.3, 4.6, 4.6], 2.3, [0.82, 0.82, 0.843, 1.]);
             left += 35.4
@@ -395,7 +391,7 @@ pub(super) fn meta(g: &mut Gpu, item: &Value, note: &str, [x, y, w, h]: Rect, si
         g.text(text, [left, y, n, h], size, *color, false);
         left += n
     }
-    let tag = strv(&item["tag"]);
+    let tag = if whole { strv(&item["tag"]) } else { "" };
     let n = g.measure(tag, 17) + 18.;
     if !tag.is_empty() && left + 15. + n < end {
         let q = [left + 15., y + h / 2. - 14., n, 28.];
@@ -441,6 +437,13 @@ pub(super) fn paragraph(
     color: Color,
     lines: usize,
 ) {
+    for (i, line) in cut(g, text, w, size, lines).iter().enumerate() {
+        g.text(line, [x, y + pitch * i as f32, w, pitch], size, color, false)
+    }
+}
+/// The lines of a paragraph.
+pub(super) fn cut(g: &mut Gpu, text: &str, w: f32, size: u16, lines: usize) -> Vec<String> {
+    let mut out = Vec::with_capacity(lines);
     let space = g.measure(" ", size);
     let mut words = text.split_whitespace().peekable();
     for i in 0..lines {
@@ -465,14 +468,9 @@ pub(super) fn paragraph(
         if i + 1 == lines && words.peek().is_some() {
             line.push('…')
         }
-        g.text(
-            &line,
-            [x, y + pitch * i as f32, w, pitch],
-            size,
-            color,
-            false,
-        );
+        out.push(line)
     }
+    out
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn featured(
@@ -743,4 +741,163 @@ pub(super) fn watched(
         }
     }
     moving
+}
+/// The text of a title page above its episodes (title_page.rs).
+pub(in crate::shell) struct Words {
+    pub(super) banner: String,
+    /// The key of the title's own colours.
+    pub(super) wash: String,
+    pub(super) logo: String,
+    /// The rating, the date and the genre under the title, each with its icon.
+    pub(super) line: [(&'static str, String); 4],
+    /// Name, lines and height of each fact, and the height of all.
+    pub(super) facts: Vec<(&'static str, Vec<String>, f32)>,
+    pub(super) height: f32,
+    pub(super) about: Vec<String>,
+    pub(super) season: String,
+}
+/// The details of the title: Anime keeps them in another place.
+fn details(data: &Data) -> &Value {
+    let result = &get(data, "detail")["result"];
+    &result[if get(data, "selection")["catalog"] == "anime" { "anime" } else { "title" }]
+}
+impl Words {
+    pub(super) fn new(g: &mut Gpu, data: &Data, episodes: usize) -> Self {
+        let d = get(data, "selection");
+        let meta = details(data);
+        let anime = d["catalog"] == "anime";
+        let artwork = |kind: &str| {
+            list(&meta["artworks"])
+                .iter()
+                .find(|w| {
+                    w["image_type"] == kind
+                        && strv(&w["url"]).starts_with("https://")
+                        && (kind != "clearart" || w["source"] == "tmdb")
+                })
+                .map(|w| &w["url"])
+                .unwrap_or(&Value::Null)
+        };
+        let banner = [
+            artwork("background"),
+            artwork("fanart"),
+            &meta["banner_image"],
+            &meta["banner"],
+            &d["banner"],
+            &d["cover"],
+        ]
+        .into_iter()
+        .map(strv)
+        .find(|s| !s.is_empty())
+        .unwrap_or("")
+        // The size the shelves use: an original can be a 4K file.
+        .replace("/t/p/original/", "/t/p/w1280/");
+        let logo = if meta["logo"].is_string() { &meta["logo"] } else { artwork("clearart") };
+        let score = meta["average_score"]
+            .as_f64()
+            .filter(|n| *n > 0.)
+            .map(|n| format!("{:.1}", n / 10.));
+        let names = |k: &str, n: usize| {
+            list(&meta[k])
+                .iter()
+                .take(n)
+                .map(strv)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let year = year(&meta["season_year"])
+            .or_else(|| year(&meta["start_date"]["year"]))
+            .or_else(|| year(&d["year"]))
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        let from = &meta["start_date"];
+        let first = if let (Some(y), Some(m)) = (from["year"].as_u64(), from["month"].as_u64()) {
+            short_date(&format!("{y:04}-{m:02}-{:02}", from["day"].as_u64().unwrap_or(1)))
+        } else {
+            short_date(strv(&meta["released"]))
+        };
+        let first = if first.is_empty() { year.clone() } else { first };
+        let line = [
+            ("media-star", score.clone().unwrap_or_default()),
+            ("", if anime { year } else { first.clone() }),
+            ("", names("genres", 1)),
+            ("", if anime && meta["dubbed"] == true { "Dub".into() } else { String::new() }),
+        ];
+        let kind = match strv(&d["format"]) {
+            "TV" => "Series",
+            kind => kind,
+        };
+        let runtime = meta["runtime"]
+            .as_u64()
+            .or_else(|| meta["duration"].as_u64())
+            .map(|n| format!("{n} min"))
+            .unwrap_or_default();
+        let audio = [("subbed", "Japanese"), ("dubbed", "English dub")]
+            .into_iter()
+            .filter(|(k, _)| meta[*k] == true)
+            .map(|(_, name)| name)
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let rating = score.map(|n| format!("{n} / 10")).unwrap_or_default();
+        // Aurora's own facts, in its order.
+        let facts = if anime {
+            vec![
+                ("Type", kind.to_owned()),
+                ("Status", strv(&meta["status"]).to_owned()),
+                ("First aired", first),
+                ("Episodes", if episodes == 0 { String::new() } else { episodes.to_string() }),
+                ("Genres", names("genres", 4)),
+                (
+                    "Studio",
+                    list(&meta["studios"])
+                        .iter()
+                        .filter(|s| s["is_main"] == true)
+                        .map(|s| strv(&s["name"]))
+                        .filter(|s| !s.is_empty())
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
+                ("Audio", audio),
+            ]
+        } else {
+            vec![
+                ("Type", kind.to_owned()),
+                (if d["format"] == "Movie" { "Released" } else { "First aired" }, first),
+                ("Genres", names("genres", 3)),
+                ("Rating", rating),
+                ("Runtime", runtime),
+                ("Cast", names("cast", 3)),
+            ]
+        };
+        // Up to three lines where one is too short; the panel ends level with the buttons.
+        let facts: Vec<_> = facts
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(label, text)| {
+                let mut lines = preferences::wrap(g, &text, 19, 274.);
+                if lines.len() > 3 {
+                    let rest = lines.split_off(2).join(" ");
+                    lines.push(rest)
+                }
+                let height = 34. + 24. * lines.len() as f32;
+                (label, lines, height)
+            })
+            .collect();
+        let about = if strv(&meta["description"]).is_empty() { &d["description"] } else { &meta["description"] };
+        Self {
+            wash: format!("{banner}#wash"),
+            banner,
+            logo: strv(logo).into(),
+            line,
+            height: facts.iter().map(|f| f.2).sum(),
+            facts,
+            about: cut(g, strv(about), 1000., 25, 4),
+            season: match meta["season"].as_u64() {
+                Some(0) => "Specials".into(),
+                Some(n) => format!("Season {n}"),
+                None => String::new(),
+            },
+        }
+    }
 }

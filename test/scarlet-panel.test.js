@@ -226,7 +226,7 @@ test('two openings in a row that fail leave the panels to the web overlay', asyn
   const src=require('node:fs').readFileSync(require.resolve('../tv/aurorad.js'),'utf8').replace(/\r/g,'');
   const code=src.slice(src.indexOf('let panelMisses = 0;'),src.indexOf('async function openRecents(hold)'));
   let answer=false, asked=0;
-  const env={settings:{},fs:{existsSync:()=>true},PANEL_FILE:'x',PANEL_ID:ID,SCARLET:'s',CC_APP:'cc',actualForeground:'hdmi3',isLauncher:()=>false,
+  const env={settings:{scarletHome:true},fs:{existsSync:()=>true},PANEL_FILE:'x',PANEL_ID:ID,SCARLET:'s',CC_APP:'cc',actualForeground:'hdmi3',isLauncher:()=>false,
     fwApp:'',overlayVisible:false,performance,recent:[],fgApp:'hdmi3',launch:async()=>{},log(){},
     nativePanel:{toggle:()=>false,open:async()=>{asked++;return answer;}}};
   const vm=require('node:vm'); vm.createContext(env); vm.runInContext(code+';this.route=routePanel;',env);

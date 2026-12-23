@@ -58,7 +58,7 @@ async function wheel(q,active){
     !q.expected.every(s=>typeof s==='string'&&s.length<=120)))throw Error('Invalid setting');
   let submitted=false;
   try{
-  const page=(await targets()).find(t=>t.type==='page'&&/^file:\/\/\/[^?#]*\/(?:com\.aurora\.launcher|com\.webos\.app\.home)\/index\.html(?:[?#]|$)/.test(t.url));
+  const page=(await targets()).find(t=>t.type==='page'&&/^file:\/\/\/[^?#]*\/(?:com\.aurora\.launcher|com\.webos\.app\.home|com\.aurora\.scarlet\.player)\/index\.html(?:[?#]|$)/.test(t.url));
   if(!page?.webSocketDebuggerUrl)return {unavailable:true};
   const contexts=new Map();
   const client=await connect(page.webSocketDebuggerUrl,event=>{

@@ -4,6 +4,8 @@ use super::*;
 pub(super) struct Clock {
     pub time: String,
     pub icon: &'static str,
+    /// The weather beside the clock has no symbol.
+    pub bare: bool,
     pub home: String,
     pub temp: String,
     pub quick: String,
@@ -61,18 +63,18 @@ impl Clock {
         }
         Self {
             icon: "",
+            bare: true,
             time: format!("{:02}:{:02}", tm.tm_hour, tm.tm_min),
-            home: city(strv(&cfg["clockZone"]), now, true),
+            home: city(strv(&cfg["clockZone"]), now, false),
             quick: city(strv(&cfg["ccClockZone"]), now, false),
             temp: temp
-                .filter(|_| cfg["clockTemp"] == true)
+                .filter(|_| matches!(strv(&cfg["clockWeather"]), "temp" | "both"))
                 .map(|t| format!("{t}°"))
                 .unwrap_or_default(),
             quick_temp: if cfg["ccTemp"] == false {
                 String::new()
             } else {
-                temp.map(|t| format!("{t}°C"))
-                    .unwrap_or_else(|| "--°".into())
+                temp.map(|t| format!("{t}°")).unwrap_or_default()
             },
             date: drawer::date(None),
         }
@@ -124,13 +126,14 @@ impl Shell {
         }
         let mut c = Clock::read(cfg, w.temp, now);
         c.icon = w.icon;
+        c.bare = cfg["clockWeather"] != "both";
         let changed = self.clock != c;
         if changed {
             self.clock = c;
             self.drawer.dirty = true
         }
         if let Some((lat, lon)) = location {
-            if (cfg["clockTemp"] == true || cfg["ccTemp"] != false)
+            if (matches!(strv(&cfg["clockWeather"]), "temp" | "both") || cfg["ccTemp"] != false)
                 && !self.wait.contains("weather")
                 && w.next.is_none_or(|at| Instant::now() >= at)
             {
@@ -161,6 +164,15 @@ impl Shell {
             }
         }
         self.update_clock(true)
+    }
+}
+#[cfg(feature = "diagnostics")]
+impl Shell {
+    /// For the pictures.
+    pub(super) fn fine_weather(&mut self) {
+        self.weather.place = Some((59.9, 10.7));
+        self.weather.requested = self.weather.place;
+        self.temperature(Ok(serde_json::json!({"current":{"temperature_2m":18.2,"weather_code":2,"is_day":1}})));
     }
 }
 #[cfg(feature = "diagnostics")]

@@ -1,4 +1,21 @@
-# Scarlet 0.2.0 for webOS
+# Scarlet 0.3.0 for webOS
+
+## Scarlet 0.3.0 (2026-12-23)
+
+Scarlet is the native launcher for the TV. It is separate from Aurora: neither has a switch into the other. You choose which one is Home on the PC with `tools/home-launcher.ps1 -To scarlet` or `-To aurora`. Aurora opens if Scarlet does not start.
+
+- **Themes and layouts for each part.** Home, Quick Settings, the input picker, Recently opened, TV, Anime, PC and the settings each have their own layout and theme (**Launcher settings → Themes** and **Layouts**). The themes are Same as overall, Scarlet, Liquid Glass, Midnight and Blue Crimson. The first new layout is Tempest.
+- **Settings in groups.** Launcher settings has 13 groups in a new order, and TV settings has 12. Each page shows at most nine rows. Hold OK on a group or a setting to move it.
+- **Clock and weather.** Scarlet shows an alternate clock instead of a second clock. The weather can sit beside the clock: off, temperature, icon and temperature.
+- **Home goes back to where you were** (off by default). When it is on, Home from another app or input returns you to the page you left. Press Home again to go to Home.
+- **PC, TV and Anime keep their place** (on by default). The page, row, scroll position and title stay as you left them.
+- **Recently opened** does not list PC, TV or Anime. Each one has its own switch in Launcher settings if you want it listed.
+- **HDMI inputs.** HDMI 1 to 4 can be named, given an icon, and shown on Home or in the input picker. HDMI 4 is ready and hidden by default.
+- **Quick Settings, the input picker and Recently opened** stay on top of the page, submenu or settings page under them, and close back to it.
+- **Magic Remote.** The pointer works on Home. A clear move of the pointer counts as activity for the screensaver.
+- **Anime settings wheel** loads when it is ready, and tries again while it is empty. Entering TV or Anime opens one page, not two.
+- **Hosted episodes** play in Scarlet's own web player. Scarlet keeps the library and your positions.
+- Settings from Aurora are carried over the first time you start Scarlet.
 
 ## Aurora 2.6.10 · Playback controls
 

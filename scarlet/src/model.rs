@@ -77,7 +77,17 @@ pub enum Action {
     RemoveRecent,
     MarkTitle(&'static str, String, u64),
     PlayTitle(Value),
-    CatalogChange(&'static str),
+    CatalogChange(Page, &'static str),
+    /// A page opened from a settings page.
+    Sub(&'static str),
+    Refresh(&'static str),
+    WifiPower(bool),
+    ReadWifi,
+    DeleteApp(String, String),
+    /// An input on Home: which, and whether it shows.
+    PortHome(usize, bool),
+    /// AirPlay, Chromecast and the like.
+    Connection(String, bool),
     PcSettings,
     PcTitle(String, bool),
     PcSeries(String, String),
@@ -96,6 +106,8 @@ pub enum Action {
     Show(Panel),
     Open(Value),
     Launch(String),
+    /// A page of a streaming site in the TV's browser.
+    Site(&'static str),
     Pin(String),
     PickApps,
     MoveDock,
@@ -144,8 +156,25 @@ pub struct Tile {
     pub checked: bool,
     pub progress: f32,
     pub favorite: bool,
-    /// A line under the title, for rows whose text comes from the backend.
+    /// A line under the title. On a card of TV or Anime the episode it leads to, on Play the whole of its text.
     pub about: String,
+    /// The row's own name in the order of its settings page.
+    pub id: &'static str,
+    /// On or off, drawn as a switch.
+    pub toggle: bool,
+    /// It does nothing now; its line says why.
+    pub dim: bool,
+    /// The text of a card of Anime that has opened, measured once.
+    pub leaf: Option<Box<Leaf>>,
+}
+#[derive(Clone, Debug)]
+pub struct Leaf {
+    /// The font it was measured in.
+    pub face: usize,
+    pub title: Vec<String>,
+    pub about: Vec<String>,
+    /// The episode OK leads to, and in which languages it is there.
+    pub episode: String,
 }
 impl Tile {
     pub fn new(title: &str, action: Action) -> Self {
@@ -159,6 +188,10 @@ impl Tile {
             progress: 0.,
             favorite: false,
             about: String::new(),
+            id: "",
+            toggle: false,
+            dim: false,
+            leaf: None,
             note: String::new(),
             icon: String::new(),
         }
@@ -208,6 +241,18 @@ impl Row {
         self.scroll = old.scroll;
         self.speed = old.speed
     }
+    /// Moves an item to another place; the focus goes with it.
+    pub fn shift(&mut self, from: usize, to: usize) {
+        if from != to && from.max(to) < self.items.len() {
+            let t = self.items.remove(from);
+            self.items.insert(to, t);
+            if self.zoom.len() == self.items.len() {
+                let z = self.zoom.remove(from);
+                self.zoom.insert(to, z)
+            }
+            self.at = to
+        }
+    }
     pub fn selected(&self) -> Option<&Tile> {
         self.items.get(self.at)
     }
@@ -223,12 +268,19 @@ pub const TABS: [(&str, &str); 5] = [
     ("apps", "Apps"),
     ("walls", "Wallpapers"),
 ];
+/// Where a setting stands in the order the viewer gave its page; one that is not in it keeps its place after those.
+fn place(cfg: &Value, page: &str, id: &str) -> usize {
+    list(&cfg["settingsRows"][page]).iter().position(|v| v == id).unwrap_or(usize::MAX)
+}
 pub fn header(cfg: &Value) -> Row {
     let mut tabs = vec![Tile::new("Home", Go(Home))];
-    for (id, title) in TABS {
+    // In the order of the viewer (Launcher settings > Home > Header tabs).
+    let mut order = TABS;
+    order.sort_by_key(|t| place(cfg, "tabs", &format!("tab.{}", t.0)));
+    for (id, title) in order {
         let action = match id {
             "plex" if cfg["pcAppearance"] == "previous" => Go(Pc),
-            "plex" if cfg.is_null() => Open(json!({"view":"plex"})),
+            "plex" if cfg.is_null() => Go(Pc),
             "plex" => Launch("com.aurora.pcplayer".into()),
             "tv" => Go(Tv),
             "anime" => Go(Anime),
@@ -253,9 +305,8 @@ pub fn catalog_prefs(d: &Data, p: Page) -> &Value {
 pub fn ui_light(cfg: &Value) -> u64 {
     if cfg["uiLight"].as_u64().is_some_and(|v| v < 100) { 30 } else { 100 }
 }
-/// The parts of Blue Crimson, each on its own: the theme, and the layout of one screen.
-pub const CRIMSON: [(&str, &str); 9] = [
-    ("theme", "Colours and background"),
+/// The parts of Scarlet that have a theme and a layout of their own.
+pub const PARTS: [(&str, &str); 8] = [
     ("home", "Home"),
     ("quick", "Quick Settings"),
     ("picker", "Input picker"),
@@ -265,8 +316,55 @@ pub const CRIMSON: [(&str, &str); 9] = [
     ("pc", "PC"),
     ("settings", "Settings pages"),
 ];
+/// The layout chosen for a part: "crimson", "tempest" or "" for its ordinary one.
+pub fn layout_of<'a>(cfg: &'a Value, part: &str) -> &'a str {
+    strv(&cfg["layouts"][if part == "plex" { "pc" } else { part }])
+}
 pub fn crimson(cfg: &Value, part: &str) -> bool {
-    cfg["crimson"][part] == true
+    layout_of(cfg, part) == "crimson"
+}
+/// The first Blue Crimson layouts of Home, Quick Settings, the input picker and Recently opened.
+pub fn tempest(cfg: &Value, part: &str) -> bool {
+    layout_of(cfg, part) == "tempest"
+}
+/// The theme in these settings; Default stands for the one it was saved from.
+pub fn theme(cfg: &Value) -> &str {
+    strv(if cfg["overallTheme"] == "mylook" { &cfg["mylookBase"] } else { &cfg["overallTheme"] })
+}
+/// Blue Crimson brings its own colours and light.
+pub fn skinned(cfg: &Value) -> bool {
+    theme(cfg) == "crimson"
+}
+/// The settings as one part of Scarlet sees them: with the theme chosen for it (dress keeps them ready).
+pub fn look<'a>(d: &'a Data, part: &str) -> &'a Value {
+    let key = match part {
+        "home" => "look-home",
+        "quick" => "look-quick",
+        "picker" => "look-picker",
+        "recents" => "look-recents",
+        "tv" => "look-tv",
+        "anime" => "look-anime",
+        "pc" | "plex" => "look-pc",
+        _ => "look-settings",
+    };
+    d.get(key).unwrap_or_else(|| get(d, "settings"))
+}
+/// Prepares `look` after every change of the settings, so nothing is worked out while a frame is drawn.
+pub fn dress(d: &mut Data) {
+    for (part, _) in PARTS {
+        let cfg = get(d, "settings");
+        let own = strv(&cfg["themes"][part]);
+        let dressed = (!own.is_empty() && own != strv(&cfg["overallTheme"])).then(|| {
+            let mut own_cfg = cfg.clone();
+            own_cfg["overallTheme"] = json!(own);
+            own_cfg
+        });
+        let key = format!("look-{part}");
+        match dressed {
+            Some(v) => d.insert(key, v),
+            None => d.remove(&key),
+        };
+    }
 }
 /// The layout of a catalog's first page.
 pub fn catalog_layout(d: &Data, p: Page) -> &str {
@@ -277,19 +375,10 @@ pub fn catalog_layout(d: &Data, p: Page) -> &str {
     }
 }
 pub fn midnight(cfg: &Value) -> bool {
-    if crimson(cfg, "theme") {
-        return false;
-    }
-    cfg["overallTheme"] == "midnight"
-        || (cfg["overallTheme"] == "mylook" && cfg["mylookBase"] == "midnight")
+    theme(cfg) == "midnight"
 }
 pub fn glass_layout(cfg: &Value) -> bool {
-    let overall = if cfg["overallTheme"] == "mylook" {
-        &cfg["mylookBase"]
-    } else {
-        &cfg["overallTheme"]
-    };
-    overall == "glass" || cfg["theme"] != "classic" || crimson(cfg, "theme")
+    matches!(theme(cfg), "glass" | "crimson") || cfg["theme"] != "classic"
 }
 pub fn hex_color(s: &str) -> Option<[f32; 4]> {
     let h = s.strip_prefix("#")?;
@@ -353,25 +442,21 @@ fn input_state(v: &Value) -> &str {
         other => other,
     }
 }
+/// The HDMI inputs, and whether Home shows them: all but HDMI 4, until the viewer chooses.
+pub const PORTS: [&str; 4] = ["com.webos.app.hdmi1", "com.webos.app.hdmi2", "com.webos.app.hdmi3", "com.webos.app.hdmi4"];
+pub fn port_on_home(cfg: &Value, id: &str) -> bool {
+    cfg["homeInputs"][id].as_bool().unwrap_or(id != PORTS[3])
+}
 fn inputs(data: &Data, home: bool) -> Vec<Tile> {
     let state = get(data, "inputs");
-    list(&state["inputs"])
-        .iter()
+    let cfg = get(data, "settings");
+    let mut ports: Vec<&Value> = list(&state["inputs"]).iter().collect();
+    ports.sort_by_key(|v| place(cfg, "inputs", strv(&v["id"]).trim_start_matches("com.webos.app.")));
+    ports
+        .into_iter()
         .filter(|v| {
-            if home {
-                matches!(
-                    strv(&v["id"]),
-                    "com.webos.app.hdmi1" | "com.webos.app.hdmi2" | "com.webos.app.hdmi3"
-                )
-            } else {
-                matches!(
-                    strv(&v["id"]),
-                    "com.webos.app.hdmi1"
-                        | "com.webos.app.hdmi2"
-                        | "com.webos.app.hdmi3"
-                        | "com.webos.app.hdmi4"
-                )
-            }
+            let id = strv(&v["id"]);
+            PORTS.contains(&id) && (!home || port_on_home(cfg, id))
         })
         .map(|v| {
             let port = format!(
@@ -410,8 +495,7 @@ fn inputs(data: &Data, home: bool) -> Vec<Tile> {
         })
         .collect()
 }
-fn catalog_header(prefs: &Value, page: Page, section: &str, tab: usize, providers: bool) -> Row {
-    let route = |section: &str| Open(json!({"catalog":page.kind(),"section":section}));
+fn catalog_header(prefs: &Value, layout: &str, page: Page, section: &str, tab: usize, providers: bool) -> Row {
     let icon = |name: &str, glyph: &'static str, a| {
         let mut t = Tile::new(name, a);
         t.glyph = glyph;
@@ -431,7 +515,7 @@ fn catalog_header(prefs: &Value, page: Page, section: &str, tab: usize, provider
                 items.push(Tile::new("Anime", Browse("Anime")))
             }
             if prefs["showLive"] != false {
-                items.push(Tile::new("Live TV", route("Live TV")))
+                items.push(Tile::new("Live TV", Site("https://watched.cx/live")))
             }
         }
         items.push(Tile::new(name, Browse(name)));
@@ -457,11 +541,11 @@ fn catalog_header(prefs: &Value, page: Page, section: &str, tab: usize, provider
         icon(
             "Settings",
             "media-settings",
-            Show(Options(crate::customize::Section::Catalog(page))),
+            Show(Options(crate::customize::Section::Page(if page == Tv { "tv-tab" } else { "anime-tab" }))),
         ),
     ]);
     if section.is_empty() {
-        let labels: &[&str] = match (strv(&prefs["layout"]), page) {
+        let labels: &[&str] = match (layout, page) {
             ("Gallery", Tv) => &["Featured", "TV shows", "Movies", "Top rated"],
             ("Gallery", _) => &["Trending", "Latest episodes", "New arrivals", "Coming soon"],
             ("Prime Video", Tv) => &[
@@ -482,7 +566,7 @@ fn catalog_header(prefs: &Value, page: Page, section: &str, tab: usize, provider
         };
         for (i, label) in labels.iter().enumerate() {
             let mut t = Tile::new(label, Channel(i));
-            t.checked = i == if prefs["layout"] == "Gallery" { tab } else { 0 };
+            t.checked = i == if layout == "Gallery" { tab } else { 0 };
             items.push(t)
         }
     }
@@ -590,6 +674,9 @@ fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, va
                 )
                 .note(&meta.join("  ·  ")).art(&picture.replace("/t/p/original/", if wide{"/t/p/w780/"}else{"/t/p/w342/"}));
             if let (Some(time),Some(duration))=(v["time"].as_f64(),v["durationSec"].as_f64()){if duration>0.{tile.progress=(time/duration).clamp(0.,1.) as f32;}}
+            if let Some(n)=episode.filter(|_|page!=Tv||format!="Movie"){
+                tile.about=if page==Tv{format!("S{} E{n}",v["season"].as_u64().unwrap_or(1))}else{format!("EP {n}")}
+            }
             Some(tile)
         })
         .collect();
@@ -675,6 +762,8 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                 id,
                 "" | "com.aurora.scarlet"
                     | "com.aurora.scarlet.panel"
+                    | "com.aurora.scarlet.player"
+                    | "com.aurora.launcher"
                     | "com.aurora.pcplayer"
                     | "org.webosbrew.inputhook"
             ) && (id != "com.webos.app.livetv" || cfg["blockLiveTv"] == false)
@@ -683,6 +772,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
     let mut out = vec![if page.catalog() {
         catalog_header(
             catalog_prefs(data, page),
+            catalog_layout(data, page),
             page,
             strv(&get(data, "browse")["section"]),
             get(data, "gallery-tab").as_u64().unwrap_or(0) as usize,
@@ -755,7 +845,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
             };
             let n = if page == Walls {
                 4
-            } else if glass_layout(cfg) {
+            } else if glass_layout(look(data, "home")) {
                 6
             } else {
                 8
@@ -837,17 +927,10 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                         "Streaming services",
                         Show(Options(crate::customize::Section::Providers)),
                     ))
-                } else {
-                    actions.push(Tile::new(
-                        if library {
-                            "Full library and recently watched"
-                        } else if section == "Schedule" {
-                            "Full schedule"
-                        } else {
-                            "Full catalog and filters"
-                        },
-                        Open(json!({"catalog":page.kind(),"section":section})),
-                    ));
+                } else if browse["failed"] == true || cards.is_empty() {
+                    actions.push(Tile::new("Try again", Browse("Refresh")));
+                } else if actions.is_empty() {
+                    actions.push(Tile::new("Back to the top", Browse("Top")));
                 }
                 if library || !browse["result"].is_null() || browse["failed"] == true {
                     out.push(Row::new(
@@ -1073,11 +1156,21 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
                 .filter(|id| {
                     !matches!(
                         *id,
-                        "" | "com.aurora.scarlet" | "com.aurora.launcher" | "com.aurora.cc"
+                        "" | "com.aurora.scarlet" | "com.aurora.scarlet.player" | "com.aurora.launcher" | "com.aurora.cc"
                     )
                 })
                 .take(7)
                 .map(|id| {
+                    // A submenu goes by its own name, whatever app shows it.
+                    if let Some((_, name)) = id.strip_prefix("menu:").and_then(|m| TABS.iter().find(|t| t.0 == m)) {
+                        let mut t = Tile::new(name, Launch(id.into()));
+                        t.glyph = match *name {
+                            "PC" => "plex",
+                            "TV" => "picture",
+                            _ => "play",
+                        };
+                        return t;
+                    }
                     ports
                         .iter()
                         .find(|p| matches!(&p.action,Launch(k) if k==id))
@@ -1115,9 +1208,9 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
                     let hidden = v["hidden"] == true;
                     tile.action = Visibility(id.clone(), !hidden);
                     if hidden {
-                        "Hidden in picker"
+                        "Hidden"
                     } else {
-                        "Show when available"
+                        "Shown"
                     }
                 } else {
                     match state {
@@ -1183,18 +1276,6 @@ fn episode_menu(d: &Data) -> Vec<Row> {
     let target = item["targetEpisode"]
         .as_u64()
         .filter(|_| season.is_null() || item["season"].is_null() || item["season"] == *season);
-    let mut full = route.clone();
-    if let Some(n) = target {
-        full["episode"] = json!(n);
-        full["detailsOnly"] = json!(true);
-    }
-    if item["catalog"] == "tv" {
-        full["season"] = if season.is_null() {
-            item["season"].clone()
-        } else {
-            season.clone()
-        }
-    }
     let mut options = vec![];
     if details.is_null() {
         // Holds Play's place until the details arrive; pressed early, it plays as soon as they do.
@@ -1252,7 +1333,6 @@ fn episode_menu(d: &Data) -> Vec<Row> {
             && (season.is_null() || x["season"].is_null() || x["season"] == *season)
     });
     route["season"] = season.clone();
-    options.push(Tile::new("Full details & library", Open(full)));
     let controls = options.len();
     let layout = episode_layout(d, if item["catalog"] == "anime" { Anime } else { Tv });
     let stills = !matches!(layout, "Classic" | "List" | "Grid");
@@ -1306,6 +1386,7 @@ fn episode_menu(d: &Data) -> Vec<Row> {
                 tile = tile.note(&format!("★ {score}/10  {note}"));
             }
         }
+        tile.about = format!("EP {n}");
         tile.checked = saved["watchedTitles"][strv(&item["initialId"])].is_number();
         if let Some(p) = progress.filter(|v| v["n"] == n) {
             let duration = p["durationSec"].as_f64().unwrap_or(0.);
@@ -1350,10 +1431,9 @@ fn episode_menu(d: &Data) -> Vec<Row> {
             } else {
                 format!("Episode {}", route["episode"])
             };
-            options.insert(
-                0,
-                Tile::new(label, PlayTitle(route.clone())).note(&note),
-            );
+            let mut play = Tile::new(label, PlayTitle(route.clone())).note(&note);
+            play.about = format!("{label} {note}").trim().into();
+            options.insert(0, play);
             if movie {
                 // Play is the film; a list with one card would only repeat it.
                 options.truncate(controls + 1)

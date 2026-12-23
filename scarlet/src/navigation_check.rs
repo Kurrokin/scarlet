@@ -27,6 +27,479 @@ fn check_layers(g: &mut Gpu, data: &Data) {
     }
     println!("Layers over Recents and settings repaint the whole screen OK");
 }
+/// What is new in how pages follow each other (2026-12-23): nothing that opens over a page leaves it, PC, TV and Anime keep their
+/// place, and every HDMI input can be shown or hidden.
+fn check_places(g: &mut Gpu, base: &Data) {
+    let (svc, jobs, replies) = Service::isolated();
+    let mut s = Shell::with_data(svc, base.clone());
+    s.intro = intro::Intro::Done;
+    let frames = |s: &mut Shell, g: &mut Gpu| {
+        for m in &mut s.menus {
+            m.opened -= Duration::from_secs(1)
+        }
+        for _ in 0..90 {
+            s.frame(g, 0.05);
+            g.flush()
+        }
+        while jobs.try_recv().is_ok() {}
+        s.wait.clear()
+    };
+    let reply = |s: &mut Shell, g: &mut Gpu, key: &str, v: Value| {
+        replies.send(Reply::Data(key.into(), Ok(v))).unwrap();
+        s.update(g).unwrap()
+    };
+    let episodes: Vec<_> = (1..=23).map(|n| json!({"n":n,"t":"Episode"})).collect();
+    let films: Vec<_> = (1..=36).map(|key| json!({"key":key,"type":"movie","title":format!("Movie {key}"),"offset":0,"duration":100})).collect();
+    s.data.insert("recent".into(), json!({"recent":["app-1","app-2"]}));
+    for looks in [json!({}), json!({"home":"crimson","quick":"crimson","picker":"crimson","recents":"crimson"}), json!({"home":"tempest","quick":"tempest","picker":"tempest","recents":"tempest"})] {
+        s.data.insert("settings".into(), json!({"pcAppearance":"previous","layouts":looks}));
+        // Each page somewhere in the middle of something.
+        type Way = fn(&mut Shell, &[Value], &[Value]);
+        let ways: [(&str, Way); 7] = [
+            ("tv shelf", |s, _, _| {
+                s.go(Tv);
+                (s.at, s.rows[2].at) = (2, 3)
+            }),
+            ("tv title page", |s, episodes, _| {
+                s.go(Tv);
+                s.data.insert("selection".into(), json!({"catalog":"tv","initialId":"tv-5","title":"Title"}));
+                s.data.insert("detail".into(), json!({"result":{"episodes":episodes}}));
+                s.show(Episodes);
+                s.press(Key::Down);
+                s.press(Key::Down)
+            }),
+            ("anime", |s, _, _| s.go(Anime)),
+            ("pc", |s, _, films| {
+                s.go(Pc);
+                s.data.insert("pc-sections".into(), json!([{"key":"1","title":"Films"}]));
+                s.data.insert("pc-library".into(), json!("1"));
+                s.data.insert("pc-items".into(), json!(films));
+                s.rebuild();
+                (s.at, s.rows[3].at) = (3, 2)
+            }),
+            ("apps", |s, _, _| s.go(Apps)),
+            ("launcher settings", |s, _, _| {
+                s.go(Home);
+                s.show(Launcher);
+                s.press(Key::Ok);
+                s.press(Key::Down);
+                s.open_page("tabs");
+                s.press(Key::Down)
+            }),
+            ("tv settings", |s, _, _| {
+                s.go(Home);
+                s.show(Television);
+                s.press(Key::Ok)
+            }),
+        ];
+        for (name, way) in ways {
+            s.places.clear();
+            s.go(Home);
+            way(&mut s, &episodes, &films);
+            frames(&mut s, g);
+            type Now = (Page, usize, Vec<usize>, Vec<(Panel, usize, usize, bool, usize)>);
+            let now = |s: &Shell| -> Now {
+                let menus = s.menus.iter().map(|m| (m.kind, m.group, m.current().at, m.side, m.sub.len())).collect();
+                (s.page, s.at, s.rows.iter().map(|r| r.at).collect(), menus)
+            };
+            let before = now(&s);
+            for (panel, open) in [(Quick, Key::Quick), (Inputs, Key::Inputs), (Recent, Key::Ok)] {
+                for close in [Key::Back, open] {
+                    // Held BACK opens Recently opened.
+                    if panel == Recent {
+                        s.show(Recent)
+                    } else {
+                        s.press(open)
+                    }
+                    frames(&mut s, g);
+                    assert_eq!((s.page, s.menus.last().unwrap().kind), (before.0, panel), "{name}");
+                    assert_eq!(s.menus.len(), before.3.len() + 1, "{name}: what was open stays under {panel:?}");
+                    if panel == Recent && !matches!(close, Key::Back) {
+                        // The app it opens comes in front; the page waits.
+                        s.press(close);
+                        reply(&mut s, g, "launch", json!({"returnValue":true}));
+                    } else {
+                        s.press(close)
+                    }
+                    frames(&mut s, g);
+                    assert_eq!(now(&s), before, "{name} after {panel:?}");
+                }
+            }
+            // One over another: the first one is there again.
+            s.press(Key::Quick);
+            frames(&mut s, g);
+            s.press(Key::Inputs);
+            frames(&mut s, g);
+            s.press(Key::Back);
+            frames(&mut s, g);
+            assert_eq!(s.menus.last().unwrap().kind, Quick, "{name}");
+            s.press(Key::Back);
+            // The next key while it still leaves belongs to the page.
+            s.press(Key::Quick);
+            frames(&mut s, g);
+            s.press(Key::Back);
+            frames(&mut s, g);
+            assert_eq!(now(&s), before, "{name}")
+        }
+        // A submenu keeps its place while the viewer is somewhere else, its title page too.
+        let settings = s.data["settings"].clone();
+        for keep in [true, false] {
+            s.data.insert("settings".into(), settings.clone());
+            s.data.get_mut("settings").unwrap()["keepPlaces"] = json!(keep);
+            s.places.clear();
+            s.go(Home);
+            s.go(Tv);
+            (s.at, s.rows[2].at) = (2, 3);
+            s.data.insert("selection".into(), json!({"catalog":"tv","initialId":"tv-5","title":"Title"}));
+            s.data.insert("detail".into(), json!({"result":{"episodes":episodes}}));
+            s.show(Episodes);
+            s.press(Key::Down);
+            s.press(Key::Down);
+            frames(&mut s, g);
+            let at = s.menus[0].current().at;
+            assert!(at > 0);
+            s.go(Home);
+            frames(&mut s, g);
+            assert!(s.menus.is_empty() && s.page == Home);
+            s.go(Anime);
+            frames(&mut s, g);
+            assert!(s.menus.is_empty(), "one page's place is not another's");
+            s.go(Tv);
+            frames(&mut s, g);
+            if keep {
+                assert_eq!((s.menus.len(), s.menus[0].current().at, s.at, s.rows[2].at), (1, at, 2, 3));
+                assert_eq!(get(&s.data, "selection")["initialId"], "tv-5");
+                // Back leaves the title for its shelf, then the page for Home; then it starts afresh.
+                s.press(Key::Back);
+                frames(&mut s, g);
+                assert_eq!((s.menus.len(), s.page, s.at), (0, Tv, 2));
+            } else {
+                assert!(s.menus.is_empty() && s.rows[2].at == 0)
+            }
+            // From Recently opened, or a panel over another app.
+            s.go(Home);
+            s.open_place("anime");
+            assert_eq!(s.page, Anime);
+            s.open_place("home");
+            assert_eq!(s.page, Home);
+            frames(&mut s, g)
+        }
+    }
+    // Left while a season or the details were still on their way, with another title opened in between.
+    s.data.insert("settings".into(), json!({}));
+    s.places.clear();
+    s.go(Home);
+    s.go(Tv);
+    s.data.insert("selection".into(), json!({"catalog":"tv","initialId":"tv-5","title":"One"}));
+    s.data.remove("detail");
+    s.data.insert("pending-season".into(), json!(2));
+    s.show(Episodes);
+    s.go(Home);
+    s.go(Anime);
+    s.data.insert("selection".into(), json!({"catalog":"anime","initialId":"other","title":"Two"}));
+    s.data.insert("detail".into(), json!({"result":{"episodes":episodes}}));
+    s.show(Episodes);
+    s.go(Home);
+    while jobs.try_recv().is_ok() {}
+    s.wait.clear();
+    s.go(Tv);
+    assert_eq!(get(&s.data, "selection")["initialId"], "tv-5");
+    assert!(!s.data.contains_key("detail") && !s.data.contains_key("pending-season"));
+    let asked: Vec<_> = jobs.try_iter().filter(|j| j.key.starts_with("detail-")).collect();
+    assert_eq!((asked.len(), &asked[0].body.as_ref().unwrap()["id"]), (1, &json!("tv-5")), "its own details are asked for");
+    // PC comes back as it was left, and asks for its library again: it may be there now.
+    s.data.insert("settings".into(), json!({"pcAppearance":"previous"}));
+    s.go(Home);
+    s.go(Pc);
+    let first = jobs.try_iter().find(|j| j.url == "/plex/sections").unwrap();
+    replies.send(Reply::Data(first.key, Err("Offline".into()))).unwrap();
+    s.update(g).unwrap();
+    s.go(Home);
+    while jobs.try_recv().is_ok() {}
+    s.wait.clear();
+    s.go(Pc);
+    assert_eq!(jobs.try_iter().filter(|j| j.url == "/plex/sections").count(), 1);
+    s.go(Tv);
+    while jobs.try_recv().is_ok() {}
+    s.wait.clear();
+    // A tab that opens an app leaves the page under it as it is.
+    s.data.insert("settings".into(), json!({"animeTab":"app"}));
+    let open = s.menus.len();
+    s.go(Anime);
+    assert_eq!((s.page, s.menus.len()), (Tv, open));
+    assert_eq!(jobs.try_recv().unwrap().body.unwrap()["id"], "io.github.kurrokin.reanime");
+    while jobs.try_recv().is_ok() {}
+    s.wait.clear();
+    // Wi-Fi that could not be read says so.
+    s.show(Options(Section::Wifi));
+    replies.send(Reply::Data("wifi".into(), Err("Offline".into()))).unwrap();
+    s.update(g).unwrap();
+    assert_eq!(s.menus.last().unwrap().current().items[0].action, ReadWifi);
+    while jobs.try_recv().is_ok() {}
+    s.wait.clear();
+    // HDMI 4 is ready and hidden; every input has its own switches.
+    let list = json!({"inputs":[{"id":"com.webos.app.hdmi1","port":1},{"id":"com.webos.app.hdmi2","port":2,"hidden":true},
+        {"id":"com.webos.app.hdmi3","port":3},{"id":"com.webos.app.hdmi4","port":4,"hidden":true}]});
+    for layout in ["", "crimson", "tempest"] {
+        s.places.clear();
+        s.data.insert("settings".into(), json!({"layouts":{"home":layout}}));
+        s.data.insert("inputs".into(), list.clone());
+        s.go(Home);
+        let ports = |s: &Shell| s.rows.iter().flat_map(|r| &r.items).filter(|t| matches!(&t.action, Launch(id) if id.starts_with("com.webos.app.hdmi"))).count();
+        assert_eq!(ports(&s), 3);
+        s.show(Launcher);
+        while jobs.try_recv().is_ok() {}
+        s.wait.clear();
+        let group = s.menus[0].groups.iter().position(|r| r.key == "inputs").unwrap();
+        (s.menus[0].group, s.menus[0].side) = (group, false);
+        let notes: Vec<_> = s.menus[0].current().items.iter().take(4).map(|t| t.note.clone()).collect();
+        assert_eq!(notes, ["Home and picker", "Home only", "Home and picker", "Hidden"]);
+        s.open_page("hdmi4");
+        s.press(Key::Ok);
+        let on = jobs.try_recv().unwrap().body.unwrap();
+        assert_eq!(on["homeInputs"], json!({"com.webos.app.hdmi4":true}));
+        let stored = get(&s.data, "settings").clone();
+        reply(&mut s, g, "settings", stored);
+        s.press(Key::Down);
+        s.press(Key::Ok);
+        assert_eq!(jobs.try_recv().unwrap().body.unwrap(), json!({"id":"com.webos.app.hdmi4","hidden":false}));
+        let mut shown = list.clone();
+        shown["inputs"][3]["hidden"] = json!(false);
+        reply(&mut s, g, "inputs", shown);
+        s.press(Key::Back);
+        assert_eq!(s.menus[0].current().items[3].note, "Home and picker");
+        s.go(Home);
+        assert_eq!(ports(&s), 4);
+        for _ in 0..3 {
+            s.frame(g, 0.05);
+            g.flush()
+        }
+        s.data.get_mut("settings").unwrap()["homeInputs"] = json!({"com.webos.app.hdmi1":false,"com.webos.app.hdmi2":false,"com.webos.app.hdmi3":false});
+        s.rebuild();
+        assert_eq!(ports(&s), 0);
+        s.frame(g, 0.05);
+        g.flush();
+        s.press(Key::Up);
+        s.press(Key::Down)
+    }
+    // Their order in the settings is their order on screen.
+    s.data.insert("settings".into(), json!({"headerHidden":["walls"],"settingsRows":{"tabs":["tab.anime","tab.plex"],"inputs":["hdmi3","hdmi1"]}}));
+    s.go(Home);
+    let names: Vec<_> = s.rows[0].items.iter().map(|t| t.title.as_str()).collect();
+    assert_eq!(names, ["Home", "Anime", "PC", "TV", "Apps", "Quick Settings"]);
+    let ports: Vec<_> = s.rows[1].items.iter().map(|t| t.note.as_str()).collect();
+    assert_eq!(ports, ["HDMI 3", "HDMI 1", "HDMI 2"]);
+    println!("Panels leave the page alone, PC, TV and Anime keep their place, four HDMI inputs shown and hidden OK");
+}
+type Bench = (Shell, std::sync::mpsc::Receiver<crate::service::Job>, std::sync::mpsc::Sender<Reply>);
+/// A Shell of its own for one check, with a few apps, inputs and titles.
+fn bench(settings: Value) -> Bench {
+    let mut data = Data::new();
+    let titles: Vec<_> = (1..14).map(|id| json!({"key":format!("tv-{id}"),"title":{"english":format!("Title {id}")}})).collect();
+    data.insert("settings".into(), settings);
+    data.insert("tv".into(), json!({"result":{"trending":titles,"rows":[{"title":"Line 1","items":titles},{"title":"Line 2","items":titles}]}}));
+    data.insert("apps".into(), json!({"apps":[{"id":"app-1","title":"One"},{"id":"app-2","title":"Two"}],"dock":["app-1"]}));
+    data.insert("inputs".into(), json!({"inputs":[{"id":"com.webos.app.hdmi1","port":1,"connected":true},{"id":"com.webos.app.hdmi2","port":2,"connected":true}]}));
+    let (svc, jobs, replies) = Service::isolated();
+    let mut s = Shell::with_data(svc, data);
+    s.intro = intro::Intro::Done;
+    (s, jobs, replies)
+}
+fn quiet((s, jobs, _): &mut Bench) {
+    while jobs.try_recv().is_ok() {}
+    s.wait.clear()
+}
+fn answer((s, _, replies): &mut Bench, g: &mut Gpu, key: &str, v: Result<Value, String>) {
+    replies.send(Reply::Data(key.into(), v)).unwrap();
+    s.update(g).unwrap();
+}
+const REFUSED: &str = "Service unavailable (409/0)";
+/// OK counts also while the same thing is being read; the answer to that read is older and does not.
+fn check_writes(g: &mut Gpu) {
+    let mut b = bench(json!({}));
+    b.0.data.insert("recent".into(), json!({"recent":["app-1","app-2"]}));
+    b.0.show(Recent);
+    assert_eq!(b.1.try_recv().unwrap().url, "/recent");
+    b.0.press(Key::Up);
+    b.0.press(Key::Ok);
+    let close = b.1.try_recv().unwrap();
+    assert_eq!((close.url.as_str(), &close.body.unwrap()["id"]), ("/recent/close", &json!("app-1")));
+    answer(&mut b, g, "recent", Ok(json!({"recent":["app-1","app-2"]})));
+    assert!(b.0.wait.contains("recent"), "the change is still under way");
+    answer(&mut b, g, "recent", Ok(json!({"ok":true,"recent":["app-2"]})));
+    assert_eq!(b.0.menus[0].current().items.len(), 1);
+    // Not everything closed: the list shows what is left and says so.
+    b.0.recent_lane = 2;
+    b.0.press(Key::Ok);
+    assert_eq!(b.1.try_recv().unwrap().url, "/recent/close-all");
+    answer(&mut b, g, "recent", Ok(json!({"ok":false,"failed":1,"recent":["app-2"]})));
+    assert_eq!(b.0.notice.as_ref().unwrap().0, "Some apps could not close");
+    b.0.go(Home);
+    b.0.show(ManageInputs);
+    assert!(b.1.try_recv().unwrap().body.is_none());
+    b.0.press(Key::Ok);
+    assert_eq!(b.1.try_recv().unwrap().body.unwrap(), json!({"id":"com.webos.app.hdmi1","hidden":true}));
+    // My list: a press before it is there says so; a change that was refused reads the list and the next press works.
+    b.0.go(Tv);
+    quiet(&mut b);
+    b.0.act(Featured(1));
+    assert!(b.0.notice.take().is_some_and(|n| n.0.contains("not ready")));
+    assert_eq!(b.1.try_recv().unwrap().url, "/catalog-list/tv");
+    answer(&mut b, g, "list-tv", Ok(json!({"ready":true,"revision":3,"items":[]})));
+    b.0.act(Featured(1));
+    assert_eq!(b.1.try_recv().unwrap().body.unwrap()["revision"], 3);
+    answer(&mut b, g, "list-tv", Err(REFUSED.into()));
+    assert!(b.1.try_recv().unwrap().body.is_none());
+    answer(&mut b, g, "list-tv", Ok(json!({"ready":true,"revision":8,"items":[]})));
+    b.0.act(Featured(1));
+    assert_eq!(b.1.try_recv().unwrap().body.unwrap()["revision"], 8);
+    answer(&mut b, g, "list-tv", Err("Service unavailable (0/7)".into()));
+    assert!(b.1.try_recv().is_err(), "no answer at all is not asked again by itself");
+    // A refused picture setting leaves the values on screen and asks for the real ones.
+    b.0.go(Home);
+    b.0.data.insert("picture".into(), json!({"backlight":50,"modes":["eco"],"pictureMode":"eco"}));
+    b.0.show(Quick);
+    quiet(&mut b);
+    b.0.submit_picture(json!({"backlight":55}));
+    assert!(b.1.try_recv().unwrap().body.is_some());
+    answer(&mut b, g, "picture", Err(REFUSED.into()));
+    assert_eq!(get(&b.0.data, "picture")["pictureMode"], "eco");
+    assert_eq!(b.0.drawer.buttons.iter().find(|b| b.id == "brightness").unwrap().note, "55");
+    assert!(b.1.try_recv().unwrap().body.is_none());
+    answer(&mut b, g, "picture", Err(REFUSED.into()));
+    assert!(b.1.try_recv().is_err() && b.0.data.contains_key("picture"));
+    println!("Changes during a read, My list and picture settings refused OK");
+}
+/// What an open panel asks for and when, and which answers build it again.
+fn check_polling(g: &mut Gpu) {
+    let mut b = bench(json!({}));
+    for (panel, url) in [(Inputs, "/inputs"), (Options(Section::Bluetooth), "/bluetooth")] {
+        b.0.go(Home);
+        b.0.show(panel);
+        b.0.show(Quick);
+        quiet(&mut b);
+        b.0.inputs_poll = Some(Instant::now());
+        b.0.update(g).unwrap();
+        assert!(b.1.try_recv().is_err(), "under Quick Settings it rests");
+        b.0.back();
+        b.0.inputs_poll = b.0.inputs_poll.map(|_| Instant::now());
+        b.0.update(g).unwrap();
+        assert_eq!(b.1.try_recv().unwrap().url, url);
+        quiet(&mut b)
+    }
+    b.0.go(Home);
+    b.0.tv_due = Some(Instant::now() - Duration::from_secs(1));
+    assert!(b.0.wait_ms(250) <= 1);
+    b.0.wait.insert("tvset-write".into());
+    assert_eq!(b.0.wait_ms(250), 250, "the answer rings, not the time");
+    b.0.tv_due = None;
+    quiet(&mut b);
+    // Play before the details are there, and after they did not come.
+    b.0.go(Tv);
+    b.0.act(Detail(json!({"catalog":"tv","initialId":"tv-3","title":"Title 3"})));
+    quiet(&mut b);
+    let serial = b.0.serial;
+    b.0.wait.insert(format!("detail-{serial}"));
+    answer(&mut b, g, &format!("detail-{serial}"), Err("No site available".into()));
+    assert_eq!(b.0.notice.take().unwrap().0, "No site available");
+    b.0.press(Key::Ok);
+    let again = b.1.try_recv().unwrap();
+    assert_eq!(again.body.unwrap()["id"], "tv-3");
+    let episodes: Vec<_> = (1..30).map(|n| json!({"n":n,"t":"Episode","play":true})).collect();
+    answer(&mut b, g, &again.key, Ok(json!({"result":{"title":{"season":1},"episodes":episodes}})));
+    assert_eq!(b.1.try_recv().unwrap().body.unwrap()["params"]["episode"], 1, "and it plays");
+    // A season is built again for its details, not for the volume.
+    b.0.menus[0].groups[0].items[3].title = "Mark".into();
+    for key in ["volume", "status", "inputs", "apps"] {
+        let v = b.0.data.get(key).cloned().unwrap_or_else(|| json!({}));
+        answer(&mut b, g, key, Ok(v));
+        assert_eq!(b.0.menus[0].groups[0].items[3].title, "Mark", "{key}")
+    }
+    let v = get(&b.0.data, "settings").clone();
+    answer(&mut b, g, "settings", Ok(v));
+    assert_ne!(b.0.menus[0].groups[0].items[3].title, "Mark");
+    println!("Polls under another panel, Play after a failure, answers only where they belong OK");
+}
+/// TV and Anime after hours, their header in Blue Crimson, and the PC's libraries.
+fn check_catalogs(g: &mut Gpu) {
+    let mut b = bench(json!({"keepPlaces":true}));
+    for kept in [true, false] {
+        b.0.data.get_mut("settings").unwrap()["keepPlaces"] = json!(kept);
+        b.0.go(Home);
+        b.0.go(Tv);
+        quiet(&mut b);
+        let old = SystemTime::now() - STALE - Duration::from_secs(60);
+        b.0.catalog_at.insert("tv".into(), old);
+        (b.0.at, b.0.rows[2].at) = (2, 4);
+        b.0.go(Home);
+        quiet(&mut b);
+        b.0.go(Tv);
+        let read = b.1.try_iter().find(|j| j.url == "/catalog/tv").expect("read again");
+        assert_eq!(read.body.unwrap()["kind"], "home");
+        assert!(b.0.rows.len() > 3, "the titles stay meanwhile");
+        (b.0.at, b.0.rows[2].at) = (2, 4);
+        // No answer: nothing is lost and nothing said. A new list: the focus stays on its title.
+        answer(&mut b, g, &read.key, Err("No site available".into()));
+        assert!(b.0.rows.len() > 3 && b.0.notice.is_none());
+        let mut fresh = get(&b.0.data, "tv").clone();
+        let new = json!({"key":"tv-99","title":{"english":"New"}});
+        fresh["result"]["rows"][0]["items"].as_array_mut().unwrap().insert(0, new);
+        b.0.renew_catalog();
+        let read = b.1.try_recv().unwrap();
+        answer(&mut b, g, &read.key, Ok(fresh));
+        assert_eq!(b.0.at, 2);
+        assert!(matches!(&b.0.rows[2].selected().unwrap().action, Detail(d) if d["initialId"] == "tv-5" || d["initialId"] == "tv-4"));
+        b.0.go(Home);
+        quiet(&mut b);
+        b.0.go(Tv);
+        assert!(!b.1.try_iter().any(|j| j.url == "/catalog/tv"), "fresh now")
+    }
+    for raw in ["Gallery", "Prime Video"] {
+        let mut b = bench(json!({"layouts":{"tv":"crimson","anime":"crimson"},"scarletTvPrefs":{"layout":raw},"scarletAnimePrefs":{"layout":raw}}));
+        for page in [Tv, Anime] {
+            b.0.go(page);
+            assert!(!b.0.rows[0].items.iter().any(|t| matches!(t.action, Channel(_))), "chips of {raw}")
+        }
+    }
+    // The PC's stage never shows a title of another library, and a long list is as long after coming back.
+    let mut b = bench(json!({"keepPlaces":false,"pcAppearance":"previous","layouts":{"pc":"crimson"}}));
+    let films = |from: usize, n: usize| -> Vec<Value> { (from..from + n).map(|k| json!({"key":k,"type":"movie","title":format!("Film {k}")})).collect() };
+    let sections = json!({"sections":[{"title":"Films","key":"1"},{"title":"Shows","key":"2"}]});
+    b.0.go(Pc);
+    let read = b.1.try_recv().unwrap();
+    answer(&mut b, g, &read.key, Ok(sections.clone()));
+    let read = b.1.try_recv().unwrap();
+    answer(&mut b, g, &read.key, Ok(json!({"items":films(1, 48),"total":300})));
+    b.0.frame(g, 0.016);
+    assert_eq!(b.0.pc.stage.as_ref().unwrap().title, "Film 1");
+    b.0.act(Library("2".into()));
+    let read = b.1.try_recv().unwrap();
+    b.0.frame(g, 0.016);
+    answer(&mut b, g, &read.key, Ok(json!({"items":films(500, 48),"total":300})));
+    b.0.frame(g, 0.016);
+    assert_eq!(b.0.pc.stage.as_ref().unwrap().title, "Film 500");
+    b.0.data.insert("pc-items".into(), json!(films(500, 260)));
+    b.0.go(Home);
+    quiet(&mut b);
+    b.0.go(Pc);
+    let read = b.1.try_recv().unwrap();
+    answer(&mut b, g, &read.key, Ok(sections));
+    for (start, size) in [(0, 120), (120, 120), (240, 48)] {
+        let read = b.1.try_recv().unwrap();
+        assert!(read.url.ends_with(&format!("section=2&start={start}&size={size}")), "{}", read.url);
+        assert_eq!(list(get(&b.0.data, "pc-items")).len(), 260, "the old list stays until all is there");
+        answer(&mut b, g, &read.key, Ok(json!({"items":films(500 + start, size),"total":300})));
+    }
+    assert_eq!(list(get(&b.0.data, "pc-items")).len(), 288);
+    assert!(b.1.try_recv().is_err() && get(&b.0.data, "pc-more") == true);
+    b.0.at = 2;
+    b.0.press(Key::Ok);
+    let play = b.1.try_recv().unwrap();
+    assert!(play.url.starts_with("/plex/native"));
+    answer(&mut b, g, &play.key, Err("Service unavailable (502/0)".into()));
+    assert!(b.0.notice.as_ref().unwrap().0.starts_with("Could not open this title"));
+    println!("Catalogs after hours, Blue Crimson's header, PC libraries and long lists OK");
+}
 pub fn check_frames(g: &mut Gpu, mut data: Data) {
     let (svc, jobs, replies) = Service::isolated();
     let cards: Vec<_> = (1..14)
@@ -60,14 +533,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             {"id":"com.webos.app.hdmi4","port":4}
         ]}),
     );
-    for p in [Apps, Walls, Tv, Anime] {
-        assert_eq!(
-            page_params(p)[if p.catalog() { "catalog" } else { "view" }],
-            p.kind()
-        );
-    }
     panel::check(g, &data);
     check_layers(g, &data);
+    crate::settings::check();
+    check_places(g, &data);
     let mut s = Shell::with_data(svc, data);
     intro::check(&mut s, g);
     let frame = |s: &mut Shell, g: &mut Gpu| {
@@ -240,7 +709,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.wall_control = Some(7);
     s.press(Key::Ok);
     frame(&mut s, g);
-    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Rotation));
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Page("rotation")));
     s.press(Key::Ok);
     assert_eq!(
         jobs.try_recv().unwrap().body.unwrap()["rotation"]["enabled"],
@@ -248,7 +717,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     );
     s.press(Key::Down);
     s.press(Key::Ok);
-    s.press(Key::Down);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Pick("rotate.minutes")));
+    s.press(Key::Up);
+    s.press(Key::Up);
     s.press(Key::Ok);
     reply(&mut s, g, "walls", walls.clone());
     let edit = jobs.try_recv().unwrap().body.unwrap();
@@ -260,7 +731,6 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(s.menus.last().unwrap().current().items[1].note, "5 minutes");
     s.go(Home);
     println!("Isolated dock edits, HDMI choices, hidden apps, gallery filters, rotation and favorites OK");
-    s.experimental_menus = false;
     s.show(Inputs);
     assert_eq!(jobs.try_recv().unwrap().url, "/inputs");
     let list = json!({"inputs":[
@@ -333,7 +803,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.go(Home);
     println!("Isolated picker sizes, HDMI availability, management, recents and close actions OK");
     s.page_at -= Duration::from_secs(1); // the page has finished coming in
-    s.data.insert("settings".into(),json!({"ccOrder":{"round":["input","picture"],"grid":["wifi","pictureCycle"]},"ccGridWidths":{"wifi":"full"},"ccApps":["app-3"],"picturePresets":[{"id":"night","name":"Night","mode":"cinema","backlight":35},{"id":"day","name":"Day","mode":"cinema","backlight":70}]}));
+    s.data.insert("settings".into(),json!({"ccOrder":{"round":["input","volume"],"grid":["wifi","pictureCycle"]},"ccGridWidths":{"wifi":"full"},"ccApps":["app-3"],"picturePresets":[{"id":"night","name":"Night","mode":"cinema","backlight":35},{"id":"day","name":"Day","mode":"cinema","backlight":70}]}));
     frame(&mut s, g);
     let closed = crate::offscreen::drawer_pixels();
     s.press(Key::Quick);
@@ -383,7 +853,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(s.drawer.buttons[2].note, "Test");
     assert_eq!(s.drawer.buttons[3].note, "Night");
     s.press(Key::Right);
-    assert_eq!(s.drawer.buttons[s.drawer.at].id, "picture");
+    assert_eq!(s.drawer.buttons[s.drawer.at].id, "volume");
     hold(&mut s);
     frame(&mut s, g);
     s.press(Key::Ok);
@@ -392,7 +862,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Ok);
     let save = jobs.try_recv().unwrap();
     assert_eq!(save.url, "/settings");
-    assert_eq!(save.body.unwrap()["ccOrder"]["round"][0], "picture");
+    assert_eq!(save.body.unwrap()["ccOrder"]["round"][0], "volume");
     let settings = get(&s.data, "settings").clone();
     reply(&mut s, g, "settings", settings);
     s.drawer.at = 3;
@@ -464,29 +934,39 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     }
     s.go(Home);
     println!("Native drawer cache, custom buttons, layout editing, picture presets, rapid changes and reversal OK");
-    for design in ["classic", "tiles", "split", "sidebar"] {
-        s.data.insert("settings".into(),json!({"settingsDesign":design,"settingsOrder":["streaming","appearance"],"tvSettingsOrder":["network"],"animeTab":"app"}));
+    // What a page asks for when it opens, answered with nothing new.
+    let quiet = |s: &mut Shell| {
+        while jobs.try_recv().is_ok() {}
+        s.wait.clear()
+    };
+    for design in ["classic", "tiles", "split", "sidebar", "columns"] {
+        let mut cfg = json!({"settingsDesign":design,"settingsRows":{"launcher":["media","themes"],"television":["network"]},"animeTab":"app","pcAppearance":"previous","mylookBase":"glass"});
+        if design == "columns" {
+            cfg["layouts"] = json!({"settings":"crimson"})
+        }
+        s.data.insert("settings".into(), cfg);
         s.show(Launcher);
         frame(&mut s, g);
         let root = s.menus.last().unwrap();
         assert_eq!(root.groups.len(), 13);
-        assert_eq!(root.current().key, "streaming");
+        assert_eq!((root.groups[0].key, root.groups[1].key, root.groups[12].key), ("media", "themes", "power"));
         assert_eq!(root.current().items[1].note, "ReAnime app");
-        s.begin_ok(false);
-        s.held.as_mut().unwrap().start -= HOLD;
-        s.finish_ok(None);
+        let hold = |s: &mut Shell| {
+            s.begin_ok(false);
+            s.held.as_mut().unwrap().start -= HOLD;
+            s.finish_ok(None);
+            assert!(s.menus.last().unwrap().reordering)
+        };
+        let right = if design == "tiles" { Key::Right } else { Key::Down };
+        // A held category moves; Back puts it back.
+        hold(&mut s);
         s.press(Key::Down);
         frame(&mut s, g);
-        assert!(s.menus.last().unwrap().reordering);
         s.press(Key::Back);
         assert_eq!(s.menus.last().unwrap().group, 0);
         s.press(Key::Ok);
         frame(&mut s, g);
-        s.press(if design == "tiles" {
-            Key::Right
-        } else {
-            Key::Down
-        });
+        s.press(right);
         s.press(Key::Ok);
         frame(&mut s, g);
         assert_eq!(s.menus.last().unwrap().kind, Options(Section::Pick("animeTab")));
@@ -499,15 +979,59 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         let mut next = get(&s.data, "settings").clone();
         next["animeTab"] = json!("integrated");
         reply(&mut s, g, "settings", next);
-        assert_eq!(
-            s.menus.last().unwrap().current().items[1].note,
-            "Integrated · ReAnime"
-        );
+        assert_eq!(s.menus.last().unwrap().kind, Launcher);
+        assert_eq!(s.menus.last().unwrap().current().items[1].note, "Built in");
+        // A held setting moves within its page, and the order is kept.
+        hold(&mut s);
+        s.press(right);
+        s.press(Key::Ok);
+        let moved = jobs.try_recv().unwrap().body.unwrap();
+        assert_eq!(moved["settingsRows"]["media"][2], "animeTab");
+        assert_eq!(moved["settingsRows"]["launcher"][0], "media", "the other orders stay");
+        let next = get(&s.data, "settings").clone();
+        reply(&mut s, g, "settings", next);
+        assert_eq!(s.menus.last().unwrap().current().items[2].id, "animeTab");
+        // Every page behind a row opens on the same screen, one way in and one way back.
+        for panel in [Launcher, Television] {
+            s.go(Home);
+            s.show(panel);
+            quiet(&mut s);
+            for group in 0..s.menus[0].groups.len() {
+                s.menus[0].group = group;
+                s.menus[0].side = false;
+                let mut open: Vec<Vec<&'static str>> = vec![vec![]];
+                while let Some(path) = open.pop() {
+                    s.menus[0].sub.clear();
+                    for id in &path {
+                        s.open_page(id)
+                    }
+                    frame(&mut s, g);
+                    assert!(!s.hits.is_empty(), "{design} {panel:?} {group} {path:?} {} rows", s.menus[0].current().items.len());
+                    let next: Vec<_> = s.menus[0].current().items.iter().filter_map(|t| if let Sub(id) = t.action { Some(id) } else { None }).collect();
+                    for id in next {
+                        let mut deeper = path.clone();
+                        deeper.push(id);
+                        assert!(deeper.len() < 4, "{deeper:?}");
+                        open.push(deeper)
+                    }
+                    if !path.is_empty() {
+                        s.press(Key::Back);
+                        assert_eq!(s.menus[0].sub.len(), path.len() - 1);
+                        assert!(!s.menus[0].side)
+                    }
+                }
+                quiet(&mut s)
+            }
+        }
+        s.go(Home);
+        s.show(Launcher);
+        quiet(&mut s);
         s.show(Television);
         assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
         reply(&mut s, g, "tvset", json!({"pages":[],"changed":0}));
+        quiet(&mut s);
         frame(&mut s, g);
-        assert_eq!(s.menus.last().unwrap().groups.len(), 11);
+        assert_eq!(s.menus.last().unwrap().groups.len(), 12);
         assert_eq!(s.menus.last().unwrap().current().key, "network");
         s.press(Key::Ok);
         frame(&mut s, g);
@@ -516,10 +1040,23 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         assert_eq!(s.menus.last().unwrap().kind, Launcher);
         s.go(Home);
     }
-    // Blue Crimson: every part drawn in turn, and the keys of the parts that lie differently.
+    // Every part in every theme and layout it has, drawn in turn, and the keys of the parts that lie differently.
     let before = get(&s.data, "settings").clone();
-    for (part, _) in CRIMSON {
-        s.data.insert("settings".into(), json!({"crimson":{(part):true}}));
+    let mut looks = vec![];
+    for (part, _) in crate::model::PARTS {
+        for key in ["themes", "layouts"] {
+            let id: &'static str = Box::leak(format!("{key}.{part}").into_boxed_str());
+            for (v, _) in crate::settings::choices(id, &json!({"mylookBase":"glass"})) {
+                looks.push(json!({(key):{(part):v},"mylookBase":"glass"}))
+            }
+        }
+    }
+    for overall in ["glass", "midnight", "crimson", "mylook"] {
+        looks.push(json!({"overallTheme":overall,"mylookBase":"midnight","layouts":{"home":"tempest","quick":"tempest","picker":"tempest","recents":"tempest"}}))
+    }
+    s.data.insert("recent".into(), json!({"recent":["app-1","menu:tv"]}));
+    for look in looks {
+        s.data.insert("settings".into(), look.clone());
         for page in [Home, Tv, Anime, Pc] {
             s.page = page;
             s.rebuild();
@@ -530,60 +1067,122 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
                 frame(&mut s, g)
             }
         }
-        while jobs.try_recv().is_ok() {}
-        s.wait.clear()
-    }
-    s.go(Home);
-    s.data.insert("settings".into(), json!({"crimson":{"quick":true,"picker":true,"recents":true,"settings":true}}));
-    s.show(Quick);
-    frame(&mut s, g);
-    assert!(s.drawer.deck && s.drawer.place()[0] == 96. && s.drawer.place()[1] > 500.);
-    for b in &s.drawer.buttons {
-        let [x, y, w, h] = b.q;
-        assert!(x >= 0. && x + w <= 1728. && y >= 0. && y + h <= s.drawer.height, "{} leaves the deck", b.id);
-        for other in &s.drawer.buttons {
-            let [l, t, a, c] = other.q;
-            assert!(b.id == other.id || x + w <= l || l + a <= x || y + h <= t || t + c <= y, "{} lies on {}", b.id, other.id)
-        }
-    }
-    // Every button can be reached with the arrows.
-    let mut seen = HashSet::from([s.drawer.at]);
-    let mut open = vec![s.drawer.at];
-    while let Some(at) = open.pop() {
-        for k in [Key::Left, Key::Right, Key::Up, Key::Down] {
-            s.drawer.at = at;
-            let next = s.drawer.neighbor(k);
-            if seen.insert(next) {
-                open.push(next)
+        quiet(&mut s);
+        for panel in [Quick, Inputs, Recent] {
+            s.go(Home);
+            s.show(panel);
+            quiet(&mut s);
+            for _ in 0..3 {
+                frame(&mut s, g)
             }
+            assert!(!s.hits.is_empty(), "{look}");
+            s.press(Key::Back);
+            assert!(s.closing || s.menus.is_empty(), "{look}")
         }
     }
-    assert_eq!(seen.len(), s.drawer.buttons.len(), "a button of the deck cannot be reached");
-    s.go(Home);
-    s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi1","com.webos.app.hdmi2"]}));
-    s.show(Recent);
-    frame(&mut s, g);
-    s.press(Key::Down);
-    s.press(Key::Right);
-    assert_eq!((s.menus[0].groups[0].at, s.recent_lane), (1, 1));
-    s.press(Key::Up);
-    assert_eq!((s.menus[0].groups[0].at, s.recent_lane), (0, 0));
-    s.press(Key::Up);
-    assert_eq!(s.recent_lane, 2);
-    s.press(Key::Down);
-    assert_eq!(s.recent_lane, 0);
-    frame(&mut s, g);
-    s.go(Home);
-    s.show(Inputs);
-    frame(&mut s, g);
-    let n = s.menus[0].groups[0].items.len();
-    s.menus[0].groups[0].at = 0;
-    s.press(Key::Right);
-    assert_eq!(s.menus[0].groups[0].at, 1.min(n - 1));
-    s.press(Key::Left);
-    assert_eq!(s.menus[0].groups[0].at, 0);
+    for layout in ["tempest", "crimson"] {
+        for shown in [json!({}), json!({"ccGridWidths":{"wifi":"full","sleep":"full"},"ccApps":["app-0","app-1","app-2"],"ccClockZone":"Asia/Tokyo","profilesOff":true})] {
+            s.go(Home);
+            let mut cfg = shown;
+            cfg["layouts"] = json!({"quick":layout,"picker":layout,"recents":layout,"settings":"crimson"});
+            s.data.insert("settings".into(), cfg);
+            s.show(Quick);
+            quiet(&mut s);
+            frame(&mut s, g);
+            let [left, top, width, height] = s.drawer.place();
+            if layout == "tempest" {
+                assert!(s.drawer.deck && !s.drawer.card && left == 96. && top > 500.)
+            } else {
+                assert!(s.drawer.card && !s.drawer.deck && left + width == 1892. && top + height <= 1052.)
+            }
+            for b in &s.drawer.buttons {
+                let [x, y, w, h] = b.q;
+                assert!(x >= 0. && x + w <= width && y >= 0. && y + h <= s.drawer.height, "{} leaves {layout}", b.id);
+                for other in &s.drawer.buttons {
+                    let [l, t, a, c] = other.q;
+                    assert!(b.id == other.id || x + w <= l || l + a <= x || y + h <= t || t + c <= y, "{} lies on {}", b.id, other.id)
+                }
+            }
+            // Every button can be reached with the arrows.
+            let mut seen = HashSet::from([s.drawer.at]);
+            let mut open = vec![s.drawer.at];
+            while let Some(at) = open.pop() {
+                for k in [Key::Left, Key::Right, Key::Up, Key::Down] {
+                    s.drawer.at = at;
+                    let next = s.drawer.neighbor(k);
+                    if seen.insert(next) {
+                        open.push(next)
+                    }
+                }
+            }
+            assert_eq!(seen.len(), s.drawer.buttons.len(), "a button of {layout} cannot be reached")
+        }
+        s.go(Home);
+        s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi1","com.webos.app.hdmi2","app-3"]}));
+        s.show(Recent);
+        quiet(&mut s);
+        frame(&mut s, g);
+        let place = |s: &Shell| (s.menus[0].groups[0].at, s.recent_lane);
+        if layout == "tempest" {
+            // A list: Down goes on, Right to its close button.
+            s.press(Key::Down);
+            s.press(Key::Right);
+            assert_eq!(place(&s), (1, 1));
+            s.press(Key::Up);
+            assert_eq!(place(&s), (0, 0));
+        } else {
+            // Tiles: Right goes on, Up to the close button and then to Close all, Down back to the tile.
+            s.press(Key::Right);
+            s.press(Key::Up);
+            assert_eq!(place(&s), (1, 1));
+            s.press(Key::Down);
+            assert_eq!(place(&s), (1, 0));
+            s.press(Key::Up);
+        }
+        s.press(Key::Up);
+        assert_eq!(s.recent_lane, 2);
+        frame(&mut s, g);
+        s.press(Key::Down);
+        assert_eq!(s.recent_lane, 0);
+        frame(&mut s, g);
+        // One closes: the others come together.
+        s.press(Key::Right);
+        let at = s.menus[0].groups[0].at;
+        s.recent_lane = 1;
+        s.press(Key::Ok);
+        assert_eq!(jobs.try_recv().unwrap().url, "/recent/close");
+        let left: Vec<_> = crate::model::list(&get(&s.data, "recent")["recent"]).iter().enumerate().filter(|(i, _)| *i != at).map(|(_, v)| v.clone()).collect();
+        reply(&mut s, g, "recent", json!({"recent":left}));
+        frame(&mut s, g);
+        assert!(s.menus[0].shift.1 > 0.);
+        for _ in 0..60 {
+            frame(&mut s, g)
+        }
+        assert_eq!(s.menus[0].shift.1, 0.);
+        s.go(Home);
+        s.show(Inputs);
+        quiet(&mut s);
+        frame(&mut s, g);
+        let n = s.menus[0].groups[0].items.len();
+        let at = |s: &Shell| s.menus[0].groups[0].at;
+        s.menus[0].groups[0].at = 0;
+        s.press(Key::Right);
+        assert_eq!(at(&s), if layout == "tempest" { 1.min(n - 1) } else { 1.min(n - 2) });
+        s.press(Key::Left);
+        assert_eq!(at(&s), 0);
+        if layout == "crimson" && n > 2 {
+            s.press(Key::Right);
+            s.press(Key::Up);
+            assert_eq!(at(&s), n - 1, "Manage inputs");
+            frame(&mut s, g);
+            s.press(Key::Down);
+            assert_eq!(at(&s), 1, "back to the tile it came from");
+        }
+        frame(&mut s, g);
+    }
     s.go(Home);
     s.show(Launcher);
+    quiet(&mut s);
     frame(&mut s, g);
     s.press(Key::Right);
     assert!(!s.menus[0].side);
@@ -595,35 +1194,37 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert!(s.menus[0].side);
     s.go(Home);
     s.data.insert("settings".into(), before);
-    while jobs.try_recv().is_ok() {}
-    s.wait.clear();
+    quiet(&mut s);
     s.rebuild();
     // Home's glass is the same at rest and under the last frame of a full screen that leaves.
-    s.data.insert("settings".into(), json!({"crimson":{"theme":true,"home":true}}));
-    s.go(Home);
-    for _ in 0..40 {
-        s.frame(g, 0.05);
-        g.flush()
+    for layout in ["tempest", "crimson"] {
+        s.data.insert("settings".into(), json!({"overallTheme":"crimson","layouts":{"home":layout}}));
+        s.go(Home);
+        for _ in 0..40 {
+            s.frame(g, 0.05);
+            g.flush()
+        }
+        // A place on the dock's glass, between two tiles and the edge of the screen.
+        let dock = || (0..8).map(|n| crate::offscreen::private_pixel(2 + n, 6)).collect::<Vec<_>>();
+        let rest = dock();
+        s.show(Launcher);
+        for _ in 0..40 {
+            s.frame(g, 0.05);
+            g.flush()
+        }
+        s.press(Key::Back);
+        s.slide = 0.6;
+        s.frame(g, 0.);
+        g.flush();
+        assert!(!s.menus.is_empty());
+        for (a, b) in rest.iter().zip(dock()) {
+            assert!((0..3).all(|i| (a[i] as i32 - b[i] as i32).abs() <= 4), "{a:?} {b:?}")
+        }
+        s.frame(g, 1.);
+        g.flush();
+        quiet(&mut s)
     }
-    // A place on the dock's glass, between two tiles and the edge of the screen.
-    let dock = || (0..8).map(|n| crate::offscreen::private_pixel(2 + n, 6)).collect::<Vec<_>>();
-    let rest = dock();
-    s.show(Launcher);
-    for _ in 0..40 {
-        s.frame(g, 0.05);
-        g.flush()
-    }
-    s.press(Key::Back);
-    s.slide = 0.6;
-    s.frame(g, 0.);
-    g.flush();
-    assert!(!s.menus.is_empty());
-    for (a, b) in rest.iter().zip(dock()) {
-        assert!((0..3).all(|i| (a[i] as i32 - b[i] as i32).abs() <= 4), "{a:?} {b:?}")
-    }
-    s.frame(g, 1.);
-    g.flush();
-    s.data.insert("settings".into(), json!({"crimson":{"quick":true}}));
+    s.data.insert("settings".into(), json!({"layouts":{"quick":"crimson"}}));
     // Bluetooth: the list, a search, and OK on a name.
     s.go(Home);
     s.show(Options(Section::Bluetooth));
@@ -642,8 +1243,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(s.menus[0].groups[0].items[0].note, "Connecting…");
     s.press(Key::Back);
     println!("Bluetooth list, connecting and Back OK");
-    println!("Blue Crimson: every part alone, the deck, the cards, the list and the columns OK");
-    println!("Both settings menus, four layouts, order cancellation and Anime choice OK");
+    println!("Every part in every theme and layout, the card, the deck, tiles, lists and columns OK");
+    println!("Both settings menus and all their pages in five designs, moved categories and rows OK");
     for (p, app) in [
         (Tv, "io.github.kurrokin.rewatched"),
         (Anime, "io.github.kurrokin.reanime"),
@@ -653,13 +1254,12 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         s.go(p);
         assert_eq!(jobs.try_recv().unwrap().body.unwrap()["id"], app);
         reply(&mut s, g, "launch", json!({"returnValue":true}));
+        // Built in: Scarlet draws it, nothing is opened.
         s.data.get_mut("settings").unwrap()[&key] = json!("integrated");
         s.go(p);
-        assert_eq!(
-            jobs.try_recv().unwrap().body.unwrap()["params"]["catalog"],
-            p.kind()
-        );
-        reply(&mut s, g, "launch", json!({"returnValue":true}));
+        assert_eq!(s.page, p);
+        assert!(jobs.try_recv().is_err());
+        s.go(Home);
     }
     let saved_settings = get(&s.data, "settings").clone();
     let pc_items:Vec<_>=(1..=36).map(|key|json!({"key":key,"type":"movie","title":format!("Movie {key}"),"offset":key,"duration":100})).collect();
@@ -671,7 +1271,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         ("aurora", 8),
         ("fusion", 8),
     ] {
-        s.data.insert("settings".into(),json!({"pcAppearance":"previous","pcTheme":theme,"plexLibs":{"order":["b"],"names":{"b":"Films"}}}));
+        s.data.insert("settings".into(),json!({"keepPlaces":false,"pcAppearance":"previous","pcTheme":theme,"plexLibs":{"order":["b"],"names":{"b":"Films"}}}));
         s.go(Home);
         let action = s.rows[0]
             .items
@@ -776,14 +1376,6 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     }
     s.data.insert("settings".into(), saved_settings);
     println!("All six PC layouts, saved ordering, scroll, playback cancellation, pagination and episode queue OK");
-    for (page, setting) in [(Tv, "scarletTvGrid"), (Anime, "scarletAnimeGrid")] {
-        s.data.get_mut("settings").unwrap()[setting] = json!(true);
-        s.go(page);
-        assert_eq!(s.page, page);
-        assert!(jobs.try_recv().is_err());
-        s.go(Home);
-        s.data.get_mut("settings").unwrap()[setting] = json!(false);
-    }
     for path in ["missing-a", "missing-b"] {
         replies.send(Reply::Image(path.into(), None)).unwrap();
     }
@@ -791,7 +1383,6 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         s.update(g).unwrap();
         assert_eq!(s.drain_replies, expected);
     }
-    s.experimental_menus = true;
     for panel in [Quick, Inputs, Launcher, Television, Recent, Episodes] {
         s.menus = vec![Menu::new(&s.data, panel)];
         s.refresh_drawer();
@@ -882,12 +1473,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         json!({"result":{"results":cards,"total":38}}),
     );
     s.act(Browse("Discover"));
-    let route = jobs.try_recv().unwrap();
-    assert_eq!(
-        route.body.unwrap()["params"],
-        json!({"catalog":"anime","section":"Discover","returnToScarlet":true})
-    );
-    reply(&mut s, g, "launch", json!({"returnValue":true}));
+    assert!(jobs.try_recv().is_err(), "its own tab again goes to the first row");
+    assert_eq!((s.at, s.rows[1].at, s.scroll_goal), (1, 0, 0.));
     s.go(Tv);
     assert_eq!(s.rows[0].items[2].title, "Movies");
     for name in ["Movies", "Shows"] {
@@ -935,12 +1522,12 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     };
     s.show(Launcher);
     for page in [
-        Section::Tabs,
-        Section::Grid,
-        Section::Buttons,
+        Section::Page("tabs"),
+        Section::Page("quick-tiles"),
+        Section::Page("quick-apps"),
         Section::Hidden,
-        Section::Zones("clockZone"),
-        Section::Zones("ccClockZone"),
+        Section::Pick("clockZone"),
+        Section::Pick("ccClockZone"),
         Section::Profiles,
     ] {
         s.show(Options(page));
@@ -948,13 +1535,13 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         assert!(!s.hits.is_empty());
         s.press(Key::Back);
     }
-    s.show(Options(Section::Tabs));
+    s.show(Options(Section::Page("tabs")));
     s.press(Key::Down);
     s.press(Key::Ok);
     assert_eq!(confirm(&mut s, g)["headerHidden"], json!(["tv"]));
     assert!(!s.rows[0].items.iter().any(|t| t.title == "TV"));
     s.press(Key::Back);
-    s.show(Options(Section::Grid));
+    s.show(Options(Section::Page("quick-tiles")));
     s.press(Key::Down);
     s.press(Key::Ok);
     let patch = confirm(&mut s, g);
@@ -965,7 +1552,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             .any(|v| v == id));
     }
     s.press(Key::Back);
-    s.show(Options(Section::Buttons));
+    s.show(Options(Section::Page("quick-apps")));
     let n = s.menus.last().unwrap().current().items.len();
     for _ in 1..n {
         s.press(Key::Down)
@@ -984,7 +1571,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.begin_ok(false);
     s.held.as_mut().unwrap().start -= HOLD;
     assert!(s.finish_ok(None));
-    // Native profile editor: Aurora's popup, keyboard, picture dialog and question. No hand-off to Aurora.
+    // The profile editor: popup, keyboard, picture dialog and question.
     assert!(jobs.try_recv().is_err(), "the profile editor is native");
     let person = s.context_menu.as_ref().unwrap();
     assert_eq!(person.title, "B");
@@ -1003,22 +1590,14 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             s.press(Key::Ok);
         }
     };
-    // Scarlet has its own name and version; the panel over HDMI is Aurora's while Aurora is Home.
+    // Scarlet has its own name and version, whichever version the TV service has.
     assert!(include_str!("../appinfo.json").contains(&format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"))));
-    let version = |d: &Data| {
-        let rows = crate::settings::pages(d, Launcher);
-        let row = rows.into_iter().find(|r| r.key == "system").unwrap();
-        (row.items[0].title.clone(), row.items.last().map(|t| (t.title.clone(), t.note.clone())).unwrap())
-    };
     let mut d = Data::new();
     d.insert("update".into(), json!({"current":"2.7.2"}));
-    d.insert("settings".into(), json!({"scarletHome":true}));
-    assert_eq!(version(&d), ("Start on Scarlet at power-on".into(), ("Scarlet version".into(), env!("CARGO_PKG_VERSION").into())));
-    d.insert("as-panel".into(), json!(true));
-    assert_eq!(version(&d).1 .0, "Scarlet version");
-    d.insert("settings".into(), json!({"scarletHome":false}));
-    assert_eq!(version(&d), ("Start on Aurora at power-on".into(), ("Aurora version".into(), "2.7.2".into())));
-    assert!(crate::settings::meta("Scarlet version")[0] == "Updates" && crate::settings::meta("Start on Scarlet at power-on")[1].starts_with("Scarlet"));
+    let system = crate::settings::pages(&d, Launcher).into_iter().find(|r| r.key == "system").unwrap();
+    let row = |id: &str| system.items.iter().find(|t| t.id == id).unwrap();
+    assert_eq!((row("version").title.as_str(), row("version").note.as_str()), ("Scarlet version", env!("CARGO_PKG_VERSION")));
+    assert_eq!(row("startOnLauncher").title, "Start on Scarlet at power-on");
     type_keys(&mut s, &[38, 39]);
     assert_eq!(s.notice.as_ref().unwrap().0, "Type a name first");
     type_keys(&mut s, &[25, 4, 1, 17, 0, 36, 1, 4, 4]);
@@ -1118,14 +1697,6 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.press(Key::Ok);
     assert_eq!(jobs.try_recv().unwrap().url, "/reboot");
     reply(&mut s, g, "cmd", json!({"ok":true}));
-    s.act(Save("scarletHome", json!(false)));
-    let swap = jobs.try_recv().unwrap();
-    assert_eq!((swap.url.as_str(), swap.body.unwrap()), ("/scarlet/home", json!({"on":false})));
-    s.act(Save("scarletHome", json!(false)));
-    assert!(jobs.try_recv().is_err(), "one switch at a time");
-    let kept = get(&s.data, "settings").clone();
-    reply(&mut s, g, "scarlet-home", json!({"ok":true,"settings":kept}));
-    assert!(!s.data.contains_key("home-switching"));
     assert_eq!(s.menus.last().unwrap().kind, Options(Section::Profiles));
     s.menus.last_mut().unwrap().groups[0].at = 1;
     let dock = get(&s.data, "apps")["dock"].clone();
@@ -1158,13 +1729,13 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             "removable":[],"lgChannelsBlocked":false}),
     );
     let main = s.menus.last().unwrap().current();
-    assert_eq!(main.items[0].note, "On · 120 servers");
-    assert_eq!(main.items[3].note, "1 of 1 showing");
-    assert_eq!(main.items[6].note, "0 of 1 held down");
+    assert!(main.items[0].checked && main.items[0].about.starts_with("120 "));
+    assert_eq!(main.items[3].note, "1 of 1 on");
+    assert_eq!(main.items[6].note, "1 of 1 on");
     s.act(Show(Options(Section::Privacy("promotions"))));
     assert!(jobs.try_recv().is_err(), "a sub page uses the status it just got");
     s.press(Key::Ok);
-    assert_eq!(s.menus.last().unwrap().current().items[0].note, "Hidden");
+    assert!(!s.menus.last().unwrap().current().items[0].checked);
     let change = jobs.try_recv().unwrap();
     assert_eq!(change.url, "/privacy");
     assert_eq!(
@@ -1173,7 +1744,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     );
     s.press(Key::Ok);
     assert!(jobs.try_recv().is_err(), "a second change waits for the first");
-    assert_eq!(s.menus.last().unwrap().current().items[0].note, "Showing", "and is drawn at once");
+    assert!(s.menus.last().unwrap().current().items[0].checked, "and is drawn at once");
     reply(&mut s, g, "privacy-act", json!({"ok":true}));
     assert_eq!(jobs.try_recv().unwrap().body.unwrap()["on"], true);
     reply(&mut s, g, "privacy-act", json!({"ok":true}));
@@ -1196,7 +1767,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     s.update(g).unwrap();
     assert_eq!(
         s.menus.last().unwrap().current().items[0].title,
-        "Privacy needs the Aurora backend"
+        "The TV service did not answer"
     );
     s.press(Key::Ok);
     assert_eq!(jobs.try_recv().unwrap().url, "/privacy");
@@ -1211,23 +1782,23 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         crate::settings::choices("ccClockZone", &Value::Null).len(),
         22
     );
-    s.act(Save("clockTemp", json!(true)));
+    s.act(Save("clockWeather", json!("both")));
     s.act(Save("clockZone", json!("UTC")));
     s.act(Save("ccClockZone", json!("Asia/Kolkata")));
     s.act(Save("clockZone", json!("Europe/Berlin")));
     assert_eq!(
         jobs.try_recv().unwrap().body.unwrap(),
-        json!({"clockTemp":true})
+        json!({"clockWeather":"both"})
     );
     assert!(jobs.try_recv().is_err());
-    reply(&mut s, g, "settings", json!({"clockTemp":true}));
+    reply(&mut s, g, "settings", json!({"clockWeather":"both"}));
     assert_eq!(
         jobs.try_recv().unwrap().body.unwrap(),
         json!({"ccClockZone":"Asia/Kolkata","clockZone":"Europe/Berlin"})
     );
     let cfg = get(&s.data, "settings").clone();
     reply(&mut s, g, "settings", cfg);
-    assert!(s.clock.home.starts_with("BER "));
+    assert!(s.clock.home.starts_with("Berlin "));
     assert!(s.clock.quick.starts_with("Delhi "));
     reply(&mut s, g, "config", json!({"weather":{"lat":1,"lon":2}}));
     assert_eq!(jobs.try_recv().unwrap().key, "weather");
@@ -1252,7 +1823,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     );
     assert_eq!(s.clock.icon, "rain");
     assert_eq!(s.clock.temp, "-2°");
-    assert_eq!(s.clock.quick_temp, "-2°C");
+    assert_eq!(s.clock.quick_temp, "-2°");
     frame(&mut s, g);
     assert!(jobs.try_recv().is_err() && s.wait.is_empty());
     println!("Sequential settings, dual clocks, seasonal offsets and weather refresh OK");
@@ -1295,9 +1866,13 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(sleep.url, "/sleep");
     assert!((1..=1440).contains(&sleep.body.unwrap()["minutes"].as_i64().unwrap()));
     reply(&mut s, g, "sleep-set", json!({"minutesLeft":5}));
-    s.show(Options(Section::Saver));
+    s.show(Options(Section::Page("saver")));
     frame(&mut s, g);
     s.press(Key::Down);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    assert_eq!(s.menus.last().unwrap().kind, Options(Section::Pick("fwSpeed")));
+    s.press(Key::Up);
     s.press(Key::Ok);
     s.press(Key::Back);
     assert_eq!(confirm(&mut s, g)["fwSpeed"], "calm");
@@ -1367,10 +1942,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert!(jobs.try_recv().is_err());
     println!("Native greeting and isolated Magic Remote button mapping OK");
     println!("Five private screensaver modes and delayed start cancellation OK");
-    s.experimental_menus = true;
     s.data.insert(
         "settings".into(),
-        json!({"overallTheme":"midnight","scarletTvPrefs":{"layout":"Gallery","showLive":false}}),
+        json!({"keepPlaces":false,"overallTheme":"midnight","scarletTvPrefs":{"layout":"Gallery","showLive":false}}),
     );
     let shows: Vec<_> = (1..=25)
         .map(|i| json!({"key":format!("tv-{i}"),"title":{"english":"Show"}}))
@@ -1504,13 +2078,18 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(get(&s.data, "browse")["result"]["total"], 25);
     assert_eq!(s.at, 1);
     s.press(Key::Back);
-    s.show(Options(Section::Catalog(Tv)));
-    s.press(Key::Right);
-    assert_eq!(
-        confirm(&mut s, g)["scarletTvPrefs"]["native"]["layout"],
-        "Spotlight"
-    );
-    s.press(Key::Back);
+    s.store("layouts.tv", "Spotlight");
+    let mut saved = json!({});
+    while jobs.try_recv().is_ok_and(|j| {
+        for (k, v) in j.body.unwrap().as_object().unwrap() {
+            saved[k] = v.clone()
+        }
+        true
+    }) {
+        let stored = get(&s.data, "settings").clone();
+        reply(&mut s, g, "settings", stored)
+    }
+    assert_eq!(saved["scarletTvPrefs"]["layout"], "Spotlight");
     s.act(Browse("Library"));
     assert_eq!(jobs.try_recv().unwrap().url, "/catalog-list/tv");
     let tv = json!({"key":"tv-25","title":{"english":"Show"}});
@@ -1829,7 +2408,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     println!("Saved TV index, format filtering, schedule ordering and cancellation OK");
     println!("Native progress, safe history removal and indexed title search OK");
     s.go(Anime);
-    s.show(Options(Section::Catalog(Anime)));
+    s.show(Options(Section::Page("anime-list")));
     for name in ["news", "community"] {
         s.show(Options(Section::Feed(name)));
         let read = jobs.try_recv().unwrap();
@@ -1906,4 +2485,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     tv_settings::check(g);
     let (svc, _jobs, _replies) = Service::isolated();
     magic::check(&mut Shell::with_data(svc, Data::new()), g);
+    Service::check_lanes();
+    player::check_position(g);
+    check_writes(g);
+    check_polling(g);
+    check_catalogs(g);
 }

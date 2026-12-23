@@ -18,14 +18,23 @@ fs.copyFileSync(path.join(artifact, 'pc-player-build.json'), 'dist/pc-player-bui
 const version = require('../app/appinfo.json').version;
 const file = 'aurora-update-' + version + '.tar.gz';
 // Include only install inputs, never account data or the separately published source bundle.
-const packages = fs.readdirSync('dist').filter(name => /^(com\.aurora\.(?:launcher|cc|tvplayer)_.*_all|com\.aurora\.pcplayer_.*_arm)\.ipk$/.test(name));
+const packages = fs.readdirSync('dist').filter(name => /^(com\.aurora\.(?:launcher|cc|tvplayer|scarlet\.player)_.*_all|com\.aurora\.pcplayer_.*_arm)\.ipk$/.test(name));
+for (const id of ['launcher', 'cc', 'tvplayer', 'scarlet.player']) if (!packages.some(name => name.startsWith('com.aurora.' + id + '_'))) throw Error('dist has no com.aurora.' + id + ' package: run sh build.sh first');
+// What tv/install.sh copies and does not install as apps: Scarlet's kit for the Home launcher switch, and its panel. Without them
+// an update would leave an older Scarlet beside a newer service. Nothing else in dist/ belongs in a release (dist/private).
+const files = dir => fs.existsSync(path.join('dist', dir)) ? fs.readdirSync(path.join('dist', dir)) : [];
+const extras = files('optional').filter(name => /^com\.aurora\.scarlet_[\d.]+_arm\.ipk$/.test(name)).map(name => 'optional/' + name)
+  .concat(files('panel').map(name => 'panel/' + name));
+if (!extras.some(name => name.startsWith('optional/')) || !extras.includes('panel/scarlet-panel') || !extras.includes('panel/scarlet-images'))
+  throw Error('dist has no Scarlet kit or panel: run node scarlet/build.cjs, then sh build.sh');
 const stage = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aurora-release-'));
 try {
   for (const dir of ['app', 'tv']) fs.cpSync(dir, path.join(stage, dir), { recursive: true, filter: source =>
     !/^(tmdb\.key|watched\.token|github-(?:update|report)-token|app-local(?:-key|\.js))$/.test(path.basename(source)) });
   fs.mkdirSync(path.join(stage, 'dist'));
-  packages.forEach(name => fs.copyFileSync(path.join('dist', name), path.join(stage, 'dist', name)));
-  cp.execFileSync('tar', ['-czf', path.resolve('dist', file), '-C', stage, 'app', 'tv', 'dist']);
+  packages.concat(extras).forEach(name => fs.cpSync(path.join('dist', name), path.join(stage, 'dist', name)));
+  // From dist/ with a bare name: GNU tar takes the C: of a Windows path for another computer.
+  cp.execFileSync('tar', ['-czf', file, '-C', stage, 'app', 'tv', 'dist'], { cwd: 'dist' });
 } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 const payload = path.join('dist', file);
 fs.writeFileSync('dist/aurora-update.json', JSON.stringify({ version, file, size: fs.statSync(payload).size, sha256: hash(payload) }) + '\n');

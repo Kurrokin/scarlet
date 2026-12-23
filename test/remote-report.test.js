@@ -24,7 +24,8 @@ test('remote buttons switch Aurora\'s preset off and on, one or all, and leave o
   let s = r.status();
   assert.deepEqual(s.buttons.filter(b => b.on !== null).map(b => [b.code, b.on]),
     [['773', true], ['412', true], ['787', false], ['blue-hold', true]]);
-  assert.match(s.buttons[0].does, /Aurora's Home/);
+  assert.equal(s.buttons[0].does, 'Home');
+  assert.doesNotMatch(JSON.stringify(s), /Aurora/, 'Scarlet shows these words too');
   assert.equal(s.buttons.find(b => b.code === '400').action, 'tv', 'a button the preset leaves alone is the TV\'s');
   r.setOne('773', false);
   let now = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -124,6 +125,26 @@ test('a report is cleaned for the public repository, kept without a token and se
   assert.deepEqual(sent[0][1].labels, ['crash-report']);
 });
 
+test('a report names neither the Wi-Fi network nor the Plex server, and no IPv6 address', async t => {
+  const line = text => '2026-12-23T10:11:12.345Z [aurorad] ' + text;
+  const private_ = ['Wi-Fi after switching on: connected to My Home, 5 GHz', 'server Attic Box (old) (home network)', 'server Attic Box (Plex relay)',
+    'ssid=My Home', '{"ssid":"My Home","bssid":"02:00:5e:10:00:01"}', 'connect ECONNREFUSED 2001:db8::4a2:1:32400', 'LAN: fe80::1c2:3ff%wlan0: no answer',
+    'listening for ::ffff:192.0.2.6', 'getaddrinfo ENOTFOUND 203-0-113-9.0123456789abcdef0123456789abcdef.plex.direct'];
+  const text = reports.clean(private_.map(line).join('\n'));
+  assert.doesNotMatch(text, /My Home|Attic|2001:|db8|fe80|ffff|192\.0\.2|02:00|203-0/);
+  assert.match(text, /connected to <name>\n/);
+  assert.match(text, /server <name> \(home network\)\n/);
+  assert.match(text, /ECONNREFUSED <ip>:32400\n/);
+  assert.equal(text.match(/2026-12-23T10:11:12\.345Z/g).length, private_.length, 'times stay');
+  const plain = ['Plex server is at <ip> now', 'power: Active -> Suspend', 'front: com.webos.app.hdmi3 12:30:05', 'std::bad_alloc in foo::add', 'Wi-Fi after switching on: not connected'].join('\n');
+  assert.equal(reports.clean(plain), plain);
+  // The names as they are now are removed from any other line too.
+  assert.equal(reports.clean('join of My Home (5G) failed; my home (5g)', ['My Home (5G)', undefined, '']), 'join of <name> failed; <name>');
+  const base = tmp(t);
+  const report = await reports({ base, log: () => {}, version: '1', foreground: () => '', memory: () => ({}), run: async () => '', names: () => ['Attic'] }).build('report', 'the Attic is slow');
+  assert.match(report, /the <name> is slow/);
+});
+
 test('the Guide button switches the menus between 100 and 30 %, in front of anything, and GREEN held does nothing', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../tv/aurorad.js'), 'utf8');
   assert.doesNotMatch(source, /greenKey|GREEN_CODE/);
@@ -133,10 +154,14 @@ test('the Guide button switches the menus between 100 and 30 %, in front of anyt
   const run = (app, took) => {
     const h = { settings: {} };
     h.press = new Function('settings', 'saveSettings', 'launch', 'scarletPress', 'fgApp',
-      "const uiLight = () => settings.uiLight || 100, CC_APP = 'cc', SCARLET = 's', actualForeground = fgApp, overlayVisible = false, nativePanel = null, youtube = null, log = () => {}, isLauncher = id => id === 'home', settingsResponse = () => settings;" +
+      "const uiLight = () => settings.uiLight || 100, CC_APP = 'cc', SCARLET = 's', PLAYER = 'player', actualForeground = fgApp, overlayVisible = false, nativePanel = null, youtube = null, log = () => {}, isLauncher = id => id === 'home', settingsResponse = () => settings;" +
       code + ';return stepUiLight;')(h.settings, c => Object.assign(h.settings, c), async (id, params) => { h.launched = [id, params]; }, async key => { h.pressed = key; return took; }, app);
     return h;
   };
+  // Scarlet's web player: the setting changes here and the player reads it.
+  const web = run('player');
+  web.press();
+  assert.deepEqual([web.settings.uiLight, web.launched], [30, ['player', { uiLight: true }]]);
   const h = run('youtube'), seen = [];
   for (let i = 0; i < 3; i++) { h.press(); seen.push(h.settings.uiLight); }
   assert.deepEqual(seen, [30, 100, 30]);

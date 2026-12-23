@@ -1,6 +1,8 @@
 //! Bound the native PC browser to the same library and playback routes as Aurora.
 use super::*;
 
+/// The most titles the service gives at a time.
+const PAGE: usize = 120;
 #[derive(Default)]
 pub(super) struct State {
     generation: u64,
@@ -15,6 +17,8 @@ pub(super) struct State {
 
     next: Vec<String>,
     chosen: String,
+    /// The posters on screen read again, page by page, until there are as many.
+    fresh: Vec<Value>,
 }
 impl State {
     /// Nothing the viewer asked for is on its way: at most the list behind the posters on screen is being read again.
@@ -101,7 +105,7 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
     if tabs.is_empty() {
         out.push(Row::new(
             "Libraries",
-            vec![Tile::new("Open PC catalog", Open(json!({"view":"plex"})))],
+            vec![Tile::new("Try again", Retry), Tile::new("Settings", PcSettings)],
         ));
         return;
     }
@@ -206,8 +210,24 @@ impl Shell {
         self.pc.scroll = 0.;
         self.pc.goal = 0.;
         self.pc.rail = 0.;
-        self.pc.stage = None;
+        self.clear_stage();
         self.pc_get("sections", "/plex/sections")
+    }
+    /// The page is open again as it was left: the library is asked once more, and the titles and the focus stay meanwhile.
+    pub(super) fn renew_pc(&mut self) {
+        self.rebuild();
+        self.pc_get("sections", "/plex/sections")
+    }
+    /// Another library: the stage waits for its first title instead of showing one that is not in it.
+    fn clear_stage(&mut self) {
+        self.pc.stage = None;
+        self.pc.poster = Default::default()
+    }
+    fn read_fresh(&mut self) {
+        let start = self.pc.fresh.len();
+        let size = list(get(&self.data, "pc-items")).len().saturating_sub(start).clamp(48, PAGE);
+        let library = encode(strv(get(&self.data, "pc-library")));
+        self.pc_get("fresh", &format!("/plex/items?section={library}&start={start}&size={size}"))
     }
     fn select_library(&mut self, k: String, more: bool) {
         let start = if more {
@@ -216,6 +236,7 @@ impl Shell {
             0
         };
         if !more {
+            self.clear_stage();
             self.pc.last_row = 2;
             self.data.insert("pc-library".into(), json!(k));
             self.data.remove("pc-items");
@@ -299,6 +320,10 @@ impl Shell {
                 self.say("Could not load the episodes. Choose the show to retry.");
                 return true;
             }
+            if k.starts_with("pc-play-") {
+                self.say("Could not open this title. The PC or its Plex server did not answer.");
+                return true;
+            }
             self.say("Could not load the PC library. Choose the library to retry.");
             return true;
         };
@@ -310,15 +335,10 @@ impl Shell {
             }) = libs.iter().find(|t| t.checked).or_else(|| libs.first())
             {
                 // Coming back to the same library: the posters stay, and fresh ones replace them when they arrive.
-                let shown = list(get(&self.data, "pc-items")).len();
-                if shown > 0 && get(&self.data, "pc-library") == k.as_str() {
-                    let url = format!(
-                        "/plex/items?section={}&start=0&size={}",
-                        encode(k),
-                        shown.clamp(48, 120)
-                    );
+                if !list(get(&self.data, "pc-items")).is_empty() && get(&self.data, "pc-library") == k.as_str() {
+                    self.pc.fresh.clear();
                     self.rebuild();
-                    self.pc_get("fresh", &url)
+                    self.read_fresh()
                 } else {
                     self.select_library(k.clone(), false)
                 }
@@ -327,19 +347,29 @@ impl Shell {
                 self.at = 1;
             }
         } else if k.starts_with("pc-items-") || k.starts_with("pc-fresh-") {
-            if k.starts_with("pc-fresh-") {
-                self.data.remove("pc-items");
-            }
             let items = v["items"].take();
             let more = items.as_array().is_some_and(|a| !a.is_empty());
-            let mut all = self.data.remove("pc-items").unwrap_or(json!([]));
+            let whole = list(&items).len() == PAGE;
+            let total = v["total"].as_u64().unwrap_or(0);
+            let mut all = if k.starts_with("pc-fresh-") {
+                Value::Array(std::mem::take(&mut self.pc.fresh))
+            } else {
+                self.data.remove("pc-items").unwrap_or(json!([]))
+            };
             if let (Some(out), Value::Array(batch)) = (all.as_array_mut(), items) {
                 out.extend(batch);
             }
-            let total = v["total"].as_u64().unwrap_or(0);
+            let read = list(&all).len();
+            if k.starts_with("pc-fresh-") && whole && read < list(get(&self.data, "pc-items")).len() && (read as u64) < total {
+                if let Value::Array(all) = all {
+                    self.pc.fresh = all
+                }
+                self.read_fresh();
+                return false;
+            }
             self.data.insert(
                 "pc-more".into(),
-                json!(more && total > list(&all).len() as u64),
+                json!(more && total > read as u64),
             );
             self.data.insert("pc-items".into(), all);
             self.rebuild();

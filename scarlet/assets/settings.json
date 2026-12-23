@@ -1,884 +1,1342 @@
 {
-  "launcher": {
-    "labels": {
-      "appearance": "Appearance",
-      "home": "Home & header",
-      "quick": "Quick Settings",
-      "inputs": "Inputs",
-      "remote": "Remote buttons",
-      "streaming": "TV & streaming",
-      "pc": "PC",
-      "apps": "Apps",
-      "screensaver": "Screensaver",
-      "profiles": "Profiles",
-      "privacy": "Privacy",
-      "system": "System"
-    },
-    "ico": {
-      "appearance": "image",
-      "home": "home",
-      "quick": "sliders",
-      "inputs": "input",
-      "remote": "remote",
-      "streaming": "play",
-      "pc": "plex",
-      "apps": "apps",
-      "screensaver": "spark",
-      "profiles": "user",
-      "privacy": "dnd",
-      "system": "settings"
-    }
-  },
-  "tv": {
-    "labels": {
-      "picture": "Picture",
-      "motion": "Clarity & motion",
-      "sound": "Sound",
-      "network": "Network",
-      "sources": "Inputs",
-      "gaming": "HDMI & gaming",
-      "general": "Screen & power",
-      "pointer": "Pointer & remote",
-      "access": "Accessibility",
-      "privacy": "Privacy"
-    },
-    "ico": {
-      "picture": "image",
-      "motion": "spark",
-      "sound": "volume",
-      "network": "wifi",
-      "sources": "input",
-      "gaming": "game",
-      "general": "screenOff",
-      "pointer": "remote",
-      "access": "user",
-      "privacy": "dnd"
-    }
-  },
-  "summary": {
-    "picture": "Picture mode, light, colour and contrast",
-    "motion": "Detail, noise, movement and energy",
-    "sound": "Where the sound comes from and how it sounds",
-    "network": "Wi-Fi and connections",
-    "sources": "Choose an input or change the list",
-    "gaming": "HDMI signals, consoles and Game Optimizer",
-    "general": "Start, standby and care of the screen",
-    "pointer": "The Magic Remote’s pointer and keys",
-    "access": "Reading aloud and easier menus",
-    "appearance": "Theme, Liquid Glass, tint and the look of these pages",
-    "home": "Header tabs, clocks and the HDMI shortcuts",
-    "quick": "What Quick Settings shows",
-    "inputs": "The HDMI picker the Input button opens",
-    "remote": "What each button of the remote does",
-    "streaming": "TV and Anime tabs, search and Cinema Mode",
-    "pc": "The PC tab and the PC player",
-    "apps": "Apps hidden from the launcher",
-    "screensaver": "When the screensaver starts, and its fireworks",
-    "profiles": "Profiles and who is watching",
-    "privacy": "Ads, tracking and LG's own services",
-    "system": "Start-up, updates, reports and the version"
-  },
-  "meta": {
-    "Overall theme": [
-      "Look",
-      "The colours and layout of the whole launcher.",
-      "image"
-    ],
-    "Home layout": [
-      "Look",
-      "How Home is laid out.",
-      "home"
-    ],
-    "Blue Crimson": [
-      "Look",
-      "A theme and a layout of its own for every screen.",
-      "spark"
-    ],
-    "Menu brightness": [
-      "Quick Settings",
-      "The launchers and YouTube’s menus: 100 or 30 %. Also the remote’s Guide button.",
-      "dim"
-    ],
-    "Settings pages": [
-      "Look",
-      "How these settings pages look.",
-      "sliders"
-    ],
-    "Restore default appearance": [
-      "Look",
-      "Puts the theme's own look back.",
-      "sync"
-    ],
-    "Liquid Glass tint": [
-      "Liquid Glass",
-      "A colour over every glass surface.",
-      "leaf"
-    ],
-    "Glass transparency": [
-      "Liquid Glass",
-      "How much the glass surfaces let through.",
-      "leaf"
-    ],
-    "Screen glass": [
-      "Liquid Glass",
-      "Over HDMI: a blurred picture of the screen behind Quick Settings and the picker.",
-      "picture"
-    ],
-    "Tint strength": [
-      "Liquid Glass",
-      "How strong the tint is.",
-      "sun"
-    ],
-    "Weather location": [
-      "Weather",
-      "The place the weather and temperature are for.",
-      "sun"
-    ],
-    "Header tabs": [
-      "Header",
-      "Which tabs the header shows.",
-      "apps"
-    ],
-    "Second clock": [
-      "Clock",
-      "A second time zone beside the clock.",
-      "recent"
-    ],
-    "Temperature beside the clock": [
-      "Clock",
-      "The outside temperature next to the time.",
-      "sun"
-    ],
-    "HDMI shortcuts": [
-      "Home",
-      "The look of the HDMI shortcuts above the dock.",
-      "input"
-    ],
-    "“hello” greeting at start": [
-      "Home",
-      "A greeting when the launcher starts.",
-      "user"
-    ],
-    "Second clock in Quick Settings": [
-      "Clock",
-      "A second time zone in Quick Settings.",
-      "recent"
-    ],
-    "Temperature in Quick Settings": [
-      "Clock",
-      "The temperature beside the Quick Settings clock.",
-      "sun"
-    ],
-    "Quick settings buttons": [
-      "Buttons",
-      "Which round buttons and app shortcuts show.",
-      "sliders"
-    ],
-    "Large quick settings shortcuts": [
-      "Buttons",
-      "Which large tiles show.",
-      "apps"
-    ],
-    "Notification banners": [
-      "Notices",
-      "Short banners, for example for a new wallpaper.",
-      "spark"
-    ],
-    "Do Not Disturb": [
-      "Notices",
-      "Holds every banner back.",
-      "moon"
-    ],
-    "Dim menus": [
-      "Brightness",
-      "Menus at 30 % brightness, in YouTube too. Films and inputs stay as they are.",
-      "dim"
-    ],
-    "Input picker theme": [
-      "Look",
-      "The look of the HDMI picker.",
-      "input"
-    ],
-    "Liquid Glass picker size": [
-      "Look",
-      "How large the Liquid Glass picker is.",
-      "picture"
-    ],
-    "Preview input picker": [
-      "Inputs",
-      "Opens the picker as the Input button would.",
-      "play"
-    ],
-    "Manage picker inputs": [
-      "Inputs",
-      "Show, hide or rename each input.",
-      "sliders"
-    ],
-    "TV tab": [
-      "TV",
-      "Choose integrated ReWatched, its app or another TV source.",
-      "play"
-    ],
-    "Anime tab": [
-      "Anime",
-      "Choose integrated ReAnime or the installed app.",
-      "spark"
-    ],
-    "YouTube thumbnails": [
-      "YouTube",
-      "How large the videos on its pages are.",
-      "picture"
-    ],
-    "Search & Cinema Mode": [
-      "Search",
-      "Needs a TMDB key on the TV.",
-      "search"
-    ],
-    "PC appearance": [
-      "PC",
-      "The PC tab: the PC player itself, or the launcher's catalog.",
-      "plex"
-    ],
-    "PC player settings": [
-      "PC player",
-      "Quality, subtitles and languages of the PC player.",
-      "settings"
-    ],
-    "Open PC player": [
-      "PC player",
-      "Opens the PC player app.",
-      "play"
-    ],
-    "Hidden apps": [
-      "Apps",
-      "Apps hidden from the launcher; bring them back here.",
-      "apps"
-    ],
-    "Screensaver starts after": [
-      "Timing",
-      "Idle time before the screensaver starts.",
-      "recent"
-    ],
-    "After a title is paused": [
-      "Timing",
-      "How soon a paused film or show gets the screensaver.",
-      "recent"
-    ],
-    "Fireworks": [
-      "Look",
-      "Speed and number of the fireworks.",
-      "spark"
-    ],
-    "Profiles": [
-      "Profiles",
-      "A profile circle beside the clock.",
-      "user"
-    ],
-    "Profile": [
-      "Profiles",
-      "Who is watching now.",
-      "user"
-    ],
-    "Privacy & ads": [
-      "Privacy",
-      "Blocklists, and LG's ad and tracking settings.",
-      "dnd"
-    ],
-    "Start on Aurora at power-on": [
-      "Start-up",
-      "Aurora comes up when the TV turns on.",
-      "home"
-    ],
-    "Home launcher": [
-      "Start-up",
-      "What the Home button opens.",
-      "home"
-    ],
-    "Native TV settings": [
-      "TV",
-      "The TV's settings in the launcher's own look. Off brings LG's screens back.",
-      "settings"
-    ],
-    "TV settings": [
-      "TV",
-      "Picture, sound, inputs and everything else of the TV.",
-      "settings"
-    ],
-    "Update launcher": [
-      "Updates",
-      "Looks for a newer version on GitHub.",
-      "sync"
-    ],
-    "Send a report to GitHub": [
-      "Updates",
-      "Files a bug report with the logs.",
-      "spark"
-    ],
-    "Aurora version": [
-      "Updates",
-      "The version that runs now.",
-      "aurora"
-    ],
-    "Open the picture of the remote": [
-      "Remote",
-      "Point at a button to see and change what it does.",
-      "remote"
-    ],
-    "Restart the TV": [
-      "Power",
-      "Starts the TV again.",
-      "sync"
-    ],
-    "Turn off the TV": [
-      "Power",
-      "Closes the open apps, then turns the TV off.",
-      "screenOff"
-    ]
-  },
-  "designs": {
-    "split": "Split view",
-    "tiles": "Tiles",
-    "sidebar": "Sidebar",
-    "classic": "Classic"
-  },
-  "zones": [
-    [
-      "UTC",
-      "UTC",
-      "UTC",
-      0,
-      ""
-    ],
-    [
-      "Europe/London",
-      "London",
-      "LON",
-      0,
-      "eu"
-    ],
-    [
-      "Europe/Paris",
-      "Paris",
-      "PAR",
-      60,
-      "eu"
-    ],
-    [
-      "Europe/Berlin",
-      "Berlin",
-      "BER",
-      60,
-      "eu"
-    ],
-    [
-      "Europe/Athens",
-      "Athens",
-      "ATH",
-      120,
-      "eu"
-    ],
-    [
-      "Asia/Jerusalem",
-      "Tel Aviv",
-      "TLV",
-      120,
-      "il"
-    ],
-    [
-      "Europe/Moscow",
-      "Moscow",
-      "MOW",
-      180,
-      ""
-    ],
-    [
-      "Asia/Dubai",
-      "Dubai",
-      "DXB",
-      240,
-      ""
-    ],
-    [
-      "Asia/Kolkata",
-      "Delhi",
-      "DEL",
-      330,
-      ""
-    ],
-    [
-      "Asia/Bangkok",
-      "Bangkok",
-      "BKK",
-      420,
-      ""
-    ],
-    [
-      "Asia/Singapore",
-      "Singapore",
-      "SIN",
-      480,
-      ""
-    ],
-    [
-      "Asia/Hong_Kong",
-      "Hong Kong",
-      "HKG",
-      480,
-      ""
-    ],
-    [
-      "Asia/Tokyo",
-      "Tokyo",
-      "TYO",
-      540,
-      ""
-    ],
-    [
-      "Australia/Sydney",
-      "Sydney",
-      "SYD",
-      600,
-      "au"
-    ],
-    [
-      "Pacific/Auckland",
-      "Auckland",
-      "AKL",
-      720,
-      "nz"
-    ],
-    [
-      "Pacific/Honolulu",
-      "Honolulu",
-      "HNL",
-      -600,
-      ""
-    ],
-    [
-      "America/Los_Angeles",
-      "Los Angeles",
-      "LA",
-      -480,
-      "us"
-    ],
-    [
-      "America/Denver",
-      "Denver",
-      "DEN",
-      -420,
-      "us"
-    ],
-    [
-      "America/Chicago",
-      "Chicago",
-      "CHI",
-      -360,
-      "us"
-    ],
-    [
-      "America/New_York",
-      "New York",
-      "NYC",
-      -300,
-      "us"
-    ],
-    [
-      "America/Sao_Paulo",
-      "São Paulo",
-      "SAO",
-      -180,
-      ""
-    ]
+ "launcher": {
+  "themes": [
+   "Themes",
+   "image",
+   "One theme for all, or one for each part"
+  ],
+  "layouts": [
+   "Layouts",
+   "apps",
+   "How each part is laid out, in any theme"
+  ],
+  "glass": [
+   "Glass",
+   "media-layers",
+   "Tint, transparency and the picture behind panels"
+  ],
+  "home": [
+   "Home",
+   "home",
+   "Tabs, apps, wallpaper, greeting and profiles"
+  ],
+  "clock": [
+   "Clock & weather",
+   "sun",
+   "The time, another city and the weather"
+  ],
+  "quick": [
+   "Quick Settings",
+   "sliders",
+   "The tiles and buttons of Quick Settings"
+  ],
+  "inputs": [
+   "HDMI inputs",
+   "hdmi",
+   "HDMI 1 to 4: where each shows, and its name"
+  ],
+  "media": [
+   "TV, Anime & PC",
+   "play",
+   "What the tabs open, and YouTube"
+  ],
+  "recents": [
+   "Recently opened",
+   "recent",
+   "What it lists, and what Scarlet remembers"
+  ],
+  "saver": [
+   "Screensaver & dimming",
+   "spark",
+   "When the screensaver starts, and dim menus"
+  ],
+  "privacy": [
+   "Privacy",
+   "lock",
+   "Ads, tracking and LG’s own services"
+  ],
+  "system": [
+   "System",
+   "settings",
+   "The remote, start-up, messages and the version"
+  ],
+  "power": [
+   "Power",
+   "screenOff",
+   "Screen off, sleep timer, restart and turn off"
+  ]
+ },
+ "tv": {
+  "picture": [
+   "Picture",
+   "image",
+   "Picture mode, light and colour"
+  ],
+  "motion": [
+   "Clarity & motion",
+   "spark",
+   "Detail, noise and movement"
+  ],
+  "sound": [
+   "Sound",
+   "volume",
+   "Where the sound comes from and how it sounds"
+  ],
+  "network": [
+   "Network & devices",
+   "wifi",
+   "Wi-Fi, Bluetooth and casting"
+  ],
+  "hdmi": [
+   "HDMI",
+   "hdmi",
+   "Inputs, HDMI signals and connected devices"
+  ],
+  "gaming": [
+   "Gaming",
+   "game",
+   "Consoles and Game Optimizer"
+  ],
+  "care": [
+   "Screen care",
+   "picture",
+   "Screensaver, Pixel Cleaning and burn-in"
+  ],
+  "pointer": [
+   "Pointer & remote",
+   "remote",
+   "The Magic Remote’s pointer and keys"
+  ],
+  "access": [
+   "Accessibility",
+   "user",
+   "Reading aloud and easier menus"
+  ],
+  "privacy": [
+   "Privacy",
+   "lock",
+   "Ads, tracking and LG’s own services"
+  ],
+  "lg": [
+   "LG’s own menus",
+   "webos",
+   "LG’s screens, and undoing changes made here"
+  ],
+  "power": [
+   "Power",
+   "screenOff",
+   "Standby, start sound, sleep timer, turn off"
+  ]
+ },
+ "subs": {
+  "tabs": "Header tabs",
+  "rotation": "Wallpaper rotation",
+  "quick-tiles": "Large tiles",
+  "quick-picture": "Picture & sound buttons",
+  "quick-pages": "Launcher buttons",
+  "quick-connect": "Connection buttons",
+  "quick-apps": "PC & app buttons",
+  "hdmi1": "HDMI 1",
+  "hdmi2": "HDMI 2",
+  "hdmi3": "HDMI 3",
+  "hdmi4": "HDMI 4",
+  "tv-tab": "TV tab settings",
+  "tv-look": "Look",
+  "tv-play": "Playback",
+  "tv-list": "Catalogue",
+  "tv-net": "Connection",
+  "anime-tab": "Anime tab settings",
+  "anime-look": "Look",
+  "anime-play": "Playback",
+  "anime-list": "News & community",
+  "anime-net": "Connection",
+  "colour": "Colour",
+  "light": "Light & HDR",
+  "trumotion": "TruMotion",
+  "soundbar": "Soundbar & receiver",
+  "care-saver": "Screensaver"
+ },
+ "rows": {
+  "overallTheme": [
+   "Overall theme",
+   "Used by every part that has no theme of its own.",
+   "image"
+  ],
+  "themes.home": [
+   "Home",
+   "Home, Apps and Wallpapers.",
+   "home"
+  ],
+  "themes.quick": [
+   "Quick Settings",
+   "The panel of tiles and buttons, also over HDMI.",
+   "sliders"
+  ],
+  "themes.picker": [
+   "Input picker",
+   "The panel the Input button opens.",
+   "input"
+  ],
+  "themes.recents": [
+   "Recently opened",
+   "The open apps, after holding BACK.",
+   "recent"
+  ],
+  "themes.tv": [
+   "TV",
+   "The TV tab and its title pages.",
+   "picture"
+  ],
+  "themes.anime": [
+   "Anime",
+   "The Anime tab and its title pages.",
+   "play"
+  ],
+  "themes.pc": [
+   "PC",
+   "Scarlet’s own PC page.",
+   "plex"
+  ],
+  "themes.settings": [
+   "Settings pages",
+   "Launcher settings and TV settings.",
+   "settings"
+  ],
+  "layouts.all": [
+   "Everywhere",
+   "Sets every part at once.",
+   "apps"
+  ],
+  "layouts.home": [
+   "Home",
+   "The dock, the inputs and the clock.",
+   "home"
+  ],
+  "layouts.quick": [
+   "Quick Settings",
+   "The shape of the panel.",
+   "sliders"
+  ],
+  "layouts.picker": [
+   "Input picker",
+   "The shape of the picker.",
+   "input"
+  ],
+  "layouts.recents": [
+   "Recently opened",
+   "How the open apps are shown.",
+   "recent"
+  ],
+  "layouts.tv": [
+   "TV",
+   "The first page of the TV tab.",
+   "picture"
+  ],
+  "layouts.anime": [
+   "Anime",
+   "The first page of the Anime tab.",
+   "play"
+  ],
+  "layouts.pc": [
+   "PC",
+   "Scarlet’s own PC page.",
+   "plex"
+  ],
+  "layouts.settings": [
+   "Settings pages",
+   "How these pages look.",
+   "settings"
+  ],
+  "glassTint": [
+   "Glass tint",
+   "A colour over every glass surface.",
+   "image"
+  ],
+  "glassTintStrength": [
+   "Tint strength",
+   "How strong the tint is.",
+   "sliders"
+  ],
+  "glassClear": [
+   "Glass transparency",
+   "How much shows through the glass.",
+   "media-layers"
+  ],
+  "screenGlass": [
+   "Screen glass",
+   "A blurred picture of the screen behind panels over HDMI.",
+   "image"
+  ],
+  "hdmiStyle": [
+   "HDMI shortcuts in glass",
+   "Glass instead of dark plates on Home.",
+   "hdmi"
+  ],
+  "inputPickerSize": [
+   "Input picker size",
+   "How large the picker’s panel is.",
+   "width"
+  ],
+  "reset": [
+   "Restore the default look",
+   "Themes, layouts and glass as Scarlet came.",
+   "sync"
+  ],
+  "tabs": [
+   "Header tabs",
+   "Which tabs the header shows, and their order.",
+   "home"
+  ],
+  "dock": [
+   "Apps in the dock",
+   "Choose the apps on Home.",
+   "apps"
+  ],
+  "hidden": [
+   "Hidden apps",
+   "Bring back apps hidden from Apps.",
+   "apps"
+  ],
+  "walls": [
+   "Wallpapers",
+   "Choose a wallpaper.",
+   "walls"
+  ],
+  "rotation": [
+   "Wallpaper rotation",
+   "Change the wallpaper by itself.",
+   "sync"
+  ],
+  "intro": [
+   "“hello” greeting at start",
+   "A greeting when Scarlet starts.",
+   "spark"
+  ],
+  "profilesOff": [
+   "Profiles",
+   "Each person has a dock and a look of their own.",
+   "user"
+  ],
+  "profile": [
+   "Profile",
+   "Who uses Scarlet now.",
+   "user"
+  ],
+  "tab.plex": [
+   "PC",
+   "",
+   "plex"
+  ],
+  "tab.tv": [
+   "TV",
+   "",
+   "picture"
+  ],
+  "tab.anime": [
+   "Anime",
+   "",
+   "play"
+  ],
+  "tab.apps": [
+   "Apps",
+   "",
+   "apps"
+  ],
+  "tab.walls": [
+   "Wallpapers",
+   "",
+   "walls"
+  ],
+  "rotate.enabled": [
+   "Rotate wallpapers",
+   "A new one after a while.",
+   "sync"
+  ],
+  "rotate.minutes": [
+   "Change every",
+   "How long one stays.",
+   "recent"
+  ],
+  "rotate.category": [
+   "Wallpaper category",
+   "Which ones take part.",
+   "walls"
+  ],
+  "rotate.random": [
+   "Random order",
+   "Instead of one after another.",
+   "spark"
+  ],
+  "clockWeather": [
+   "Weather beside the clock",
+   "On Home, next to the time.",
+   "sun"
+  ],
+  "clockZone": [
+   "Alternate clock",
+   "The time in another city, on Home.",
+   "recent"
+  ],
+  "ccTemp": [
+   "Temperature in Quick Settings",
+   "With the time and date.",
+   "sun"
+  ],
+  "ccClockZone": [
+   "Alternate clock in Quick Settings",
+   "The time in another city.",
+   "recent"
+  ],
+  "place": [
+   "Weather location",
+   "The city the weather is for.",
+   "cloud"
+  ],
+  "quick-tiles": [
+   "Large tiles",
+   "Picture mode, Wi-Fi, Bluetooth, sleep timer and more.",
+   "apps"
+  ],
+  "quick-picture": [
+   "Picture & sound buttons",
+   "Round buttons for the picture and the sound.",
+   "picture"
+  ],
+  "quick-pages": [
+   "Launcher buttons",
+   "Round buttons for Scarlet’s own pages.",
+   "home"
+  ],
+  "quick-connect": [
+   "Connection buttons",
+   "Round buttons for casting and services.",
+   "wifi"
+  ],
+  "quick-apps": [
+   "PC & app buttons",
+   "PC, and any app you add.",
+   "plex"
+  ],
+  "dnd": [
+   "Do Not Disturb",
+   "Holds messages back, except warnings.",
+   "moon"
+  ],
+  "hdmi1": [
+   "HDMI 1",
+   "Where this input shows, and its name.",
+   "hdmi"
+  ],
+  "hdmi2": [
+   "HDMI 2",
+   "Where this input shows, and its name.",
+   "hdmi"
+  ],
+  "hdmi3": [
+   "HDMI 3",
+   "Where this input shows, and its name.",
+   "hdmi"
+  ],
+  "hdmi4": [
+   "HDMI 4",
+   "Where this input shows, and its name.",
+   "hdmi"
+  ],
+  "port.home": [
+   "Show on Home",
+   "Beside the other inputs, over the dock.",
+   "home"
+  ],
+  "port.picker": [
+   "Show in the input picker",
+   "While something is connected.",
+   "input"
+  ],
+  "port.kind": [
+   "Name and icon",
+   "The name and icon of this input.",
+   "pc"
+  ],
+  "preview": [
+   "Preview the input picker",
+   "Opens it as the Input button does.",
+   "input"
+  ],
+  "tvTab": [
+   "TV tab",
+   "What the TV tab opens.",
+   "picture"
+  ],
+  "animeTab": [
+   "Anime tab",
+   "What the Anime tab opens.",
+   "play"
+  ],
+  "pcAppearance": [
+   "PC tab",
+   "What the PC tab opens.",
+   "plex"
+  ],
+  "tv-tab": [
+   "TV tab settings",
+   "Look, playback, catalogue and connection.",
+   "settings"
+  ],
+  "anime-tab": [
+   "Anime tab settings",
+   "Look, playback, news and connection.",
+   "settings"
+  ],
+  "pcSettings": [
+   "PC player settings",
+   "Quality, subtitles and languages.",
+   "sliders"
+  ],
+  "pcOpen": [
+   "Open the PC player",
+   "Opens the app.",
+   "plex"
+  ],
+  "youtubeThumbs": [
+   "YouTube thumbnails",
+   "How large the videos on its pages are.",
+   "play"
+  ],
+  "recent.plex": [
+   "Show PC in Recently opened",
+   "Lists the PC tab beside your apps.",
+   "plex"
+  ],
+  "recent.tv": [
+   "Show TV in Recently opened",
+   "Lists the TV tab beside your apps.",
+   "picture"
+  ],
+  "recent.anime": [
+   "Show Anime in Recently opened",
+   "Lists the Anime tab beside your apps.",
+   "play"
+  ],
+  "keepPlaces": [
+   "PC, TV and Anime keep their place",
+   "They wait as you left them.",
+   "recent"
+  ],
+  "homeReturns": [
+   "Home button returns to where you were",
+   "Back to your place in PC, TV or Anime.",
+   "home"
+  ],
+  "idleSeconds": [
+   "Screensaver starts after",
+   "Time without a key or the pointer.",
+   "recent"
+  ],
+  "pausedIdleSeconds": [
+   "When a film is paused",
+   "How soon the screensaver starts then.",
+   "media-pause"
+  ],
+  "fwSpeed": [
+   "Fireworks",
+   "How many, and how fast.",
+   "spark"
+  ],
+  "saverNow": [
+   "Start the screensaver now",
+   "Any key ends it.",
+   "spark"
+  ],
+  "uiLight": [
+   "Dim menus",
+   "Menus and YouTube’s menus at 30%. Also the Guide button.",
+   "dim"
   ],
   "remote": [
-    {
-      "code": "power",
-      "text": "",
-      "x": 94,
-      "y": 54,
-      "w": 44,
-      "h": 44,
-      "style": "round fixedKey powerKey",
-      "title": "Power",
-      "icon": "remote-power"
-    },
-    {
-      "code": "num1",
-      "text": "1",
-      "x": 54,
-      "y": 105,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 1",
-      "icon": ""
-    },
-    {
-      "code": "num2",
-      "text": "2",
-      "x": 130,
-      "y": 105,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 2",
-      "icon": ""
-    },
-    {
-      "code": "num3",
-      "text": "3",
-      "x": 206,
-      "y": 105,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 3",
-      "icon": ""
-    },
-    {
-      "code": "num4",
-      "text": "4",
-      "x": 54,
-      "y": 155,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 4",
-      "icon": ""
-    },
-    {
-      "code": "num5",
-      "text": "5",
-      "x": 130,
-      "y": 155,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 5",
-      "icon": ""
-    },
-    {
-      "code": "num6",
-      "text": "6",
-      "x": 206,
-      "y": 155,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 6",
-      "icon": ""
-    },
-    {
-      "code": "num7",
-      "text": "7",
-      "x": 54,
-      "y": 205,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 7",
-      "icon": ""
-    },
-    {
-      "code": "num8",
-      "text": "8",
-      "x": 130,
-      "y": 205,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 8",
-      "icon": ""
-    },
-    {
-      "code": "num9",
-      "text": "9",
-      "x": 206,
-      "y": 205,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 9",
-      "icon": ""
-    },
-    {
-      "code": "362",
-      "text": "",
-      "x": 54,
-      "y": 255,
-      "w": 42,
-      "h": 42,
-      "style": "round",
-      "title": "362",
-      "icon": "remote-list"
-    },
-    {
-      "code": "num0",
-      "text": "0",
-      "x": 130,
-      "y": 255,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey digitKey",
-      "title": "Number 0 (held: Quick Access)",
-      "icon": ""
-    },
-    {
-      "code": "994",
-      "text": "•••",
-      "x": 206,
-      "y": 255,
-      "w": 42,
-      "h": 42,
-      "style": "round",
-      "title": "994",
-      "icon": ""
-    },
-    {
-      "code": "volume",
-      "text": "+\n\n\n−",
-      "x": 54,
-      "y": 352,
-      "w": 46,
-      "h": 116,
-      "style": "rocker fixedKey",
-      "title": "Volume",
-      "icon": ""
-    },
-    {
-      "code": "mute",
-      "text": "",
-      "x": 130,
-      "y": 336,
-      "w": 42,
-      "h": 42,
-      "style": "round fixedKey",
-      "title": "Mute",
-      "icon": "remote-mute"
-    },
-    {
-      "code": "402",
-      "text": "",
-      "x": 206,
-      "y": 324,
-      "w": 46,
-      "h": 58,
-      "style": "rockerTop",
-      "title": "Channel ▲",
-      "icon": "remote-chUp"
-    },
-    {
-      "code": "403",
-      "text": "",
-      "x": 206,
-      "y": 381,
-      "w": 46,
-      "h": 58,
-      "style": "rockerBottom",
-      "title": "Channel ▼",
-      "icon": "remote-chDown"
-    },
-    {
-      "code": "428",
-      "text": "",
-      "x": 130,
-      "y": 404,
-      "w": 42,
-      "h": 42,
-      "style": "round",
-      "title": "428",
-      "icon": "remote-mic"
-    },
-    {
-      "code": "773",
-      "text": "",
-      "x": 54,
-      "y": 440,
-      "w": 44,
-      "h": 44,
-      "style": "round homeKey",
-      "title": "773",
-      "icon": "home"
-    },
-    {
-      "code": "241",
-      "text": "",
-      "x": 206,
-      "y": 440,
-      "w": 44,
-      "h": 44,
-      "style": "round",
-      "title": "241",
-      "icon": "input"
-    },
-    {
-      "code": "ok",
-      "text": "",
-      "x": 130,
-      "y": 532,
-      "w": 64,
-      "h": 64,
-      "style": "round okKey fixedKey",
-      "title": "OK (press the wheel)",
-      "icon": ""
-    },
-    {
-      "code": "412",
-      "text": "",
-      "x": 54,
-      "y": 625,
-      "w": 44,
-      "h": 44,
-      "style": "round",
-      "title": "412",
-      "icon": "remote-back"
-    },
-    {
-      "code": "139",
-      "text": "",
-      "x": 206,
-      "y": 625,
-      "w": 44,
-      "h": 44,
-      "style": "round",
-      "title": "139",
-      "icon": "settings"
-    },
-    {
-      "code": "398",
-      "text": "•",
-      "x": 50,
-      "y": 668,
-      "w": 44,
-      "h": 18,
-      "style": "colour red",
-      "title": "398",
-      "icon": ""
-    },
-    {
-      "code": "399",
-      "text": "••",
-      "x": 104,
-      "y": 668,
-      "w": 44,
-      "h": 18,
-      "style": "colour green",
-      "title": "399",
-      "icon": ""
-    },
-    {
-      "code": "400",
-      "text": "•••",
-      "x": 158,
-      "y": 668,
-      "w": 44,
-      "h": 18,
-      "style": "colour yellow",
-      "title": "400",
-      "icon": ""
-    },
-    {
-      "code": "blue-hold",
-      "text": "••••",
-      "x": 212,
-      "y": 668,
-      "w": 44,
-      "h": 18,
-      "style": "colour blue",
-      "title": "blue-hold",
-      "icon": ""
-    },
-    {
-      "code": "netflix",
-      "text": "NETFLIX",
-      "x": 76,
-      "y": 708,
-      "w": 100,
-      "h": 32,
-      "style": "appKey fixedKey netflixKey",
-      "title": "NETFLIX",
-      "icon": ""
-    },
-    {
-      "code": "1038",
-      "text": "Apps",
-      "x": 184,
-      "y": 708,
-      "w": 100,
-      "h": 32,
-      "style": "appKey",
-      "title": "1038",
-      "icon": ""
-    },
-    {
-      "code": "1042",
-      "text": "Disney+",
-      "x": 76,
-      "y": 746,
-      "w": 100,
-      "h": 32,
-      "style": "appKey",
-      "title": "1042",
-      "icon": ""
-    },
-    {
-      "code": "1083",
-      "text": "VIVO go",
-      "x": 184,
-      "y": 746,
-      "w": 100,
-      "h": 32,
-      "style": "appKey",
-      "title": "1083",
-      "icon": ""
-    },
-    {
-      "code": "1043",
-      "text": "LG Channels",
-      "x": 76,
-      "y": 784,
-      "w": 100,
-      "h": 32,
-      "style": "appKey smallApp",
-      "title": "1043",
-      "icon": ""
-    },
-    {
-      "code": "1086",
-      "text": "alexa",
-      "x": 184,
-      "y": 784,
-      "w": 100,
-      "h": 32,
-      "style": "appKey",
-      "title": "1086",
-      "icon": ""
-    }
+   "Remote buttons",
+   "What each button of the remote does.",
+   "remote"
   ],
-  "print": [
-    [
-      "LIST",
-      54,
-      282,
-      "remoteCaption"
-    ],
-    [
-      "QUICK\nACCESS",
-      130,
-      286,
-      "remoteCaption"
-    ],
-    [
-      "AD/SAP",
-      206,
-      282,
-      "remoteCaption"
-    ],
-    [
-      "N",
-      130,
-      838,
-      "remoteNfc"
-    ]
+  "startOnLauncher": [
+   "Start on Scarlet at power-on",
+   "Scarlet comes up when the TV turns on.",
+   "home"
+  ],
+  "television": [
+   "TV settings",
+   "Picture, sound, inputs and the rest of the TV.",
+   "settings"
+  ],
+  "nativeTvSettings": [
+   "Scarlet’s own TV settings",
+   "Off opens LG’s own screens instead.",
+   "settings"
+  ],
+  "report": [
+   "Send a report",
+   "Files a bug report on GitHub, with the logs.",
+   "media-info"
+  ],
+  "version": [
+   "Scarlet version",
+   "The version that runs now.",
+   "media-info"
+  ],
+  "screenOff": [
+   "Screen off",
+   "The sound stays. Any key brings the picture back.",
+   "screenOff"
+  ],
+  "sleep": [
+   "Sleep timer",
+   "When the TV turns off by itself.",
+   "moon"
+  ],
+  "restart": [
+   "Restart the TV",
+   "Turns it off and on again.",
+   "sync"
+  ],
+  "off": [
+   "Turn off the TV",
+   "Closes the open apps, then turns off.",
+   "screenOff"
+  ],
+  "presets": [
+   "Picture presets",
+   "Your own modes, shown in Quick Settings.",
+   "picture"
+  ],
+  "colour": [
+   "Colour",
+   "Depth, tint, white balance and range.",
+   "image"
+  ],
+  "light": [
+   "Light & HDR",
+   "Gamma, highlights, energy and the evening.",
+   "sun"
+  ],
+  "trumotion": [
+   "TruMotion",
+   "Makes movement smoother.",
+   "spark"
+  ],
+  "soundbar": [
+   "Soundbar & receiver",
+   "What goes out over HDMI and optical.",
+   "soundbar"
+  ],
+  "soundbarPower": [
+   "Soundbar power",
+   "Turns the soundbar on or off.",
+   "soundbar"
+  ],
+  "picture.truMotionMode": [
+   "Movement",
+   "How films and sports move.",
+   "spark"
+  ],
+  "wifi": [
+   "Wi-Fi",
+   "Choose a network, or turn Wi-Fi off.",
+   "wifi"
+  ],
+  "bluetooth": [
+   "Bluetooth",
+   "Connect or disconnect a device.",
+   "bluetooth"
+  ],
+  "feature.airplay": [
+   "AirPlay",
+   "Play from an iPhone, iPad or Mac.",
+   "airplay"
+  ],
+  "feature.chromecast": [
+   "Chromecast",
+   "Cast from a phone or Chrome.",
+   "chromecast"
+  ],
+  "feature.miracast": [
+   "Miracast",
+   "Show the screen of a phone or PC.",
+   "miracast"
+  ],
+  "feature.discovery": [
+   "Device discovery",
+   "Looks for other devices on the network.",
+   "discovery"
+  ],
+  "feature.voice": [
+   "Voice listener",
+   "LG’s service that waits for a voice.",
+   "voice"
+  ],
+  "feature.webos": [
+   "Optional webOS services",
+   "LG services Scarlet does not need.",
+   "webos"
+  ],
+  "chooseInput": [
+   "Choose an input",
+   "Opens the input picker.",
+   "input"
+  ],
+  "hdmiPage": [
+   "HDMI inputs",
+   "Where each shows, and its name.",
+   "hdmi"
+  ],
+  "other.enableALLM": [
+   "Automatic low latency",
+   "A console switches the TV to its fast mode.",
+   "game"
+  ],
+  "other.fpsCounter": [
+   "Frame counter",
+   "Frames per second, in a corner of the screen.",
+   "game"
+  ],
+  "saver": [
+   "Screensaver",
+   "When it starts, and its fireworks.",
+   "spark"
+  ],
+  "pixel": [
+   "Pixel Cleaning",
+   "Refreshes the pixels; shows the last run.",
+   "picture"
+  ],
+  "option.pointerSpeed": [
+   "Pointer speed",
+   "How fast it follows your hand.",
+   "remote"
+  ],
+  "option.pointerSize": [
+   "Pointer size",
+   "How large it is.",
+   "remote"
+  ],
+  "option.pointerShape": [
+   "Pointer shape",
+   "How it looks.",
+   "remote"
+  ],
+  "other.cursorAutoRemover": [
+   "Hide the pointer when still",
+   "While nothing moves.",
+   "remote"
+  ],
+  "option.longPressInterval": [
+   "Long press",
+   "Time until a held key counts.",
+   "remote"
+  ],
+  "option.repeatInterval": [
+   "Key repeat",
+   "Time between repeats of a held key.",
+   "remote"
+  ],
+  "allLg": [
+   "All LG settings",
+   "Channels, accounts, locks and language.",
+   "settings"
+  ],
+  "lgPicture": [
+   "LG picture settings",
+   "LG’s own picture page.",
+   "picture"
+  ],
+  "lgSound": [
+   "LG sound settings",
+   "LG’s own sound page.",
+   "volume"
+  ],
+  "option.menuTransparency": [
+   "See-through LG menus",
+   "The picture shows through LG’s menus.",
+   "media-layers"
+  ],
+  "undo": [
+   "Undo all TV changes",
+   "Puts back every value changed here.",
+   "sync"
+  ],
+  "time.automaticStandBy": [
+   "Turn off when unused",
+   "After this long without a key.",
+   "screenOff"
+  ],
+  "look": [
+   "Look",
+   "Layout, title pages, theme and language.",
+   "image"
+  ],
+  "play": [
+   "Playback",
+   "What starts by itself, sound and subtitles.",
+   "play"
+  ],
+  "list": [
+   "Catalogue",
+   "Services and what is listed.",
+   "apps"
+  ],
+  "feeds": [
+   "News & community",
+   "What others write.",
+   "media-info"
+  ],
+  "net": [
+   "Connection",
+   "Where the titles come from.",
+   "wifi"
   ]
+ },
+ "designs": {
+  "split": "Split view",
+  "tiles": "Tiles",
+  "sidebar": "Sidebar",
+  "classic": "Classic"
+ },
+ "zones": [
+  [
+   "UTC",
+   "UTC",
+   "UTC",
+   0,
+   ""
+  ],
+  [
+   "Europe/London",
+   "London",
+   "LON",
+   0,
+   "eu"
+  ],
+  [
+   "Europe/Paris",
+   "Paris",
+   "PAR",
+   60,
+   "eu"
+  ],
+  [
+   "Europe/Berlin",
+   "Berlin",
+   "BER",
+   60,
+   "eu"
+  ],
+  [
+   "Europe/Athens",
+   "Athens",
+   "ATH",
+   120,
+   "eu"
+  ],
+  [
+   "Asia/Jerusalem",
+   "Tel Aviv",
+   "TLV",
+   120,
+   "il"
+  ],
+  [
+   "Europe/Moscow",
+   "Moscow",
+   "MOW",
+   180,
+   ""
+  ],
+  [
+   "Asia/Dubai",
+   "Dubai",
+   "DXB",
+   240,
+   ""
+  ],
+  [
+   "Asia/Kolkata",
+   "Delhi",
+   "DEL",
+   330,
+   ""
+  ],
+  [
+   "Asia/Bangkok",
+   "Bangkok",
+   "BKK",
+   420,
+   ""
+  ],
+  [
+   "Asia/Singapore",
+   "Singapore",
+   "SIN",
+   480,
+   ""
+  ],
+  [
+   "Asia/Hong_Kong",
+   "Hong Kong",
+   "HKG",
+   480,
+   ""
+  ],
+  [
+   "Asia/Tokyo",
+   "Tokyo",
+   "TYO",
+   540,
+   ""
+  ],
+  [
+   "Australia/Sydney",
+   "Sydney",
+   "SYD",
+   600,
+   "au"
+  ],
+  [
+   "Pacific/Auckland",
+   "Auckland",
+   "AKL",
+   720,
+   "nz"
+  ],
+  [
+   "Pacific/Honolulu",
+   "Honolulu",
+   "HNL",
+   -600,
+   ""
+  ],
+  [
+   "America/Los_Angeles",
+   "Los Angeles",
+   "LA",
+   -480,
+   "us"
+  ],
+  [
+   "America/Denver",
+   "Denver",
+   "DEN",
+   -420,
+   "us"
+  ],
+  [
+   "America/Chicago",
+   "Chicago",
+   "CHI",
+   -360,
+   "us"
+  ],
+  [
+   "America/New_York",
+   "New York",
+   "NYC",
+   -300,
+   "us"
+  ],
+  [
+   "America/Sao_Paulo",
+   "São Paulo",
+   "SAO",
+   -180,
+   ""
+  ]
+ ],
+ "remote": [
+  {
+   "code": "power",
+   "text": "",
+   "x": 94,
+   "y": 54,
+   "w": 44,
+   "h": 44,
+   "style": "round fixedKey powerKey",
+   "title": "Power",
+   "icon": "remote-power"
+  },
+  {
+   "code": "num1",
+   "text": "1",
+   "x": 54,
+   "y": 105,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 1",
+   "icon": ""
+  },
+  {
+   "code": "num2",
+   "text": "2",
+   "x": 130,
+   "y": 105,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 2",
+   "icon": ""
+  },
+  {
+   "code": "num3",
+   "text": "3",
+   "x": 206,
+   "y": 105,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 3",
+   "icon": ""
+  },
+  {
+   "code": "num4",
+   "text": "4",
+   "x": 54,
+   "y": 155,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 4",
+   "icon": ""
+  },
+  {
+   "code": "num5",
+   "text": "5",
+   "x": 130,
+   "y": 155,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 5",
+   "icon": ""
+  },
+  {
+   "code": "num6",
+   "text": "6",
+   "x": 206,
+   "y": 155,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 6",
+   "icon": ""
+  },
+  {
+   "code": "num7",
+   "text": "7",
+   "x": 54,
+   "y": 205,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 7",
+   "icon": ""
+  },
+  {
+   "code": "num8",
+   "text": "8",
+   "x": 130,
+   "y": 205,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 8",
+   "icon": ""
+  },
+  {
+   "code": "num9",
+   "text": "9",
+   "x": 206,
+   "y": 205,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 9",
+   "icon": ""
+  },
+  {
+   "code": "362",
+   "text": "",
+   "x": 54,
+   "y": 255,
+   "w": 42,
+   "h": 42,
+   "style": "round",
+   "title": "362",
+   "icon": "remote-list"
+  },
+  {
+   "code": "num0",
+   "text": "0",
+   "x": 130,
+   "y": 255,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey digitKey",
+   "title": "Number 0 (held: Quick Access)",
+   "icon": ""
+  },
+  {
+   "code": "994",
+   "text": "•••",
+   "x": 206,
+   "y": 255,
+   "w": 42,
+   "h": 42,
+   "style": "round",
+   "title": "994",
+   "icon": ""
+  },
+  {
+   "code": "volume",
+   "text": "+\n\n\n−",
+   "x": 54,
+   "y": 352,
+   "w": 46,
+   "h": 116,
+   "style": "rocker fixedKey",
+   "title": "Volume",
+   "icon": ""
+  },
+  {
+   "code": "mute",
+   "text": "",
+   "x": 130,
+   "y": 336,
+   "w": 42,
+   "h": 42,
+   "style": "round fixedKey",
+   "title": "Mute",
+   "icon": "remote-mute"
+  },
+  {
+   "code": "402",
+   "text": "",
+   "x": 206,
+   "y": 324,
+   "w": 46,
+   "h": 58,
+   "style": "rockerTop",
+   "title": "Channel ▲",
+   "icon": "remote-chUp"
+  },
+  {
+   "code": "403",
+   "text": "",
+   "x": 206,
+   "y": 381,
+   "w": 46,
+   "h": 58,
+   "style": "rockerBottom",
+   "title": "Channel ▼",
+   "icon": "remote-chDown"
+  },
+  {
+   "code": "428",
+   "text": "",
+   "x": 130,
+   "y": 404,
+   "w": 42,
+   "h": 42,
+   "style": "round",
+   "title": "428",
+   "icon": "remote-mic"
+  },
+  {
+   "code": "773",
+   "text": "",
+   "x": 54,
+   "y": 440,
+   "w": 44,
+   "h": 44,
+   "style": "round homeKey",
+   "title": "773",
+   "icon": "home"
+  },
+  {
+   "code": "241",
+   "text": "",
+   "x": 206,
+   "y": 440,
+   "w": 44,
+   "h": 44,
+   "style": "round",
+   "title": "241",
+   "icon": "input"
+  },
+  {
+   "code": "ok",
+   "text": "",
+   "x": 130,
+   "y": 532,
+   "w": 64,
+   "h": 64,
+   "style": "round okKey fixedKey",
+   "title": "OK (press the wheel)",
+   "icon": ""
+  },
+  {
+   "code": "412",
+   "text": "",
+   "x": 54,
+   "y": 625,
+   "w": 44,
+   "h": 44,
+   "style": "round",
+   "title": "412",
+   "icon": "remote-back"
+  },
+  {
+   "code": "139",
+   "text": "",
+   "x": 206,
+   "y": 625,
+   "w": 44,
+   "h": 44,
+   "style": "round",
+   "title": "139",
+   "icon": "settings"
+  },
+  {
+   "code": "398",
+   "text": "•",
+   "x": 50,
+   "y": 668,
+   "w": 44,
+   "h": 18,
+   "style": "colour red",
+   "title": "398",
+   "icon": ""
+  },
+  {
+   "code": "399",
+   "text": "••",
+   "x": 104,
+   "y": 668,
+   "w": 44,
+   "h": 18,
+   "style": "colour green",
+   "title": "399",
+   "icon": ""
+  },
+  {
+   "code": "400",
+   "text": "•••",
+   "x": 158,
+   "y": 668,
+   "w": 44,
+   "h": 18,
+   "style": "colour yellow",
+   "title": "400",
+   "icon": ""
+  },
+  {
+   "code": "blue-hold",
+   "text": "••••",
+   "x": 212,
+   "y": 668,
+   "w": 44,
+   "h": 18,
+   "style": "colour blue",
+   "title": "blue-hold",
+   "icon": ""
+  },
+  {
+   "code": "netflix",
+   "text": "NETFLIX",
+   "x": 76,
+   "y": 708,
+   "w": 100,
+   "h": 32,
+   "style": "appKey fixedKey netflixKey",
+   "title": "NETFLIX",
+   "icon": ""
+  },
+  {
+   "code": "1038",
+   "text": "Apps",
+   "x": 184,
+   "y": 708,
+   "w": 100,
+   "h": 32,
+   "style": "appKey",
+   "title": "1038",
+   "icon": ""
+  },
+  {
+   "code": "1042",
+   "text": "Disney+",
+   "x": 76,
+   "y": 746,
+   "w": 100,
+   "h": 32,
+   "style": "appKey",
+   "title": "1042",
+   "icon": ""
+  },
+  {
+   "code": "1083",
+   "text": "VIVO go",
+   "x": 184,
+   "y": 746,
+   "w": 100,
+   "h": 32,
+   "style": "appKey",
+   "title": "1083",
+   "icon": ""
+  },
+  {
+   "code": "1043",
+   "text": "LG Channels",
+   "x": 76,
+   "y": 784,
+   "w": 100,
+   "h": 32,
+   "style": "appKey smallApp",
+   "title": "1043",
+   "icon": ""
+  },
+  {
+   "code": "1086",
+   "text": "alexa",
+   "x": 184,
+   "y": 784,
+   "w": 100,
+   "h": 32,
+   "style": "appKey",
+   "title": "1086",
+   "icon": ""
+  }
+ ],
+ "print": [
+  [
+   "LIST",
+   54,
+   282,
+   "remoteCaption"
+  ],
+  [
+   "QUICK\nACCESS",
+   130,
+   286,
+   "remoteCaption"
+  ],
+  [
+   "AD/SAP",
+   206,
+   282,
+   "remoteCaption"
+  ],
+  [
+   "N",
+   130,
+   838,
+   "remoteNfc"
+  ]
+ ]
 }

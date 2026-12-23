@@ -12,38 +12,69 @@ fn item<'a>(data: &'a Data, id: &str) -> &'a Value {
         .find(|i| i["id"] == id)
         .unwrap_or(&Value::Null)
 }
+/// One setting of the TV as a row, with Scarlet's own words where it has them; none when this TV does not have it.
+pub(crate) fn tile(data: &Data, id: &'static str) -> Option<Tile> {
+    let i = item(data, id);
+    if !i.is_object() {
+        return None;
+    }
+    let mut t = row(i);
+    let text = &crate::settings::spec()["rows"][id];
+    if let Some(title) = text[0].as_str() {
+        t.title = title.into();
+        if !t.dim {
+            t.about = strv(&text[1]).into()
+        }
+    }
+    t.id = id;
+    Some(t)
+}
+/// Instead of the rows, while the TV has not answered.
+pub(crate) fn waiting(data: &Data) -> Option<Tile> {
+    let state = get(data, "tvset");
+    let mut t = if state["failed"] == true {
+        Tile::new("The TV did not answer. Try again", TvRead)
+    } else if !state["pages"].is_array() {
+        Tile::new("Reading the TV’s settings…", Say("One moment".into()))
+    } else {
+        return None;
+    };
+    t.glyph = "sync";
+    Some(t)
+}
+fn row(i: &Value) -> Tile {
+    let (id, title) = (strv(&i["id"]).to_owned(), strv(&i["title"]));
+    let off = i["off"] == true;
+    let glyph = match id.split('.').next().unwrap_or("") {
+        "picture" => "picture",
+        "aiPicture" => "spark",
+        "sound" | "general" => "volume",
+        "time" => "recent",
+        "other" => "game",
+        _ => "settings",
+    };
+    let action = if off {
+        Say("Not available with this picture or sound output".into())
+    } else if let Some(on) = i["value"].as_bool() {
+        TvSet(id, json!(!on))
+    } else {
+        TvOpen(id)
+    };
+    let mut t = Tile::new(title, action);
+    t.about = if off { "Not available with this picture or sound output." } else { strv(&i["about"]) }.into();
+    (t.glyph, t.dim, t.checked) = (glyph, off, i["value"] == true);
+    t.toggle = i["value"].is_boolean();
+    if !t.toggle {
+        t.note = strv(&i["label"]).into()
+    }
+    t
+}
 /// The rows of one page of TV settings.
 pub(crate) fn rows(data: &Data, page: &str) -> Vec<Tile> {
-    let state = get(data, "tvset");
-    if state["failed"] == true {
-        return vec![Tile::new("The TV did not answer. Try again", TvRead)];
+    if let Some(t) = waiting(data) {
+        return vec![t];
     }
-    if !state["pages"].is_array() {
-        return vec![Tile::new("Reading the TV’s settings…", Say("One moment".into()))];
-    }
-    list(&state["pages"])
-        .iter()
-        .filter(|p| p["id"] == page)
-        .flat_map(|p| list(&p["items"]))
-        .map(|i| {
-            let (id, title) = (strv(&i["id"]).to_owned(), strv(&i["title"]));
-            let off = i["off"] == true;
-            let action = if off {
-                Say("Not available with this picture or sound output".into())
-            } else if let Some(on) = i["value"].as_bool() {
-                TvSet(id, json!(!on))
-            } else {
-                TvOpen(id)
-            };
-            let mut t = Tile::new(title, action);
-            t.about = if off { "Not available with this picture or sound output." } else { strv(&i["about"]) }.into();
-            t.checked = i["value"] == true;
-            if off || !i["value"].is_boolean() {
-                t.note = strv(&i["label"]).into()
-            }
-            t
-        })
-        .collect()
+    list(&get(data, "tvset")["pages"]).iter().filter(|p| p["id"] == page).flat_map(|p| list(&p["items"])).map(row).collect()
 }
 /// The names of a setting's choices, and which is in use.
 pub(crate) fn labels(data: &Data, id: &str) -> Vec<(String, bool)> {
@@ -223,6 +254,10 @@ pub(super) fn check(g: &mut Gpu) {
             {"id":"picture.contrast","title":"Contrast","about":"","kind":"range","min":0,"max":100,"step":1,"value":95,"label":"95"},
             {"id":"picture.gamma","title":"Gamma","about":"","kind":"choice","off":true,"value":"low","label":"1.9","choices":[["low","1.9"]]}]},
         {"id":"general","title":"Screen & power","items":[{"id":"option.standByLight","title":"Standby light","about":"The red light.","kind":"switch","value":true,"label":"On"}]}]});
+    // What the other pages need is there already.
+    for key in ["features", "pixel", "inputs"] {
+        s.data.insert(key.into(), json!({}));
+    }
     s.show(Television);
     assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
     answer(&mut s, g, "tvset", Err("Offline".into()));
@@ -230,16 +265,19 @@ pub(super) fn check(g: &mut Gpu) {
     s.act(TvRead);
     assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
     answer(&mut s, g, "tvset", Ok(state));
-    let page = |s: &Shell, key: &str| s.menus[0].groups.iter().position(|r| r.key == key).unwrap();
-    let open = |s: &mut Shell, key: &str, title: &str| {
-        let at = page(s, key);
+    let open = |s: &mut Shell, key: &str, sub: &'static str, id: &str| {
         let m = &mut s.menus[0];
-        (m.group, m.side) = (at, false);
-        m.groups[at].at = m.groups[at].items.iter().position(|t| t.title == title).unwrap();
+        (m.group, m.side) = (m.groups.iter().position(|r| r.key == key).unwrap(), false);
+        m.sub.clear();
+        if !sub.is_empty() {
+            s.open_page(sub)
+        }
+        let page = s.menus[0].page_mut();
+        page.at = page.items.iter().position(|t| t.id == id).unwrap();
         s.press(Key::Ok)
     };
     // A switch shows its new state at once and takes the TV's answer.
-    open(&mut s, "general", "Standby light");
+    open(&mut s, "power", "", "option.standByLight");
     let job = jobs.try_recv().unwrap();
     assert_eq!(job.body.unwrap(), json!({"id":"option.standByLight","value":false}));
     assert_eq!(item(&s.data, "option.standByLight")["value"], false);
@@ -247,9 +285,9 @@ pub(super) fn check(g: &mut Gpu) {
     assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
     s.wait.remove("tvset");
     // A choice.
-    open(&mut s, "picture", "Gamma");
+    open(&mut s, "picture", "light", "picture.gamma");
     assert!(jobs.try_recv().is_err() && s.menus.len() == 1);
-    open(&mut s, "picture", "Picture mode");
+    open(&mut s, "picture", "", "picture.pictureMode");
     assert_eq!(s.menus[1].kind, Options(Section::TvPick));
     s.frame(g, 0.016);
     s.press(Key::Down);
@@ -260,7 +298,8 @@ pub(super) fn check(g: &mut Gpu) {
     answer(&mut s, g, "tvset-write", Ok(new));
     assert_eq!(jobs.try_recv().unwrap().url, "/tv-settings");
     // The bar: keys, a click, a drag; what is on its way is not overtaken by an older answer.
-    open(&mut s, "picture", "Contrast");
+    open(&mut s, "picture", "", "picture.contrast");
+    s.menus[1].opened -= Duration::from_secs(1);
     for _ in 0..30 {
         s.frame(g, 0.016);
         g.flush()
@@ -273,7 +312,10 @@ pub(super) fn check(g: &mut Gpu) {
     s.tv_due = Some(Instant::now());
     s.update(g).unwrap();
     assert_eq!(jobs.try_recv().unwrap().body.unwrap()["value"], 94);
-    assert!(s.pointer(1488. + 152.5, 148., true));
+    // It stands beside its row, so the track is where the page ends.
+    let [x, y, w, h] = s.hits.iter().find(|h| h.1 == Focus::Option(0, 0)).unwrap().0;
+    assert!(w == 406. && x < 1469.);
+    assert!(s.pointer(x + 19. + 152.5, y + h / 2., true));
     assert_eq!(open_item(&s.data)["value"], 50);
     s.end_drag();
     s.press(Key::Back);

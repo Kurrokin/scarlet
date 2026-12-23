@@ -2,9 +2,6 @@
 (function (A) {
   'use strict';
   var S = A.S, cfg = A.cfg, hooks = A.hooks, el = A.el, button = A.button;
-  // Scarlet is here as a kit, as an installed app or as Home; without it its own settings are hidden.
-  function hasScarlet() { return cfg.scarletKit !== false || cfg.scarletHome === true || !!(A.S.apps && A.S.apps['com.aurora.scarlet']); }
-  var swapping = false;   // one Home launcher switch at a time
   var { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, SCREEN_GLASS, save, applyTheme, applyTint, setTheme, overallBase,
     chooseMyLook, rememberInProfile, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
@@ -51,29 +48,6 @@
   }
   function headerPanel() {
     visibilityPanel('Header tabs', A.OPTIONAL_TABS, 'headerHidden', [], true, function () { A.renderTabs(cfg.headerHidden); });
-  }
-  // Blue Crimson is drawn by Scarlet: its Home and pages, and the fast panels over HDMI and apps.
-  var CRIMSON_PARTS = [['theme', 'Colours and background'], ['home', 'Home'], ['quick', 'Quick Settings'], ['picker', 'Input picker'],
-    ['recents', 'Recently opened'], ['tv', 'TV'], ['anime', 'Anime'], ['pc', 'PC'], ['settings', 'Settings pages']];
-  function crimsonPanel() {
-    var p = scrollPanel('Blue Crimson');
-    function draw(focusKey) {
-      var on = cfg.crimson || {}, all = CRIMSON_PARTS.every(function (x) { return on[x[0]]; });
-      p.list.innerHTML = '';
-      [['all', 'Everywhere']].concat(CRIMSON_PARTS).forEach(function (x) {
-        var r = row(x[1], (x[0] === 'all' ? all : on[x[0]]) ? 'On' : 'Off', function () {
-          var next = {};
-          CRIMSON_PARTS.forEach(function (y) { if (x[0] === 'all' ? !all : y[0] === x[0] ? !on[y[0]] : on[y[0]]) next[y[0]] = true; });
-          save({ crimson: next }); draw(x[0]);
-        });
-        p.list.appendChild(r);
-        if (x[0] === focusKey) A.setFocus(r);
-      });
-      if (!focusKey) A.setFocus(p.list.querySelector('.f'));
-    }
-    p.box.appendChild(el('p', 'help', 'A theme and a layout for each screen, in Scarlet and in the fast panels over HDMI. The layouts work with every theme.'));
-    A.pushLayer({ el: p.box });
-    draw();
   }
   function largeShortcutsPanel() {
     visibilityPanel('Large quick settings shortcuts', A.CC_GRID_DEFAULT.map(function (id) { return [id, A.ccName(id)]; }),
@@ -309,7 +283,7 @@
       apps: 'apps', screensaver: 'spark', profiles: 'user', privacy: 'dnd', system: 'settings' };
     var pages = {
       appearance: function (draw) { return [
-        ['Overall theme', cfg.overallTheme === 'mylook' ? 'Default' : OVERALL_THEMES[cfg.overallTheme], function () {
+        ['Overall theme', cfg.overallTheme === 'mylook' ? 'Default' : OVERALL_THEMES[cfg.overallTheme] || OVERALL_THEMES.aurora, function () {
           var choices = cfg.mylookBase ? Object.assign({}, OVERALL_THEMES, { mylook: 'Default' }) : OVERALL_THEMES;
           settingChoices('Overall theme', choices, cfg.overallTheme, function (id) {
             if (id === 'mylook') return chooseMyLook(function () { draw('Overall theme'); });
@@ -324,7 +298,6 @@
             resetAppearance(id, function () { close(); draw('Overall theme'); });
           }, cfg.mylookBase ? 'Hold OK on Default to copy a theme style.' : 'Hold OK on a theme to restore its default appearance.');
         }, function () { resetAppearance(DEFAULTS.overallTheme, function () { draw('Overall theme'); }); }],
-        hasScarlet() && ['Blue Crimson', '›', crimsonPanel],
         ['Liquid Glass tint', GLASS_TINTS[cfg.glassTint] || 'None', function () {
           settingChoices('Liquid Glass tint', GLASS_TINTS, GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none', function (id) {
             save({ glassTint: id }); applyTint(); draw('Liquid Glass tint');
@@ -345,10 +318,6 @@
             save({ screenGlass: id }); applyTint(); draw('Screen glass');
           }, null, 'Quick Settings and the input picker blur a snapshot of the screen behind them. Choose how much shows through. 30% matches the original input picker. Off skips the snapshot.');
         }, function () { resetOption('Screen glass', function () { save({ screenGlass: '30' }); applyTint(); draw('Screen glass'); }); }],
-        // Scarlet's native panel instead of the web overlay; the web overlay stays as the fallback.
-        cfg.scarletKit !== false && ['Fast panels over HDMI and apps', onOff(cfg.nativePanels !== false), function () {
-          save({ nativePanels: cfg.nativePanels === false });
-        }],
         ['Settings pages', SETTINGS_DESIGNS[design()], function () {
           settingChoices('Settings pages', SETTINGS_DESIGNS, design(), function (id) {
             if (id === design()) return;
@@ -415,12 +384,6 @@
         return [
         catalogChoice(draw, 'tvTab', 'TV tab', 'ReWatched'),
         catalogChoice(draw, 'animeTab', 'Anime tab', 'ReAnime'),
-        (cfg.scarletHome || (A.S.apps && A.S.apps['com.aurora.scarlet'])) && ['Native TV preview', onOff(cfg.scarletTvGrid), function () {
-          save({ scarletTvGrid: !cfg.scarletTvGrid }); draw('Native TV preview');
-        }],
-        (cfg.scarletHome || (A.S.apps && A.S.apps['com.aurora.scarlet'])) && ['Native Anime preview', onOff(cfg.scarletAnimeGrid), function () {
-          save({ scarletAnimeGrid: !cfg.scarletAnimeGrid }); draw('Native Anime preview');
-        }],
         // Drawn by YouTube's own page (tv/youtube.js); the options YouTube opens with GREEN have the same choice.
         ['YouTube thumbnails', YOUTUBE_THUMBS[cfg.youtubeThumbs] || 'Normal', function () {
           settingChoices('YouTube thumbnails', YOUTUBE_THUMBS, YOUTUBE_THUMBS[cfg.youtubeThumbs] ? cfg.youtubeThumbs : 'normal', function (id) {
@@ -479,19 +442,6 @@
       system: function (draw) { return [
         ['Start on Aurora at power-on', onOff(cfg.startOnLauncher !== false), function () {
           save({ startOnLauncher: cfg.startOnLauncher === false });
-        }],
-        // Swap Home between Aurora and Scarlet. The backend installs Scarlet from its kit the first time, makes it Home and opens it.
-        hasScarlet() && ['Home launcher', swapping ? 'Switching…' : cfg.scarletHome ? 'Scarlet' : 'Aurora', function () {
-          if (swapping) return A.toast('Switching…');
-          var on = !cfg.scarletHome;
-          swapping = true;
-          A.toast(on ? 'Switching to Scarlet…' : 'Switching to Aurora…');
-          draw('Home launcher');
-          A.api('/scarlet/home', { on: on }, 200000).then(function (r) {
-            cfg.scarletHome = !!(r && r.scarletHome);
-          }).catch(function (e) {
-            A.toast(e && e.status === 409 ? 'Scarlet could not be installed or opened. Aurora stays Home' : 'Could not switch the Home launcher');
-          }).then(function () { swapping = false; draw('Home launcher'); });
         }],
         // Off: the TV settings button opens LG's own screens again.
         ['Native TV settings', onOff(cfg.nativeTvSettings !== false), function () {
@@ -745,7 +695,6 @@
     var META = {
       'Overall theme': ['Look', 'The colours and layout of the whole launcher.', 'image'],
       'Home layout': ['Look', 'How Home is laid out.', 'home'],
-      'Blue Crimson': ['Look', 'A theme and a layout of its own for every screen.', 'spark'],
       'Menu brightness': ['Quick Settings', 'The launchers and YouTube’s menus: 100 or 30 %. Also the remote’s Guide button.', 'dim'],
       'Settings pages': ['Look', 'How these settings pages look.', 'sliders'],
       'Restore default appearance': ['Look', 'Puts the theme\'s own look back.', 'sync'],
@@ -785,7 +734,6 @@
       'Profile': ['Profiles', 'Who is watching now.', 'user'],
       'Privacy & ads': ['Privacy', 'Blocklists, and LG\'s ad and tracking settings.', 'dnd'],
       'Start on Aurora at power-on': ['Start-up', 'Aurora comes up when the TV turns on.', 'home'],
-      'Home launcher': ['Start-up', 'What the Home button opens.', 'home'],
       'Native TV settings': ['TV', 'The TV\'s settings in the launcher\'s own look. Off brings LG\'s screens back.', 'settings'],
       'TV settings': ['TV', 'Picture, sound, inputs and everything else of the TV.', 'settings'],
       'Update launcher': ['Updates', 'Looks for a newer version on GitHub.', 'sync'],

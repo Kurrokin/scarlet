@@ -363,7 +363,8 @@ test('a PC title returns only to the foreground launcher that opened it',async()
     if(result.returnValue)await vm.runInNewContext('resumePcCatalog(pcReturn.origin)',env);
   }
   env.missing=true;await env.resumePcCatalog('scarlet');
-  assert.deepEqual(calls,['player','scarlet','player','aurora','scarlet','aurora']);
+  // Scarlet's film never ends up in Aurora, also when Scarlet cannot be opened.
+  assert.deepEqual(calls,['player','scarlet','player','aurora','scarlet']);
 });
 
 test('native playback activity stays local to the active Scarlet session', () => {

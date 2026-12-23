@@ -1,180 +1,156 @@
 //! Catalog preferences share a single schema for display, defaults and cycling.
 use super::*;
-fn choices(p: Page) -> Vec<(&'static str, &'static str, Value)> {
+/// Name, title, line and values, the first one the default.
+type Choice4 = (&'static str, &'static str, &'static str, Value);
+fn choices(p: Page) -> Vec<Choice4> {
     let tv = p == Tv;
     let mut out = vec![
-        (
-            "layout",
-            "Home layout",
-            if tv {
-                json!([
-                    "Watched",
-                    "Cinema",
-                    "Gallery",
-                    "Spotlight",
-                    "Netflix",
-                    "Prime Video",
-                    "Apple TV"
-                ])
-            } else {
-                json!([
-                    "Cinema",
-                    "Gallery",
-                    "Spotlight",
-                    "Netflix",
-                    "Prime Video",
-                    "Apple TV"
-                ])
-            },
-        ),
-        (
-            "episodeLayout",
-            "Episode layout",
-            if tv {
-                json!(["Watched", "Classic", "List", "Grid"])
-            } else {
-                json!(["Title page", "Thumbnails", "Classic", "List", "Grid"])
-            },
-        ),
-        (
-            "theme",
-            "Theme",
-            json!(["Aurora Liquid Glass", "Midnight", "Liquid Glass"]),
-        ),
-        (
-            "titles",
-            "Title language",
-            if tv {
-                json!(["English", "Original"])
-            } else {
-                json!(["English", "Romaji"])
-            },
-        ),
-        ("lang", "Audio", json!(["dub", "sub"])),
-        ("auto", "Auto next", json!([true, false])),
-        ("nextSeason", "Auto next season", json!([true, false])),
-        ("autoplay", "Autoplay", json!([true, false])),
-        ("skip", "Auto skip", json!([false, true])),
+        ("episodeLayout", "Title pages", "How a title and its episodes look.", if tv { json!(["Watched", "Classic", "List", "Grid"]) } else { json!(["Title page", "Thumbnails", "Classic", "List", "Grid"]) }),
+        ("titles", "Title language", "Which name of a title is shown.", if tv { json!(["English", "Original"]) } else { json!(["English", "Romaji"]) }),
+        ("lang", "Audio", "The soundtrack an episode starts with.", json!(["dub", "sub"])),
+        ("autoplay", "Autoplay", "Starts to play at once.", json!([true, false])),
+        ("auto", "Auto next episode", "Goes on after the end.", json!([true, false])),
+        ("nextSeason", "Auto next season", "Goes on with the first episode.", json!([true, false])),
+        ("skip", "Skip intro and outro", "Where the player knows them.", json!([false, true])),
+        ("host", "Domain", "The address the titles come from.", if tv { json!(["watched.cx", "www.watched.cx"]) } else { json!(["reanime.cz", "reanime.bz", "reanime.wtf", "reanime.to"]) }),
     ];
     if tv {
         out.extend([
-            (
-                "size",
-                "Subtitle size",
-                json!([50, 75, 90, 100, 110, 125, 150, 175, 200]),
-            ),
-            (
-                "font",
-                "Font",
-                json!(["DM Sans", "Outfit", "Launcher font"]),
-            ),
-            (
-                "bar",
-                "Playback bar",
-                json!([
-                    "Server & soundtrack",
-                    "Server only",
-                    "Soundtrack only",
-                    "Hide both"
-                ]),
-            ),
-            (
-                "nativeVideo",
-                "Native video (preview)",
-                json!([false, true]),
-            ),
-            ("api", "Watched API", json!([true, false])),
-            ("showLive", "Show Live TV", json!([true, false])),
-            ("showAnime", "Show Anime", json!([false, true])),
+            ("size", "Subtitle size", "In the player.", json!([50, 75, 90, 100, 110, 125, 150, 175, 200])),
+            ("font", "Font", "For the TV tab.", json!(["DM Sans", "Outfit", "Launcher font"])),
+            ("bar", "Playback bar", "What the player's bar shows.", json!(["Server & soundtrack", "Server only", "Soundtrack only", "Hide both"])),
+            ("nativeVideo", "Scarlet’s own player", "Plays direct streams without a web page.", json!([false, true])),
+            ("api", "Watched API", "Off reads the website’s pages instead.", json!([true, false])),
+            ("showLive", "Show Live TV", "A tab that opens it in the browser.", json!([true, false])),
+            ("showAnime", "Show Anime", "Also in the TV tab.", json!([false, true])),
         ])
     }
-    out.push((
-        "host",
-        "Domain",
-        if tv {
-            json!(["watched.cx", "www.watched.cx"])
-        } else {
-            json!(["reanime.cz", "reanime.bz", "reanime.wtf", "reanime.to"])
-        },
-    ));
-    out.push(("showFallback", "Browser fallback", json!([false, true])));
     out
 }
-pub(crate) fn panel(d: &Data, p: Page) -> Row {
-    let prefs = catalog_prefs(d, p);
-    let mut tiles = Vec::new();
-    for (key, title, values) in choices(p) {
-        let v = list(&values)
-            .iter()
-            .find(|v| **v == prefs[key])
-            .unwrap_or(&values[0]);
-        let label = match v {
-            Value::Bool(on) => if *on { "On" } else { "Off" }.into(),
-            Value::Number(n) => format!("{n}%"),
-            _ if v == "sub" => "Original".into(),
-            _ if v == "dub" => "English dub".into(),
-            _ => strv(v).to_owned(),
-        };
-        tiles.push(Tile::new(title, CatalogChange(key)).note(&label))
+fn value(d: &Data, p: Page, key: &str) -> (Value, String) {
+    let (.., values) = choices(p).into_iter().find(|c| c.0 == key).unwrap();
+    let now = &catalog_prefs(d, p)[key];
+    let v = list(&values).iter().find(|v| *v == now).unwrap_or(&values[0]).clone();
+    let label = match &v {
+        Value::Bool(on) => if *on { "On" } else { "Off" }.into(),
+        Value::Number(n) => format!("{n}%"),
+        _ if v == "sub" => "Original".into(),
+        _ if v == "dub" => "English dub".into(),
+        _ => strv(&v).to_owned(),
+    };
+    (v, label)
+}
+fn icon(key: &str) -> &'static str {
+    match key {
+        "episodeLayout" => "apps",
+        "titles" | "font" => "media-info",
+        "lang" => "volume",
+        "autoplay" => "play",
+        "auto" | "nextSeason" | "skip" => "media-next",
+        "size" => "width",
+        "bar" => "sliders",
+        "showLive" | "nativeVideo" => "picture",
+        "showAnime" => "spark",
+        _ => "media-globe",
     }
-    if p == Anime {
-        tiles.push(Tile::new("News", Show(Options(Section::Feed("news")))));
-        tiles.push(Tile::new(
-            "Community",
-            Show(Options(Section::Feed("community"))),
-        ));
-    } else {
-        tiles.push(Tile::new(
-            "Streaming services",
-            Show(Options(Section::Providers)),
-        ));
+}
+/// The pages behind "TV tab settings" and "Anime tab settings".
+pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
+    let p = if id.starts_with("tv") { Tv } else { Anime };
+    let kind = p.kind();
+    let change = |keys: &[&str]| -> Vec<Tile> {
+        choices(p)
+            .into_iter()
+            .filter(|c| keys.contains(&c.0))
+            .map(|(key, title, about, _)| {
+                let (v, label) = value(d, p, key);
+                let mut t = Tile::new(title, CatalogChange(p, key));
+                (t.id, t.about, t.glyph) = (key, about.into(), icon(key));
+                match v {
+                    Value::Bool(on) => (t.toggle, t.checked) = (true, on),
+                    _ => t.note = label,
+                }
+                t
+            })
+            .collect()
+    };
+    let pick = |key: &'static str| crate::settings::row(key, Choice(key)).note(crate::settings::label(d, key));
+    let glyph = |mut t: Tile, icon: &'static str| {
+        t.glyph = icon;
+        t
+    };
+    let named = |mut t: Tile, title: &str| {
+        t.title = title.into();
+        t
+    };
+    let open = |id: &'static str, sub: &'static str, note: String| crate::settings::row(id, Sub(sub)).note(&note);
+    match id {
+        "tv-tab" | "anime-tab" => {
+            let tv = p == Tv;
+            let look = crate::settings::label(d, if tv { "layouts.tv" } else { "layouts.anime" });
+            vec![
+                open("look", if tv { "tv-look" } else { "anime-look" }, look.into()),
+                open("play", if tv { "tv-play" } else { "anime-play" }, value(d, p, "lang").1),
+                if tv { open("list", "tv-list", "›".into()) } else { open("feeds", "anime-list", "›".into()) },
+                open("net", if tv { "tv-net" } else { "anime-net" }, value(d, p, "host").1),
+            ]
+        }
+        "tv-look" | "anime-look" => {
+            let (layout, theme) = if p == Tv { ("layouts.tv", "themes.tv") } else { ("layouts.anime", "themes.anime") };
+            let mut v = vec![named(pick(layout), "Layout"), named(pick(theme), "Theme")];
+            v.extend(change(&["episodeLayout", "titles", "font"]));
+            v
+        }
+        "tv-play" | "anime-play" => change(&["lang", "autoplay", "auto", "nextSeason", "skip", "size", "bar", "nativeVideo"]),
+        "tv-list" => {
+            let mut v = vec![glyph(Tile::new("Streaming services", Show(Options(Section::Providers))).note("›"), "apps")];
+            v.extend(change(&["showLive", "showAnime"]));
+            v
+        }
+        "anime-list" => vec![
+            glyph(Tile::new("News", Show(Options(Section::Feed("news")))).note("›"), "media-info"),
+            glyph(Tile::new("Community", Show(Options(Section::Feed("community")))).note("›"), "user"),
+        ],
+        _ => {
+            let mut v = change(&["host", "api"]);
+            v.push(glyph(Tile::new("Refresh the catalogue", Refresh(kind)), "sync"));
+            v
+        }
     }
-    tiles.push(Tile::new(
-        "All catalog settings",
-        Open(json!({"catalog":p.kind(),"section":"Settings"})),
-    ));
-    Row::new(
-        if p == Tv {
-            "TV settings"
-        } else {
-            "Anime settings"
-        },
-        tiles,
-    )
 }
 impl Shell {
-    pub(super) fn adjust_catalog(&mut self, key: &str, dir: i32) {
-        let p = self.page;
-        if !p.catalog() {
-            return;
-        }
-        let Some((_, _, values)) = choices(p).into_iter().find(|v| v.0 == key) else {
-            return;
-        };
+    pub(super) fn save_pref(&mut self, p: Page, key: &str, value: Value) {
         let mut prefs = catalog_prefs(&self.data, p).clone();
         if !prefs.is_object() {
             prefs = json!({})
         }
-        let Some(next) = cycle(list(&values), &prefs[key], dir) else {
+        prefs[key] = value;
+        self.save_settings(json!({(if p == Tv { "scarletTvPrefs" } else { "scarletAnimePrefs" }):prefs}));
+    }
+    pub(super) fn adjust_catalog(&mut self, p: Page, key: &str, dir: i32) {
+        let Some((.., values)) = choices(p).into_iter().find(|v| v.0 == key) else {
             return;
         };
-        prefs[key] = next.clone();
-        if !prefs["native"].is_object() {
-            prefs["native"] = json!({})
-        }
-        prefs["native"][key] = next;
-        let field = if p == Tv {
-            "scarletTvPrefs"
-        } else {
-            "scarletAnimePrefs"
+        let now = value(&self.data, p, key).0;
+        let Some(next) = cycle(list(&values), &now, dir) else {
+            return;
         };
-        self.save_settings(json!({(field):prefs}));
-        if key == "layout" {
-            self.vertical = 0.;
-            self.scroll_goal = 0.;
+        self.save_pref(p, key, next);
+        self.catalog_changed(p, matches!(key, "api" | "host"))
+    }
+    /// The page of a catalog follows its settings, also one that waits behind another page.
+    pub(super) fn catalog_changed(&mut self, p: Page, again: bool) {
+        if again {
+            self.places.retain(|v| !v.is(p));
+            self.data.remove(p.kind());
         }
+        if self.page != p {
+            return;
+        }
+        self.vertical = 0.;
+        self.scroll_goal = 0.;
         self.rebuild();
-        if matches!(key, "api" | "host") {
+        if again {
             self.load()
         }
     }

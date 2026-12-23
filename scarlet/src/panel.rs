@@ -106,7 +106,8 @@ impl Shell {
             }
             _ => {
                 if let Some(known) = event["data"].as_object() {
-                    self.data.extend(known.iter().map(|(k, v)| (k.clone(), v.clone())))
+                    self.data.extend(known.iter().map(|(k, v)| (k.clone(), v.clone())));
+                    crate::model::dress(&mut self.data)
                 }
                 self.panel_event(&event)
             }
@@ -228,7 +229,7 @@ impl Shell {
         }
         if key == "settings" && event["settings"].is_object() {
             // The menu brightness changed: the open panel follows at once.
-            self.data.insert("settings".into(), event["settings"].clone());
+            self.put_settings(event["settings"].clone());
             self.refresh_drawer()
         }
         if key == "back" {
@@ -437,7 +438,7 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
     shell.go(Apps);
     let launch = jobs.try_recv().unwrap();
     assert_eq!(launch.url, "/launch");
-    assert_eq!(launch.body.unwrap()["params"]["view"], Apps.kind());
+    assert_eq!(launch.body.unwrap()["id"], "menu:apps");
     // Out of sight, then the next button in a new session; late answers of the old one change nothing.
     shell.wait.remove("panel");
     shell.park(g).unwrap();

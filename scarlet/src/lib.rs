@@ -191,6 +191,9 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                     return Ok(());
                 }
                 0x103 | 0x104 => {
+                    if visible {
+                        app.leave_note()
+                    }
                     app.suspend();
                     app.dismiss_intro();
                     app.stop_saver();
@@ -203,6 +206,9 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                 }
                 0x200 => match v[3] & 255 {
                     2 | 7 => {
+                        if visible {
+                            app.leave_note()
+                        }
                         app.suspend();
                         app.dismiss_intro();
                         app.stop_saver();
@@ -282,6 +288,7 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
         if !visible {
             #[cfg(feature = "frame-meter")]
             meter.hidden();
+            app.save_unseen();
             continue;
         }
         #[cfg(feature = "frame-meter")]

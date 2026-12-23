@@ -111,7 +111,14 @@ impl Camera {
     fn write(&self, name: &str) {
         let mut rgba = vec![0u8; 1920 * 1080 * 4];
         unsafe { glReadPixels(0, 0, 1920, 1080, 0x1908, 0x1401, rgba.as_mut_ptr()) };
-        std::fs::write(format!("{}/{name}.rgba", self.dir), rgba).unwrap()
+        // Over HDMI the fourth channel says what shows through: those stay raw. The others are small enough for the TV's memory.
+        if name.starts_with("panel-") {
+            return std::fs::write(format!("{}/{name}.rgba", self.dir), rgba).unwrap();
+        }
+        let rgb: Vec<u8> = rgba.chunks_exact(1920 * 4).rev().flat_map(|row| row.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]])).collect();
+        let mut jpeg = vec![];
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90).encode(&rgb, 1920, 1080, image::ColorType::Rgb8).unwrap();
+        std::fs::write(format!("{}/{name}.jpg", self.dir), jpeg).unwrap()
     }
     /// Time to draw a frame completely, GPU included, while keys arrive every eighth frame.
     fn time(&self, s: &mut Shell, g: &mut Gpu, name: &str, keys: &[Key]) {
@@ -231,6 +238,7 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
         for (k, v) in change.as_object().unwrap() {
             cfg[k] = v.clone()
         }
+        s.places.clear();
         s.data.insert("settings".into(), cfg);
         s.go(Home);
         s.rebuild();
@@ -256,7 +264,7 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
     }
     g.clear_wall().unwrap();
 }
-/// Blue Crimson with made-up titles and pictures, in its own theme and in the others.
+/// Blue Crimson and Tempest with made-up titles and pictures, in their own theme and in the others.
 fn blue_crimson(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
     let films: Vec<_> = (0..40)
         .map(|i| {
@@ -264,16 +272,98 @@ fn blue_crimson(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
             "year":2012 + i % 14,"poster":format!("https://art/c{}", i % 8),"offset":if i == 1 {900} else {0},"duration":2400})
         })
         .collect();
-    let all = json!({"theme":true,"home":true,"quick":true,"picker":true,"recents":true,"tv":true,"anime":true,"pc":true,"settings":true});
-    let mut plain = all.clone();
-    plain["theme"] = json!(false);
-    for (name, overall, parts) in [("bc", "aurora", all), ("aurora", "aurora", plain.clone()), ("midnight", "midnight", plain)] {
-        s.data.insert("settings".into(), settings("glass", overall, json!({"crimson":parts})));
+    let all = |v: &str| json!({"home":v,"quick":v,"picker":v,"recents":v,"tv":"crimson","anime":"crimson","pc":"crimson","settings":"crimson"});
+    let only = std::env::var("SCARLET_CRIMSON").unwrap_or_default();
+    for (name, overall, layouts) in [
+        ("bc", "crimson", all("crimson")),
+        ("scarlet", "aurora", all("crimson")),
+        ("liquid", "glass", all("crimson")),
+        ("midnight", "midnight", all("crimson")),
+        ("tempest", "crimson", all("tempest")),
+        ("tempest-scarlet", "aurora", all("tempest")),
+    ] {
+        if only.len() > 1 && only != name {
+            continue;
+        }
+        let new = layouts["home"] == "crimson";
+        if name == "scarlet" {
+            // The ordinary Home, without a tint.
+            s.data.insert("settings".into(), settings("glass", "aurora", json!({})));
+            s.go(Home);
+            s.at = s.rows.len() - 1;
+            cam.shot(s, g, "ordinary-home");
+            s.show(Quick);
+            cam.shot(s, g, "ordinary-quick");
+        }
+        s.data.insert("settings".into(), settings("glass", overall, json!({"layouts":layouts,"ccClockZone":"Asia/Tokyo"})));
+        s.places.clear();
+        s.update_clock(true);
         s.go(Home);
         s.at = s.rows.len() - 1;
         s.rows[s.at].at = 5;
         cam.shot(s, g, &format!("{name}-home"));
+        s.press(Key::Up);
+        cam.shot(s, g, &format!("{name}-home-input"));
+        s.at = 0;
+        s.rows[0].at = s.rows[0].items.len() - 1;
+        cam.shot(s, g, &format!("{name}-home-quick-button"));
+        let usual = s.data["inputs"].clone();
+        s.data.get_mut("inputs").unwrap()["current"] = json!("com.webos.app.hdmi2");
+        s.show(Inputs);
+        cam.shot(s, g, &format!("{name}-picker"));
+        s.press(Key::Left);
+        cam.shot(s, g, &format!("{name}-picker-other"));
+        if new {
+            s.press(Key::Up);
+            cam.shot(s, g, &format!("{name}-picker-manage"));
+        }
+        s.data.insert("inputs".into(), json!({"inputs":[]}));
+        s.go(Home);
+        s.show(Inputs);
+        cam.shot(s, g, &format!("{name}-picker-none"));
+        s.data.insert("inputs".into(), usual);
+        s.go(Home);
+        s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi3","app-0","app-1","com.webos.app.hdmi1"]}));
+        s.show(Recent);
+        cam.shot(s, g, &format!("{name}-recents"));
+        s.press(if new { Key::Up } else { Key::Right });
+        cam.shot(s, g, &format!("{name}-recents-close"));
+        s.go(Home);
+        s.show(Quick);
+        cam.shot(s, g, &format!("{name}-quick"));
+        for (id, short) in [("wifi", "tile"), ("brightness", "bar"), ("profile", "profile"), ("pictureCycle", "moving")] {
+            if let Some(at) = s.drawer.buttons.iter().position(|b| b.id == id) {
+                s.drawer.at = at;
+                s.drawer.moving = short == "moving";
+                s.drawer.dirty = true;
+                cam.shot(s, g, &format!("{name}-quick-{short}"));
+            }
+        }
+        s.drawer.moving = false;
+        s.drawer.dirty = true;
+        cam.time(s, g, &format!("{name} Quick"), &[Key::Right, Key::Right, Key::Up]);
+        s.go(Home);
+        s.show(Launcher);
+        s.press(Key::Ok);
+        s.press(Key::Down);
+        cam.shot(s, g, &format!("{name}-settings"));
+        s.press(Key::Ok);
+        cam.shot(s, g, &format!("{name}-settings-pick"));
+        if name == "bc" {
+            for (section, short) in [(Section::Sleep, "sleep"), (Section::Profiles, "profiles"), (Section::Privacy("promotions"), "privacy-list")] {
+                s.back();
+                s.show(Options(section));
+                cam.shot(s, g, &format!("bc-settings-{short}"));
+            }
+        }
+        s.go(Home);
+        s.at = s.rows.len() - 1;
+        cam.time(s, g, &format!("{name} Home"), &[Key::Right, Key::Right, Key::Left]);
+        if !new {
+            continue;
+        }
         for (page, kind) in [(Tv, "tv"), (Anime, "anime")] {
+            s.places.clear();
             s.go(Home);
             s.go(page);
             cam.shot(s, g, &format!("{name}-{kind}"));
@@ -283,12 +373,6 @@ fn blue_crimson(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
             s.press(Key::Right);
             s.press(Key::Right);
             cam.shot(s, g, &format!("{name}-{kind}-shelf"));
-        }
-        if s.page == Anime {
-            for _ in 0..6 {
-                s.press(Key::Down)
-            }
-            cam.shot(s, g, &format!("{name}-anime-last"))
         }
         s.go(Home);
         s.data.insert("pc-sections".into(), json!([{"key":"1","title":"Films"},{"key":"2","title":"Series"},{"key":"3","title":"Documentaries"}]));
@@ -300,68 +384,135 @@ fn blue_crimson(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
         s.at = 3;
         s.rows[3].at = 2;
         cam.shot(s, g, &format!("{name}-pc"));
-        (s.at, s.rows[2].at) = (2, 0);
-        cam.shot(s, g, &format!("{name}-pc-first"));
         s.go(Home);
-        let usual = s.data["inputs"].clone();
-        s.data.get_mut("inputs").unwrap()["current"] = json!("com.webos.app.hdmi2");
-        s.show(Inputs);
-        cam.shot(s, g, &format!("{name}-picker"));
-        s.press(Key::Left);
-        cam.shot(s, g, &format!("{name}-picker-current"));
-        s.data.insert("inputs".into(), json!({"inputs":[]}));
-        s.go(Home);
-        s.show(Inputs);
-        cam.shot(s, g, &format!("{name}-picker-none"));
-        s.data.insert("inputs".into(), usual);
-        s.go(Home);
-        s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi3","app-0","app-1","com.webos.app.hdmi1"]}));
-        s.show(Recent);
-        cam.shot(s, g, &format!("{name}-recents"));
-        if name == "bc" {
-            s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi3","app-1","com.webos.app.hdmi1"]}));
-            s.menus[0].refresh(&s.data);
-            for i in 0..3 {
-                s.frame(g, 0.03);
-                g.flush();
-                cam.write(&format!("bc-recents-closing-{i}"))
-            }
-            s.go(Home);
-            s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi3","app-0","app-1","app-2","app-3","app-4","com.webos.app.hdmi1"]}));
-            s.show(Recent);
-            cam.shot(s, g, "bc-recents-7");
-            s.go(Home);
-            s.data.insert("tvset".into(), json!({"changed":0,"pages":[{"id":"picture","items":[{"id":"picture.backlight","title":"OLED brightness","about":"How bright the whole screen is.","kind":"range","min":0,"max":100,"step":1,"value":60,"label":"60"},{"id":"picture.tint","title":"Tint","about":"Between red and green.","kind":"range","min":-50,"max":50,"step":1,"value":10,"label":"10"}]}]}));
-            s.show(Television);
-            s.press(Key::Ok);
-            s.press(Key::Down);
-            cam.shot(s, g, "bc-tv-settings");
-            s.press(Key::Ok);
-            cam.shot(s, g, "bc-tv-bar");
-            s.data.remove("tvset");
+        if name != "bc" {
+            continue;
         }
-        s.go(Home);
-        s.show(Launcher);
-        s.press(Key::Ok);
-        for _ in 0..5 {
-            s.press(Key::Down)
-        }
-        cam.shot(s, g, &format!("{name}-settings"));
-        s.press(Key::Ok);
-        cam.shot(s, g, &format!("{name}-settings-pick"));
-        s.go(Home);
-        s.show(Quick);
-        cam.shot(s, g, &format!("{name}-quick"));
-        cam.time(s, g, &format!("{name} Quick"), &[Key::Right, Key::Right, Key::Up]);
+        s.go(Apps);
+        cam.shot(s, g, "bc-apps");
+        s.go(Walls);
+        cam.shot(s, g, "bc-walls");
         s.go(Home);
         s.at = s.rows.len() - 1;
-        cam.time(s, g, &format!("{name} Home"), &[Key::Right, Key::Right, Key::Left]);
+        s.rows[s.at].at = 1;
+        s.moving_dock = true;
+        cam.shot(s, g, "bc-home-moving");
+        s.moving_dock = false;
+        s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi3","app-0","app-1","app-2","app-3","app-4","app-5","app-6","com.webos.app.hdmi1"]}));
+        s.show(Recent);
+        cam.shot(s, g, "bc-recents-9");
+        for _ in 0..7 {
+            s.press(Key::Right)
+        }
+        cam.shot(s, g, "bc-recents-9-end");
+        s.data.insert("recent".into(), json!({"recent":[]}));
+        s.menus[0].refresh(&s.data);
+        cam.shot(s, g, "bc-recents-none");
+        s.go(Home);
+        s.data.insert("tvset".into(), json!({"changed":0,"pages":[{"id":"picture","items":[{"id":"picture.backlight","title":"OLED brightness","about":"How bright the whole screen is.","kind":"range","min":0,"max":100,"step":1,"value":60,"label":"60"},{"id":"picture.contrast","title":"Contrast","about":"Between dark and light.","kind":"range","min":0,"max":100,"step":1,"value":85,"label":"85"}]}]}));
+        s.show(Television);
+        s.press(Key::Ok);
+        s.press(Key::Down);
+        cam.shot(s, g, "bc-tv-settings");
+        s.press(Key::Ok);
+        cam.shot(s, g, "bc-tv-bar");
+        s.data.remove("tvset");
+        s.go(Home);
         for (page, keys) in [(Tv, [Key::Down, Key::Down, Key::Right, Key::Right]), (Anime, [Key::Down, Key::Right, Key::Right, Key::Down]), (Pc, [Key::Down, Key::Right, Key::Down, Key::Down])] {
             s.go(Home);
             s.go(page);
             cam.settle(s, g);
             cam.time(s, g, &format!("{name} {}", page.kind()), &keys)
         }
+    }
+}
+/// Every page of the settings, in the owner's look and in the others.
+fn setting_pages(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
+    let i = |id: &str, title: &str, value: Value| {
+        let mut v = json!({"id":id,"title":title,"about":"","kind":"choice","value":value,"label":"Standard","choices":[[value,"Standard"],["x","Other"]]});
+        if value.is_boolean() {
+            (v["kind"], v["label"]) = (json!("switch"), json!("On"))
+        } else if value.is_number() {
+            (v["kind"], v["min"], v["max"], v["step"], v["label"]) = (json!("range"), json!(0), json!(100), json!(1), json!(value.to_string()))
+        }
+        v
+    };
+    // Stand-ins for what the C4 sends (tv/tv-settings.js).
+    let tv = json!({"changed":2,"pages":[
+        {"id":"picture","items":[i("picture.pictureMode", "Picture mode", json!("cinema")),i("picture.backlight", "OLED brightness", json!(60)),i("picture.contrast", "Contrast", json!(85)),i("picture.brightness", "Black level", json!(50)),i("picture.sharpness", "Sharpness", json!(10)),i("picture.color", "Colour depth", json!(50)),i("picture.tint", "Tint", json!(0)),i("picture.colorTemperature", "White balance", json!(0)),i("picture.colorGamut", "Colour range", json!("auto")),i("picture.dynamicColor", "Dynamic colour", json!("off")),i("picture.gamma", "Gamma", json!("2.2")),i("picture.peakBrightness", "Peak brightness", json!("high")),i("picture.energySaving", "Energy saving", json!("off")),i("picture.eyeComfortMode", "Eye comfort", json!(false))]},
+        {"id":"motion","items":[i("picture.superResolution", "Super resolution", json!("low")),i("picture.noiseReduction", "Noise reduction", json!("off")),i("picture.smoothGradation", "Smooth gradation", json!("low")),i("picture.truMotionMode", "TruMotion", json!("off")),i("picture.motionPro", "OLED Motion", json!("off")),i("picture.realCinema", "Real Cinema", json!(true))]},
+        {"id":"sound","items":[i("sound.soundOutput", "Sound output", json!("tv")),i("sound.soundMode", "Sound mode", json!("standard")),i("sound.clearVoice", "Clear voice", json!(false)),i("sound.autoVolume", "Volume levelling", json!(true)),i("sound.audioBalance", "Balance", json!(0))]},
+        {"id":"other","items":[i("other.uhdDeepColorHDMI1", "Deep Colour HDMI 1", json!(true)),i("other.uhdDeepColorHDMI2", "Deep Colour HDMI 2", json!(true)),i("other.simplinkEnable", "SIMPLINK", json!(true)),i("other.enableALLM", "Automatic low latency", json!(true)),i("other.gameGenre", "Game genre", json!("standard")),i("other.fpsCounter", "Frame counter", json!(false)),i("option.pointerSpeed", "Pointer speed", json!("normal")),i("option.pointerSize", "Pointer size", json!("medium")),i("picture.screenShift", "Screen move", json!(true)),i("option.quickStartMode", "Quick Start+", json!(false)),i("option.standByLight", "Standby light", json!(true)),i("option.menuTransparency", "Transparency", json!(true))]}]});
+    s.data.insert("tvset".into(), tv);
+    s.data.insert("features".into(), json!({"airplay":{"available":true,"enabled":true},"chromecast":{"available":true,"enabled":true},"miracast":{"available":false},"discovery":{"available":true,"enabled":false},"voice":{"available":true,"enabled":false},"webos":{"available":true,"enabled":true}}));
+    s.data.insert("walls".into(), json!({"current":"a","list":[],"rotation":{"enabled":true,"minutes":30,"category":"nature","random":false}}));
+    let own = json!({"settingsDesign":"sidebar"});
+    let looks = [("own", "glass", own), ("split", "aurora", json!({"settingsDesign":"split"})), ("tiles", "aurora", json!({"settingsDesign":"tiles"})), ("classic", "aurora", json!({"settingsDesign":"classic"})), ("crimson", "crimson", json!({"layouts":{"settings":"crimson"}})), ("side", "crimson", json!({"settingsDesign":"sidebar"}))];
+    // In parts, so none takes long: SCARLET_PAGES=own-l, own-t or other.
+    let only = std::env::var("SCARLET_PAGES").unwrap_or_default();
+    for (look, overall, more) in looks {
+        if only == "other" && look == "own" || only.starts_with("own") && look != "own" {
+            continue;
+        }
+        s.data.insert("settings".into(), settings("glass", overall, more));
+        for (panel, short) in [(Launcher, "l"), (Television, "t")] {
+            if only.starts_with("own") && !only.ends_with(short) {
+                continue;
+            }
+            s.go(Home);
+            s.show(panel);
+            let all = look == "own";
+            for n in 0..s.menus[0].groups.len() {
+                if !all && !matches!(n, 0 | 3) {
+                    continue;
+                }
+                let m = &mut s.menus[0];
+                (m.group, m.side) = (n, false);
+                m.sub.clear();
+                m.groups[n].at = 0;
+                m.turned -= Duration::from_secs(1);
+                let key = m.groups[n].key;
+                cam.shot(s, g, &format!("set-{look}-{short}{n:02}-{key}"));
+                if n == 0 {
+                    s.menus[0].side = true;
+                    cam.shot(s, g, &format!("set-{look}-{short}-list"));
+                    s.menus[0].side = false;
+                    s.press(Key::Down);
+                    s.press(Key::Ok);
+                    cam.shot(s, g, &format!("set-{look}-{short}-choice"));
+                    s.press(Key::Back);
+                    cam.settle(s, g);
+                    s.menus[0].reordering = true;
+                    cam.shot(s, g, &format!("set-{look}-{short}-moving"));
+                    s.menus[0].reordering = false;
+                    let last = s.menus[0].current().items.len() - 1;
+                    s.menus[0].page_mut().at = last;
+                    cam.settle(s, g);
+                    s.press(Key::Ok);
+                    cam.shot(s, g, &format!("set-{look}-{short}-choice-low"));
+                    s.press(Key::Back);
+                    cam.settle(s, g);
+                    if short == "l" {
+                        for (section, name) in [(Section::Sleep, "sleep"), (Section::Profiles, "profiles"), (Section::Privacy("services"), "services")] {
+                            s.show(Options(section));
+                            cam.shot(s, g, &format!("set-{look}-beside-{name}"));
+                            s.press(Key::Back);
+                            cam.settle(s, g)
+                        }
+                    }
+                    s.menus[0].page_mut().at = 0;
+                }
+                let subs: Vec<_> = s.menus[0].current().items.iter().filter_map(|t| if let Sub(id) = t.action { Some(id) } else { None }).collect();
+                for id in subs.into_iter().take(if all { 9 } else { 1 }) {
+                    s.menus[0].sub.clear();
+                    s.open_page(id);
+                    s.menus[0].turned -= Duration::from_secs(1);
+                    cam.shot(s, g, &format!("set-{look}-{short}{n:02}-{key}-{id}"));
+                }
+                s.menus[0].sub.clear()
+            }
+        }
+        s.go(Home)
     }
 }
 pub fn shots(g: &mut Gpu, dir: String) {
@@ -388,7 +539,6 @@ pub fn shots(g: &mut Gpu, dir: String) {
             {"id":"com.webos.app.hdmi4","port":4}]}),
     );
     data.insert("update".into(), json!({"current":"2.6.10"}));
-    data.insert("media".into(), json!({"configured":true,"region":"NO"}));
     data.insert("status".into(), json!({"wifi":{"on":true,"ssid":"Living room"}}));
     data.insert(
         "picture".into(),
@@ -403,8 +553,8 @@ pub fn shots(g: &mut Gpu, dir: String) {
             "removable":[{"id":"x","title":"Tips","present":true,"removed":true}],"lgChannelsBlocked":false}),
     );
     let settings = |theme: &str, overall: &str, more: Value| {
-        let mut cfg = json!({"theme":theme,"overallTheme":overall,"glassTint":"none","scarletTvGrid":true,"scarletAnimeGrid":true,
-            "tvTab":"integrated","animeTab":"integrated","pcAppearance":"previous","activeProfile":"a","clockTemp":true,
+        let mut cfg = json!({"theme":theme,"overallTheme":overall,"glassTint":"none","clockWeather":"both","clockZone":"Asia/Tokyo",
+            "weather":{"city":"Oslo","lat":59.9,"lon":10.7},"tvTab":"integrated","animeTab":"integrated","pcAppearance":"previous","keepPlaces":false,"activeProfile":"a",
             "profiles":{"list":[{"id":"a","name":"Alex","color":"#4a7dff","face":"🦊"},{"id":"b","name":"Robin","color":"#ff8a3d","face":""},{"id":"c","name":"Sam","color":"#2bb7a3","face":"🐼"}]}});
         for (k, v) in more.as_object().unwrap() {
             cfg[k] = v.clone()
@@ -436,6 +586,7 @@ pub fn shots(g: &mut Gpu, dir: String) {
     }
     let mut s = Shell::with_data(svc, data);
     s.intro = intro::Intro::Done;
+    s.fine_weather();
     let pictures = |g: &mut Gpu| {
         for i in 0..6 {
             art(g, &format!("https://art/b{i}"), 480, 270, i, false);
@@ -460,6 +611,54 @@ pub fn shots(g: &mut Gpu, dir: String) {
     };
     art(g, "wall", 960, 540, 3, true);
     s.rebuild();
+    pictures(g);
+    if std::env::var("SCARLET_PAGES").is_ok() {
+        return setting_pages(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_CRIMSON").is_ok() {
+        blue_crimson(&mut s, g, &cam, &settings);
+        s.data.insert("settings".into(), settings("glass", "aurora", json!({"glassTint":"orange","glassTintStrength":"medium"})));
+        s.go(Home);
+        s.show(Quick);
+        cam.shot(&mut s, g, "tint-quick-on");
+        // Over another app with a bright, blurred picture behind, as Screen glass gives it.
+        let (svc, _jobs, _replies) = Service::isolated();
+        let mut p = Shell::with_data(svc, s.data.clone());
+        let look = std::env::var("SCARLET_CRIMSON").unwrap_or_default();
+        let (overall, layout) = match look.as_str() {
+            "liquid" => ("glass", "crimson"),
+            "midnight" => ("midnight", "crimson"),
+            "scarlet" => ("aurora", "crimson"),
+            "tempest" => ("crimson", "tempest"),
+            "tempest-scarlet" => ("aurora", ""),
+            _ => ("crimson", "crimson"),
+        };
+        let parts = json!({"quick":layout,"picker":layout,"recents":layout});
+        p.data.insert("settings".into(), settings("glass", overall, json!({"screenGlass":"30","layouts":parts})));
+        p.data.get_mut("inputs").unwrap()["current"] = json!("com.webos.app.hdmi2");
+        p.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi3","app-0","app-1","com.webos.app.hdmi1"]}));
+        p.open_panel();
+        p.keep_panel(true);
+        for (i, key) in ["quick", "inputs", "recents"].into_iter().enumerate() {
+            p.idle_event(Ok(json!({"key":key,"session":format!("8-{i}"),"version":1})));
+            let bright: Vec<u8> = (0..480 * 270).flat_map(|n| { let v = 200 + (n % 480 / 12) as u8; [v, v, 235, 255] }).collect();
+            g.upload("wall".into(), crate::decode::Pixels { w: 480, h: 270, rgba: bright }, true).unwrap();
+            (p.wall, p.loaded) = ("wall".into(), "wall".into());
+            for _ in 0..8 {
+                p.frame(g, 1. / 60.);
+                g.flush();
+                p.panel_swapped();
+                std::thread::sleep(Duration::from_millis(16))
+            }
+            cam.shot(&mut p, g, &format!("hdmi-{key}"));
+            if key == "inputs" {
+                p.show(ManageInputs);
+                cam.shot(&mut p, g, "hdmi-manage");
+            }
+            p.park(g).unwrap()
+        }
+        return;
+    }
     s.go(Home);
     s.at = s.rows.len() - 1;
     s.rows[s.at].at = 2;
@@ -536,36 +735,6 @@ pub fn shots(g: &mut Gpu, dir: String) {
     s.press(Key::Ok);
     cam.shot(&mut s, g, "settings-classic-home");
     pictures(g);
-    if std::env::var("SCARLET_CRIMSON").is_ok() {
-        blue_crimson(&mut s, g, &cam, &settings);
-        s.data.insert("settings".into(), settings("glass", "aurora", json!({"glassTint":"orange","glassTintStrength":"medium"})));
-        s.go(Home);
-        s.show(Quick);
-        cam.shot(&mut s, g, "tint-quick-on");
-        // Over another app with a bright, blurred picture behind, as Screen glass gives it.
-        let (svc, _jobs, _replies) = Service::isolated();
-        let mut p = Shell::with_data(svc, s.data.clone());
-        let parts = json!({"theme":true,"quick":true,"picker":true,"recents":true});
-        p.data.insert("settings".into(), settings("glass", "aurora", json!({"screenGlass":"30","crimson":parts})));
-        p.data.get_mut("inputs").unwrap()["current"] = json!("com.webos.app.hdmi2");
-        p.open_panel();
-        p.keep_panel(true);
-        for (i, key) in ["quick", "inputs", "recents"].into_iter().enumerate() {
-            p.idle_event(Ok(json!({"key":key,"session":format!("8-{i}"),"version":1})));
-            let bright: Vec<u8> = (0..480 * 270).flat_map(|n| { let v = 200 + (n % 480 / 12) as u8; [v, v, 235, 255] }).collect();
-            g.upload("wall".into(), crate::decode::Pixels { w: 480, h: 270, rgba: bright }, true).unwrap();
-            (p.wall, p.loaded) = ("wall".into(), "wall".into());
-            for _ in 0..8 {
-                p.frame(g, 1. / 60.);
-                g.flush();
-                p.panel_swapped();
-                std::thread::sleep(Duration::from_millis(16))
-            }
-            cam.shot(&mut p, g, &format!("hdmi-{key}"));
-            p.park(g).unwrap()
-        }
-        return;
-    }
     for (layout, theme, name) in [
         ("Watched", "", "tv-watched"),
         ("Cinema", "", "tv-cinema"),

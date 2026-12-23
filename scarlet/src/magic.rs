@@ -298,7 +298,7 @@ impl Shell {
                 }
                 // The end of the page is the end: the wheel opens no other page and does not climb into the header.
                 None if matches!(k, Key::Up) && !self.in_column() && (self.at <= 1 || self.wall_control.is_some()) => return false,
-                Some(Recent) if self.recent_lane < 2 && !self.layout("recents") => k = sideways(k),
+                Some(Recent) if self.recent_lane < 2 && !crate::model::tempest(get(&self.data, "settings"), "recents") => k = sideways(k),
                 Some(Options(Section::Volume | Section::TvBar)) => k = louder(k),
                 Some(Quick) if self.over_bar() => k = louder(k),
                 _ => {}
@@ -311,10 +311,11 @@ impl Shell {
     }
     /// The bar of the volume or a TV setting, on the screen.
     fn volume_bar(&self) -> (f32, f32) {
-        if self.menus.last().is_some_and(|m| m.inside) {
-            (1262., 440.)
-        } else {
-            VOLUME
+        match self.menus.last() {
+            Some(m) if m.inside => (1262., 460.),
+            // Beside a settings page, wherever that ends.
+            Some(Menu { beside: Some((edge, _)), .. }) => (edge - 1892. + VOLUME.0, VOLUME.1),
+            _ => VOLUME,
         }
     }
     /// The pointer lies on the brightness bar of Quick Settings, which has the focus.
@@ -366,7 +367,7 @@ impl Shell {
                         true
                     }
                     "pictureCycle" | "wallpaperCycle"
-                        if w > 200. && (b.id == "pictureCycle" || self.drawer.adjusting) && x >= right - 69. && x < right - 11. =>
+                        if w > 300. && (b.id == "pictureCycle" || self.drawer.adjusting) && x >= right - 69. && x < right - 11. =>
                     {
                         self.press(if x < right - 40. { Key::Left } else { Key::Right });
                         true

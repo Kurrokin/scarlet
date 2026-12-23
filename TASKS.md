@@ -1,14 +1,44 @@
 # Tasks
 
-## Now (2026-12-23, Aurora 2.7.2 and Scarlet on `main`)
+## Now (round of 2026-12-23: service and Aurora 2.8.0, Scarlet 0.3.0, branch `Crimson`)
 
-Stop state: all owner tasks A to M are built, checked offline and deployed. The panels over HDMI, tints, Blue Crimson panels, menu brightness and Bluetooth were seen on the TV; Scarlet's own pages, the frame meter, YouTube and the visible TV settings not yet. Details in [HANDOFF.md](HANDOFF.md).
+Stop state: the owner's 23 tasks of this round are built, reviewed (both gates 9.6), checked and deployed (2026-12-23 07:10; Aurora stayed Home). Tasks 1 to 20, 22 and 23 are not seen on the screen yet. Task 21 (cold start) is put aside until the owner gives full control of the TV. Closed by this round: Blue Crimson parts B1 to B10 (now layouts and themes per part, first designs Tempest), the setting `crimson`, the native previews (`scarletTvGrid`, `scarletAnimeGrid`) and the Fast panels setting (`nativePanels`). The deploy result is added at the end of the round. Details in [HANDOFF.md](HANDOFF.md) and [the round's facts](docs/verification/round-2026-12-23.md).
 
-- Next: look at it on the screen with the owner, with the frame meter.
-- Re-score of the two small changes not done yet: `tv/bluetooth.js` (sound routing) and the Recents clock fade (file not named in the round notes).
-- F2 the TV settings not tried yet (sound, HDMI signal, voice guidance): `tv/tv-settings.js`. Ask the owner first.
-- Bluetooth: disconnect by name: `tv/bluetooth.js`.
-- YouTube sizes on the TV: `tv/youtube.js`, `tv/youtube-page.js`.
+- [x] 1. Debugger agent (`.claude/agents/debugger.md`) went over the Rust code and the service. Findings only; the main session confirmed them and coder-2.0 fixed them (install goes on past a skipped package; reports carry no Wi-Fi name, Plex server name, IPv6 address or plex.direct host; power state asked every 30 s; the old SSH self-check is gone; more in HANDOFF). Not seen on the screen yet.
+- [x] 2. Aurora and Scarlet are separate. Home is chosen on the PC with `tools/home-launcher.ps1 -To scarlet|aurora` (POST `/scarlet/home`, `tv/aurorad.js`). Safety nets: Aurora opens when Scarlet does not start; the web overlay answers when the native panel fails twice. Not seen on the screen yet.
+- [x] 3. Aurora parts left Scarlet: catalogs and title pages are always native; hosted episodes play in Scarlet's own web player (`scarlet/player/`); `settings.json` and `drawer.json` are Scarlet's own (`scarlet/assets/`). Removed: `aurora-ui.json`, `verify-ui.cjs`, the settings `scarletTvGrid`, `scarletAnimeGrid`, `nativePanels`, `crimson`, the TMDB row and "Check for updates" (the last still has a row in `app/settings-ui.js`, to confirm). Not seen on the screen yet.
+- [x] 4. SSH dropout, root cause: the TV's Wi-Fi link stays up and the router answers, but nothing passes to the router's wired side until the TV joins Wi-Fi again. Fix: `lanPresence` in `tv/ssh.js` (ARP to the computers that used SSH; if none answers but the router does, the TV rejoins Wi-Fi; rest 2 min, 30 min after three tries; while something plays at most one short try of 0.3 s, and Wi-Fi is never switched off and on then). `tv/plex-route.js`: the static route to the Plex computer goes while that computer answers directly. Tested live on the TV: the SSH session survived the rejoin. Not seen on the screen yet.
+- [x] 5. Pointer: the Magic Remote sends absolute coordinates (EV_ABS); a move of 24 units or more now counts as activity (`pointerMoved`, `tv/aurorad.js`). Not seen on the screen yet.
+- [x] 6. YouTube: the service listens to media events (`com.webos.media`, getForegroundAppInfo subscription); when a preview ends, the countdown starts from zero (`noteMedia`, `tv/aurorad.js`). Not seen on the screen yet.
+- [x] 7. Recently opened: PC, TV and Anime are not listed; a switch for each under Launcher settings > Recently opened (`recentMenus`, `tv/scarlet.js`; names `menu:plex`, `menu:tv`, `menu:anime`). Not seen on the screen yet.
+- [x] 8. PC, TV and Anime keep their place (`keepPlaces`, default on): page, row, scroll and title page wait (`scarlet/src/places.rs`); a hosted episode waits paused in the web player. Not seen on the screen yet.
+- [x] 9. Home returns to where you were (`homeReturns`, default off): from another app or input, Home goes back to the submenu that was left; pressed again, it is Home (`tv/aurorad.js`, `tv/scarlet.js`). Not seen on the screen yet.
+- [x] 10. Quick Settings, the input picker and Recently opened never leave the page, submenu or settings page under them. Checked for 7 pages x 3 layouts x every way to close them (`scarlet/src/navigation_check.rs`). Not seen on the screen yet.
+- [x] 11. Blue Crimson has new designs for Home, Quick Settings, Recently opened and Inputs (`scarlet/src/crimson.rs`, `scarlet/src/crimson_pages.rs`, `docs/design-blue-crimson.md`). The first is the layout Tempest (`scarlet/src/tempest.rs`, `docs/design-tempest.md`). Not seen on the screen yet.
+- [x] 12. Launcher settings: 13 categories in a new order; TV settings 12; at most 9 rows a page; pages inside pages; hold OK on a category or setting to move it (`settingsRows`, `scarlet/src/settings.rs`, `scarlet/assets/settings.json`). Not seen on the screen yet.
+- [x] 13. Every part of Blue Crimson is its own option: `layouts.<part>` and `themes.<part>` for home, quick, picker, recents, tv, anime, pc and settings; Blue Crimson is a theme in the list (`scarlet/src/settings.rs`, `tv/scarlet.js`). Not seen on the screen yet.
+- [x] 14. A theme for each part (Launcher settings > Themes): Same as overall, Scarlet, Liquid Glass, Midnight, Blue Crimson. Not seen on the screen yet.
+- [x] 15. "Alternate clock" instead of the second clock; the quick button shows only its icon, without clock and temperature (`scarlet/src/clock.rs`). Not seen on the screen yet.
+- [x] 16. Clock & weather > Weather beside the clock: off, temperature, icon and temperature (`clockWeather`, `scarlet/src/clock.rs`). Not seen on the screen yet.
+- [x] 17. The jump when entering TV or Anime is gone: it opened Aurora's page first; now it is one native page. Not seen on the screen yet.
+- [x] 18. Anime's settings wheel asks again every 0.7 s while it is open and empty (it used to read once and give up). In Scarlet's player the service answered only while Aurora was in front; fixed (`catalogInFront`, `tv/aurorad.js`). Not seen on the screen yet.
+- [x] 19. Settings used in Aurora carried over at the first start (`migrate`, `tv/scarlet.js`) and once by hand after the deploy (TV catalogue preferences, the wheel's order, Midnight for TV and Anime). Not seen on the screen yet.
+- [x] 20. HDMI 4 ready everywhere and hidden. HDMI inputs > HDMI 1 to 4: show on Home, show in the picker, name and icon (`scarlet/src/settings.rs`). Not seen on the screen yet.
+- [ ] 21. Cold start: PUT ASIDE until the owner gives full control of the TV. Known: Aurora is in front 40 to 42 s after power-on (39.9 to 41.9 s on 2026-12-08 and 2026-12-12); webOS shows its first app at 13 s and starts nothing of ours before about 35 s. Scarlet's own start takes 47 to 50 ms once launched, so about the same 40 to 42 s is expected. Not measured with Scarlet as Home.
+- [x] 22. Layouter went over every setting; structure accepted as in 12. Not seen on the screen yet.
+- [x] 23. Rules: native Rust everywhere except hosted episodes; image decoding 64-bit; the shell stays 32-bit (webOS SDL, GLES and luna libraries); the service is still Node (moving it to scarletd, 64-bit Rust, stays a long-term item). Not seen on the screen yet.
+
+## Open from before, need the screen
+
+- [ ] YouTube sizes on the TV: thumbnail size and logo (`tv/youtube.js`, `tv/youtube-page.js`).
+- [ ] Frame meter on the screen: Home, an open Anime card, PC, settings in columns, the deck opening, a Recents row closing (`node scarlet/build.cjs --frame-meter`).
+- [ ] Sound, HDMI signal and voice guidance TV settings not tried (`tv/tv-settings.js`, `scarlet/src/tv_settings.rs`). They interrupt what is on; ask the owner first.
+- [ ] Bluetooth: disconnect by name not tried (`tv/bluetooth.js`).
+- [ ] Re-score of two small changes, with coder-2.0 and layouter-2.0: sound routing in `tv/bluetooth.js` and the Recents clock fade (file not named in the round notes).
+- [ ] Still open from the earlier block below: slow first title page (not seen on the screen; longest opening frame 19.5 ms); screen glass delays the native panels by about 0.25 s, and screen glass 10, 50, 100 % and Midnight over HDMI are not checked; Recents loses 1 to 5 frames over HDMI; Picture mode panel height; PC page with the real Plex server; GitHub label `crash-report` missing, so deploy cannot file the TV's bug report.
+
+## Earlier round (2026-12-22, history; open items kept)
+
 - [x] N. (owner, 2026-12-23) Menu brightness only 100 or 30 %, on the Guide button (left of 0) instead of GREEN held.
 - [x] O. (owner, 2026-12-23) The remote's pointer did not work on Scarlet's Home: `SDL_ShowCursor(0)` removed (`scarlet/src/lib.rs`). The owner clicked with it on Home on 2026-12-23.
 - [x] P. (owner, 2026-12-23) Scarlet's launcher settings say Scarlet instead of Aurora, with Scarlet's own version.
@@ -40,24 +70,24 @@ Earlier items of this block (deployed round, history):
 - [x] 22. Checks: 238 of 238 JavaScript tests on the C4 (before the last two-line change) and on the PC after it; 29 of 29 native checks; 63 pictures.
 - [ ] 23. Slow first title page: not seen on screen (longest opening frame 19.5 ms). Keep watching.
 - [ ] 24. Open: screen glass delays the panels by about 0.25 s (idea: bring up the empty window during the capture); Recently opened loses 1 to 5 frames over HDMI 3 (idea: a 0.26 s slide as in Aurora); PC page with the real Plex server; Picture mode panel as tall as its rows; Quick Settings starting on Picture mode instead of Soundbar; screen glass 10, 50, 100 % and Midnight over HDMI 3 not yet checked.
-- [ ] 25. GitHub label `crash-report` is missing; `deploy.ps1` cannot file the TV's bug report.
+- [x] 25. GitHub label `crash-report` is missing: `tools/upload-reports.ps1` now files the report without it (2026-12-23).
 
 ### New from the owner (2026-12-22), in progress (state of each: HANDOFF.md, top)
 
 Follow the round 4 fixes above; the owner gave no other order. "Built" below means: deployed on 2026-12-22, passed by the critics (9.5 or more), not yet looked at on the TV screen. Critics (coder-2.0, layouter-2.0) design and review only; the main session implements. The 9.5 gate applies.
 
 - [ ] A. Built, not seen on the TV yet. Full native Magic Remote control in Scarlet (`scarlet/src/magic.rs`). Every Magic Remote key and the remote's pointer work natively in Scarlet, with no hand-off to Aurora or LG for them.
-- [ ] B. Built, not seen on the TV yet. Blue Crimson layout, designed by the critics, for Home, PC, Anime and TV submenus, Launcher settings, Quick Settings, the input picker and Recents. It works with the default theme and also gets its own special Blue Crimson theme. Make it smooth and beautiful.
-  - [ ] B1. Home layout. Built, not seen on the TV yet.
-  - [ ] B2. PC submenu layout. Built, not seen on the TV yet.
-  - [ ] B3. Anime submenu layout. Built, not seen on the TV yet.
-  - [ ] B4. TV submenu layout. Built, not seen on the TV yet.
-  - [ ] B5. Launcher settings layout. Built, not seen on the TV yet.
-  - [ ] B6. Quick Settings layout. Built, not seen on the TV yet.
-  - [ ] B7. Input picker layout. Built, not seen on the TV yet.
-  - [ ] B8. Recents layout. Built, not seen on the TV yet.
-  - [ ] B9. Blue Crimson special theme. Built, not seen on the TV yet.
-  - [ ] B10. Each part (each screen's layout and the theme) applies individually, on its own. Built (setting `crimson`), not seen on the TV yet.
+- [x] B. Replaced on 2026-12-23 by layouts and themes per part (first designs Tempest; the setting `crimson` is retired). Earlier text: Blue Crimson layout, designed by the critics, for Home, PC, Anime and TV submenus, Launcher settings, Quick Settings, the input picker and Recents. It works with the default theme and also gets its own special Blue Crimson theme. Make it smooth and beautiful.
+  - [x] (replaced 2026-12-23) B1. Home layout. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B2. PC submenu layout. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B3. Anime submenu layout. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B4. TV submenu layout. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B5. Launcher settings layout. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B6. Quick Settings layout. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B7. Input picker layout. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B8. Recents layout. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B9. Blue Crimson special theme. Built, not seen on the TV yet.
+  - [x] (replaced 2026-12-23) B10. Each part (each screen's layout and the theme) applies individually, on its own. Built (setting `crimson`), not seen on the TV yet.
 - [ ] C. Audit done, fixes built, not seen on the TV yet. Critics audit the Anime submenu and the playback wheel. Everything there works flawlessly.
   - [ ] C1. Every Anime submenu item and action works. Built, not seen on the TV yet (13 audit fixes, subtitle timing steps).
   - [ ] C2. Every playback wheel option works. Built, not seen on the TV yet.

@@ -6,6 +6,7 @@ use crate::{
 use serde_json::Value;
 use std::{
     cell::RefCell,
+    collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -101,6 +102,13 @@ impl Client {
                     65000 as c_long
                 } else if matches!(path, "/connection-features" | "/plex/refresh" | "/privacy") {
                     26000 as c_long
+                } else if path == "/wifi/power" {
+                    // Switching on joins the saved network, a refused switch tries a second way: up to 95 s in aurorad.
+                    100000 as c_long
+                } else if path == "/apps/uninstall" {
+                    45000 as c_long
+                } else if path == "/update" {
+                    30000 as c_long
                 } else if path == "/scarlet/home" {
                     30000 as c_long
                 } else if path == "/report" {
@@ -153,6 +161,21 @@ impl Client {
         Ok(out.bytes)
     }
 }
+/// Requests that can keep the TV busy for long. Each kind has a lane of its own, so none waits behind another and the dock, the
+/// inputs and the settings wait behind none. Reads and changes of one kind share it and keep their order.
+const SLOW: [&str; 7] = ["/wifi", "/privacy", "/tv-settings", "/update", "/apps/uninstall", "/recent", "/bluetooth"];
+/// Answers in which `ok: false` or an `error` is part of what was asked for: how the last update went, which apps stayed open,
+/// how many settings came back. Everywhere else it means that the request failed.
+fn content(url: &str, v: &Value) -> bool {
+    match url {
+        "/update" => v["current"].is_string(),
+        "/recent/close-all" => v["recent"].is_array(),
+        "/tv-settings" => v["done"].is_u64(),
+        "/wallpapers" => v["list"].is_array(),
+        "/privacy" => v["steps"].is_array(),
+        _ => false,
+    }
+}
 #[derive(Debug)]
 pub struct Job {
     cancel: Option<Arc<AtomicBool>>,
@@ -191,6 +214,9 @@ pub struct Service {
     controls: SyncSender<Job>,
     background: SyncSender<Job>,
     launch: SyncSender<Job>,
+    /// The lanes of SLOW, each started when it is first needed.
+    slow: RefCell<HashMap<&'static str, SyncSender<Job>>>,
+    replies: Sender<Reply>,
     images: SyncSender<Artwork>,
     remote: SyncSender<Artwork>,
     pub rx: Receiver<Reply>,
@@ -217,7 +243,7 @@ fn requests(tx: Sender<Reply>, size: usize) -> SyncSender<Job> {
                     serde_json::from_slice::<Value>(&b).map_err(|_| "Invalid reply".to_string())
                 })
                 .and_then(|v| {
-                    if j.key == "privacy-act" && v["steps"].is_array() {
+                    if content(&j.url, &v) {
                         return Ok(v);
                     }
                     if v["returnValue"] == false || v["ok"] == false || v["error"].is_string() {
@@ -261,6 +287,8 @@ impl Service {
                 events: tx.clone(),
                 controls: tx.clone(),
                 background: tx.clone(),
+                slow: RefCell::new(SLOW.map(|k| (k, tx.clone())).into()),
+                replies: replies.clone(),
                 launch: tx,
                 remote: images.clone(),
                 images,
@@ -269,6 +297,52 @@ impl Service {
             jobs,
             replies,
         )
+    }
+    /// Which answers carry what was asked for, and that a slow request holds up nothing but its own kind.
+    #[cfg(feature = "diagnostics")]
+    pub fn check_lanes() {
+        use serde_json::json;
+        for (url, v, told) in [
+            ("/update", json!({"current":"2.7.2","phase":"error","error":"GitHub release request failed (503)"}), true),
+            ("/update", json!({"error":"Method not allowed"}), false),
+            ("/recent/close-all", json!({"ok":false,"failed":1,"recent":["a"]}), true),
+            ("/tv-settings", json!({"ok":false,"done":3,"left":1}), true),
+            ("/wallpapers", json!({"ok":false,"list":[]}), true),
+            ("/privacy", json!({"ok":false,"steps":[]}), true),
+            ("/privacy", json!({"ok":false,"error":"unknown setting"}), false),
+            ("/catalog/tv", json!({"error":"No catalog"}), false),
+            ("/launch", json!({"returnValue":false}), false),
+        ] {
+            assert_eq!(content(url, &v), told, "{url} {v}")
+        }
+        let (svc, others, _) = Self::isolated();
+        let mut lanes = HashMap::new();
+        let kinds = SLOW.map(|kind| {
+            let (lane, jobs) = mpsc::sync_channel(4);
+            lanes.insert(kind, lane);
+            (kind, jobs)
+        });
+        svc.slow.replace(lanes);
+        for (key, url, slow) in [
+            ("wifi-set", "/wifi/power", "/wifi"),
+            ("networks", "/wifi", "/wifi"),
+            ("privacy-act", "/privacy", "/privacy"),
+            ("tvset-write", "/tv-settings", "/tv-settings"),
+            ("update-set", "/update", "/update"),
+            ("app-remove", "/apps/uninstall", "/apps/uninstall"),
+            ("recent", "/recent/close-all", "/recent"),
+            ("bluetooth", "/bluetooth", "/bluetooth"),
+            ("inputs", "/inputs", ""),
+            ("dock", "/dock", ""),
+            ("settings", "/settings", ""),
+            ("apps", "/apps?home=1", ""),
+            ("volume", "/volume", ""),
+        ] {
+            assert!(svc.request(key, url, None));
+            let got = kinds.iter().find(|k| k.0 == slow).map_or_else(|| others.try_recv(), |k| k.1.try_recv());
+            assert_eq!(got.unwrap().url, url)
+        }
+        println!("Answers with content, and lanes of their own for slow requests OK");
     }
     #[cfg(feature = "diagnostics")]
     pub fn check_artwork() {
@@ -292,6 +366,7 @@ impl Service {
             curl_global_init(3);
         }
         let (tx, rx) = mpsc::channel();
+        let replies = tx.clone();
         let cmd = requests(tx.clone(), 48);
         let stream = requests(tx.clone(), 2);
         let catalog = requests(tx.clone(), 3);
@@ -367,6 +442,8 @@ impl Service {
             controls,
             background,
             launch,
+            slow: RefCell::default(),
+            replies,
             catalog,
             stream,
             cancel: RefCell::default(),
@@ -392,6 +469,7 @@ impl Service {
     }
     pub fn request(&self, key: &str, url: &str, body: Option<Value>) -> bool {
         let mut cancel = None;
+        let mut slow = self.slow.borrow_mut();
         let tx = if key.starts_with("stream-") || key.starts_with("captions-") {
             self.cancel_stream();
             cancel = Some(Arc::new(AtomicBool::new(false)));
@@ -403,12 +481,10 @@ impl Service {
             &self.launch
         } else if matches!(url, "/picture" | "/sleep" | "/volume") {
             &self.controls
-        } else if matches!(key, "weather" | "place" | "update" | "media")
-            || key == "saved-index"
-            || matches!(
-                url,
-                "/connection-features" | "/pixel-cleaning" | "/status" | "/plex/refresh" | "/privacy"
-            )
+        } else if let Some(kind) = SLOW.into_iter().find(|k| url.starts_with(k)) {
+            slow.entry(kind).or_insert_with(|| requests(self.replies.clone(), 16))
+        } else if matches!(key, "weather" | "place" | "saved-index")
+            || matches!(url, "/connection-features" | "/pixel-cleaning" | "/status" | "/plex/refresh")
         {
             &self.background
         } else if key.starts_with("detail-") {

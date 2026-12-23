@@ -14,6 +14,10 @@ pub(super) struct Button {
     pub art: String,
     pub q: Rect,
     pub on: bool,
+    /// Full width, as the viewer chose it.
+    pub wide: bool,
+    /// What the last line of Blue Crimson's card says.
+    pub line: String,
     pub group: &'static str,
 }
 #[derive(Default)]
@@ -28,8 +32,10 @@ pub(super) struct Drawer {
     pub moving: bool,
     pub avatar: String,
     pub avatar_color: [f32; 4],
-    /// Blue Crimson's deck along the bottom instead of the drawer on the right.
+    /// Tempest's deck along the bottom instead of the drawer on the right.
     pub deck: bool,
+    /// Blue Crimson's card in the corner.
+    pub card: bool,
 }
 pub(super) fn date(at: Option<i64>) -> String {
     let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
@@ -49,9 +55,8 @@ pub(super) fn date(at: Option<i64>) -> String {
         format!("{d}, {} {m}", tm.tm_mday)
     }
 }
-fn history(v: &Value) -> String {
-    v.as_i64()
-        .map(|ms| date(Some(ms)))
+fn history(at: Option<i64>) -> String {
+    at.map(|ms| date(Some(ms)))
         .unwrap_or_else(|| "Not recorded".into())
 }
 use crate::picture::presets;
@@ -127,11 +132,10 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
             0 => "Off".into(),
             n => format!("Off in {n} min"),
         },
-        "pixelCleaningBig" => format!(
-            "Activated · {}\nFinished · {}",
-            history(&get(data, "pixel")["activatedAt"]),
-            history(&get(data, "pixel")["finishedAt"])
-        ),
+        "pixelCleaningBig" => match (get(data, "pixel")["activatedAt"].as_i64(), get(data, "pixel")["finishedAt"].as_i64()) {
+            (None, None) => "No run recorded yet".into(),
+            (from, to) => format!("Activated · {}\nFinished · {}", history(from), history(to)),
+        },
         "brightness" => pic["backlight"]
             .as_u64()
             .map(|b| b.to_string())
@@ -154,7 +158,21 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     if !group.is_empty() && !hint.contains("hold") {
         hint.push_str(" · hold OK to move")
     }
+    let line = match (group, id) {
+        (_, "pictureCycle") => "◀ ▶ changes it · OK opens".to_owned(),
+        (_, "brightness") => "◀ ▶ changes the brightness".into(),
+        (_, "wallpaperCycle") => "OK, then ◀ ▶ changes it".into(),
+        ("grid", _) => "OK opens it · hold OK to move it".into(),
+        (_, "volume") => get(data, "volume")["volume"].as_u64().map_or(title.clone(), |v| format!("{title} · {v}")),
+        (_, "dnd" | "uiDim" | "eco" | "game") => format!("{title} · {}", if on { "On" } else { "Off" }),
+        _ if contains(&spec["features"], id) => hint.clone(),
+        (_, "screenOff") => "Screen off".into(),
+        (_, "profile") => "Profile".into(),
+        _ => title.clone(),
+    };
     Button {
+        wide: q[2] > 200.,
+        line,
         id: id.into(),
         icon: icon.into(),
         title,
@@ -171,6 +189,8 @@ impl Drawer {
     pub fn place(&self) -> Rect {
         if self.deck {
             [96., 1026. - self.height, 1728., self.height]
+        } else if self.card {
+            [1412., 28., 480., self.height.min(1024.)]
         } else {
             [1452., 28., 440., self.height.min(1024.)]
         }
@@ -219,15 +239,55 @@ impl Drawer {
         }
         (self.offset, self.goal) = (0., 0.)
     }
+    /// Blue Crimson's card: tiles in two columns without holes, brightness, round buttons six in a row, and a line with the name.
+    fn lay_card(&mut self, data: &Data) {
+        let top = if strv(&get(data, "settings")["ccClockZone"]).is_empty() { 112. } else { 136. };
+        let mut y = top;
+        // A half tile that would stand alone in its row takes the whole of it.
+        let grid: Vec<usize> = (0..self.buttons.len()).filter(|i| self.buttons[*i].group == "grid").collect();
+        let mut i = 0;
+        while i < grid.len() {
+            let pair = !self.buttons[grid[i]].wide && grid.get(i + 1).is_some_and(|j| !self.buttons[*j].wide);
+            if pair {
+                self.buttons[grid[i]].q = [20., y, 214., 72.];
+                self.buttons[grid[i + 1]].q = [246., y, 214., 72.];
+                i += 2
+            } else {
+                self.buttons[grid[i]].q = [20., y, 440., 72.];
+                i += 1
+            }
+            y += 84.
+        }
+        let profile = self.buttons.iter().any(|b| b.id == "profile");
+        let mut round = 0;
+        for b in &mut self.buttons {
+            match (b.group, b.id.as_str()) {
+                ("round", _) => {
+                    b.q = [20. + 76. * (round % 6) as f32, y + 76. + 76. * (round / 6) as f32, 60., 60.];
+                    round += 1
+                }
+                (_, "brightness") => b.q = [20., y, 440., 60.],
+                (_, "profile") => b.q = [400., 24., 60., 60.],
+                (_, "screenOff") => b.q = [if profile { 328. } else { 400. }, 24., 60., 60.],
+                _ => {}
+            }
+        }
+        self.height = y + 76. * usize::div_ceil(round, 6) as f32 + 116.
+    }
     pub fn rebuild(&mut self, data: &Data) {
-        self.deck = crate::model::crimson(get(data, "settings"), "quick");
+        self.deck = crate::model::tempest(get(data, "settings"), "quick");
         if self.deck {
             self.lay(data, true);
             self.lay_deck();
             self.dirty = true;
             return;
         }
+        self.card = crate::model::crimson(get(data, "settings"), "quick");
         self.lay(data, true);
+        if self.card {
+            self.lay_card(data);
+            return self.reveal();
+        }
         if self.height > 1024. {
             self.lay(data, false)
         }
@@ -377,7 +437,7 @@ impl Drawer {
         }
         let [_, y, _, h] = self.buttons[self.at].q;
         // With more than fits, the line at the bottom stays in place and the buttons end above it.
-        let end = if self.height > 1024. { 969. } else { 1012. };
+        let end = if self.height > 1024. { if self.card { 968. } else { 969. } } else { 1012. };
         if y < self.goal + 12. {
             self.goal = y - 12.
         } else if y + h > self.goal + end {
@@ -432,15 +492,15 @@ impl Shell {
             "wallpaper" => items.push(choice("Wallpaper gallery", "walls", Go(Walls))),
             "sleep" => items.push(choice("Cancel sleep timer", "recent", CancelSleep)),
             "screensaver" => items.push(choice(
-                "Fireworks speed",
+                "Fireworks",
                 "spark",
-                Show(Options(Section::Saver)),
+                Choice("fwSpeed"),
             )),
             "screenOff" => return self.show(Options(Section::Ask("restart"))),
             _ => {}
         }
         if b.group == "grid" {
-            let width = if b.q[2] > 200. { "half" } else { "full" };
+            let width = if b.wide { "half" } else { "full" };
             let mut widths = get(&self.data, "settings")["ccGridWidths"].clone();
             if !widths.is_object() {
                 widths = json!({});
@@ -460,7 +520,7 @@ impl Shell {
         } else {
             ToggleShortcut(b.group == "grid", b.id.clone())
         };
-        items.push(choice("Remove from quick settings", "remove", remove));
+        items.push(choice("Remove from Quick Settings", "remove", remove));
         let [x, y, w, h] = b.q;
         self.context_menu = Some(controls::Context::new(
             &b.title,
@@ -514,7 +574,10 @@ impl Shell {
         );
         self.data
             .entry("settings".into())
-            .or_insert_with(|| json!({}))["ccOrder"] = order;
+            .or_insert_with(|| json!({}))["ccOrder"] = order.clone();
+        if let Some(own) = self.data.get_mut("look-quick") {
+            own["ccOrder"] = order
+        }
         d.rebuild(&self.data)
     }
     fn drawer_picture(&mut self, id: &str, dir: i32) {
@@ -631,7 +694,7 @@ impl Shell {
                 return self.drawer_picture(&id, dir);
             }
             if d.adjusting && id == "wallpaperCycle" {
-                if !self.wait.contains("wallpaper") {
+                if !self.writes.contains("wallpaper") {
                     self.request("wallpaper", "/wallpaper", Some(json!({"direction":dir})))
                 }
                 return;
@@ -653,7 +716,7 @@ impl Shell {
             "wallpaperCycle" if !d.adjusting => d.adjusting = true,
             "wallpaperCycle" => self.go(Walls),
             "wallpaper" => {
-                if !self.wait.contains("wallpaper") {
+                if !self.writes.contains("wallpaper") {
                     self.request("wallpaper", "/wallpaper", Some(json!({"random":true})))
                 }
             }
@@ -666,29 +729,39 @@ impl Shell {
             "aurora" => self.show(Launcher),
             "bluetooth" => self.show(Options(Section::Bluetooth)),
             "screenOff" => {
-                self.closing = true;
+                self.dismiss(Quick);
                 self.act(Command("screen-off"));
             }
             "dashboard" => self.act(Command("dashboard")),
             "screensaver" => {
-                self.closing = true;
+                self.dismiss(Quick);
                 self.act(Command("screensaver-start"));
             }
             "eco" | "game" | "soundbar" => self.request("mode", &format!("/cmd/{id}"), None),
             "plexSync" => self.request("sync", "/plex/refresh", Some(json!({}))),
-            "plex" => self.aurora(json!({"view":"plex"})),
+            "plex" => {
+                let pc = crate::model::header(get(&self.data, "settings")).items.into_iter().find(|t| t.title == "PC");
+                match pc {
+                    Some(t) if self.panel.is_none() => self.act(t.action),
+                    _ => self.go(Pc),
+                }
+            }
             "dnd" => self.act(Save("dnd", json!(get(&self.data, "settings")["dnd"] != true))),
             "uiDim" => {
                 let dimmed = crate::model::ui_light(get(&self.data, "settings")) < 100;
                 self.act(Save("uiLight", json!(if dimmed { 100 } else { 30 })))
             }
             _ if id.starts_with("app:") => {
-                self.closing = self.panel.is_none();
+                if self.panel.is_none() {
+                    self.dismiss(Quick)
+                }
                 self.send(&id[4..], json!({}));
             }
             _ if contains(&spec()["features"], &id) => {
                 let f = &get(&self.data, "features")[&id];
-                if f["available"] == true && !self.wait.contains("features") {
+                if self.writes.contains("features") {
+                    self.say("One moment…")
+                } else if f["available"] == true {
                     self.request(
                         "features",
                         "/connection-features",
@@ -696,12 +769,14 @@ impl Shell {
                     )
                 }
             }
+            "wifi" => self.show(Options(Section::Wifi)),
+            "pixelCleaning" | "pixelCleaningBig" => self.show(Options(Section::Ask("pixel"))),
+            // Search and Cinema look through TV's titles.
             _ => {
-                let hook = match id.as_str() {
-                    "pixelCleaningBig" => "pixelCleaning",
-                    _ => &id,
-                };
-                self.aurora(json!({"open":hook}));
+                self.go(Tv);
+                if !self.panel_mode() && self.page == Tv {
+                    self.show(Keyboard)
+                }
             }
         }
     }

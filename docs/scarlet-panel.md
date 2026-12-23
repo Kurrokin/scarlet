@@ -1,10 +1,10 @@
 # Native panels over HDMI and other apps
 
-Status 2026-12-22: working on the C4 over HDMI 3 (TASKS.md item 20). Open: screen glass delays the panel by about 0.25 s (task E1); screen glass 10, 50, 100 % and Midnight over HDMI not yet checked.
+Status 2026-12-23: the panels work on the TV over HDMI 3 and other apps (tested on screen 2026-12-22; TASKS.md item 20). The setting `nativePanels` is retired (2026-12-23): the panels are on while Scarlet is Home (`nativePanelOn` in `tv/aurorad.js`). While Aurora is Home the panels over HDMI are Aurora's; while Scarlet is Home they are Scarlet's. Open: screen glass delays the panel by about 0.25 s (task E1); screen glass 10, 50, 100 % and Midnight over HDMI not yet checked.
 
 Quick Settings, the input picker and Recently opened run as a native panel on the C4, not as the web overlay `com.aurora.cc`. The panel is the `scarlet` binary under the name `scarlet-panel`, installed in `/media/developer/aurora/panel`. `tv/install.sh` copies it from `dist/panel` (built by `build.sh`). It is not a webOS app: webOS ends every overlay app when another app comes forward, so `tv/aurorad.js` `startPanel` runs it as its own child process, and it ends with aurorad. The panel process already runs the newest build from the last deploy.
 
-The setting `nativePanels` (Launcher settings > Appearance > "Fast panels over HDMI and apps", also in Scarlet's settings) is on by default. The web overlay stays as the fallback and still draws the fireworks.
+The former setting `nativePanels` (Fast panels over HDMI and apps, in Launcher settings > Appearance) is retired; `startPanel` in `tv/aurorad.js` no longer checks it. The web overlay stays as the fallback and still draws the fireworks.
 
 ## How it runs
 
@@ -12,7 +12,7 @@ The setting `nativePanels` (Launcher settings > Appearance > "Fast panels over H
 2. `tv/scarlet-panel.js` keeps the waiting poll `GET /scarlet/panel?resident=1`. A button press opens a session. The known data (the shortcut and its current values) travels with the button; the rest is read about 0.3 s later.
 3. `scarlet/src/surface.rs` sets the overlay window type through SDL 2.0.14's own Wayland objects. Other SDL versions are refused, and the web overlay is used. Hiding attaches no buffer.
 4. The entrance waits for steady frames (at most 0.1 s). Recently opened darkens the picture by 55 % instead of hiding it.
-5. A panel that stops answering is closed after a farewell limit of 4.5 s (`gone()` when the process dies). Two failed openings in a row switch to the web overlay until aurorad restarts or the setting is changed.
+5. A panel that stops answering is closed after a farewell limit of 4.5 s (`gone()` when the process dies). Two failed openings in a row switch to the web overlay until aurorad restarts.
 
 Screen glass, when on, captures the screen before the panel opens. That capture takes about 245 ms, so the panel appears later (see the measurements).
 

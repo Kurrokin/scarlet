@@ -16,7 +16,7 @@ const TVCTL = '/media/developer/aurora/tvctl.sh';
 const ACTIONS = {
   tv: 'The TV\'s own (LG)',
   none: 'Nothing',
-  launcher: 'Aurora\'s Home',
+  launcher: 'Home',
   'control-center': 'Quick Settings',
   inputs: 'HDMI picker',
   recents: 'Recently opened',
@@ -39,9 +39,9 @@ const COMMON = Object.keys(ACTIONS).filter(id => id !== 'back');
 // the ••• key under AD/SAP is 994 (IR_KEY_SCREEN_REMOTE), Apps is 1038 (IR_KEY_AMAZON, the Amazon key's slot) and VIVO go
 // is 1083 (IR_KEY_USP). Channel List (787) is not on the owner's remote; its "switched off" binding stays for remotes that have it.
 const BUTTONS = [
-  { code: '773', button: 'Home', does: 'Opens Aurora\'s Home (instead of LG\'s Home).' },
-  { code: '139', button: 'Settings (gear)', does: 'Opens Aurora\'s Quick Settings over whatever is on screen; pressed again it closes.' },
-  { code: '241', button: 'Input', does: 'Opens Aurora\'s HDMI picker over whatever is on screen; pressed again it closes.' },
+  { code: '773', button: 'Home', does: 'Opens Home (instead of LG\'s Home).' },
+  { code: '139', button: 'Settings (gear)', does: 'Opens Quick Settings over whatever is on screen; pressed again it closes.' },
+  { code: '241', button: 'Input', does: 'Opens the HDMI picker over whatever is on screen; pressed again it closes.' },
   { code: '412', button: 'BACK', does: 'A short press is passed on as BACK; held for half a second it opens Recently opened.',
     choices: ['back', 'tv'] },
   { code: '402', button: 'Channel ▲', does: 'Brightness +5.' },
@@ -49,7 +49,7 @@ const BUTTONS = [
   { code: '1086', button: 'Alexa', does: 'Brightness 0; pressed again, the brightness it had.' },
   { code: '1042', button: 'Disney+', does: 'Screen off (the sound stays); any button turns the picture back on.' },
   { code: '1043', button: 'LG Channels', does: 'Picture mode Eco; pressed again, Cinema.' },
-  { code: '1083', button: 'VIVO go', does: 'Starts or stops Aurora\'s screensaver.' },
+  { code: '1083', button: 'VIVO go', does: 'Starts or stops the screensaver.' },
   { code: '1038', button: 'Apps', does: 'The TV\'s own.' },
   { code: '994', button: 'AD/SAP (•••)', does: 'The TV\'s own.' },
   { code: '398', button: 'Red', does: 'Sends Power to the soundbar set up in LG Universal Control.' },
@@ -113,7 +113,7 @@ module.exports = function remote({ base, log, settings, saveSettings, file = HOO
   // Puts Aurora's preset on these buttons (on) or gives them back to the TV (off).
   function set(codes, on) {
     const preset = read(presetFile), current = read(file), before = read(beforeFile);
-    if (!Object.keys(preset).length) throw new Error('Aurora\'s button preset is not installed');
+    if (!Object.keys(preset).length) throw new Error('The button preset is not installed');
     const known = new Set(BUTTONS.map(b => b.code));
     for (const code of codes) {
       if (code === BLUE.code) { saveSettings({ blueHold: on }); continue; }
@@ -137,10 +137,10 @@ module.exports = function remote({ base, log, settings, saveSettings, file = HOO
       return status();
     }
     const button = BUTTONS.find(b => b.code === code);
-    if (!button) throw new Error('Not a button Aurora can change');
+    if (!button) throw new Error('Not a button that can be changed');
     if (!(button.choices || COMMON).includes(action)) throw new Error('That button cannot do this');
     const preset = read(presetFile), current = read(file), before = read(beforeFile);
-    if (!Object.keys(preset).length) throw new Error('Aurora\'s button preset is not installed');
+    if (!Object.keys(preset).length) throw new Error('The button preset is not installed');
     if (action === 'tv') {
       const tv = tvBinding(before, preset, code);
       if (tv) current[code] = tv; else delete current[code];

@@ -83,12 +83,7 @@ impl Shell {
                         .iter()
                         .any(|a| a["id"] == *id && a["removable"] == true)
                     {
-                        // The existing launcher owns authorization and the confirmation prompt.
-                        items.push(choice(
-                            "Delete app",
-                            "remove",
-                            Open(json!({"confirmAppRemoval":id})),
-                        ));
+                        items.push(choice("Delete app", "remove", DeleteApp(id.clone(), title.clone())));
                     }
                 }
             }
@@ -153,7 +148,7 @@ impl Shell {
         let at = self.menus.last().map_or(0, |m| m.current().at);
         self.hits
             .iter()
-            .find(|(_, f)| *f == Focus::Option(0, at))
+            .find(|(_, f)| matches!(f, Focus::Option(_, i) if *i == at))
             .map_or(fallback, |(q, _)| *q)
     }
     pub(super) fn set_hidden(&mut self, id: String, hidden: bool) {
@@ -241,7 +236,7 @@ impl Shell {
                     self.act(EditWall(json!({"action":"refresh"})));
                 }
             }
-            Key::Ok => self.show(Options(Section::Rotation)),
+            Key::Ok => self.show(Options(Section::Page("rotation"))),
             _ => {}
         }
     }
@@ -252,7 +247,8 @@ impl Shell {
         if matches!(k, Key::Back) {
             return self.back();
         }
-        let list_down = self.layout("recents");
+        // Tempest's list runs down.
+        let list_down = crate::model::tempest(get(&self.data, "settings"), "recents");
         let m = self.menus.last_mut().unwrap();
         let row = &mut m.groups[0];
         if row.items.is_empty() {
@@ -262,7 +258,7 @@ impl Shell {
             return;
         }
         let n = row.items.len();
-        // Blue Crimson's list runs down: Right is the row's own ×, Up from the first row is Close all.
+        // Right is the row's own ×, Up from the first row is Close all.
         if list_down {
             let lane = self.recent_lane;
             match k {
@@ -283,25 +279,29 @@ impl Shell {
                 row.at = step(row.at, if matches!(k, Key::Left) { -1 } else { 1 }, n)
             }
             Key::Up => self.recent_lane = (self.recent_lane + 1).min(2),
+            Key::Down if crate::model::crimson(get(&self.data, "settings"), "recents") => self.recent_lane = 0,
             Key::Down => {
                 if self.recent_lane == 2 {
                     row.at = 0;
                 }
                 self.recent_lane = self.recent_lane.saturating_sub(1);
             }
-            Key::Ok if !self.wait.contains("recent") => {
+            Key::Ok => {
                 let Some(Launch(id)) = row.selected().map(|t| t.action.clone()) else {
                     return;
                 };
+                // Another app can be closed meanwhile; opening one waits, or Close all would take it as well.
+                if self.recent_lane != 1 && self.writes.contains("recent") {
+                    return self.say("One moment…");
+                }
                 match self.recent_lane {
                     2 => self.request("recent", "/recent/close-all", Some(json!({}))),
                     1 => self.request("recent", "/recent/close", Some(json!({"id":id}))),
                     _ => {
                         if self.panel.is_none() {
-                            self.menus.clear();
-                            self.slide = 0.;
+                            self.dismiss(Recent)
                         }
-                        self.send(&id, json!({}));
+                        self.act(Launch(id));
                     }
                 }
             }
@@ -311,47 +311,158 @@ impl Shell {
 }
 
 impl Shell {
-    pub(super) fn setting_choices(&mut self, k: &'static str) {
-        let Some(m) = self.menus.last() else { return };
-        let Some(t) = m.current().selected() else {
-            return;
+    /// Keeps a choice made in a list. Most keys are a setting of that name; a point leads into a group of them.
+    pub(super) fn store(&mut self, k: &'static str, v: &'static str) {
+        let cfg = get(&self.data, "settings");
+        let with = |group: &str, key: &str, value: &str| {
+            let mut all = if cfg[group].is_object() { cfg[group].clone() } else { json!({}) };
+            let map = all.as_object_mut().unwrap();
+            if value.is_empty() {
+                map.remove(key);
+            } else {
+                map.insert(key.into(), json!(value));
+            }
+            all
         };
-        let pick = json!({"title":t.title,"value":t.note});
-        self.data.insert("pick".into(), pick);
-        self.show(Options(Section::Pick(k)))
+        let own = matches!(v, "crimson" | "tempest");
+        match k {
+            "idleSeconds" | "pausedIdleSeconds" => self.act(Save(k, json!(v.parse::<u32>().unwrap_or(15)))),
+            "fwSpeed" => self.act(StartSaver(Some(v))),
+            "overallTheme" => {
+                let was = crate::model::theme(cfg) == "crimson";
+                let layouts = &cfg["layouts"];
+                let all = crate::model::PARTS.iter().filter(|p| layouts[p.0] == "crimson").count();
+                self.save_settings(json!({(k):v}));
+                self.rebuild();
+                if v == "crimson" && all < crate::model::PARTS.len() {
+                    self.show(Options(Section::Ask("skin-on")))
+                } else if was && v != "crimson" && all > 0 {
+                    self.show(Options(Section::Ask("skin-off")))
+                }
+            }
+            "layouts.all" => {
+                let mut all = with("layouts", "home", v);
+                for part in ["quick", "picker", "recents"] {
+                    if v.is_empty() {
+                        all.as_object_mut().unwrap().remove(part);
+                    } else {
+                        all[part] = json!(v)
+                    }
+                }
+                // Tempest has these four; Blue Crimson and Standard go for every part.
+                if v != "tempest" {
+                    for part in ["tv", "anime", "pc", "settings"] {
+                        if v.is_empty() {
+                            all.as_object_mut().unwrap().remove(part);
+                        } else {
+                            all[part] = json!(v)
+                        }
+                    }
+                }
+                self.save_settings(json!({"layouts":all}));
+                self.rebuild()
+            }
+            _ if k.starts_with("layouts.") => {
+                let part = &k[8..];
+                let layouts = with("layouts", part, if own { v } else { "" });
+                let mut body = json!({"layouts":layouts});
+                match part {
+                    "home" if !own => body["theme"] = json!(v),
+                    "picker" => body["inputPickerTheme"] = json!(if v == "square" { "regular" } else { "overall" }),
+                    "pc" if !own => body["pcTheme"] = json!(v),
+                    "settings" if !own => body["settingsDesign"] = json!(v),
+                    _ => {}
+                }
+                self.save_settings(body);
+                match part {
+                    "tv" | "anime" => {
+                        let p = if part == "tv" { Tv } else { Anime };
+                        if !own {
+                            self.save_pref(p, "layout", json!(v))
+                        }
+                        self.places.retain(|x| !x.is(p));
+                        self.catalog_changed(p, false)
+                    }
+                    "pc" => {
+                        self.places.retain(|x| !x.is(Pc));
+                        if self.page == Pc {
+                            self.rebuild()
+                        }
+                    }
+                    _ => self.rebuild(),
+                }
+            }
+            _ if k.starts_with("themes.") => {
+                let part = &k[7..];
+                self.save_settings(json!({"themes":with("themes", part, v)}));
+                // The web player has a look of its own for each catalog.
+                if matches!(part, "tv" | "anime") {
+                    let name = match crate::model::theme(crate::model::look(&self.data, part)) {
+                        "midnight" => "Midnight",
+                        "glass" => "Liquid Glass",
+                        _ => "Aurora Liquid Glass",
+                    };
+                    self.save_pref(if part == "tv" { Tv } else { Anime }, "theme", json!(name))
+                }
+                self.rebuild()
+            }
+            _ if k.starts_with("port.") => self.act(SetInput(format!("com.webos.app.{}", &k[5..]), v)),
+            "rotate.minutes" => self.act(Rotate("minutes", json!(v.parse::<u32>().unwrap_or(60)))),
+            "rotate.category" => self.act(Rotate("category", json!(v))),
+            _ => self.act(Save(k, json!(v))),
+        }
+        self.redraw_menus()
+    }
+    /// A page opened from the settings page on screen.
+    pub(super) fn open_page(&mut self, id: &'static str) {
+        let row = crate::settings::sub(&self.data, id);
+        let Some(m) = self.menus.last_mut().filter(|m| matches!(m.kind, Launcher | Television)) else {
+            return self.show(Options(Section::Page(id)));
+        };
+        m.sub.push(row);
+        m.side = false;
+        m.scroll = 0.;
+        m.turned = Instant::now();
+        self.hits.clear()
     }
     pub(super) fn settings_key(&mut self, k: Key) {
         let page = |m: &Menu| (m.side, m.group);
         let before = self.menus.last().map(page);
         self.settings_press(k);
-        if let Some(m) = self.menus.last_mut() {
-            if before != Some(page(m)) {
-                m.turned = Instant::now()
-            }
+        let Some(m) = self.menus.last_mut() else { return };
+        if before != Some(page(m)) {
+            // Running through the categories the page beside them never goes out completely.
+            m.turned = if before.is_some_and(|b| b.0 && m.side) { Instant::now() - Duration::from_millis(25) } else { Instant::now() }
+        }
+        let privacy = matches!(m.kind, Launcher | Television) && m.current().key == "privacy";
+        if privacy && !get(&self.data, "privacy").is_object() {
+            self.privacy_status()
         }
     }
     fn settings_press(&mut self, k: Key) {
         let look = crate::settings::design(&self.data);
         let m = self.menus.last_mut().unwrap();
         let side = matches!(look, "sidebar" | "columns");
+        if m.reordering && matches!(k, Key::Back | Key::Ok) {
+            m.reordering = false;
+            if matches!(k, Key::Back) {
+                // The fresh rows are in the order from before.
+                return m.refresh(&self.data);
+            }
+            let (key, ids): (&str, Vec<_>) = if m.side {
+                (crate::settings::order_key(m.kind), m.groups.iter().filter(|r| r.key != "power").map(|r| json!(r.key)).collect())
+            } else {
+                (m.current().key, m.current().items.iter().filter(|t| !t.id.is_empty()).map(|t| json!(t.id)).collect())
+            };
+            let mut all = get(&self.data, "settings")["settingsRows"].clone();
+            if !all.is_object() {
+                all = json!({})
+            }
+            all[key] = json!(ids);
+            return self.act(Save("settingsRows", all));
+        }
         if m.side {
             let cols = if side { 1 } else { 2 };
-            if m.reordering && matches!(k, Key::Back | Key::Ok) {
-                m.reordering = false;
-                if matches!(k, Key::Back) {
-                    m.refresh(&self.data);
-                } else {
-                    let ids: Vec<_> = m
-                        .groups
-                        .iter()
-                        .filter(|r| r.key != "power")
-                        .map(|r| r.key)
-                        .collect();
-                    let key = crate::settings::order_key(m.kind);
-                    self.act(Save(key, json!(ids)));
-                }
-                return;
-            }
             let delta = match k {
                 Key::Up => -cols,
                 Key::Down => cols,
@@ -361,10 +472,6 @@ impl Shell {
                 Key::Ok | Key::Right if matches!(k, Key::Ok) || side => {
                     if m.reordering {
                         return;
-                    }
-                    if m.current().key == "remote" {
-                        let a = m.current().items[0].action.clone();
-                        return self.act(a);
                     }
                     m.side = false;
                     m.scroll = 0.;
@@ -389,28 +496,38 @@ impl Shell {
             }
             m.group = j;
             m.scroll = 0.;
-        } else {
-            let row = &mut m.groups[m.group];
-            let cols = if look == "tiles" { 4 } else { 1 };
-            match k {
-                Key::Back => m.side = true,
-                Key::Left if side => m.side = true,
-                Key::Up if row.at >= cols => row.at -= cols,
-                Key::Down if row.at / cols + 1 < row.items.len().div_ceil(cols) => {
-                    row.at = (row.at + cols).min(row.items.len() - 1)
-                }
-                Key::Left if !row.at.is_multiple_of(cols) => row.at -= 1,
-                Key::Right if row.at % cols < cols - 1 && row.at + 1 < row.items.len() => {
-                    row.at += 1
-                }
-                Key::Ok => {
-                    if let Some(t) = row.selected() {
-                        let a = t.action.clone();
-                        self.act(a)
-                    }
-                }
-                _ => {}
+            return;
+        }
+        let cols = if look == "tiles" { 4 } else { 1 };
+        // One page up: the one this was opened from, then the categories.
+        if matches!(k, Key::Back) || (matches!(k, Key::Left) && side && !m.reordering) {
+            if m.sub.pop().is_none() {
+                m.side = true
             }
+            m.scroll = 0.;
+            m.turned = Instant::now();
+            return;
+        }
+        let moving = m.reordering;
+        let row = m.page_mut();
+        let (at, n) = (row.at, row.items.len());
+        let to = match k {
+            Key::Up if at >= cols => at - cols,
+            Key::Down if at / cols + 1 < n.div_ceil(cols) => (at + cols).min(n - 1),
+            Key::Left if !at.is_multiple_of(cols) => at - 1,
+            Key::Right if at % cols < cols - 1 && at + 1 < n => at + 1,
+            Key::Ok => {
+                if let Some(a) = row.selected().map(|t| t.action.clone()) {
+                    self.act(a)
+                }
+                return;
+            }
+            _ => return,
+        };
+        if moving {
+            row.shift(at, to)
+        } else {
+            row.at = to
         }
     }
 }

@@ -1,27 +1,31 @@
 'use strict';
-// Keep progress and new releases in memory. Persist only My list and pending
-// edits. Never copy stream URLs, credentials or provider configuration.
+// Positions, new releases, My list and pending edits. Never copy stream URLs, credentials or provider configuration.
 const shelves=new Map();
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os'), crypto=require('node:crypto');
-// The copy in /tmp is memory too: an aurorad restart finds the positions again, a power-off does not.
+// Scarlet has no other copy of the positions (2026-12-23), so they are kept beside the list. Before, a copy in /tmp was enough:
+// Aurora's page had them too. That copy is read once more after the update.
 const ram=file=>path.join(os.tmpdir(),'aurora-shelves-'+crypto.createHash('sha1').update(file).digest('hex').slice(0,12)+'.json');
+const disk=file=>file.replace(/list-(\w+)\.json$/,'shelves-$1.json');
 function shelf(file){
-  if(!shelves.has(file))try{
-    const old=JSON.parse(fs.readFileSync(ram(file),'utf8'));
-    if(Array.isArray(old.recent)&&Array.isArray(old.releases))shelves.set(file,{recent:old.recent,releases:old.releases});
+  if(!shelves.has(file))for(const from of [disk(file),ram(file)])try{
+    const old=JSON.parse(fs.readFileSync(from,'utf8'));
+    if(Array.isArray(old.recent)&&Array.isArray(old.releases)){shelves.set(file,{recent:old.recent,releases:old.releases});break}
   }catch(e){/* first start */}
   return shelves.get(file);
 }
 function keep(file,next){
   shelves.set(file,next);
-  try{const to=ram(file);fs.rmSync(to+'.tmp',{force:true});fs.writeFileSync(to+'.tmp',JSON.stringify(next),{mode:0o600,flag:'wx'});fs.renameSync(to+'.tmp',to)}catch(e){/* the memory copy is enough */}
+  try{const to=disk(file);fs.rmSync(to+'.tmp',{force:true});fs.writeFileSync(to+'.tmp',JSON.stringify(next),{mode:0o600,flag:'wx'});fs.renameSync(to+'.tmp',to)}catch(e){/* the memory copy is enough */}
 }
-function update(base,kind,body){
+// own: Scarlet is Home, so this list is the library itself and needs no page of Aurora to fill it first.
+function update(base,kind,body,own){
   if(!['tv','anime'].includes(kind))throw Error('Unknown catalog');
   const file=path.join(base,'scarlet-list-'+kind+'.json');
   let state={revision:0,items:[],edits:[],ready:false};
   try{state=JSON.parse(fs.readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
-  const view=()=>({...state,...shelf(file)});
+  if(own&&!state.ready)state.ready=true;
+  const kept=()=>shelf(file)||(own?{recent:[],releases:[]}:undefined);
+  const view=()=>({...state,...kept()});
   if(body===undefined)return view();
   const field=kind==='tv'?'key':'anime_id';
   const valid=kind==='tv'?/^(tv|movie)-[0-9]{1,12}$/:/^[a-z0-9-]{2,260}$/;
@@ -72,9 +76,9 @@ function update(base,kind,body){
     }
     state={revision:state.revision+1,items,edits:[],ready:true,...marks};
   }else if(body.progress){
-    const old=shelf(file),p=body.progress,before=body.previous;
-    if(kind!=='tv'||!state.ready||!old||!before||typeof before!=='object')throw Error('Open the shared catalog first');
-    const card=compact(p),id=card.key,current=old.recent.find(x=>x.key===id);
+    const old=kept(),p=body.progress,before=body.previous;
+    if(!state.ready||!old||!before||typeof before!=='object')throw Error('Open the shared catalog first');
+    const card=compact(p),id=card[field],current=old.recent.find(x=>x[field]===id);
     for(const k of ['season','n','time'])if(current?.[k]!==before[k])throw Error('Playback changed. Refresh and try again.');
     if(!Number.isInteger(p.n)||p.n<1||p.n>999999||!Number.isFinite(p.time)||p.time<0||p.time>604800||
       !Number.isFinite(p.durationSec)||p.durationSec<0||p.durationSec>604800||
@@ -91,7 +95,7 @@ function update(base,kind,body){
     }
     state.edits.push({id,progress:card,previous,applied});
     state.revision++;
-    next={...old,recent:[card,...old.recent.filter(x=>x.key!==id)].slice(0,36)};
+    next={...old,recent:[card,...old.recent.filter(x=>x[field]!==id)].slice(0,36)};
   }else if(body.mark){
     const {field,id,value}=body.mark;
     if(!state.ready||!validMark(field,id,value))throw Error('Invalid title action');
@@ -119,6 +123,8 @@ function update(base,kind,body){
     state.edits.push({id,add:body.add,item});
     state.revision++;
   }
+  // What Aurora has not taken over yet. While Scarlet is Home nobody does, for months perhaps.
+  if(state.edits.length>800)state.edits=state.edits.slice(-800);
   const data=JSON.stringify(state);
   if(Buffer.byteLength(data)>950000)throw Error('Library is too large to mirror');
   fs.writeFileSync(file+'.tmp',data,{mode:0o600});
@@ -186,4 +192,14 @@ function titleIndex(base, delay=3000) {
   }
   return {remember,page,flush,async read(){await ready;return [...cards.values()]}};
 }
-module.exports={update,titleIndex};
+/** Where Aurora TV Player left an episode or film that is on Continue watching. */
+function hosted(base,p,own){
+  const state=update(base,'tv',undefined,own);
+  if(!state.ready||!Array.isArray(state.recent))return false;
+  const old=state.recent.find(x=>x.key===p.key);
+  if(!old||!(p.time>0)||!(p.duration>0))return false;
+  update(base,'tv',{revision:state.revision,previous:{n:old.n,season:old.season,time:old.time},
+    progress:{...old,n:p.n||old.n||1,season:p.season??old.season,time:p.time,durationSec:p.duration}},own);
+  return true;
+}
+module.exports={update,titleIndex,hosted};

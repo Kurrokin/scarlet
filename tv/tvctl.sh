@@ -20,6 +20,11 @@ HOME_APP=com.aurora.launcher
 if [ -f /media/developer/aurora/home-standalone ] && [ ! -f /media/developer/aurora/home-independent ]; then
   HOME_APP=com.webos.app.home
 fi
+# Scarlet, when it is Home (tools/home-launcher.ps1 on the PC) and still installed
+if grep -q '"scarletHome": *true' /media/developer/aurora/settings.json 2>/dev/null &&
+   [ -f /media/developer/apps/usr/palm/applications/com.aurora.scarlet/appinfo.json ]; then
+  HOME_APP=com.aurora.scarlet
+fi
 case "$CMD" in
   back)        $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"BACK"}' ;;
   screen-off)  $L luna://com.webos.service.tvpower/power/turnOffScreen '{}' ;;
@@ -31,8 +36,9 @@ case "$CMD" in
       sh /var/lib/webosbrew/init.d/aurora --recover </dev/null >/dev/null 2>&1 &
     fi
     $L -w 2000 luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"keepAlive\":true,\"params\":{\"home\":true}}" ;;
-  recents)     $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"recents\":true}}" ;;
+  # Panels open in the overlay, over whatever is on screen: opening Home for them would leave the viewer's app.
+  recents)     $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.cc","params":{"recents":true}}' ;;
   inputs)      $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.cc","params":{"inputs":true}}' ;;
-  control-center) $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"controlCenter\":true}}" ;;
+  control-center) $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.cc","params":{"controlCenter":true}}' ;;
   *) echo "aurorad not running and no fallback for '$CMD'" >&2; exit 1 ;;
 esac

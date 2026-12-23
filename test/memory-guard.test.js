@@ -14,7 +14,7 @@ function harness() {
     runningApps: async () => ['overlay','browser','movie','music'],
     readForeground: async () => scope.actualForeground,
     closeApp: async id => { closed.push(id); return true; },
-    launch: async id => launches.push(id), launcherId: () => 'home'
+    launch: async id => launches.push(id), launcherId: () => 'home', primaryHomeId: () => 'home', SCARLET: 'scarlet'
   };
   vm.runInNewContext(source.slice(source.indexOf('function memorySample()'), source.indexOf('/* The crash of')) +
     source.slice(source.indexOf('async function memoryGuard('), source.indexOf('function checkMemory()')), scope);

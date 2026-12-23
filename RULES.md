@@ -48,7 +48,10 @@ Read this before doing anything in this project, together with [HANDOFF.md](HAND
     earlier `coder` and `layouter`. Nothing below 9.5 passes; apply their fixes or better ideas and review again. They also audit
     all code and layout in the launcher and the PC, TV and Anime submenus, themes included. Everything must run at 60 FPS or close
     to it.
-16. The TV is reachable: work in the background and never interrupt the picture. Ask the owner before taking full control of the
+    Before them the `debugger` agent (the owner, 2026-12-23; Sonnet 5.6, high effort) goes over the code and everything it depends
+    on for bugs, inconsistencies and waste. It only reports; the main session decides what is real and gives that to `coder-2.0`.
+16. The TV is reachable: work in the background, one test run at a time (three at once left it short of memory, 2026-12-23), and
+    never interrupt the picture. Ask the owner before taking full control of the
     TV for the final on-screen checks.
 
 ## Architecture (the owner, 2026-12-21)
@@ -57,3 +60,5 @@ Read this before doing anything in this project, together with [HANDOFF.md](HAND
     SDL, GLES or luna libraries. Draw UI, animation, scrolling and glass with OpenGL ES on the GPU. Keep webOS for system
     controls and app management. Use Chromium only where a hosted provider page must run. See
     [docs/scarlet-architecture.md](docs/scarlet-architecture.md). Aurora (the web launcher) stays as it is.
+18. Aurora and Scarlet are separate programs (the owner, 2026-12-23): neither opens the other or has a switch for it. Which one is
+    Home is chosen with `tools/home-launcher.ps1` on the PC, and a deploy leaves that choice alone.

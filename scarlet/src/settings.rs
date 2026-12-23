@@ -1,72 +1,80 @@
-//! A single settings model drives Launcher settings and TV settings.
-use crate::customize::Section;
+//! Launcher settings and TV settings: which pages there are, their rows, and what each row holds. Titles, lines and icons are
+//! in assets/settings.json, found by the row's id. The order of pages and rows is the viewer's (hold OK).
+use crate::customize::{shown, Section};
 use crate::model::{
-    get, list, strv,
-    Action::*,
+    get, layout_of, list, port_on_home, strv, theme,
+    Action::{self, *},
     Data,
     Panel::{self, *},
-    Row, Tile,
+    Row, Tile, PARTS, PORTS, TABS,
 };
+use crate::shell::{privacy, tv_settings};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
-/// Whose settings these are: Scarlet's, except in the panel over HDMI and apps while Aurora is Home.
-pub(crate) fn brand(data: &Data) -> &'static str {
-    if data.contains_key("as-panel") { home(data) } else { "Scarlet" }
-}
-/// What the Home button and the start of the TV open.
-pub(crate) fn home(data: &Data) -> &'static str {
-    if get(data, "settings")["scarletHome"] == true { "Scarlet" } else { "Aurora" }
-}
-/// The heading, the line and the icon of a row. They come from Aurora's settings, where the same row says Aurora.
-pub(crate) fn meta(title: &str) -> [std::borrow::Cow<'static, str>; 3] {
-    let all = &spec()["meta"];
-    let ours = all[title].is_null() && title.contains("Scarlet");
-    let row = if ours { &all[title.replace("Scarlet", "Aurora")] } else { &all[title] };
-    [0, 1, 2].map(|i| if ours { strv(&row[i]).replace("Aurora", "Scarlet").into() } else { strv(&row[i]).into() })
-}
+
 pub fn spec() -> &'static Value {
     static SETTINGS: OnceLock<Value> = OnceLock::new();
     SETTINGS.get_or_init(|| serde_json::from_str(include_str!("../assets/settings.json")).unwrap())
 }
+pub const LAUNCHER: [&str; 13] =
+    ["themes", "layouts", "glass", "home", "clock", "quick", "inputs", "media", "recents", "saver", "privacy", "system", "power"];
+pub const TELEVISION: [&str; 12] =
+    ["picture", "motion", "sound", "network", "hdmi", "gaming", "care", "pointer", "access", "privacy", "lg", "power"];
+/// Where the order of the categories is kept, beside the order of the rows of each page.
 pub fn order_key(p: Panel) -> &'static str {
-    if p == Television {
-        "tvSettingsOrder"
-    } else {
-        "settingsOrder"
-    }
+    if p == Television { "television" } else { "launcher" }
+}
+pub fn group(p: Panel) -> &'static str {
+    if p == Television { "tv" } else { "launcher" }
 }
 pub fn design(data: &Data) -> &str {
-    if crate::model::crimson(get(data, "settings"), "settings") {
+    let cfg = get(data, "settings");
+    if crate::model::crimson(cfg, "settings") {
         return "columns";
     }
-    let v = strv(&get(data, "settings")["settingsDesign"]);
-    if spec()["designs"][v].is_string() {
-        v
-    } else {
-        "split"
-    }
+    let v = strv(&cfg["settingsDesign"]);
+    if spec()["designs"][v].is_string() { v } else { "split" }
 }
-pub fn choices(key: &str, cfg: &Value) -> Vec<(&'static str, &'static str)> {
-    match key {
-        "clockZone" | "ccClockZone" => std::iter::once(("", "Off"))
-            .chain(
-                list(&spec()["zones"])
-                    .iter()
-                    .map(|z| (strv(&z[0]), strv(&z[1]))),
-            )
-            .collect(),
-        "overallTheme" => {
-            let mut items = vec![
-                ("aurora", "Aurora"),
-                ("glass", "Liquid Glass"),
-                ("midnight", "Midnight"),
-            ];
-            if cfg["mylookBase"].is_string() {
-                items.push(("mylook", "Default"))
-            }
-            items
+type Choices = Vec<(&'static str, &'static str)>;
+const THEMES: [(&str, &str); 5] = [("aurora", "Scarlet"), ("glass", "Liquid Glass"), ("midnight", "Midnight"), ("crimson", "Blue Crimson"), ("mylook", "Default")];
+const CATALOGS: [(&str, &str); 6] =
+    [("Cinema", "Cinema"), ("Gallery", "Gallery"), ("Spotlight", "Spotlight"), ("Netflix", "Netflix"), ("Prime Video", "Prime Video"), ("Apple TV", "Apple TV")];
+/// The values a setting takes, as stored and as shown.
+pub fn choices(key: &str, cfg: &Value) -> Choices {
+    let themes = || THEMES.into_iter().filter(|t| t.0 != "mylook" || cfg["mylookBase"].is_string());
+    let own = |first: &[(&'static str, &'static str)], tempest: bool| {
+        let mut v = first.to_vec();
+        v.push(("crimson", "Blue Crimson"));
+        if tempest {
+            v.push(("tempest", "Tempest"))
         }
-        "theme" => vec![("classic", "Classic"), ("glass", "Glass")],
+        v
+    };
+    match key {
+        "overallTheme" => themes().collect(),
+        // Scarlet and Liquid Glass differ in the catalogues only: elsewhere the twin of the overall theme would change nothing.
+        k if k.starts_with("themes.") => {
+            let part = &k[7..];
+            let base = if cfg["overallTheme"] == "mylook" { &cfg["mylookBase"] } else { &cfg["overallTheme"] };
+            let twin = if base == "glass" { "aurora" } else { "glass" };
+            let both = matches!(part, "tv" | "anime") || cfg["themes"][part] == twin;
+            std::iter::once(("", "Same as overall")).chain(themes().filter(|t| both || t.0 != twin)).collect()
+        }
+        "layouts.all" => own(&[("", "Standard")], true),
+        "layouts.home" => own(&[("classic", "Classic"), ("glass", "Glass")], true),
+        "layouts.quick" | "layouts.recents" => own(&[("", "Standard")], true),
+        "layouts.picker" => own(&[("", "Standard"), ("square", "Square corners")], true),
+        "layouts.tv" => own(&[&[("Watched", "Watched")], &CATALOGS[..]].concat(), false),
+        "layouts.anime" => own(&CATALOGS, false),
+        "layouts.pc" => own(
+            &[("classic", "Classic"), ("aurora", "Scarlet Night"), ("native", "Native Stage"), ("cinema", "Home Theatre"), ("fusion", "Cinema Mix"), ("showcase", "Showcase")],
+            false,
+        ),
+        "layouts.settings" => own(&[("split", "Split view"), ("tiles", "Tiles"), ("sidebar", "Sidebar"), ("classic", "Classic")], false),
+        "clockZone" | "ccClockZone" => {
+            std::iter::once(("", "Off")).chain(list(&spec()["zones"]).iter().map(|z| (strv(&z[0]), strv(&z[1])))).collect()
+        }
+        "clockWeather" => vec![("off", "Off"), ("temp", "Temperature"), ("both", "Icon and temperature")],
         "glassTint" => vec![
             ("none", "None"),
             ("classic", "Classic"),
@@ -79,70 +87,22 @@ pub fn choices(key: &str, cfg: &Value) -> Vec<(&'static str, &'static str)> {
             ("green", "Green"),
             ("teal", "Teal"),
         ],
-        "glassTintStrength" => vec![
-            ("light", "Light"),
-            ("medium", "Medium"),
-            ("strong", "Strong"),
-        ],
-        "screenGlass" | "glassClear" => vec![
-            ("0", "Off"),
-            ("10", "10%"),
-            ("30", "30%"),
-            ("50", "50%"),
-            ("100", "100%"),
-        ],
-        "settingsDesign" => vec![
-            ("split", "Split view"),
-            ("tiles", "Tiles"),
-            ("sidebar", "Sidebar"),
-            ("classic", "Classic"),
-        ],
-        "uiLight" => vec![("100", "100%"), ("30", "30%")],
-        "youtubeThumbs" => vec![
-            ("tiny", "Very small"),
-            ("small", "Small"),
-            ("normal", "Normal"),
-            ("large", "Large"),
-        ],
-        "hdmiStyle" => vec![("dark", "Dark"), ("glass", "Liquid Glass")],
-        "inputPickerTheme" => vec![
-            ("overall", "Match overall theme"),
-            ("regular", "Regular"),
-            ("aurora", "Aurora"),
-            ("glass", "Liquid Glass"),
-        ],
+        "glassTintStrength" => vec![("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
+        "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
+        "youtubeThumbs" => vec![("tiny", "Very small"), ("small", "Small"), ("normal", "Normal"), ("large", "Large")],
         "inputPickerSize" => vec![("small", "Small"), ("medium", "Medium"), ("large", "Large")],
         "tvTab" => vec![
-            ("integrated", "Integrated · ReWatched"),
+            ("integrated", "Built in"),
             ("app", "ReWatched app"),
             ("browser", "Browser"),
-            (
-                "livetv",
-                if cfg["blockLiveTv"] == false {
-                    "Live TV"
-                } else {
-                    "Live TV · blocked on this TV"
-                },
-            ),
+            ("livetv", if cfg["blockLiveTv"] == false { "Live TV" } else { "Live TV · blocked on this TV" }),
         ],
-        "animeTab" => vec![
-            ("integrated", "Integrated · ReAnime"),
-            ("app", "ReAnime app"),
-        ],
-        "pcAppearance" => vec![
-            ("native", "PC player"),
-            (
-                "previous",
-                match strv(&cfg["pcTheme"]) {
-                    "aurora" => "Aurora Night (previous)",
-                    "native" => "Native Stage (previous)",
-                    "cinema" => "Home Theater (previous)",
-                    "fusion" => "Cinema Mix (previous)",
-                    "showcase" => "Showcase (previous)",
-                    _ => "Classic (previous)",
-                },
-            ),
-        ],
+        "animeTab" => vec![("integrated", "Built in"), ("app", "ReAnime app")],
+        "pcAppearance" => vec![("native", "PC player app"), ("previous", "Scarlet’s own page")],
+        "port.hdmi1" | "port.hdmi2" | "port.hdmi3" | "port.hdmi4" => {
+            vec![("auto", "Automatic"), ("ps5", "PS5"), ("pc", "PC"), ("streamer", "Streamer"), ("tv", "TV’s own icon"), ("hdmi", "HDMI")]
+        }
+        "fwSpeed" => vec![("off", "None, a black screen"), ("calm", "Calm, one at a time"), ("slow", "One at a time"), ("normal", "Normal"), ("lively", "Lively")],
         "idleSeconds" => vec![
             ("15", "15 seconds"),
             ("30", "30 seconds"),
@@ -160,131 +120,515 @@ pub fn choices(key: &str, cfg: &Value) -> Vec<(&'static str, &'static str)> {
             ("120", "2 minutes"),
             ("300", "5 minutes"),
             ("600", "10 minutes"),
-            ("0", "Same as “starts after”"),
+            ("0", "Same as usual"),
         ],
+        "rotate.minutes" => crate::customize::MINUTES.to_vec(),
+        "rotate.category" => crate::model::FILTERS.map(|(id, name)| (id, if id == "favorites" { "Favourites" } else { name })).to_vec(),
         _ => vec![],
     }
 }
-fn select(cfg: &Value, key: &'static str, title: &str, default: &str) -> Tile {
-    let v = &cfg[key];
-    let val = v
-        .as_u64()
-        .map(|n| n.to_string())
-        .unwrap_or_else(|| v.as_str().unwrap_or(default).to_string());
-    let values = choices(key, cfg);
-    let current = values
-        .iter()
-        .find(|(id, _)| *id == val)
-        .or_else(|| values.iter().find(|(id, _)| *id == default))
-        .unwrap();
-    Tile::new(title, Choice(key)).note(current.1)
+/// The value in use, as `choices` has it.
+pub fn current(data: &Data, key: &str) -> String {
+    let cfg = get(data, "settings");
+    let own = |part: &str| layout_of(cfg, part);
+    let or = |v: &Value, other: &str| v.as_u64().map(|n| n.to_string()).unwrap_or_else(|| v.as_str().filter(|s| !s.is_empty()).unwrap_or(other).to_owned());
+    let prefs = |k: &str, other: &str| or(&cfg[k]["layout"], other);
+    match key {
+        "overallTheme" => or(&cfg[key], "aurora"),
+        // Tempest has four parts, Blue Crimson all of them.
+        "layouts.all" => match () {
+            _ if PARTS.iter().all(|p| own(p.0) == "crimson") => "crimson",
+            _ if PARTS[..4].iter().all(|p| own(p.0) == "tempest") => "tempest",
+            _ if PARTS.iter().all(|p| own(p.0).is_empty()) => "",
+            _ => "mixed",
+        }
+        .into(),
+        "layouts.home" if own("home").is_empty() => if cfg["theme"] == "classic" { "classic" } else { "glass" }.into(),
+        "layouts.picker" if own("picker").is_empty() => if cfg["inputPickerTheme"] == "regular" { "square" } else { "" }.into(),
+        "layouts.tv" if own("tv").is_empty() => prefs("scarletTvPrefs", "Watched"),
+        "layouts.anime" if own("anime").is_empty() => prefs("scarletAnimePrefs", "Cinema"),
+        "layouts.pc" if own("pc").is_empty() => or(&cfg["pcTheme"], "classic"),
+        "layouts.settings" if own("settings").is_empty() => or(&cfg["settingsDesign"], "split"),
+        k if k.starts_with("layouts.") => own(&k[8..]).into(),
+        k if k.starts_with("themes.") => strv(&cfg["themes"][&k[7..]]).into(),
+        k if k.starts_with("port.") => {
+            let id = format!("com.webos.app.{}", &k[5..]);
+            or(list(&get(data, "inputs")["inputs"]).iter().find(|v| v["id"] == id.as_str()).map_or(&Value::Null, |v| &v["kind"]), "auto")
+        }
+        k if k.starts_with("rotate.") => or(&get(data, "walls")["rotation"][&k[7..]], ""),
+        "clockWeather" => or(&cfg[key], "off"),
+        "glassTint" => or(&cfg[key], "none"),
+        "glassTintStrength" | "inputPickerSize" => or(&cfg[key], "medium"),
+        "glassClear" => or(&cfg[key], "10"),
+        "screenGlass" => or(&cfg[key], "30"),
+        "youtubeThumbs" => or(&cfg[key], "normal"),
+        "tvTab" | "animeTab" => or(&cfg[key], "integrated"),
+        "pcAppearance" => or(&cfg[key], "native"),
+        "fwSpeed" => or(&cfg[key], "slow"),
+        "idleSeconds" | "pausedIdleSeconds" => or(&cfg[key], "15"),
+        _ => or(&cfg[key], ""),
+    }
 }
-fn switch(cfg: &Value, key: &'static str, title: &str, default: bool) -> Tile {
-    let state = cfg[key].as_bool().unwrap_or(default);
-    let mut item = Tile::new(title, Save(key, json!(!state)));
-    item.checked = state ^ (key == "profilesOff");
-    item
+pub fn label(data: &Data, key: &str) -> &'static str {
+    let now = current(data, key);
+    if now == "mixed" {
+        return "Mixed";
+    }
+    choices(key, get(data, "settings")).into_iter().find(|(id, _)| *id == now).map_or("", |c| c.1)
+}
+/// A row by its id: title, line and icon come from the table.
+pub fn row(id: &'static str, action: Action) -> Tile {
+    let text = &spec()["rows"][id];
+    let mut t = Tile::new(text[0].as_str().unwrap_or(id), action);
+    t.id = id;
+    t.about = strv(&text[1]).into();
+    t.glyph = match strv(&text[2]) {
+        "" => "sliders",
+        "dnd" => "moon",
+        icon => icon,
+    };
+    t
+}
+fn switch(id: &'static str, on: bool, action: Action) -> Tile {
+    let mut t = row(id, action);
+    t.toggle = true;
+    t.checked = on;
+    t
+}
+fn pick(data: &Data, id: &'static str) -> Tile {
+    row(id, Choice(id)).note(label(data, id))
+}
+fn page(id: &'static str, sub: &'static str) -> Tile {
+    row(id, Sub(sub)).note("›")
+}
+fn open(id: &'static str, section: Section) -> Tile {
+    row(id, Show(Options(section))).note("›")
+}
+/// Stays in its place, faint, and says why it does nothing now.
+fn faint(mut t: Tile, off: bool, why: &str) -> Tile {
+    if off {
+        t.action = Say(why.into());
+        t.about = why.into();
+        t.dim = true
+    }
+    t
+}
+/// The rows of the TV's own settings, in Scarlet's order; what this TV lacks is left out.
+fn television(data: &Data, ids: &[&'static str]) -> Vec<Tile> {
+    match tv_settings::waiting(data) {
+        Some(t) => vec![t],
+        None => ids.iter().filter_map(|id| tv_settings::tile(data, id)).collect(),
+    }
+}
+fn feature(data: &Data, id: &'static str) -> Tile {
+    let state = &get(data, "features")[&id[8..]];
+    let t = switch(id, state["enabled"] == true, Connection(id[8..].into(), state["enabled"] != true));
+    faint(t, state["available"] == false, "This TV does not have it.")
+}
+const BUTTONS: [(&str, &[&str]); 4] = [
+    ("quick-picture", &["picture", "eco", "game", "uiDim", "screenOff", "pixelCleaning", "volume", "soundbar", "screensaver"]),
+    ("quick-pages", &["input", "recent", "apps", "search", "wallpaper", "walls", "settings", "aurora", "dnd"]),
+    ("quick-connect", &["airplay", "chromecast", "miracast", "discovery", "voice", "webos"]),
+    ("quick-apps", &["plex", "plexSync"]),
+];
+fn buttons(data: &Data, ids: &[&'static str], grid: bool) -> Vec<Tile> {
+    let table = crate::customize::spec();
+    let on = shown(get(data, "settings"), grid);
+    ids.iter()
+        .map(|id| {
+            let mut t = Tile::new(table["names"][*id].as_str().unwrap_or(id), ToggleShortcut(grid, (*id).into()));
+            t.toggle = true;
+            t.checked = on.iter().any(|v| v == *id);
+            t.glyph = list(&table["buttons"]).iter().find(|b| b[0] == *id).map_or("sliders", |b| strv(&b[1]));
+            t
+        })
+        .collect()
+}
+pub fn port_state(data: &Data, id: &str) -> (bool, bool) {
+    let hidden = list(&get(data, "inputs")["inputs"]).iter().any(|v| v["id"] == id && v["hidden"] == true);
+    (port_on_home(get(data, "settings"), id), !hidden)
+}
+/// The rows of one page, a category or a page opened from one.
+fn rows(data: &Data, id: &str) -> Vec<Tile> {
+    let cfg = get(data, "settings");
+    let on = |key: &str, other: bool| cfg[key].as_bool().unwrap_or(other);
+    let save = |id: &'static str, now: bool| switch(id, now, Save(id, json!(!now)));
+    let pick = |id| pick(data, id);
+    let lg = |id, app: &str| row(id, Launch(app.into())).note("›");
+    let ask = |id, question| open(id, Section::Ask(question));
+    let standard = |part| layout_of(cfg, part).is_empty();
+    match id {
+        "themes" => {
+            let mut v = vec![pick("overallTheme")];
+            v.extend(["themes.home", "themes.quick", "themes.picker", "themes.recents", "themes.tv", "themes.anime"].map(pick));
+            v.push(faint(pick("themes.pc"), cfg["pcAppearance"] != "previous", "The PC tab opens the PC player app now."));
+            v.push(pick("themes.settings"));
+            v
+        }
+        "layouts" => {
+            let mut v: Vec<_> = ["layouts.all", "layouts.home", "layouts.quick", "layouts.picker", "layouts.recents", "layouts.tv", "layouts.anime"].map(pick).into();
+            v.push(faint(pick("layouts.pc"), cfg["pcAppearance"] != "previous", "The PC tab opens the PC player app now."));
+            v.push(pick("layouts.settings"));
+            v
+        }
+        "glass" => {
+            let own = theme(cfg) == "crimson" || theme(cfg) == "midnight";
+            let tint = strv(&cfg["glassTint"]);
+            vec![
+                faint(pick("glassTint"), own, "This theme has its own colours."),
+                faint(pick("glassTintStrength"), own || matches!(tint, "" | "none" | "classic"), "Choose a colour under Glass tint first."),
+                pick("glassClear"),
+                pick("screenGlass"),
+                faint(
+                    switch("hdmiStyle", cfg["hdmiStyle"] == "glass", Save("hdmiStyle", json!(if cfg["hdmiStyle"] == "glass" { "dark" } else { "glass" }))),
+                    theme(cfg) == "midnight" || !standard("home"),
+                    "This Home has shortcuts of its own.",
+                ),
+            ]
+        }
+        "home" => {
+            let people = list(&cfg["profiles"]["list"]);
+            let name = people.iter().find(|p| p["id"] == cfg["activeProfile"]).or_else(|| people.first()).and_then(|p| p["name"].as_str()).unwrap_or("Me");
+            let hidden = list(&cfg["hiddenLauncherApps"]).len();
+            let dock = list(&get(data, "apps")["dock"]).len();
+            vec![
+                page("tabs", "tabs"),
+                row("dock", PickApps).note(&match dock {
+                    1 => "1 app".into(),
+                    n => format!("{n} apps"),
+                }),
+                open("hidden", Section::Hidden).note(&if hidden == 0 { "None".to_owned() } else { hidden.to_string() }),
+                row("walls", Go(crate::model::Page::Walls)).note("›"),
+                page("rotation", "rotation"),
+                save("intro", on("intro", false)),
+                switch("profilesOff", cfg["profilesOff"] != true, Save("profilesOff", json!(cfg["profilesOff"] != true))),
+                faint(open("profile", Section::Profiles).note(name), cfg["profilesOff"] == true, "Profiles are off."),
+            ]
+        }
+        "tabs" => {
+            let hidden = list(&cfg["headerHidden"]);
+            let ids = ["tab.plex", "tab.tv", "tab.anime", "tab.apps", "tab.walls"];
+            TABS.iter()
+                .zip(ids)
+                .map(|((tab, _), id)| switch(id, !hidden.iter().any(|v| v == tab), Save("headerHidden", crate::customize::toggle(hidden.to_vec(), tab))))
+                .collect()
+        }
+        "rotation" => {
+            let r = &get(data, "walls")["rotation"];
+            let turn = |id, k: &'static str| switch(id, r[k] == true, Rotate(k, json!(r[k] != true)));
+            let off = r["enabled"] != true;
+            vec![
+                turn("rotate.enabled", "enabled"),
+                faint(pick("rotate.minutes"), off, "The wallpapers do not rotate now."),
+                faint(pick("rotate.category"), off, "The wallpapers do not rotate now."),
+                faint(turn("rotate.random", "random"), off, "The wallpapers do not rotate now."),
+            ]
+        }
+        "clock" => {
+            let place = cfg["weather"]["city"].as_str().or(get(data, "config")["weather"]["city"].as_str()).unwrap_or("");
+            vec![
+                row("place", Type(json!({"for":"weather"}))).note(place),
+                pick("clockWeather"),
+                pick("clockZone"),
+                save("ccTemp", on("ccTemp", true)),
+                pick("ccClockZone"),
+            ]
+        }
+        "quick" => vec![
+            page("quick-tiles", "quick-tiles"),
+            page("quick-picture", "quick-picture"),
+            page("quick-pages", "quick-pages"),
+            page("quick-connect", "quick-connect"),
+            page("quick-apps", "quick-apps"),
+        ],
+        "quick-tiles" => buttons(data, &["pictureCycle", "wifi", "bluetooth", "sleep", "dashboard", "wallpaperCycle", "pixelCleaningBig"], true),
+        "quick-apps" => {
+            let mut v = buttons(data, BUTTONS[3].1, false);
+            let apps = list(&get(data, "apps")["apps"]);
+            let own = list(&cfg["ccApps"]);
+            for id in own.iter().filter_map(Value::as_str) {
+                let title = apps.iter().find(|a| a["id"] == id).and_then(|a| a["title"].as_str()).unwrap_or(id);
+                let mut t = Tile::new(title, Save("ccApps", crate::customize::toggle(own.to_vec(), id)));
+                (t.toggle, t.checked, t.glyph) = (true, true, "apps");
+                v.push(t)
+            }
+            let mut add = Tile::new("Add an app", Show(Options(Section::AddApp))).note("›");
+            add.glyph = "add";
+            v.push(add);
+            v
+        }
+        "quick-picture" | "quick-pages" | "quick-connect" => buttons(data, BUTTONS.iter().find(|b| b.0 == id).unwrap().1, false),
+        "inputs" => {
+            let mut v: Vec<_> = PORTS
+                .iter()
+                .zip(["hdmi1", "hdmi2", "hdmi3", "hdmi4"])
+                .map(|(port, id)| {
+                    let mut t = page(id, id);
+                    if let Some(name) = port_name(data, port) {
+                        t.title = format!("{} · {name}", t.title)
+                    }
+                    t.note(match port_state(data, port) {
+                        (true, true) => "Home and picker",
+                        (true, false) => "Home only",
+                        (false, true) => "Picker only",
+                        _ => "Hidden",
+                    })
+                })
+                .collect();
+            v.push(faint(pick("inputPickerSize"), !standard("picker"), "This picker has one size."));
+            v.push(row("preview", Show(Inputs)).note("›"));
+            v
+        }
+        "hdmi1" | "hdmi2" | "hdmi3" | "hdmi4" => {
+            let (at, key) = match id {
+                "hdmi1" => (0, "port.hdmi1"),
+                "hdmi2" => (1, "port.hdmi2"),
+                "hdmi3" => (2, "port.hdmi3"),
+                _ => (3, "port.hdmi4"),
+            };
+            let port = PORTS[at];
+            let (home, picker) = port_state(data, port);
+            let mut kind = row("port.kind", Choice(key)).note(label(data, key));
+            kind.id = "port.kind";
+            vec![switch("port.home", home, PortHome(at, !home)), switch("port.picker", picker, Visibility(port.into(), picker)), kind]
+        }
+        "media" => vec![
+            pick("tvTab"),
+            pick("animeTab"),
+            pick("pcAppearance"),
+            page("tv-tab", "tv-tab"),
+            page("anime-tab", "anime-tab"),
+            row("pcSettings", PcSettings).note("›"),
+            lg("pcOpen", "com.aurora.pcplayer"),
+            pick("youtubeThumbs"),
+        ],
+        "recents" => {
+            let lists = |id: &'static str| {
+                let k = &id[7..];
+                let mut all = if cfg["recentMenus"].is_object() { cfg["recentMenus"].clone() } else { json!({}) };
+                let now = all[k] == true;
+                all[k] = json!(!now);
+                switch(id, now, Save("recentMenus", all))
+            };
+            vec![
+                lists("recent.plex"),
+                lists("recent.tv"),
+                lists("recent.anime"),
+                save("keepPlaces", on("keepPlaces", true)),
+                save("homeReturns", on("homeReturns", false)),
+            ]
+        }
+        "saver" | "care-saver" => {
+            let mut v = vec![pick("idleSeconds"), pick("pausedIdleSeconds"), pick("fwSpeed"), row("saverNow", StartSaver(None))];
+            if id == "saver" {
+                let dim = crate::model::ui_light(cfg) < 100;
+                v.push(switch("uiLight", dim, Save("uiLight", json!(if dim { 100 } else { 30 }))))
+            }
+            v
+        }
+        "privacy" => privacy::page(data, "main").items,
+        "system" => {
+            let own = env!("CARGO_PKG_VERSION");
+            let service = get(data, "update")["current"].as_str();
+            vec![
+                open("remote", Section::Remote),
+                save("startOnLauncher", on("startOnLauncher", true)),
+                save("dnd", on("dnd", false)),
+                row("television", Show(Television)).note("›"),
+                save("nativeTvSettings", on("nativeTvSettings", true)),
+                ask("report", "report"),
+                ask("reset", "appearance"),
+                row("version", Say(format!("Scarlet {own}{}", service.map_or(String::new(), |v| format!(" · TV service {v}"))))).note(own),
+            ]
+        }
+        "power" => vec![row("screenOff", Command("screen-off")), open("sleep", Section::Sleep), ask("restart", "restart"), ask("off", "off")],
+        // ---- TV settings
+        "picture" => {
+            let mut v = television(data, &["picture.pictureMode"]);
+            v.push(open("presets", Section::Picture));
+            v.extend(television(data, &["picture.backlight", "picture.contrast", "picture.brightness", "picture.sharpness"]));
+            v.extend([page("colour", "colour"), page("light", "light")]);
+            v
+        }
+        "colour" => television(data, &["picture.color", "picture.tint", "picture.colorTemperature", "picture.colorGamut", "picture.dynamicColor"]),
+        "light" => television(
+            data,
+            &["picture.gamma", "picture.peakBrightness", "picture.dynamicContrast", "picture.hdrDynamicToneMapping", "picture.energySaving", "picture.eyeComfortMode", "aiPicture.ai_Brightness"],
+        ),
+        "motion" => {
+            let mut v = television(data, &["picture.superResolution", "picture.noiseReduction", "picture.mpegNoiseReduction", "picture.smoothGradation"]);
+            v.push(page("trumotion", "trumotion"));
+            v.extend(television(data, &["picture.motionPro", "picture.realCinema", "aiPicture.ai_Picture"]));
+            v
+        }
+        "trumotion" => television(data, &["picture.truMotionMode", "picture.truMotionJudder", "picture.truMotionBlur"]),
+        "sound" => {
+            let mut v = television(
+                data,
+                &["sound.soundOutput", "sound.soundMode", "sound.clearVoice", "sound.autoVolume", "sound.volumeControl", "sound.audioBalance", "sound.tvSetupConfiguration"],
+            );
+            v.push(page("soundbar", "soundbar"));
+            v
+        }
+        "soundbar" => {
+            let mut v = television(data, &["sound.soundOutputDigital", "sound.eArcSupport", "sound.supportATMOS", "sound.avSyncBypass"]);
+            v.push(row("soundbarPower", Command("soundbar")));
+            v
+        }
+        "network" => {
+            let mut v = vec![open("wifi", Section::Wifi), open("bluetooth", Section::Bluetooth)];
+            v.extend(["feature.airplay", "feature.chromecast", "feature.miracast", "feature.discovery", "feature.voice", "feature.webos"].map(|id| feature(data, id)));
+            v
+        }
+        "hdmi" => {
+            let mut v = vec![row("chooseInput", Show(Inputs)).note("›"), page("hdmiPage", "inputs")];
+            v.extend(television(
+                data,
+                &[
+                    "other.uhdDeepColorHDMI1",
+                    "other.uhdDeepColorHDMI2",
+                    "other.uhdDeepColorHDMI3",
+                    "other.uhdDeepColorHDMI4",
+                    "other.simplinkEnable",
+                    "other.simplinkAutoPowerOn",
+                ],
+            ));
+            v
+        }
+        "gaming" => television(
+            data,
+            &[
+                "other.enableALLM",
+                "other.inputOptimization",
+                "other.gameGenre",
+                "other.blackStabilizer",
+                "other.whiteStabilizer",
+                "other.fpsCounter",
+                "other.crosshair",
+                "sound.aigamesound",
+            ],
+        ),
+        "care" => {
+            let mut v = vec![page("saver", "care-saver"), ask("pixel", "pixel").note(&crate::shell::last_cleaned(data))];
+            v.extend(television(data, &["picture.screenShift", "picture.logoLuminanceAdjust"]));
+            v
+        }
+        "pointer" => {
+            let mut v = vec![open("remote", Section::Remote)];
+            v.extend(television(
+                data,
+                &[
+                    "option.pointerSpeed",
+                    "option.pointerSize",
+                    "option.pointerShape",
+                    "option.pointerAlignment",
+                    "other.cursorAutoRemover",
+                    "option.longPressInterval",
+                    "option.repeatInterval",
+                ],
+            ));
+            v
+        }
+        "access" => tv_settings::rows(data, "access"),
+        "lg" => {
+            let mut v = vec![
+                lg("allLg", "com.palm.app.settings"),
+                lg("lgPicture", "com.webos.app.picturesettings"),
+                lg("lgSound", "com.webos.app.soundsettings"),
+            ];
+            v.extend(television(data, &["option.menuTransparency", "option.enableToastPopup"]));
+            let none = get(data, "tvset")["changed"].as_u64().unwrap_or(0) == 0;
+            v.push(faint(ask("undo", "tvundo").note(if none { "Nothing changed" } else { "›" }), none, "Nothing was changed here."));
+            v
+        }
+        "standby" => {
+            let mut v = television(data, &["option.quickStartMode", "time.automaticStandBy", "time.autoOff15Min", "general.tvOnSound", "option.standByLight"]);
+            v.extend([row("screenOff", Command("screen-off")), open("sleep", Section::Sleep), ask("restart", "restart"), ask("off", "off")]);
+            v
+        }
+        _ => crate::shell::catalog_settings::rows(data, id),
+    }
+}
+/// The name the viewer gave an input, or the TV's.
+fn port_name(data: &Data, id: &str) -> Option<String> {
+    let v = list(&get(data, "inputs")["inputs"]).iter().find(|v| v["id"] == id)?;
+    let name = match strv(&v["shown"]) {
+        "ps5" => "PS5",
+        "pc" => "PC",
+        "streamer" => "Streamer",
+        _ => strv(&v["label"]),
+    };
+    (!name.is_empty() && !name.starts_with("HDMI")).then(|| name.to_owned())
+}
+/// One page, its rows in the viewer's order.
+pub fn sub(data: &Data, id: &'static str) -> Row {
+    let title = spec()["subs"][id].as_str().or(spec()["launcher"][id][0].as_str()).unwrap_or(id);
+    make(data, id, title)
+}
+fn make(data: &Data, id: &'static str, title: &str) -> Row {
+    let mut items = rows(data, id);
+    if items.is_empty() {
+        let mut none = Tile::new("This TV has none of these settings", Say("This TV has none of these settings".into()));
+        none.glyph = "media-info";
+        items.push(none)
+    }
+    let order = list(&get(data, "settings")["settingsRows"][id]);
+    if !order.is_empty() {
+        items.sort_by_key(|t| order.iter().position(|v| !t.id.is_empty() && v == t.id).unwrap_or(usize::MAX))
+    }
+    let mut row = Row::new(title, items);
+    row.key = id;
+    row
 }
 pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
-    let cfg = get(data, "settings");
-    let group = if p == Television { "tv" } else { "launcher" };
-    let labels = &spec()[group]["labels"];
-    let mut ids = if p == Television {
-        vec![
-            "picture", "motion", "sound", "network", "sources", "gaming", "general", "pointer", "access", "privacy",
-        ]
-    } else {
-        vec![
-            "appearance",
-            "home",
-            "quick",
-            "inputs",
-            "remote",
-            "streaming",
-            "pc",
-            "apps",
-            "screensaver",
-            "profiles",
-            "privacy",
-            "system",
-        ]
-    };
-    let brand = brand(data);
-    let service = get(data, "update")["current"].as_str();
-    // Scarlet has a version of its own; Aurora is the service behind it.
-    let (version, about) = if brand == "Scarlet" {
-        let own = env!("CARGO_PKG_VERSION");
-        (own, format!("Scarlet {own}{}", service.map_or(String::new(), |v| format!(" · with Aurora {v}"))))
-    } else {
-        let v = service.unwrap_or("Checking…");
-        (v, format!("Aurora {v}"))
-    };
-    let place = cfg["weather"]["city"]
-        .as_str()
-        .or(get(data, "config")["weather"]["city"].as_str())
-        .unwrap_or("");
-    let media = get(data, "media");
-    let tmdb = if media["configured"] == true {
-        format!("TMDB key found · {}", strv(&media["region"]))
-    } else if media.is_object() {
-        "TMDB key not set".into()
-    } else {
-        String::new()
-    };
-    let order = list(&cfg[order_key(p)]);
-    ids.sort_by_key(|id| order.iter().position(|v| v == id).unwrap_or(usize::MAX));
-    ids.push("power");
-    ids.into_iter().map(|id|{
-        let title=labels[id].as_str().unwrap_or("Power");
-        let advanced=|label:&str|Tile::new(label,Open(json!({"settingsCategory":id,"settingLabel":label,"television":p==Television}))).note("›");
-        let pick=|k,t:&str,v:&str|select(cfg,k,t,v);
-        let toggle=|k,t:&str,on|switch(cfg,k,t,on);
-        let options=|t:&str,section|Tile::new(t,Show(Options(section))).note("›");
-        let hook=|t:&str,h:&str|Tile::new(t,Open(json!({"open":h}))).note("›");
-        let lg=|t:&str,app:&str|Tile::new(t,Launch(app.into())).note("›");
-        let stock=||lg("All LG settings","com.palm.app.settings");
-        let tv=|id:&str|crate::shell::tv_settings::rows(data,id);
-        let inputs=||Tile::new("Inputs",Show(Inputs)).note("›");
-        let items=match id{
-            "appearance"=>{
-                let mut items=vec![pick("overallTheme","Overall theme","aurora"),options("Blue Crimson",Section::Crimson),{let t=pick("settingsDesign","Settings pages","split");if crate::model::crimson(cfg,"settings"){t.note("Blue Crimson")}else{t}},options("Restore default appearance",Section::Ask("appearance"))];
-                if cfg["overallTheme"]!="glass" && !(cfg["overallTheme"]=="mylook"&&cfg["mylookBase"]=="glass"){items.push(pick("theme","Home layout","glass"));}
-                items.push(pick("glassTint","Liquid Glass tint","none"));
-                if !matches!(strv(&cfg["glassTint"]),""|"none"|"classic"){items.push(pick("glassTintStrength","Tint strength","medium"));}
-                items.extend([pick("glassClear","Glass transparency","10"),pick("screenGlass","Screen glass","30"),toggle("nativePanels","Fast panels over HDMI and apps",true)]);
-                items.push(Tile::new("Weather location",Type(json!({"for":"weather"}))).note(place));items
+    let mut ids = if p == Television { TELEVISION.to_vec() } else { LAUNCHER.to_vec() };
+    let order = list(&get(data, "settings")["settingsRows"][order_key(p)]);
+    ids.sort_by_key(|id| if *id == "power" { usize::MAX } else { order.iter().position(|v| v == id).unwrap_or(usize::MAX - 1) });
+    ids.into_iter()
+        .map(|id| {
+            let title = strv(&spec()[group(p)][id][0]);
+            // The TV's own Power page has its standby settings too.
+            let own = if p == Television && id == "power" { "standby" } else { id };
+            let mut row = make(data, own, title);
+            row.key = id;
+            row
+        })
+        .collect()
+}
+#[cfg(feature = "diagnostics")]
+pub fn check() {
+    // Every row has its text, no page holds more than nine settings, and no id is there twice.
+    let mut data = Data::new();
+    data.insert("settings".into(), json!({"pcAppearance":"previous","mylookBase":"glass"}));
+    data.insert("walls".into(), json!({"rotation":{"enabled":true}}));
+    let mut open: Vec<&'static str> = LAUNCHER.into_iter().chain(TELEVISION).chain(["standby"]).collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = open.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let page = sub(&data, id);
+        assert!(id == "privacy" || page.items.len() <= 9, "{id} has {} rows", page.items.len());
+        let mut ids = std::collections::HashSet::new();
+        for t in &page.items {
+            if !t.id.is_empty() {
+                assert!(ids.insert(t.id), "{} twice on {id}", t.id);
+                assert!(t.about.chars().count() <= 70, "{} is long", t.id);
+                assert!(crate::icons::ICONS.contains(&t.glyph), "{} has no icon {}", t.id, t.glyph);
             }
-            "home"=>vec![options("Header tabs",Section::Tabs),pick("clockZone","Second clock",""),toggle("clockTemp","Temperature beside the clock",false),
-                pick("hdmiStyle","HDMI shortcuts","dark"),toggle("intro","“hello” greeting at start",false)],
-            "quick"=>vec![pick("ccClockZone","Second clock in Quick Settings",""),toggle("ccTemp","Temperature in Quick Settings",true),
-                options("Quick settings buttons",Section::Buttons),options("Large quick settings shortcuts",Section::Grid),toggle("notifications","Notification banners",true),toggle("dnd","Do Not Disturb",false),pick("uiLight","Menu brightness","100")],
-            "inputs"=>vec![pick("inputPickerTheme","Input picker theme","overall"),pick("inputPickerSize","Liquid Glass picker size","medium"),
-                Tile::new("Preview input picker",Show(Inputs)).note("›"),Tile::new("Manage picker inputs",Show(ManageInputs)).note("›")],
-            "remote"=>vec![options("Remote buttons", Section::Remote)],
-            "streaming"=>vec![pick("tvTab","TV tab","integrated"),pick("animeTab","Anime tab","integrated"),toggle("scarletTvGrid","Native TV preview",false),toggle("scarletAnimeGrid","Native Anime preview",false),pick("youtubeThumbs","YouTube thumbnails","normal"),Tile::new("Search & Cinema Mode",Say("Save your TMDB key as tv/tmdb.key, then deploy".into())).note(&tmdb)],
-            "pc"=>vec![pick("pcAppearance","PC appearance","native"),Tile::new("PC player settings",PcSettings).note("›"),lg("Open PC player","com.aurora.pcplayer")],
-            "apps"=>vec![options("Hidden apps",Section::Hidden)],
-            "screensaver"=>vec![pick("idleSeconds","Screensaver starts after","15"),pick("pausedIdleSeconds","After a title is paused","15"),options("Fireworks",Section::Saver)],
-            "profiles"=>{let mut v=vec![toggle("profilesOff","Profiles",false)];if cfg["profilesOff"]!=true{
-                let a=list(&cfg["profiles"]["list"]);let name=a.iter().find(|p|p["id"]==cfg["activeProfile"]).or_else(||a.first()).and_then(|p|p["name"].as_str()).unwrap_or("Me");
-                v.push(options("Profile",Section::Profiles).note(name))
-            }v}
-            "system"=>vec![toggle("startOnLauncher",&format!("Start on {} at power-on", home(data)),true),
-                Tile::new("Home launcher",Save("scarletHome",json!(cfg["scarletHome"]!=true))).note(if data.contains_key("home-switching"){"Switching…"}else if cfg["scarletHome"]==true{"Scarlet"}else{"Aurora"}),
-                toggle("nativeTvSettings","Native TV settings",true),Tile::new("TV settings",Show(Television)).note("›"),advanced("Update launcher"),options("Send a report to GitHub",Section::Ask("report")),Tile::new(&format!("{brand} version"),Say(about.clone())).note(version)],
-            "picture"=>{let mut v=vec![options("Picture presets",Section::Picture)];v.extend(tv(id));v.push(lg("LG picture settings","com.webos.app.picturesettings"));v}
-            "sound"=>{let mut v=tv(id);v.push(lg("LG sound settings","com.webos.app.soundsettings"));v}
-            "motion"|"gaming"|"pointer"|"access"=>tv(id),
-            "network"=>vec![hook("Wi-Fi","wifi"),stock()],
-            "sources"=>vec![inputs(),Tile::new("Manage inputs",Show(ManageInputs)).note("›")],
-            "general"=>{let mut v=tv(id);v.push(options("Screensaver",Section::Saver));
-                if get(data,"tvset")["changed"].as_u64()>Some(0){v.push(options("Undo all TV changes",Section::Ask("tvundo")))}
-                v.push(stock());v}
-            "privacy" if p==Television=>vec![options("Privacy controls",Section::Privacy("main")),stock()],
-            "privacy"=>vec![options("Privacy & ads",Section::Privacy("main"))],
-            "power"=>vec![options("Restart the TV",Section::Ask("restart")),options("Turn off the TV",Section::Ask("off"))],
-            _=>unreachable!()
-        };
-        let mut row=Row::new(title,items);row.key=id;row
-    }).collect()
+            if let Sub(next) = t.action {
+                assert!(spec()["subs"][next].is_string() || spec()["launcher"][next].is_array(), "{next} has no name");
+                open.push(next)
+            }
+            if let Choice(key) = t.action {
+                let now = current(&data, key);
+                assert!(choices(key, get(&data, "settings")).iter().any(|c| c.0 == now) || key.starts_with("rotate."), "{key}: {now}")
+            }
+        }
+    }
+    for (part, _) in PARTS {
+        assert!(seen.contains("themes") && spec()["rows"][format!("themes.{part}")].is_array(), "{part}");
+        assert!(spec()["rows"][format!("layouts.{part}")].is_array(), "{part}")
+    }
+    println!("Settings: {} pages, every row with its text and icon OK", seen.len())
 }

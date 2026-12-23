@@ -15,6 +15,9 @@ $key = Join-Path $env:USERPROFILE ".ssh\aurora_tv_ed25519"
 $sshArgs = @("-i", $key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "root@$Tv")
 $names = & $ssh @sshArgs "ls /media/developer/aurora/reports/ 2>/dev/null | grep -E '^report-[0-9]+\.md$'"
 if (-not $names) { Write-Host "No reports waiting on the TV."; exit 0 }
+# A repository without the label gets the report without it (2026-12-23): it used to stay on the TV then.
+$label = @()
+if (@(& $gh.Source label list --repo $Repo --limit 200 --json name --jq ".[].name" 2>$null) -contains "crash-report") { $label = @("--label", "crash-report") }
 $temp = Join-Path $env:TEMP "aurora-report.md"
 foreach ($name in @($names)) {
   $text = & $ssh @sshArgs "cat /media/developer/aurora/reports/$name"
@@ -23,7 +26,7 @@ foreach ($name in @($names)) {
   $title = ($lines[0] -replace '^#\s*', '').Trim()
   if (-not $title) { $title = "Report from the TV ($name)" }
   [IO.File]::WriteAllText($temp, (($lines | Select-Object -Skip 1) -join "`n"), (New-Object Text.UTF8Encoding $false))
-  $url = & $gh.Source issue create --repo $Repo --title $title --body-file $temp --label crash-report
+  $url = & $gh.Source issue create --repo $Repo --title $title --body-file $temp @label
   if ($LASTEXITCODE -eq 0) {
     & $ssh @sshArgs "rm -f /media/developer/aurora/reports/$name" | Out-Null
     Write-Host "Filed $name -> $url" -ForegroundColor Green

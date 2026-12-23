@@ -30,7 +30,7 @@
     ],
     [
       "aurora",
-      "aurora"
+      "sliders"
     ],
     [
       "game",
@@ -63,10 +63,6 @@
     [
       "recent",
       "recent"
-    ],
-    [
-      "cinema",
-      "cinema"
     ],
     [
       "screenOff",
@@ -110,7 +106,6 @@
     ]
   ],
   "defaults": [
-    "picture",
     "volume",
     "input",
     "settings",
@@ -121,7 +116,6 @@
     "game",
     "plexSync",
     "soundbar",
-    "pixelCleaning",
     "uiDim",
     "airplay",
     "chromecast",
@@ -142,23 +136,23 @@
   "names": {
     "picture": "Picture mode",
     "pictureCycle": "Picture mode",
-    "volume": "Sound",
+    "volume": "Volume",
     "input": "Inputs",
     "settings": "TV settings",
-    "screensaver": "Fireworks",
-    "wallpaper": "Wallpaper",
+    "screensaver": "Screensaver",
+    "wallpaper": "Random wallpaper",
     "eco": "Eco",
     "aurora": "Launcher settings",
     "wifi": "Wi-Fi",
     "dnd": "Do Not Disturb",
     "bluetooth": "Bluetooth",
-    "sleep": "Sleep",
+    "sleep": "Sleep timer",
     "cinema": "Cinema",
     "game": "Game Optimizer",
     "dashboard": "Dashboard",
     "plexSync": "Sync PC",
     "soundbar": "Soundbar power",
-    "walls": "Wallpaper gallery",
+    "walls": "Wallpapers",
     "wallpaperCycle": "Wallpaper",
     "screenOff": "Screen off",
     "search": "Search",
@@ -183,20 +177,20 @@
     "sleep": "Choose when the TV turns off",
     "brightness": "◀ ▶ changes the brightness",
     "wallpaper": "Random wallpaper · hold for the gallery or to move",
-    "screenOff": "Screen off",
+    "screenOff": "Screen off · hold OK to restart the TV",
     "profile": "Profiles",
     "wallpaperCycle": "OK to adjust the wallpaper",
     "search": "Search movies and shows",
     "input": "Inputs",
     "picture": "Picture mode",
     "apps": "All apps",
-    "volume": "Sound",
-    "screensaver": "Toggle fireworks · hold for speed settings",
+    "volume": "Volume",
+    "screensaver": "Screensaver on or off · hold for its fireworks",
     "eco": "Eco, pressed again Cinema",
     "recent": "Recently opened apps",
     "settings": "TV settings",
     "plex": "Your PC library",
-    "aurora": "Launcher settings: theme and features",
+    "aurora": "Launcher settings: looks and features",
     "game": "Game Optimizer on / off",
     "dashboard": "Open Game Dashboard",
     "soundbar": "Soundbar power",
@@ -204,7 +198,7 @@
     "pictureCycle": "◀ ▶ changes picture mode · OK opens picture settings",
     "pixelCleaning": "Pixel Cleaning",
     "pixelCleaningBig": "Run Pixel Cleaning",
-    "uiDim": "Menus at 30 %, YouTube too · Guide button on the remote"
+    "uiDim": "Menus at 30%, YouTube too · Guide button on the remote"
   },
   "modes": {
     "standard": "Standard",

@@ -5,7 +5,7 @@ mod pc_grid;
 #[path = "title_page.rs"]
 mod title_page;
 use super::*;
-use crate::model::{catalog_layout, crimson as part};
+use crate::model::{catalog_layout, crimson as part, layout_of, look, skinned, tempest as storm};
 use crate::tints::{self, BLUE_CRIMSON, BLUE_CRIMSON_BRIGHT, PLAIN};
 #[path = "gallery.rs"]
 mod gallery;
@@ -13,6 +13,8 @@ mod gallery;
 mod home;
 #[path = "crimson.rs"]
 mod crimson;
+#[path = "tempest.rs"]
+mod tempest;
 #[path = "crimson_pages.rs"]
 mod crimson_pages;
 #[path = "overlays.rs"]
@@ -47,7 +49,7 @@ enum Behind {
 /// The glass of one kind of surface: Aurora's tint, shade and edges (app/themes.css).
 fn surface(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
     let bar = matches!(kind, Glass::Bar | Glass::Port);
-    if part(cfg, "theme") {
+    if skinned(cfg) {
         return blue_crimson(g, cfg, kind, behind);
     }
     let tint = if g.midnight { None } else { tints::of(cfg, if bar { 1. } else { 0.8 }, 1., 0.6) };
@@ -73,6 +75,8 @@ fn surface(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
     };
     (g.tint, g.shade) = match behind {
         Behind::Wallpaper | Behind::Field => material(base, opacity * keep(cfg)),
+        // The new layouts have second lines of text, which a bright picture behind Aurora's light glass would swallow.
+        Behind::Screen if g.own => material(26., screen_shade(cfg)),
         Behind::Screen => {
             // Screen glass is how much of the picture shows; the steps are Aurora's (--glass-keep over HDMI). A little of the tint
             // always stays, so white text can be read over a bright picture.
@@ -91,21 +95,22 @@ fn surface(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
         }
     };
 }
+/// How dark the glass over a picture of the screen is, for each step of Screen glass.
+fn screen_shade(cfg: &Value) -> f32 {
+    match strv(&cfg["screenGlass"]) {
+        "10" => 0.84,
+        "50" => 0.64,
+        "100" => 0.60,
+        _ => 0.70,
+    }
+}
 /// Blue Crimson's glass: midnight blue. The tints do not touch it; Glass transparency takes away at most three quarters.
 fn blue_crimson(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
     let ([red, green, blue], shade) = match (behind, kind) {
         (Behind::Wallpaper, Glass::Bar | Glass::Port) => ([22., 24., 58.], 0.52 * keep(cfg)),
         (Behind::Wallpaper, Glass::Drawer) => ([16., 18., 46.], 0.66 * keep(cfg)),
         (Behind::Wallpaper, Glass::Sheet) => ([16., 18., 46.], 0.70 * keep(cfg)),
-        (Behind::Screen, _) => {
-            let left = match strv(&cfg["screenGlass"]) {
-                "10" => 0.84,
-                "50" => 0.64,
-                "100" => 0.60,
-                _ => 0.70,
-            };
-            ([16., 18., 46.], left)
-        }
+        (Behind::Screen, _) => ([16., 18., 46.], screen_shade(cfg)),
         (Behind::Nothing, _) => ([17., 18., 44.], 1.),
         (Behind::Field, _) => ([16., 18., 46.], 1.),
     };
@@ -150,7 +155,26 @@ fn stained(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind, tint: tints::T
 }
 fn paint_theme(g: &mut Gpu, cfg: &Value) {
     g.liquid = glass_layout(cfg);
+    g.midnight = midnight(cfg);
     surface(g, cfg, Glass::Bar, Behind::Wallpaper)
+}
+/// The part of Scarlet a panel belongs to, for its theme. One that opened over Quick Settings or the settings looks like them.
+fn part_of(menus: &[Menu], i: usize, page: &'static str) -> &'static str {
+    for m in menus[..=i].iter().rev() {
+        return match m.kind {
+            Quick => "quick",
+            Inputs | ManageInputs => "picker",
+            Recent => "recents",
+            Launcher | Television => "settings",
+            Options(_) => continue,
+            _ => page,
+        };
+    }
+    page
+}
+/// Recently opened with a layout of its own lies over the page and does not cover it.
+fn hides(kind: Panel, cfg: &Value) -> bool {
+    covers(kind) && !(kind == Recent && !layout_of(cfg, "recents").is_empty())
 }
 /// Glass transparency: how much of the glass's own shade stays (Aurora's --glass-keep).
 fn keep(cfg: &Value) -> f32 {
@@ -178,7 +202,7 @@ fn covers(kind: Panel) -> bool {
 /// Opaque, so nothing under it has to be drawn.
 fn veil(g: &mut Gpu, cfg: &Value, glass: bool) {
     let screen = [0., 0., 1920., 1080.];
-    if part(cfg, "theme") {
+    if skinned(cfg) {
         g.crimson_field()
     } else if g.midnight {
         g.rect(screen, 0., [0.047, 0.051, 0.075, 1.])
@@ -198,6 +222,18 @@ fn veil(g: &mut Gpu, cfg: &Value, glass: bool) {
 }
 pub(super) fn grow([x, y, w, h]: Rect, n: f32) -> Rect {
     [x - n, y - n, w + n * 2., h + n * 2.]
+}
+type Recents = fn(&mut Gpu, &mut Images<'_>, &mut Menu, u8, bool, Motion, &mut Vec<(Rect, Focus)>) -> bool;
+fn recent_of(cfg: &Value) -> Recents {
+    match layout_of(cfg, "recents") {
+        "crimson" => crimson::recents,
+        "tempest" => tempest::recents,
+        _ => overlays::recent,
+    }
+}
+type Picker = fn(&mut Gpu, &mut Menu, Option<&str>, f32, bool, f32, &mut Vec<(Rect, Focus)>) -> bool;
+fn picker_of(cfg: &Value) -> Picker {
+    if storm(cfg, "picker") { tempest::picker } else { crimson::picker }
 }
 struct Motion {
     progress: f32,
@@ -334,13 +370,14 @@ impl Shell {
             return motion | std::mem::take(&mut g.fading);
         }
         let mut moving = false;
-        paint_theme(g, get(&self.data, "settings"));
+        let page_part = if self.page.catalog() || self.page == Pc { self.page.kind() } else { "home" };
+        let cfg = look(&self.data, page_part);
+        paint_theme(g, cfg);
         let prefs = catalog_prefs(&self.data, self.page);
-        let skinned = part(get(&self.data, "settings"), "theme");
-        g.set_crimson(skinned, skinned && self.panel.is_none());
-        let dark = midnight(get(&self.data, "settings"))
-            || (self.page.catalog() && prefs["theme"] == "Midnight" && !skinned);
-        let liquid_catalog = self.page.catalog() && !dark && !skinned && prefs["theme"] == "Liquid Glass";
+        let skin = skinned(cfg);
+        g.set_crimson(skin, skin && self.panel.is_none());
+        let dark = midnight(cfg);
+        let liquid_catalog = self.page.catalog() && crate::model::theme(cfg) == "glass";
         g.select_font(if self.page == Tv {
             prefs["font"].as_str().unwrap_or("DM Sans")
         } else if self.page == Anime {
@@ -363,10 +400,6 @@ impl Shell {
             g.tint = [0.062, 0.096, 0.153, 1.];
             g.shade = 0.72;
             g.liquid = true;
-        }
-        if dark != g.midnight {
-            g.midnight = dark;
-            g.drawer_valid = false;
         }
         self.hits.clear();
         let mut images = Images {
@@ -393,11 +426,12 @@ impl Shell {
         let spotlight = catalog && !browse && layout == "Spotlight";
         let grid = browse || gallery;
         // Blue Crimson draws the first page of a catalog itself; lists, search and loading keep the grid.
-        let own = catalog && !browse && layout == "Blue Crimson" && self.rows.len() > 1;
+        let shelved = catalog && !browse && layout == "Blue Crimson" && self.rows.len() > 1;
         let watched = catalog && self.rows.get(1).is_some_and(|r| r.key == "featured");
 
-        let cfg = get(&self.data, "settings");
         let glass = glass_layout(cfg);
+        // Which layouts are chosen is one table for all parts.
+        let own = |part: &str| !layout_of(cfg, part).is_empty();
         let panel_open = !self.menus.is_empty() && !self.closing;
         let behind = if self.panel.is_none() {
             Behind::Wallpaper
@@ -416,24 +450,23 @@ impl Shell {
             g.drawer_valid = false
         }
         // The page behind a full screen, or any page but Home, is the light alone.
-        let full = self.menus.iter().any(|m| covers(m.kind) && !(m.kind == Recent && part(cfg, "recents")));
+        let full = self.menus.iter().any(|m| hides(m.kind, cfg));
         // Each keeps its own glass, or Home's dock would change while a full screen comes or goes.
-        let field = |on: bool| if skinned && behind == Behind::Wallpaper && on { Behind::Field } else { behind };
-        let (page, over) = (field(!home), field(!home || full));
+        let page = if skin && behind == Behind::Wallpaper && !home { Behind::Field } else { behind };
+        let over = |cfg: &Value| if behind == Behind::Wallpaper && skinned(cfg) && (full || (skin && !home)) { Behind::Field } else { behind };
         // The rows of Home step back from cards and a deck that lie over them.
         let cards = self.menus.last().is_some_and(|m| match m.kind {
             Quick => self.drawer.deck,
-            Inputs => part(cfg, "picker"),
-            Recent => part(cfg, "recents"),
+            Inputs => own("picker"),
+            Recent => own("recents"),
             _ => false,
         });
         moving |= ease(&mut self.aside, if cards && !self.closing { 100. } else { 0. }, dt);
         let aside = 1. - self.aside / 100.;
         // Every kind of surface has its own glass; the Liquid Glass catalogs have one of theirs.
-        let dress_as = |g: &mut Gpu, kind: Glass, behind: Behind| {
-            if liquid_catalog {
-                return;
-            }
+        let dress_as = |g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind| {
+            g.liquid = glass_layout(cfg);
+            g.midnight = midnight(cfg);
             surface(g, cfg, kind, behind);
             if arrived < 1. {
                 let (tint, shade, look) = (g.tint, g.shade, g.look);
@@ -445,13 +478,13 @@ impl Shell {
                 g.shade += (shade - g.shade) * arrived
             }
         };
-        let dress = |g: &mut Gpu, kind: Glass| dress_as(g, kind, over);
+        let dress = |g: &mut Gpu, cfg: &Value, kind: Glass| dress_as(g, cfg, kind, over(cfg));
         let layer = |kind: Panel| if kind == Quick { Glass::Drawer } else { Glass::Sheet };
         let title_page = catalog && self.menus.last().is_some_and(|m| m.kind == Episodes);
         // Progress in the catalog's own accent.
         let site = self.page == Tv && matches!(layout, "Watched" | "");
         let accent = match layout {
-            _ if skinned => tints::CRIMSON.accent,
+            _ if skin => tints::CRIMSON.accent,
             _ if liquid_catalog => [0.514, 0.925, 1., 1.],
             _ if !dark => WHITE,
             "Netflix" => [1., 0.212, 0.278, 1.],
@@ -500,7 +533,7 @@ impl Shell {
             .menus
             .iter()
             .enumerate()
-            .any(|(i, m)| covers(m.kind) && !(m.kind == Recent && part(cfg, "recents")) && (i == 0 || entered(m.opened) >= 1.));
+            .any(|(i, m)| hides(m.kind, cfg) && (i == 0 || entered(m.opened) >= 1.));
         if self.panel.is_some() {
             // Recently opened darkens what is on screen (Aurora's overlay does too); the other panels leave it as it is.
             let recent = self.menus.iter().rev().find(|m| m.kind == Recent);
@@ -562,7 +595,7 @@ impl Shell {
                         )
                     }
                     g.alpha = 1.
-                } else if own {
+                } else if shelved {
                     let shelves = crimson_pages::Shelves {
                         at: self.at,
                         theme,
@@ -600,31 +633,34 @@ impl Shell {
             } else {
                 // Under an open panel nothing on Home looks focused.
                 let focus = (self.at == 0 && self.wall_control.is_none() && !panel_open, dt);
-                dress_as(g, Glass::Bar, page);
-                moving |= if part(cfg, if self.page == Pc { "pc" } else { "home" }) {
+                dress_as(g, cfg, Glass::Bar, page);
+                let head = if self.page == Pc { "pc" } else { "home" };
+                moving |= if own(head) {
+                    let storm = storm(cfg, head);
                     if home {
-                        // The deck has the time itself.
+                        // The deck and the card have the time themselves.
                         let taken = self.menus.iter().any(|m| match m.kind {
-                            Quick => self.drawer.deck,
+                            Quick => self.drawer.deck || self.drawer.card,
                             // Seven apps or more reach up to the date.
-                            Recent => part(cfg, "recents") && m.groups[0].items.len() > 6,
+                            Recent => crate::model::tempest(cfg, "recents") && m.groups[0].items.len() > 6,
                             _ => false,
                         });
                         moving |= ease(&mut self.clock_aside, if taken && !self.closing { 100. } else { 0. }, dt);
                         g.alpha = 1. - self.clock_aside / 100.;
                         if g.alpha > 0. {
-                            crimson::clock(g, &self.clock)
+                            if storm { tempest::clock(g, &self.clock) } else { crimson::clock(g, &self.clock) }
                         }
                         g.alpha = 1.
                     } else if self.page == Apps {
                         g.text("Apps", [104., 44., 500., 64.], 44, WHITE, false)
                     }
-                    crimson::header(g, &mut self.rows[0], cfg, self.page, focus, &mut self.hits)
+                    let draw = if storm { tempest::header } else { crimson::header };
+                    draw(g, &mut self.rows[0], self.page, focus, &mut self.hits)
                 } else {
                     home::header(g, &mut self.rows[0], cfg, &self.clock, self.page, focus, &mut self.hits)
                 };
                 if self.page == Walls {
-                    gallery::header(g, &self.data, self.wall_control, &mut self.hits);
+                    gallery::header(g, &self.data, self.wall_control, part(cfg, "home"), &mut self.hits);
                 }
             }
             // A launcher page comes in over 0.2 s, 12 px up (Aurora .view.enter).
@@ -637,7 +673,7 @@ impl Shell {
                     moving = true
                 }
             }
-            if own {
+            if shelved {
                 // Drawn above, under its header.
             } else if self.page == Pc && part(cfg, "pc") {
                 moving |= crimson_pages::pc(g, &mut images, &mut self.rows, &mut self.hits, &mut self.pc, (self.at, dt));
@@ -656,27 +692,30 @@ impl Shell {
                 );
             } else if home && aside <= 0. {
                 // Nothing of the rows shows.
-            } else if home && part(cfg, "home") {
+            } else if home && own("home") {
+                let storm = storm(cfg, "home");
                 g.alpha *= aside;
                 for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
                     let focused = i == self.at && !panel_open;
                     moving |= if r.title == "Inputs" {
-                        dress_as(g, Glass::Port, page);
-                        crimson::ports(g, &mut images, r, (i, focused), &mut self.hits, dt)
+                        dress_as(g, cfg, Glass::Port, page);
+                        let draw = if storm { tempest::ports } else { crimson::ports };
+                        draw(g, &mut images, r, (i, focused), &mut self.hits, dt)
                     } else {
-                        dress_as(g, Glass::Bar, page);
+                        dress_as(g, cfg, Glass::Bar, page);
                         let focus = home::DockFocus {
                             focused,
                             editing: self.moving_dock,
                             named: i == self.at && self.menus.len() == 1 && self.menus[0].kind == Quick,
                         };
-                        crimson::horizon(g, &mut images, r, i, focus, &mut self.hits, dt)
+                        let draw = if storm { tempest::horizon } else { crimson::dock };
+                        draw(g, &mut images, r, i, focus, &mut self.hits, dt)
                     }
                 }
             } else if home {
                 g.alpha *= aside;
                 for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
-                    dress_as(g, if r.title == "Inputs" { Glass::Port } else { Glass::Bar }, page);
+                    dress_as(g, cfg, if r.title == "Inputs" { Glass::Port } else { Glass::Bar }, page);
                     if r.title == "Inputs" {
                         moving |= home::ports(
                             g,
@@ -865,7 +904,7 @@ impl Shell {
                     (left - 24., 1944. - left)
                 };
                 // On the plain page of Blue Crimson the light around a tile needs more room.
-                g.clip(Some(if skinned && self.page == Apps { [0., 104., 1920., 976.] } else { [edge, top_edge, end - edge, clip_h] }));
+                g.clip(Some(if skin && self.page == Apps { [0., 104., 1920., 976.] } else { [edge, top_edge, end - edge, clip_h] }));
                 // Skip whole rows outside the scissor region on long lists.
                 let first = if rails {
                     0
@@ -1124,23 +1163,13 @@ impl Shell {
                                     accent,
                                 )
                             }
-                            if let Detail(d) = &t.action {
-                                if let Some(n) = d["number"]
-                                    .as_u64()
-                                    .filter(|_| self.page != Tv || d["format"] != "Movie")
-                                {
-                                    let text = if self.page == Tv {
-                                        format!("S{} E{n}", d["season"].as_u64().unwrap_or(1))
-                                    } else {
-                                        format!("EP {n}")
-                                    };
-                                    // At the bottom left, above the progress bar.
-                                    let up = if t.progress > 0. { 56. } else { 42. };
-                                    let w = g.measure(&text, 18) + 22.;
-                                    let badge = [q[0] + 11.5, q[1] + q[3] - up, w, 31.];
-                                    g.rect(badge, 8., [0.035, 0.039, 0.063, 0.88]);
-                                    g.text(&text, badge, 18, WHITE, true)
-                                }
+                            if matches!(t.action, Detail(_)) && !t.about.is_empty() {
+                                // The episode, at the bottom left above the progress bar.
+                                let up = if t.progress > 0. { 56. } else { 42. };
+                                let w = g.measure(&t.about, 18) + 22.;
+                                let badge = [q[0] + 11.5, q[1] + q[3] - up, w, 31.];
+                                g.rect(badge, 8., [0.035, 0.039, 0.063, 0.88]);
+                                g.text(&t.about, badge, 18, WHITE, true)
                             }
                             if !ranked {
                                 g.title(
@@ -1173,10 +1202,11 @@ impl Shell {
                             self.hits.push((q, Focus::Body(i, j)));
                             continue;
                         }
+                        let named = self.page == Apps && glass;
                         g.text(
                             &t.title,
-                            [x, top + h + 10., w, 22.],
-                            16,
+                            if named { [x, top + h + 22., w, 26.] } else { [x, top + h + 10., w, 22.] },
+                            if named { 20 } else { 16 },
                             if active { WHITE } else { SUB },
                             true,
                         );
@@ -1187,14 +1217,14 @@ impl Shell {
             }
             if self.moving_dock || get(&self.data, "picking") == true {
                 let hint = if self.moving_dock {
-                    "◀ ▶  move   ·   OK  place"
+                    "◀ ▶ move it · OK puts it here"
                 } else {
                     "OK adds or removes an app  ·  BACK when done"
                 };
                 let w = g.measure(hint, 18) + 40.;
                 let q = [
                     960. - w / 2.,
-                    if self.moving_dock { 700. } else { 1000. },
+                    if self.moving_dock { if part(cfg, "home") { 664. } else { 700. } } else { 1000. },
                     w,
                     44.,
                 ];
@@ -1219,6 +1249,7 @@ impl Shell {
         let mut enter = 1.;
         let count = self.menus.len();
         if count > 1 {
+            let parts: Vec<_> = (0..count).map(|i| part_of(&self.menus, i, page_part)).collect();
             let (under, top) = self.menus.split_at_mut(count - 1);
             enter = entered(top[0].opened);
             moving |= enter < 1.;
@@ -1226,25 +1257,27 @@ impl Shell {
             g.alpha = slide;
             self.idle_hits.clear();
             // A page that covers the screen only needs what is below it while it comes in.
-            let from = under.iter().rposition(|m| covers(m.kind) && !(m.kind == Recent && part(cfg, "recents"))).unwrap_or(0);
-            if !covers(top[0].kind) || (top[0].kind == Recent && part(cfg, "recents")) || enter < 1. {
-                for m in &mut under[from..] {
+            let from = under.iter().rposition(|m| hides(m.kind, cfg)).unwrap_or(0);
+            if !hides(top[0].kind, cfg) || enter < 1. {
+                for (i, m) in under.iter_mut().enumerate().skip(from) {
                     g.alpha = slide;
-                    dress(g, layer(m.kind));
+                    let cfg = look(&self.data, parts[i]);
+                    g.own = own(parts[i]);
+                    dress(g, cfg, layer(m.kind));
                     match m.kind {
                         Launcher | Television => {
                             m.pane = 1. - enter;
                             preferences::draw(g, &self.data, m, &mut self.idle_hits, slide, dt);
                         }
                         Options(Section::Remote) => {
-                            veil(g, cfg, glass);
+                            veil(g, cfg, g.liquid);
                             remote::draw(g, m.current(), &self.data, &mut self.idle_hits)
                         }
                         Recent => {
-                            if self.panel.is_none() && !part(cfg, "recents") {
-                                veil(g, cfg, glass)
+                            if self.panel.is_none() && !own("recents") {
+                                veil(g, cfg, g.liquid)
                             }
-                            let draw = if part(cfg, "recents") { crimson::recents } else { overlays::recent };
+                            let draw = recent_of(cfg);
                             moving |= draw(
                                 g,
                                 &mut images,
@@ -1279,7 +1312,7 @@ impl Shell {
                         }
                         Quick => {
                             // Over another application the glass is see-through: the drawer leaves as its panel comes in.
-                            let stays = if (self.panel.is_some() || self.drawer.deck) && !dialog::is(top[0].kind) { 1. - enter } else { 1. };
+                            let stays = if (self.panel.is_some() || self.drawer.deck || self.drawer.card) && !dialog::is(top[0].kind) { 1. - enter } else { 1. };
                             if stays > 0. {
                                 quick::draw(
                                     g,
@@ -1294,9 +1327,9 @@ impl Shell {
                         }
                         Inputs if enter < 1. => {
                             g.alpha = slide * (1. - enter);
-                            if m.kind == Inputs && part(cfg, "picker") {
+                            if m.kind == Inputs && own("picker") {
                                 let now = get(&self.data, "inputs")["current"].as_str();
-                                moving |= crimson::picker(g, m, now, slide, false, 0., &mut self.idle_hits)
+                                moving |= picker_of(cfg)(g, m, now, slide, false, 0., &mut self.idle_hits)
                             } else {
                                 overlays::picker(g, cfg, m, slide, false, &mut self.idle_hits)
                             }
@@ -1307,7 +1340,14 @@ impl Shell {
             }
             g.alpha = slide;
             let below = &mut under[count - 2];
-            dress(g, Glass::Sheet);
+            dress(g, look(&self.data, parts[count - 2]), Glass::Sheet);
+            // A page of settings steps back behind the list that opened from one of its rows.
+            if top[0].beside.is_some() {
+                let a = g.alpha;
+                g.alpha = 1.;
+                g.rect([0., 0., 1920., 1080.], 0., [0., 0., 0., 0.38 * enter]);
+                g.alpha = a
+            }
             if (enter < 1. || dialog::is(top[0].kind) || top[0].kind == Keyboard)
                 && matches!(below.kind, Options(s) if s != Section::Remote)
                 && !dialog::is(below.kind)
@@ -1324,13 +1364,22 @@ impl Shell {
                 );
             }
         }
+        let top_part = if count > 0 { part_of(&self.menus, count - 1, page_part) } else { page_part };
+        let top_cfg = look(&self.data, top_part);
         if let Some(m) = self.menus.last_mut() {
             self.hits.clear();
             let progress = self.slide / 100. * enter;
             g.alpha = progress;
-            dress(g, layer(m.kind));
-            if matches!(m.kind, Recent | Options(Section::Remote)) && !(m.kind == Recent && (self.panel.is_some() || part(cfg, "recents"))) {
-                veil(g, cfg, glass)
+            g.own = own(top_part);
+            dress(g, top_cfg, layer(m.kind));
+            // The picture of the drawer is kept as long as it looks the same.
+            let now = (g.midnight, g.liquid, g.look, g.tint);
+            if m.kind == Quick && self.drawer_dress != Some(now) {
+                self.drawer_dress = Some(now);
+                g.drawer_valid = false
+            }
+            if matches!(m.kind, Recent | Options(Section::Remote)) && !(m.kind == Recent && (self.panel.is_some() || own("recents"))) {
+                veil(g, top_cfg, g.liquid)
             }
             if m.kind == Article {
                 let r = &m.groups[0];
@@ -1408,7 +1457,7 @@ impl Shell {
                     dt,
                 );
             } else if m.kind == Recent {
-                let draw = if part(cfg, "recents") { crimson::recents } else { overlays::recent };
+                let draw = recent_of(cfg);
                 moving |= draw(
                     g,
                     &mut images,
@@ -1418,18 +1467,18 @@ impl Shell {
                     Motion { progress, dt },
                     &mut self.hits,
                 );
-            } else if m.kind == Inputs && part(cfg, "picker") {
-                dress(g, Glass::Drawer);
-                if self.panel.is_none() {
+            } else if m.kind == Inputs && own("picker") {
+                dress(g, top_cfg, Glass::Drawer);
+                if self.panel.is_none() && storm(cfg, "picker") {
                     // The page steps back; over another app the cards stand on the picture.
                     g.rect([0., 0., 1920., 1080.], 0., [0.01, 0.015, 0.04, 0.35])
                 }
                 let now = get(&self.data, "inputs")["current"].as_str();
-                moving |= crimson::picker(g, m, now, progress, self.wait.contains("inputs"), dt, &mut self.hits)
+                moving |= picker_of(cfg)(g, m, now, progress, self.wait.contains("inputs"), dt, &mut self.hits)
             } else if matches!(m.kind, Inputs | ManageInputs) {
                 overlays::picker(
                     g,
-                    cfg,
+                    top_cfg,
                     m,
                     progress,
                     self.wait.contains("inputs"),
@@ -1456,13 +1505,18 @@ impl Shell {
             let t = since.elapsed().as_secs_f32() / LEAVE;
             if t < 1. && !self.closing && !self.menus.is_empty() {
                 g.alpha = 1. - t;
-                dress(g, Glass::Sheet);
+                let part = match m.kind {
+                    Inputs | ManageInputs => "picker",
+                    _ => top_part,
+                };
+                let left = look(&self.data, part);
+                dress(g, left, Glass::Sheet);
                 self.idle_hits.clear();
-                if m.kind == Inputs && part(cfg, "picker") {
+                if m.kind == Inputs && own("picker") {
                     let now = get(&self.data, "inputs")["current"].as_str();
-                    crimson::picker(g, m, now, 1. - 0.7 * t, false, 0., &mut self.idle_hits);
+                    picker_of(cfg)(g, m, now, 1. - 0.7 * t, false, 0., &mut self.idle_hits);
                 } else if matches!(m.kind, Inputs | ManageInputs) {
-                    overlays::picker(g, cfg, m, 1. - 0.7 * t, false, &mut self.idle_hits)
+                    overlays::picker(g, left, m, 1. - 0.7 * t, false, &mut self.idle_hits)
                 } else {
                     preferences::options(
                         g,
@@ -1483,7 +1537,7 @@ impl Shell {
         if let Some((menu, since)) = &self.context_out {
             let t = since.elapsed().as_secs_f32() / LEAVE;
             if t < 1. && self.context_menu.is_none() {
-                dress(g, Glass::Sheet);
+                dress(g, top_cfg, Glass::Sheet);
                 gallery::context(g, menu, &mut self.idle_hits, 1. - t);
                 moving = true
             } else {
@@ -1493,7 +1547,7 @@ impl Shell {
         if let Some(menu) = &self.context_menu {
             let shown = entered(menu.opened);
             moving |= shown < 1.;
-            dress(g, Glass::Sheet);
+            dress(g, top_cfg, Glass::Sheet);
             gallery::context(g, menu, &mut self.hits, shown);
         }
         if let Some((msg, end)) = &self.notice {

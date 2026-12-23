@@ -91,11 +91,11 @@ test('LAN presence pings the router and announces the address every tick, and lo
 
 test('the computers that came over SSH are read from /proc/net/tcp and pinged too, remembered for a week', async () => {
   const tcp = '  sl  local_address rem_address   st tx_queue rx_queue\n' +
-    '   0: 0600000A:0016 0400000A:D2F1 01 00000000:00000000\n' +        // 10.0.0.4 -> our SSH, established
+    '   0: 0600000A:0016 4D00000A:D2F1 01 00000000:00000000\n' +        // 10.0.0.77 -> our SSH, established
     '   1: 0600000A:0016 0500000A:D2F2 06 00000000:00000000\n' +        // time-wait: not counted
     '   2: 0100007F:1E61 0100007F:8F01 01 00000000:00000000\n' +        // aurorad on 127.0.0.1: not SSH
     '   3: 0600000A:0016 08080808:D2F3 01 00000000:00000000\n';         // 8.8.8.8: not a LAN address
-  assert.deepEqual(sshRecovery.sshPeers(tcp, '10.0.0.6'), ['10.0.0.4']);
+  assert.deepEqual(sshRecovery.sshPeers(tcp, '10.0.0.6'), ['10.0.0.77']);
   const files = { '/proc/net/route': 'Iface\tDestination\tGateway\nwlan0\t00000000\t8A00000A\t0003\n', '/proc/net/tcp': tcp };
   const calls = [], lines = [];
   let clock = 1000;
@@ -106,12 +106,99 @@ test('the computers that came over SSH are read from /proc/net/tcp and pinged to
     log: (...parts) => lines.push(parts.join(' ')), peersFile: '/data/lan-peers.json', now: () => clock
   });
   await tick('10.0.0.6');
-  assert.ok(calls.includes('ping -c 1 -W 1 -I wlan0 10.0.0.4'), calls.join(' | '));
-  assert.deepEqual(JSON.parse(files['/data/lan-peers.json']), { '10.0.0.4': 1000 });
-  assert.ok(lines.includes('LAN: SSH computers 10.0.0.4'));
+  assert.ok(calls.includes('arping -c 1 -w 1 -I wlan0 10.0.0.77'), calls.join(' | '));
+  assert.deepEqual(JSON.parse(files['/data/lan-peers.json']), { '10.0.0.77': 1000 });
+  assert.ok(lines.includes('LAN: SSH computers 10.0.0.77'));
   files['/proc/net/tcp'] = '  sl  local_address rem_address   st\n';
   clock += 8 * 24 * 3600 * 1000;
   calls.length = 0;
   await tick('10.0.0.6');
-  assert.ok(!calls.some(c => c.endsWith('10.0.0.4')), 'forgotten after a week');
+  assert.ok(!calls.some(c => c.endsWith('10.0.0.77')), 'forgotten after a week');
+});
+
+/* The dropout of 2026-12-22: the router answers pings, the PC does not answer, and joining the Wi-Fi again repairs it. */
+function network({ playing = () => false, pings = true } = {}) {
+  const files = { '/proc/net/route': 'Iface\tDestination\tGateway\nwlan0\t00000000\t8A00000A\t0003\n', '/proc/net/tcp': '' };
+  const net = { pc: true, everyone: true, router: true, joins: [], lines: [], clock: 0, repairs: true };
+  net.tick = sshRecovery.lanPresence({
+    fs: { existsSync: () => true, readFileSync: name => { if (name === '/data/peers') return JSON.stringify({ '10.0.0.77': 1 }); if (!(name in files)) throw Error('missing'); return files[name]; }, writeFileSync() {} },
+    run: async (command, args) => {
+      const to = args.at(-1);
+      const ok = /arping/.test(command) ? args[0] === '-U' || (args[0] === '-b' ? net.everyone && net.router : net.pc) : net.router && pings;
+      if (!ok) throw Error('no reply from ' + to);
+    },
+    rejoin: async how => { net.joins.push(how); if (net.repairs) net.pc = net.everyone = net.router = true; },
+    playing, peersFile: '/data/peers', now: () => net.clock, log: (...parts) => net.lines.push(parts.join(' '))
+  });
+  net.round = async (n = 1) => { while (n--) { net.clock += 15000; await net.tick('10.0.0.6'); } };
+  return net;
+}
+test('a cut way to the wired side is repaired by joining the Wi-Fi again', async () => {
+  const net = network();
+  await net.round(3);
+  net.pc = net.everyone = false;
+  await net.round();
+  assert.deepEqual(net.joins, [], 'one missed answer is nothing');
+  await net.round();
+  assert.deepEqual(net.joins, ['reattach']);
+  await net.round();
+  assert.ok(net.lines.includes('LAN: 10.0.0.77 answers again'), net.lines.join(' | '));
+});
+test('when the short way does not help, Wi-Fi goes off and on, and never without a pause', async () => {
+  const net = network();
+  net.repairs = false;
+  await net.round(2);
+  net.pc = net.everyone = false;
+  await net.round(9);
+  assert.deepEqual(net.joins, ['reattach']);
+  await net.round(2);
+  assert.deepEqual(net.joins, ['reattach', 'switch']);
+  await net.round(60);
+  assert.equal(net.joins.length, 3, 'after three attempts half an hour passes');
+});
+test('a computer that is only switched off costs one join, and none while something plays', async () => {
+  let film = true;
+  const net = network({ playing: () => film });
+  await net.round(2);
+  net.repairs = false;
+  net.pc = false;
+  await net.round(10);
+  assert.deepEqual(net.joins, []);
+  film = false;
+  await net.round(40);
+  assert.deepEqual(net.joins, ['reattach']);
+});
+test('while something plays there is one short try, and off and on waits for the end', async () => {
+  let film = true;
+  const net = network({ playing: () => film });
+  await net.round(2);
+  net.repairs = false;
+  net.pc = net.everyone = false;
+  await net.round(60);
+  assert.deepEqual(net.joins, ['reattach']);
+  film = false;
+  await net.round(2);
+  assert.deepEqual(net.joins, ['reattach', 'switch']);
+});
+test('a router that only ignores pings is not silent', async () => {
+  const net = network({ pings: false });
+  await net.round(200);
+  assert.deepEqual(net.joins, []);
+  net.pc = false;
+  net.repairs = false;
+  await net.round(200);
+  assert.deepEqual(net.joins, [], 'nor when the computer is switched off as well');
+});
+test('a computer that never answered since the start is not missed', async () => {
+  const net = network();
+  net.pc = false;
+  await net.round(20);
+  assert.deepEqual(net.joins, []);
+});
+test('a silent router counts as cut', async () => {
+  const net = network();
+  await net.round(2);
+  net.pc = net.everyone = net.router = false;
+  await net.round(3);
+  assert.deepEqual(net.joins, ['reattach']);
 });

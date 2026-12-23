@@ -1,8 +1,39 @@
 # Handoff for Scarlet
 
-_Current C4 installation · Aurora 2.7.2, Scarlet 0.2.0 (build of 2026-12-23)_
+_Round of 2026-12-23 · Aurora 2.8.0 (service and launcher), Scarlet 0.3.0 · branch Crimson_
 
-## Stop point · 2026-12-22, evening · branch Crimson · Aurora 2.7.2, on `main`
+## Stop point 2026-12-23 · branch Crimson
+
+**On the TV since 2026-12-23 07:10:** service and Aurora 2.8.0, Scarlet 0.3.0 installed and matching the checkout. Aurora is Home: the owner set it back at 05:06, and the deploy left that alone. To make Scarlet Home: `.\tools\home-launcher.ps1 -To scarlet` (it opens Scarlet at once). Settings from before: `/media/developer/aurora/settings-before-2.8.0.json`. Both gates passed at 9.6; numbers in the [round's record](docs/verification/round-2026-12-23.md).
+
+**What is built** (the owner's 23 tasks, numbered as in [TASKS.md](TASKS.md) and the [round's facts](docs/verification/round-2026-12-23.md); none of it is seen on the TV screen yet except where the facts say so):
+- Separate programs: Home is chosen on the PC with `tools/home-launcher.ps1 -To scarlet|aurora` (POST `/scarlet/home`, `tv/aurorad.js`). Aurora opens when Scarlet does not start; the web overlay answers when the native panel fails twice.
+- Scarlet's own parts: `scarlet/player/` (its web player, package com.aurora.scarlet.player), `scarlet/assets/settings.json` and `drawer.json`. Catalogs and title pages are native (`scarlet/src/catalog.rs`, `title_page.rs`).
+- Settings and places: `scarlet/src/settings.rs` with `scarlet/assets/settings.json` (13 Launcher categories, 12 TV categories, per-part `layouts.<part>` and `themes.<part>`), `tv/scarlet.js` (settings bridge, `migrate`, `recentMenus`, `homeReturns`), `scarlet/src/places.rs` (`keepPlaces`), `scarlet/src/system.rs` (Wi-Fi, Pixel Cleaning and app deletion panels).
+- Blue Crimson designs: `scarlet/src/crimson.rs` and `crimson_pages.rs` (design in `docs/design-blue-crimson.md`); the first layout Tempest in `scarlet/src/tempest.rs` (`docs/design-tempest.md`). Clock and weather beside the clock: `scarlet/src/clock.rs` (`clockWeather`, "Alternate clock").
+- Navigation check: `scarlet/src/navigation_check.rs` (7 pages x 3 layouts, every way to close Quick Settings, the picker and Recently opened).
+- Service: `tv/ssh.js` (`lanPresence`), `tv/plex-route.js` (static route goes while the Plex computer answers directly), `tv/aurorad.js` (`pointerMoved`, `noteMedia`, `catalogInFront`, `fromScarlet` and `authorizedApp`, power poll every 30 s, `launchHome`, `watchScarletStart`). Removed: `checkSshOutside` and its log line; `nativePanels`, `scarletTvGrid`, `scarletAnimeGrid` and `crimson` are retired settings (`RETIRED_SETTINGS`).
+- Install and release: `tv/install.sh` goes on past a package that cannot be installed and says so at the end; the release archive content is set in `native/package-release.cjs` (Scarlet's kit, panel and player).
+- Review: `.claude/agents/debugger.md` (Sonnet, high effort) ran first; the main session confirmed, coder-2.0 fixed.
+
+**How to test.**
+- JavaScript: `node --check` on every changed `.js` file, then `test/*.test.js` on the TV's Node (RULES 9). Run one test run at a time (RULES 16).
+- Native, offscreen: `node scarlet/build.cjs --diagnostics` builds `scarlet-check`. On the TV, run it with `SCARLET_PBUFFER=1`, one run at a time, and never while the picture is being watched without the owner's OK.
+- Pictures: add `SCARLET_SHOTS=<folder>`. Choose a theme with `SCARLET_CRIMSON=<bc|scarlet|liquid|midnight|tempest>` or a set of pages with `SCARLET_PAGES=<own-l|own-t|other>`.
+- Full build: `node scarlet/build.cjs` builds the 32-bit and 64-bit programs together.
+- Last results: 304 of 304 JavaScript tests, all native checks exit 0 on the TV ([record](docs/verification/round-2026-12-23.md)).
+
+**What to do next, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. With the owner present, look at the round on the screen: Home, Quick Settings, the picker, Recently opened, TV, Anime, PC and the settings, in each layout and theme (Tempest first). Check the navigation of task 10 and the places of task 8.
+2. Frame meter on the screen (open list in TASKS.md).
+3. Cold start (task 21): only when the owner gives full control of the TV.
+4. Older screen checks, each with the owner: YouTube sizes; sound, HDMI signal and voice TV settings (ask first); Bluetooth disconnect by name; the slow first title page; screen glass 10, 50, 100 % and Midnight over HDMI; the PC page with the real Plex server.
+5. "Check for updates" is gone from Scarlet only. Aurora keeps its own row (`app/settings-ui.js`), and the service refuses to install Aurora's release while Scarlet is Home.
+6. Re-score with coder-2.0 and layouter-2.0 the two small changes from the 2026-12-22 round (`tv/bluetooth.js` sound routing; the Recents clock fade).
+
+**Checked and not checked.** Checked: the offline checks above, the pictures drawn offscreen on the TV and reviewed, the live SSH test. Not checked: anything on the TV screen (everything visible of this round), frame times, and a real Wi-Fi dropout with the new repair. Keep the TV on after tests (RULES 8).
+
+## Earlier stop point · 2026-12-22, evening · branch Crimson · Aurora 2.7.2 (superseded by the stop point above)
 
 Version on the TV: Aurora 2.7.2 and the newest Scarlet, installed on 2026-12-23 with HDMI 3 in front, which stayed in front. **Scarlet is Home**: the owner chose it with the Home launcher switch, which worked. The launcher's and the service's files match the checkout, `/scarlet/home` says `latest: true`, and 259 of 259 JavaScript tests pass on the C4. Launcher settings from before: `backups/settings-before-2.7.0.json`. The first deploy of this round was on 2026-12-22 at 19:18. Checked read-only afterwards: 66 of 66 installed files match the checkout (`install.sh` is not installed, by design); /settings, /tv-settings, /bluetooth, /privacy and /scarlet/home answer; one waiting `scarlet-panel` of the new build; the launcher settings are unchanged except the three retired keys. Copy of the launcher settings from before: `backups/settings-before-2026-12-22-evening.json` in Aurora's folder on the TV. `deploy.ps1` bundles all of `dist/`: move `dist/private` out first and back afterwards. The release packages are built in `dist/` (ignored by Git). Keep the TV on after tests (RULES.md 8).
 
@@ -149,7 +180,7 @@ This file tells whoever picks this up next (a person or an AI session) where thi
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
-## Current C4 state
+## Earlier TV state (2026-12-22; superseded by the stop point 2026-12-23 above)
 
 **The owner gave the agent control of the TV for tests (2026-12-22), until the owner asks for it back.** Aurora 2.6.10 is installed and is Home; its content is commit 17874dc plus the later round (all deployed 2026-12-22). Scarlet 0.2.0 is installed; it was opened on screen on 2026-12-22 for the Home switch test, and the release binary was restored afterwards. Both idle delays are 15 seconds. HDMI 3 was in front during the deploy. Keep the TV on; use screen off when needed, do not switch it off after tests. Do not change the input without a test reason.
 

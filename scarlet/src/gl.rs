@@ -231,6 +231,8 @@ pub struct Gpu {
     wall: Option<Entry>,
     display: [i32; 2],
     pub liquid: bool,
+    /// The part being drawn has a layout of its own, not Aurora's.
+    pub own: bool,
     pub midnight: bool,
     /// Blue Crimson's own background, and its light in the picture behind the glass (not over another app).
     crimson: (bool, bool),
@@ -360,6 +362,7 @@ impl Gpu {
                 wall: None,
                 display,
                 liquid: true,
+                own: false,
                 midnight: false,
                 crimson: (false, false),
                 shade: 0.5,
@@ -1309,6 +1312,10 @@ impl Gpu {
     }
     pub fn title(&mut self, text: &str, q: Rect, size: u16, col: Color, center: bool) {
         self.bold(|g| g.text(text, q, size, col, center))
+    }
+    /// The font in use: what was measured in one does not fit another.
+    pub fn face(&self) -> usize {
+        self.face
     }
     pub fn select_font(&mut self, name: &str) {
         let face = match name {

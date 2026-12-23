@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' app/appinfo.json)
 mkdir -p dist
-rm -f dist/com.aurora.launcher_*_all.ipk dist/com.aurora.cc_*_all.ipk dist/com.aurora.watched_*_all.ipk dist/com.aurora.tvplayer_*_all.ipk
+rm -f dist/com.aurora.launcher_*_all.ipk dist/com.aurora.cc_*_all.ipk dist/com.aurora.watched_*_all.ipk dist/com.aurora.tvplayer_*_all.ipk dist/com.aurora.scarlet.player_*_all.ipk
 
 build() {   # build <id> <name>; the app's appinfo.json must already be in $W/data/usr/palm/applications/<id>/
   ID=$1; NAME=$2
@@ -96,8 +96,28 @@ JSON
 build $ID "Aurora TV Player"
 rm -rf "$W"
 
+# Scarlet's web player (2026-12-23): only the shared players, for episodes that must play in a page of their own.
+ID=com.aurora.scarlet.player
+W=$(mktemp -d)
+DIR="$W/data/usr/palm/applications/$ID"
+mkdir -p "$DIR/catalog" "$W/data/usr/palm/packages/$ID" "$W/control"
+cp scarlet/player/index.html scarlet/player/host.js "$DIR/"
+cp -r app/catalog/. "$DIR/catalog/"
+cp app/icon.png app/largeIcon.png "$DIR/"
+cat > "$DIR/appinfo.json" <<JSON
+{
+  "id":"$ID", "version":"$VER", "vendor":"Scarlet", "type":"web",
+  "main":"index.html", "title":"Scarlet Player", "resolution":"1920x1080",
+  "icon":"icon.png", "largeIcon":"largeIcon.png", "visible":false,
+  "noSplashOnLaunch":true, "spinnerOnLaunch":false,
+  "disableBackHistoryAPI":true, "handlesRelaunch":true
+}
+JSON
+build $ID "Scarlet Player"
+rm -rf "$W"
+
 # Scarlet (2026-12-21): the native launcher is not installed by a deploy. Its package rides along in dist/optional and
-# install.sh keeps it in kits/, where Launcher settings > System > Home launcher installs it when the viewer chooses Scarlet.
+# install.sh keeps it in kits/; making Scarlet Home (tools/home-launcher.ps1) installs it from there.
 rm -rf dist/optional dist/panel
 NATIVE=scarlet/dist/com.aurora.scarlet_$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' scarlet/appinfo.json)_arm.ipk
 if [ -f "$NATIVE" ]; then

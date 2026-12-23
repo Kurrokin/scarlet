@@ -1,6 +1,6 @@
 # Scarlet architecture: Rust, 64-bit and the GPU
 
-Status 2026-12-22: the Magic Remote (`scarlet/src/magic.rs`), Blue Crimson drawing (`crimson.rs`, `crimson_pages.rs`), tints (`tints.rs`) and native TV settings (`tv_settings.rs`) are in Rust. Bluetooth, the GREEN hold and the TV backend (`tv/`, Node) stay in Node for now.
+Status 2026-12-23: the Magic Remote (`scarlet/src/magic.rs`), Blue Crimson drawing (`crimson.rs`, `crimson_pages.rs`), the first layout Tempest (`tempest.rs`), tints (`tints.rs`), native TV settings (`tv_settings.rs`), kept places (`places.rs`), the system panels (`system.rs`) and the settings with their layouts and themes (`settings.rs` with `scarlet/assets/settings.json`) are in Rust. Scarlet's own web player (`scarlet/player/`) is its only web page, used for hosted episodes. The settings bridge (`tv/scarlet.js`), Bluetooth, the GREEN hold and the TV backend (`tv/`, Node) stay in Node for now.
 
 The owner's direction (2026-12-21): Scarlet exists to leave Chromium. Build everything that can be Rust in Rust, run what can be
 64-bit as 64-bit, and draw what can run on the GPU with OpenGL ES, so every screen holds 60 FPS. Keep webOS itself for system
@@ -41,6 +41,8 @@ sysroot are ARMv7 only. So:
   arrives only when `scarletd` can replace aurorad, so it is built and tested module by module off the TV and installed when complete.
 
 ## Migration order
+
+0. **Round of 2026-12-23: Scarlet 0.3.0 and Aurora 2.8.0 (the deploy result is in [HANDOFF.md](../HANDOFF.md)).** Aurora and Scarlet are separate programs; Home is chosen on the PC (`tools/home-launcher.ps1`). Catalogs and title pages are native; hosted episodes play in `scarlet/player/`. The settings and their layouts and themes per part are in `settings.rs`; the Fast panels setting, the native previews and the `crimson` setting are retired. Tempest is the first new layout. The round's facts are in [docs/verification/round-2026-12-23.md](verification/round-2026-12-23.md).
 
 1. **Deployed 2026-12-21 as Scarlet 0.2.0 (critic gate 9.5 not passed; Home switch not yet tried on screen):** native privacy (Glasshouse) screens, profile editing, dialogs and name typing in the Rust
    shell (`dialog.rs`, `typing.rs`: weather place, preset names, report, restart, turn off, appearance reset); Scarlet as a selectable Home

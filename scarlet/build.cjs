@@ -6,7 +6,6 @@ function run(exe,args,options={}) {
   if(r.error)throw r.error;
   if(r.status!==0)process.exit(r.status||1);
 }
-run(process.execPath,['verify-ui.cjs']);
 run(process.execPath,['icons.cjs','--check']);
 const target='armv7-unknown-linux-gnueabi',sdk=process.env.WEBOS_SDK;
 if(!sdk)throw Error('Set WEBOS_SDK to the extracted arm-webos-linux-gnueabi_sdk-buildroot directory');
@@ -18,10 +17,17 @@ const lld=path.join(rust,'lib/rustlib',host,'bin','rust-lld'+(process.platform==
 const diagnostics=process.argv.includes('--diagnostics');
 const meter=process.argv.includes('--frame-meter');
 const wide='aarch64-unknown-linux-musl';
-run('cargo',['build','--bin','scarlet-images','--release','--target',wide,'--locked'],{env:{...process.env,CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER:lld,CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS:'-C linker-flavor=ld.lld -C strip=symbols'}});
 const out=path.resolve('target',target,'release');
 const binary=out+(diagnostics?'/scarlet-check':meter?'/scarlet-meter':'/scarlet');
-run('cargo',['build','--lib',...(diagnostics?['--features','diagnostics']:meter?['--features','frame-meter']:[]),'--release','--target',target,'--locked'],{env:{...process.env,CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_RUSTFLAGS:'-C target-cpu=cortex-a9 -C relocation-model=pic'}});
+// Both programs at the same time: the 64-bit one has a build folder of its own, or cargo would let one wait for the other.
+const cargo=(args,env)=>new Promise(done=>cp.spawn('cargo',['build',...args,'--release','--locked'],{stdio:'inherit',env:{...process.env,...env}})
+  .on('error',e=>{throw e}).on('exit',code=>code===0?done():process.exit(code||1)));
+(async()=>{
+await Promise.all([
+  cargo(['--bin','scarlet-images','--target',wide,'--target-dir','target/wide'],{CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER:lld,CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS:'-C linker-flavor=ld.lld -C strip=symbols'}),
+  cargo(['--lib',...(diagnostics?['--features','diagnostics']:meter?['--features','frame-meter']:[]),'--target',target],{CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_RUSTFLAGS:'-C target-cpu=cortex-a9 -C relocation-model=pic'})]);
+fs.mkdirSync(path.resolve('target',wide,'release'),{recursive:true});
+fs.copyFileSync(path.resolve('target/wide',wide,'release/scarlet-images'),path.resolve('target',wide,'release/scarlet-images'));
 run(lld,['-flavor','gnu','-m','armelf_linux_eabi','-pie','--dynamic-linker=/lib/ld-linux.so.3','--gc-sections',
   '-z','noexecstack','-z','relro','-z','now','--as-needed','--strip-all','--build-id=sha1',
   '-o',binary,usr+'Scrt1.o',usr+'crti.o',gcc+'crtbeginS.o',out+'/libscarlet.a',
@@ -47,3 +53,4 @@ for(const p of graph.packages.filter(p=>p.source)){
 fs.writeFileSync(path.join(notices,'DEPENDENCIES.txt'),index.join('\n')+'\n');
 run('sh',['package.sh']);
 run('sh',['package.sh','--panel']);
+})();
