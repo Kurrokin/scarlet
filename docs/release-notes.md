@@ -1,6 +1,6 @@
 ## Scarlet 0.3.1
 
-**Starts much faster.** From power-on to Home 36.4 s, was 41.1 s (one measurement each). From launch to visible in 0.25 to 0.43 s; it took 1.5 to 1.9 s. After power-on Home shows your wallpaper, apps and inputs from the last time at once, while the TV service is still starting. An app you choose in that moment opens as soon as the service is there.
+**Starts much faster.** From power-on to Home 36.4 and 39.3 s in two starts, was 41.1 s in one. From launch to visible in 0.25 to 0.43 s; it took 1.5 to 1.9 s. After power-on Home shows your wallpaper, apps and inputs from the last time at once, while the TV service is still starting. An app you choose in that moment opens as soon as the service is there.
 
 **Blue Crimson in all of TV and Anime.** Movies, Shows, Library, Discover, Schedule, Search and the streaming services have the layout now, not only the first page.
 

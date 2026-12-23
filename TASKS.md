@@ -20,7 +20,8 @@ Done in 0.3.1:
 - [x] M. Wi-Fi repair of 2.8.0 (task 4 below) fixed a real dropout after the wake at 09:09:47 UTC; the TV answers again 11 s later. Seen on the TV.
 
 Open:
-- [x] 21a. Restart with 0.3.1 done (owner: "Restart it"): power-on 12:18:37 local; Scarlet launched 35.26 s, visible 36.36 s (1.10 s of its own; 0.3.0 took 2.84 s); aurorad listening about 41 s. Before, with 0.3.0: visible 41.07 s. One measurement each; about 3 s of the gain is webOS starting Scarlet earlier, which varies.
+- [x] 21a. Restart with 0.3.1 done (owner: "Restart it"): power-on 12:18:37 local; Scarlet launched 35.26 s, visible 36.36 s (1.10 s of its own; 0.3.0 took 2.84 s); aurorad listening about 41 s. Before, with 0.3.0: visible 41.07 s. One measurement each; about 3 s of the gain is webOS starting Scarlet earlier, which varies. Second start (12:20:34): visible 39.30 s, 1.07 s of its own.
+- [ ] 21c. Eco button right after a start: the first press takes about 5 s, and quick presses in that time read the same picture mode instead of alternating (`/cmd/eco`, `tv/aurorad.js`). Run them one after another.
 - [ ] 21b. File the reports kept on the TV once GitHub CLI is on the PC.
 - [ ] Wi-Fi switch pressed on the screen (`scarlet/src/system.rs`).
 - [ ] PC heading and Plex linking with a real code; PC page with the real Plex server (`scarlet/src/pc.rs`).
