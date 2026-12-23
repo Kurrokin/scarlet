@@ -15,8 +15,8 @@ pub(super) struct Window {
     /// Since when the backend has not answered the hidden panel, and when to ask again.
     lost: Option<Instant>,
     retry: Option<Instant>,
-    /// The panel whose data is read once it stands.
-    later: Option<(Panel, Instant)>,
+    /// The panels whose data is read once they stand.
+    later: Vec<(Panel, Instant)>,
     /// The window coming back: since when, its last picture, and how many followed each other in time.
     arriving: Option<(Instant, Instant, u8)>,
     standing: bool,
@@ -116,23 +116,28 @@ impl Shell {
     pub(super) fn read_later(&mut self, kind: Panel) -> bool {
         let Some(p) = self.panel.as_mut().filter(|p| p.resident) else { return false };
         // A page opened inside the panel has nothing to read here and must not take Quick Settings' place.
-        if !matches!(kind, Quick | Inputs | ManageInputs | Recent) {
+        if !matches!(kind, Quick | Inputs | ManageInputs | Recent | Television) {
             return true;
         }
         // The entrance takes 0.16 s. Each read costs the TV a process, and those took its frames.
-        p.later = Some((kind, Instant::now() + Duration::from_millis(300)));
+        p.later.retain(|l| l.0 != kind);
+        p.later.push((kind, Instant::now() + Duration::from_millis(300)));
         true
     }
     pub(super) fn panel_tick(&mut self) {
         let now = Instant::now();
         let Some(p) = self.panel.as_mut() else { return };
         let ask = p.retry.take_if(|t| *t <= now).is_some();
-        let later = p.later.take_if(|(_, at)| *at <= now);
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut p.later).into_iter().partition(|l| l.1 <= now);
+        p.later = later;
         if ask {
             self.ask_idle()
         }
-        if let Some((kind, _)) = later {
+        for (kind, _) in due {
             if self.menus.iter().any(|m| m.kind == kind) {
+                if kind == Television {
+                    self.ask_for(kind)
+                }
                 self.read_for(kind)
             }
         }
@@ -172,6 +177,7 @@ impl Shell {
         let pending = !p.writes.is_empty()
             || self.queued_picture.is_some()
             || self.queued_settings.is_some()
+            || !self.next_features.is_empty()
             || self.volume_due.is_some();
         !pending || p.draining.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2)
     }
@@ -300,7 +306,8 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
     for (version, key, panel) in [
         (1, "quick", Quick),
         (2, "inputs", Inputs),
-        (3, "recents", Recent),
+        (3, "tvsettings", Television),
+        (4, "recents", Recent),
     ] {
         // The first button wakes the hidden panel, the next ones change the panel on screen.
         let ask = if version == 1 { "panel-idle" } else { "panel" };
@@ -319,6 +326,14 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
         }
         assert_eq!(shell.menus.len(), 1);
         assert_eq!(shell.menus[0].kind, panel);
+        if panel == Television {
+            // The page stands before the TV is asked for its settings.
+            assert!(!jobs.try_iter().any(|j| j.url == "/tv-settings"));
+            std::thread::sleep(Duration::from_millis(310));
+            shell.update(g).unwrap();
+            assert!(jobs.try_iter().any(|j| j.url == "/tv-settings"));
+            continue;
+        }
         assert!(shell.wall.is_empty());
         if panel == Quick {
             assert_eq!(crate::offscreen::private_pixel(2, 54), [0; 4]);

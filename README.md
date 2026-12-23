@@ -1,4 +1,11 @@
-# Scarlet 0.3.4 for webOS
+# Scarlet 0.3.6 for webOS
+
+## Scarlet 0.3.6 (2026-12-23)
+
+- **Settings open at once.** The ••• page appears in 6 to 17 ms after the press. Quick switches are drawn at once and sent in turn.
+- **AirPlay, Chromecast, Miracast and Devices** are tiles in Quick Settings with an on/off switch each. They are off by default. Miracast no longer offers LG's Screen Share app.
+- **The ••• button** opens Scarlet's TV settings. If a setting cannot be reached there, Scarlet asks before opening LG's (a switch for the question is in Launcher settings).
+- **Before a TV firmware update,** run `node /media/developer/aurora/first-app.js off` on the TV.
 
 ## Scarlet 0.3.4 (2026-12-23)
 

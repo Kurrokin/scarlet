@@ -889,10 +889,30 @@ fn check_cast(g: &mut Gpu) {
             b.0.drawer.at = b.0.drawer.buttons.iter().position(|v| v.id == id).unwrap();
             b.0.press(Key::Ok)
         };
-        // The voice service has no page: OK is its switch.
+        // The voice service has no page: OK is its switch. One that is still under way keeps the next from being lost.
         press(&mut b, "voiceBig");
         assert_eq!(b.1.try_recv().unwrap().body.unwrap(), json!({"id":"voice","enabled":true}));
+        for on in [true, false, true] {
+            b.0.act(Connection("discovery".into(), on))
+        }
+        assert!(b.1.try_recv().is_err() && b.0.drawer.buttons.iter().any(|v| v.id == "discoveryBig" && v.on));
         answer(&mut b, g, "features", Ok(state(false)));
+        assert_eq!(get(&b.0.data, "features")["discovery"]["enabled"], true, "drawn as wished");
+        assert_eq!(b.1.try_recv().unwrap().body.unwrap(), json!({"id":"discovery","enabled":true}));
+        answer(&mut b, g, "features", Ok(state(false)));
+        assert!(b.1.try_recv().is_err());
+        // Devices switched on behind another switch: looked for once the TV has done it, not before.
+        b.0.act(Connection("voice".into(), true));
+        b.0.show(Options(Section::Cast("discovery")));
+        b.0.act(Connection("discovery".into(), true));
+        b.1.try_iter().for_each(drop);
+        answer(&mut b, g, "features", Ok(state(false)));
+        assert!(!b.1.try_iter().any(|j| j.url.starts_with("/connections")));
+        answer(&mut b, g, "features", Ok(state(true)));
+        assert!(b.1.try_iter().any(|j| j.url == "/connections?id=discovery"));
+        b.0.back();
+        b.0.data.insert("features".into(), state(false));
+        b.0.drawer.rebuild(&b.0.data);
         quiet(&mut b);
         press(&mut b, "airplayBig");
         b.0.frame(g, 1. / 60.);

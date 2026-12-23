@@ -397,6 +397,8 @@ pub struct Shell {
     inputs_poll: Option<Instant>,
     /// When the question about LG's own settings last came by itself.
     lg_asked: Option<Instant>,
+    /// Switches of AirPlay and the like that wait for the one under way.
+    next_features: Vec<(String, bool)>,
     scroll_goal: f32,
     last_dock: Option<String>,
     serial: u64,
@@ -614,6 +616,7 @@ impl Shell {
             recent_lane: 0,
             inputs_poll: None,
             lg_asked: None,
+            next_features: Vec::new(),
             scroll_goal: 0.,
             last_dock: None,
         }
@@ -1409,6 +1412,10 @@ impl Shell {
             };
             (right, row[1])
         });
+        // What failed the last time is asked again: the page says so from its first picture.
+        if p == Television && get(&self.data, "tvset")["failed"] == true {
+            self.data.remove("tvset");
+        }
         self.menus.push(Menu::new(&self.data, p));
         let over = if self.menus.iter().any(|m| m.kind == Quick) && !self.drawer.deck && !self.drawer.card { self.drawer.height } else { 0. };
         let menu = self.menus.last_mut().unwrap();
@@ -1420,7 +1427,10 @@ impl Shell {
         if p == Options(Section::Bluetooth) {
             self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500))
         }
-        self.ask_for(p);
+        // Over another app the TV settings stand first, as Quick Settings do: reading them starts a dozen processes on the TV.
+        if p != Television || !self.panel_stays() {
+            self.ask_for(p)
+        }
         if p == Recent {
             self.recent_lane = 0
         }
@@ -1934,14 +1944,17 @@ impl Shell {
                 self.rebuild()
             }
             Connection(id, on) => {
-                if self.writes.contains("features") {
-                    return self.say("One moment…");
-                }
                 self.data.remove("connection");
                 if let Some(f) = self.data.get_mut("features") {
                     f[&id]["enabled"] = json!(on)
                 }
                 self.redraw_menus();
+                self.refresh_drawer();
+                // One takes the TV seconds: the next ones wait their turn, the last wish for each counts.
+                if self.writes.contains("features") {
+                    self.next_features.retain(|w| w.0 != id);
+                    return self.next_features.push((id, on));
+                }
                 self.request("features", "/connection-features", Some(json!({"id":id,"enabled":on})))
             }
             Channel(i) => {
@@ -2277,6 +2290,9 @@ impl Shell {
         }
         if self.tv_due.is_some() {
             self.send_slide()
+        }
+        for (id, on) in std::mem::take(&mut self.next_features) {
+            self.request("features", "/connection-features", Some(json!({"id":id,"enabled":on})))
         }
         for (id, value) in std::mem::take(&mut self.tv_waiting) {
             self.request("tvset-write", "/tv-settings", Some(json!({"id":id,"value":value})))
@@ -3070,9 +3086,19 @@ impl Shell {
 
         if self.inputs_poll.is_some_and(|when| Instant::now() >= when) {
             // Under another panel nothing is asked, but it goes on once that has left.
+            // The name of a receiver that just started, or a phone that connects: asked for while the page is open.
+            let cast = match self.menus.last().map(|m| m.kind) {
+                Some(Options(Section::Cast(id))) if id != "discovery" && get(&self.data, "features")[id]["enabled"] == true => {
+                    (id == "miracast" || strv(&get(&self.data, "connection")["name"]).is_empty()).then_some(id)
+                }
+                _ => None,
+            };
             let open = |m: &Menu| matches!(m.kind, Inputs | ManageInputs | Options(Section::Bluetooth));
-            let open = !self.closing && self.menus.iter().any(open);
-            self.inputs_poll = open.then(|| Instant::now() + Duration::from_millis(1500));
+            let open = !self.closing && (cast.is_some() || self.menus.iter().any(open));
+            self.inputs_poll = open.then(|| Instant::now() + Duration::from_millis(if cast.is_some() { 3000 } else { 1500 }));
+            if let Some(id) = cast.filter(|_| open) {
+                self.request(&format!("connection-{id}"), &format!("/connections?id={id}"), None)
+            }
             match self.menus.last().filter(|_| open).map(|m| m.kind) {
                 Some(Options(Section::Bluetooth)) => self.request("bluetooth", "/bluetooth", None),
                 Some(Inputs | ManageInputs) => self.request("inputs", "/inputs", None),
@@ -3516,6 +3542,7 @@ impl Shell {
                     }
                     if k == "features" && result.is_err() && changed {
                         // Drawn ahead, and not so: the TV is asked what it has.
+                        self.next_features.clear();
                         self.refused("The TV did not switch it. Try again");
                         self.request("features", "/connection-features", None);
                         dirty = true;
@@ -3791,6 +3818,20 @@ impl Shell {
                                 self.catalog_at.insert(k.clone(), SystemTime::now());
                             }
                             self.data.insert(k.clone(), v);
+                            if k == "features" && changed {
+                                // What the TV has by now needs no second round.
+                                let f = get(&self.data, "features");
+                                self.next_features.retain(|(id, on)| f[id]["enabled"] != *on)
+                            }
+                            if k == "features" && changed && !self.next_features.is_empty() {
+                                // What still waits is drawn as wished, and the first of it goes out.
+                                let f = self.data.get_mut("features").unwrap();
+                                for (id, on) in &self.next_features {
+                                    f[id]["enabled"] = json!(on)
+                                }
+                                let (id, on) = self.next_features.remove(0);
+                                self.request("features", "/connection-features", Some(json!({"id":id,"enabled":on})))
+                            }
                             if settings {
                                 crate::model::dress(&mut self.data)
                             }

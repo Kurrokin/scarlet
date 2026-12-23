@@ -789,14 +789,9 @@ impl Shell {
             _ if contains(&spec()["features"], id.strip_suffix("Big").unwrap_or(&id)) => {
                 let id = id.strip_suffix("Big").unwrap_or(&id);
                 let f = &get(&self.data, "features")[id];
-                if self.writes.contains("features") {
-                    self.say("One moment…")
-                } else if f["available"] == true {
-                    self.request(
-                        "features",
-                        "/connection-features",
-                        Some(json!({"id":id,"enabled":f["enabled"]!=true})),
-                    )
+                if f["available"] == true {
+                    let on = f["enabled"] != true;
+                    self.act(Connection(id.to_owned(), on))
                 }
             }
             "wifi" => self.show(Options(Section::Wifi)),

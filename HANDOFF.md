@@ -1,8 +1,37 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 · service and Aurora 2.8.2, Scarlet 0.3.4 (0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
+_Round of 2026-12-23 · service and Aurora 2.8.4, Scarlet 0.3.6 (0.3.5, 0.3.4, 0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
 
-## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.5
+## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.6
+
+**On the TV:** Scarlet 0.3.6, service and Aurora 2.8.4. Installed and restarted about 17:56 local (one restart). HDMI 3 was in front and stayed. Scarlet 0.3.5 (commit 0fc8df6, service 2.8.3) was before it. main stays at 070dc15 (0.3.2). Commit state: committed and pushed to Crimson with this record.
+
+**Cold start with 0.3.6, measured once:** Scarlet launched 10.21 s after power-on, process 10.32 s, visible 10.89 s (0.3.4: 10.26 s; 0.3.2: 10.51 s). The service answers at about 32 s. AirPlay's and Chromecast's receivers ended within about 2 s after it. After the start: root there, both start scripts there, failsafe flag gone, all pages 200, ports 7000, 8008, 8009 and 8443 closed.
+
+**What 0.3.5 and 0.3.6 do** (owner, 2026-12-23: AirPlay, Chromecast and others off by default; tiles with on/off switches and lists of what to connect to; the ••• button must not open LG's old TV functions; what the new TV settings cannot do asks before opening LG's, with a switch in Launcher settings). Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), "Scarlet 0.3.5" and "Scarlet 0.3.6".
+- 0.3.5: receivers (AirPlay, Chromecast, Miracast, others) are off by default and blocked by `/run/aurora-cast.block` (RAM only, gone at a restart); `endPrograms` ends them; again after 10 s when `systemctl` is too slow at the start; `GET /connections` and an SSDP device list with limits; keybind 994 for ••• with a one-time step in `install.sh`; `tv-settings` command; the question before LG's settings (`askLgSettings`); live picture darkened to 0.90 behind settings over another app; Eco presses queued (`ecoQueue`).
+- 0.3.6: (1) the ••• page was acknowledged after 570 ms because it asked for all TV settings at once; it now reads 0.3 s after it stands (read_later): 6 to 17 ms. (2) Switches pressed in quick succession are drawn at once and wait their turn (next_features). (3) AirPlay and Chromecast pages ask again every 3 s until the name is there. (4) Miracast's page no longer offers LG's Screen Share app, which closes itself; it says who is connected or that it waits. (5) YouTube with small thumbnails: rows are corrected by their real position, at most 40 times.
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3; the owner has said the TV is free to use for these tests):
+1. Remaining open items are listed in TASKS.md "Now". Do not redo the on-screen checks already seen (listed below).
+2. A real press of ••• (code 994 is in the hook's log from the owner's own presses; the binding loads and the command works).
+3. Until the service is up (about 32 to 49 s), the remote's Settings and ••• buttons still open LG's own panels, because the button hook starts with it. Fix if it matters.
+4. Small known issues from coder-2.0: the AirPlay page stops asking for the name after another page lies over it; a panel reopened while switches wait shows old states for a moment.
+5. Bluetooth connect and disconnect: not tried (it would take the owner's headphones from their phone).
+6. A phone really playing over AirPlay, Cast or Miracast: not tried.
+7. Strong-wind and new-app banners: not seen.
+8. Before any TV firmware update: `node /media/developer/aurora/first-app.js off` on the TV. If the update removes root, LG's start file copy stays and nothing refreshes it.
+9. Privacy page reads: measure with the frame meter, then cap if needed.
+10. The GitHub release workflow cannot finish (it does not build Scarlet's kit). Releases come from the PC for now.
+11. Layouter has not scored 0.3.6's Miracast row.
+
+**Verified and how.** 345 of 345 JavaScript tests on the PC. On the TV's Node, 331 passed and 0 failed in 44 files (all but `install.test`). Native checks exit 0 on the TV. Reviews: coder-2.0 0.3.5 8.4, then 9.6 PASS; 0.3.6 9.6, 9.4, 9.5 PASS (last nit in). layouter-2.0 0.3.5 8.8, 9.3, 9.5 PASS.
+
+**Seen on the real screen:** Home; PC with the real Plex libraries; TV; Anime; a streaming service's list and "Loading…"; YouTube Small, Normal, Large and Small from a fresh start; the four tiles; the pages of AirPlay, Chromecast, Miracast and Devices switched on and off by remote keys; ••• over HDMI and over the screensaver; the question before LG's settings; Wi-Fi off and on (connected again about 1 s after switching on); Bluetooth list and search; Tempest (Home, Quick Settings, inputs, Recently opened), Blue Crimson, Liquid Glass, Midnight; the weather banner after a start; the episode player (resume, subtitles, leave question, back to the title page, position saved). 26 sound, HDMI signal, gaming and accessibility settings changed and put back, all taken by the TV; six skipped (three not available now, three volume or speaker). Eco: three presses at once right after a start alternate. The owner's settings and Continue watching were put back and compared: the same.
+
+**Not seen:** the real ••• press in a normal session (see item 2); the starting texts and the 0.3.3 to 0.3.6 fixes were seen only in part (HDMI 3 was in front at the 0.3.4 start).
+
+## Earlier stop point · 2026-12-23 · Scarlet 0.3.5 (superseded by the stop point above)
 
 **What 0.3.5 / service 2.8.3 does** (owner, 2026-12-23): AirPlay, Chromecast, Miracast and device discovery are large Quick Settings tiles with a page each (switch, what to choose on the phone, LG's page; Devices lists what answers over SSDP); voice listener and webOS services can be added as tiles. All off by default. "Off" was not off: ls-hubd starts /usr/sbin/airplay and Chromecast's cell and core on demand, and ports 7000, 8008, 8009, 8443 answered. `tv/connectivity.js` now covers the programs with an empty file in RAM (`/run/aurora-cast.block`, also at the jail's path) and ends them; seen on the TV: all four ports closed, AirPlay on again within 20 s, off within 1 s. The ••• button (994) opens TV settings in Scarlet's look over any app, on a darkened live picture; `install.sh` binds it once. What the TV settings do not have asks before LG's own open (`askLgSettings`, Launcher settings > System > LG's own settings). Eco presses run one after another (21c). YouTube with small thumbnails: the first card was cut off, fixed (`settle()` in `tv/youtube-page.js`).
 
@@ -14,7 +43,7 @@ _Round of 2026-12-23 · service and Aurora 2.8.2, Scarlet 0.3.4 (0.3.3, 0.3.2, 0
 
 **Git.** Committed and pushed to Crimson with this record; main is at 070dc15 (0.3.2). Next: the list above, then README, ARCHITECTURE and the round's record in full (doco).
 
-## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.4
+## Earlier stop point · 2026-12-23 · Scarlet 0.3.4 (superseded by the stop point above)
 
 **On the TV:** Scarlet 0.3.4, service and Aurora 2.8.2. Scarlet 0.3.3 was on the TV from about 15:25 local. 0.3.4 was restarted about 15:46 local (owner: "Restart it"). HDMI 3 was in front and stayed. Cold start with 0.3.4, measured once: launch 9.68 s, process 9.79 s, visible 10.26 s after power-on (0.3.2: 10.51 s). The owner pressed OK at 16.89 s; HDMI 3 launched at 17.09 s and was visible at 17.64 s, about 30 s before the service answered (47 to 49 s), and stayed in front. A webOS system message stood from 22.97 to 27.02 s and was answered with the remote; its text is not known.
 

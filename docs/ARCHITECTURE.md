@@ -1,5 +1,35 @@
 # Architecture
 
+## Scarlet 0.3.6 (2026-12-23)
+
+**Read later.** The ••• page asked for all TV settings at once and was acknowledged after 570 ms. It now reads the settings 0.3 s after it stands (`read_later`): acknowledged in 6 to 17 ms.
+
+**Switches in quick succession.** Each switch is drawn at once and waits its turn to be sent (`next_features`).
+
+**AirPlay and Chromecast pages** ask again every 3 s until the name is there.
+
+**Miracast's page** no longer offers LG's Screen Share app, which closes itself. It says who is connected, or that it waits.
+
+**YouTube small thumbnails.** Rows are corrected by their real position, at most 40 times (`tv/youtube-page.js`).
+
+**Cold start with 0.3.6, measured once:** launch 10.21 s, process 10.32 s, visible 10.89 s after power-on. The service answers at about 32 s; the AirPlay and Chromecast receivers ended within about 2 s after that.
+
+## Scarlet 0.3.5 (2026-12-23)
+
+**Receivers off by default.** `tv/connectivity.js` (`RECEIVERS`) lists AirPlay, Chromecast, Miracast and others. They are off by default. `/run/aurora-cast.block` blocks them; it is kept in RAM only and is gone after a restart. `endPrograms` ends the receivers' programs. The check runs again after 10 s when `systemctl` is too slow at the start.
+
+**Quick Settings.** AirPlay, Chromecast, Miracast and Devices are tiles, each with a page: a switch, what to choose on the phone, and LG's page. `ccCastTilesManaged` keeps the tiles in step with the switches. Devices lists what answers over SSDP, with limits on the list. `GET /connections` reports the state to the panel.
+
+**The ••• button.** Keybind 994 opens Scarlet's TV settings. `install.sh` makes a one-time change, `keybinds-before-dots.json`, so the binding loads before LG's. The `tv-settings` command runs the settings.
+
+**The question before LG's settings.** If a setting cannot be reached in the new TV settings, Scarlet asks whether to open LG's old settings (`askLgSettings`). A switch for the question is in Launcher settings.
+
+**Over another app.** The live picture is darkened to 0.90 behind the settings when they open over another app.
+
+**Eco.** Presses are queued (`ecoQueue`), so presses right after a start run one after another.
+
+**Known limit.** Until the service is up (about 32 to 49 s), the remote's Settings and ••• buttons still open LG's own panels, because the button hook starts with it.
+
 ## Scarlet 0.3.4 (2026-12-23)
 
 **Starting state.** Until the service answers, TV, Anime and their lists show "The TV is still starting…" with a spinner, and are requested again when it answers (`scarlet/src/shell.rs`, `model.rs`, `render.rs`, `pc.rs`). A change that cannot be made yet says "The TV is still starting. Try again in a moment" (`typing.rs`, `system.rs`, `tv_settings.rs`). News and Community wait and are read again. Test picture mode: `SCARLET_EARLY=1` (`scarlet/src/shots.rs`). Cold start with 0.3.4, measured once: visible 10.26 s after power-on (0.3.2: 10.51 s). The starting texts are not seen on the screen yet.

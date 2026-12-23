@@ -1,3 +1,11 @@
+## Scarlet 0.3.6 (2026-12-23)
+
+- **TV settings open at once.** The ••• page appears in 6 to 17 ms after the press, not 570 ms.
+- **Quick switches.** Switches pressed one after another all show at once and are sent in turn.
+- **AirPlay and Chromecast** wait for their name to appear and ask again every 3 s.
+- **Miracast** no longer offers LG's Screen Share app; its page says who is connected or that it waits.
+- **YouTube small thumbnails** line up with their real position.
+
 ## Scarlet 0.3.5
 
 - AirPlay, Chromecast, Miracast and Devices as tiles with a switch and a page; off by default, and off closes them on the network.

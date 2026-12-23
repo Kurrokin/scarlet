@@ -85,7 +85,7 @@ function page(watch) {
   }
   const make = (props, inside) => {
     const list = new List(props);
-    list.el = { isConnected: true, parentElement: inside ? section : { tagName: 'DIV' }, __instance: list,
+    list.el = { isConnected: true, querySelector: () => list.stale ? {} : null, parentElement: inside ? section : { tagName: 'DIV' }, __instance: list,
       closest: tag => tag === 'ytlr-watch-page' ? (watch ? {} : null) : inside ? section : null };
     return list.el;
   };
@@ -130,6 +130,17 @@ test('a row YouTube laid out before the script came is laid out once more, and o
   row.el.isConnected = true;
   p.env.look(); p.env.look();
   assert.deepEqual(row.laid.map(l => l.pad), [8.125]);
+  // YouTube put the tiles back: once more, until they stand right.
+  row.stale = true; row.laid.length = 0;
+  p.env.look(); p.env.look();
+  row.stale = false;
+  p.env.look();
+  assert.equal(row.laid.length, 2);
+  // One that never comes right is not laid out for ever.
+  row.stale = true;
+  for (let i = 0; i < 100; i++) p.env.look();
+  assert.equal(row.laid.length, 40);
+  row.stale = false;
   p.env.__scarletYouTube.set({ size: 'normal' });
   row.laid.length = 0;
   p.env.look(); p.env.look();

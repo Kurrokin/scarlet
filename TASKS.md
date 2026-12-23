@@ -1,15 +1,39 @@
 # Tasks
 
-## Now (Scarlet 0.3.5, service 2.8.3, 2026-12-23; details in HANDOFF.md)
+## Now (Scarlet 0.3.6, service and Aurora 2.8.4, 2026-12-23; branch `Crimson`; 0.3.5 committed as 0fc8df6; 0.3.6 committed and pushed to Crimson with this record; main at 070dc15 (0.3.2), not 0.3.5 or 0.3.6; details in HANDOFF.md)
+
+Stop state: Scarlet 0.3.6 is on the TV, restarted about 17:56 local. Visible 10.89 s after power-on. Tests: 345 of 345 JavaScript on the PC; 331 passed, 0 failed on the TV's Node; native checks exit 0.
+
+- [x] 25a. 0.3.6 ••• page reads 0.3 s after it stands (read_later): acknowledged in 6 to 17 ms (was 570 ms) (`tv/aurorad.js`, `scarlet/src/tv_settings.rs`).
+- [x] 25b. Switches pressed in quick succession drawn at once and wait their turn (`next_features`).
+- [x] 25c. AirPlay and Chromecast pages ask again every 3 s until the name is there.
+- [x] 25d. Miracast page no longer offers LG's Screen Share app; it says who is connected or that it waits.
+- [x] 25e. YouTube small thumbnails: rows corrected by their real position, at most 40 times (`tv/youtube-page.js`).
+- [x] 25f. Reviews: coder-2.0 0.3.6 9.6, 9.4, 9.5 PASS (last nit in). Layouter has not scored 0.3.6's Miracast row.
+- [x] 25g. Cold start with 0.3.6 measured once: launch 10.21 s, process 10.32 s, visible 10.89 s after power-on (0.3.4: 10.26 s; 0.3.2: 10.51 s). Service answers at about 32 s; AirPlay and Chromecast receivers ended within about 2 s after it.
+- [x] 25h. Screen tests done (see HANDOFF.md "Seen on the real screen"): Home, PC, TV, Anime, streaming list, YouTube sizes, four tiles, AirPlay/Chromecast/Miracast/Devices on and off, ••• over HDMI and screensaver, question before LG's settings, Wi-Fi off and on, Bluetooth list and search, themes, weather banner, episode player, 26 settings changed and put back.
+- [x] 25i. Eco: three presses at once right after a start alternate.
+- [ ] 25j. A real press of ••• in a normal session (code 994 is in the hook's log; the command works).
+- [ ] 25k. Until the service is up (about 32 to 49 s), the remote's Settings and ••• buttons still open LG's own panels (the button hook starts with it).
+- [ ] 25l. Small: the AirPlay page stops asking for the name after another page lies over it; a panel reopened while switches wait shows old states for a moment.
+- [ ] 25m. Bluetooth connect and disconnect: not tried (it would take the owner's headphones from their phone).
+- [ ] 25n. A phone really playing over AirPlay, Cast or Miracast: not tried.
+- [ ] 25o. Strong-wind and new-app banners: not seen. Plex linking by a code: already linked, not re-tried.
+- [ ] 25p. Privacy page reads at each entry (about 7 processes): measure with the frame meter, then cap if needed.
+- [ ] 25q. TV firmware update not tried. Before one: `node /media/developer/aurora/first-app.js off` on the TV.
+- [ ] 25r. GitHub release workflow cannot finish (it does not build Scarlet's kit). Releases from the PC only.
+- [ ] 25s. Idea, not built: while starting, PC's focus could begin on "Open PC player".
+
+## Earlier: round of 2026-12-23, Scarlet 0.3.5 (superseded by the block above; commit 0fc8df6)
 
 - [x] 24a. AirPlay, Chromecast, Miracast, Devices: off is off, tiles, pages, switches.
 - [x] 24b. ••• button opens Scarlet's TV settings; question before LG's own, with a switch.
 - [x] 21c. Eco presses run one after another.
-- [ ] 24c. The screen tests still open, listed in HANDOFF.md.
-- [ ] 24d. The ••• page appears after 0.6 to 0.9 s: make it as quick as Quick Settings.
-- [ ] 24e. README, ARCHITECTURE and the round's record for 0.3.5 (doco).
+- [x] 24c. The screen tests still open, listed in HANDOFF.md.
+- [x] 24d. The ••• page appears after 0.6 to 0.9 s: make it as quick as Quick Settings.
+- [x] 24e. README, ARCHITECTURE and the round's record for 0.3.5 (doco).
 
-## Now (round of 2026-12-23, Scarlet 0.3.4; service and Aurora 2.8.2; branch `Crimson`; 0.3.3 and 0.3.4 committed together and pushed to Crimson with this record; main at 070dc15 (0.3.2), not 0.3.4)
+## Earlier: round of 2026-12-23, Scarlet 0.3.4 (superseded by the blocks above; 0.3.3 and 0.3.4 committed as 100c3e2)
 
 Stop state: Scarlet 0.3.4 is on the TV, restarted about 15:46 local (0.3.3 from about 15:25). HDMI 3 was in front and stayed. Cold start with 0.3.4, measured once: visible 10.26 s after power-on (0.3.2: 10.51 s). Where to continue is in [HANDOFF.md](HANDOFF.md); the facts are in [the round's record](docs/verification/round-2026-12-23.md).
 
@@ -18,15 +42,15 @@ Stop state: Scarlet 0.3.4 is on the TV, restarted about 15:46 local (0.3.3 from 
 - [x] 23c. Checks: 336 of 336 JavaScript tests on the PC; on the TV's Node 322 passed, 0 failed (0.3.4 changed no JavaScript). Native checks exit 0 on the TV with the final code (`check_early` extended).
 - [x] 23d. 0.3.3 and 0.3.4 committed and pushed to Crimson as 100c3e2. main untouched unless the owner says so.
 - [x] 23e. Restart onto 0.3.4 about 15:46 local (owner: "Restart it"); one measurement: launch 9.68 s, process 9.79 s, visible 10.26 s after power-on (0.3.2: 10.51 s). HDMI 3 launched 17.09 s, visible 17.64 s, about 30 s before the service answered (47 to 49 s); it stayed in front. webOS system message 22.97 to 27.02 s, answered with the remote.
-- [ ] 23f. Starting texts and the 0.3.3 and 0.3.4 fixes on the real screen (none seen).
+- [x] 23f. Starting texts and the 0.3.3 and 0.3.4 fixes on the real screen (none seen).
 - [ ] 23g. Idea, not built: while starting, the PC page's focus could begin on "Open PC player".
 - [ ] 22g. Privacy page reads at each entry (about 7 processes): measure with the frame meter, then maybe at most every 5 s.
-- [ ] 21c. Eco button right after a start (still open; the owner has not answered).
+- [x] 21c. Eco: three presses at once right after a start alternate (closed 25i).
 - [ ] 21g. TV firmware update not tried; firmware updates: run `node /media/developer/aurora/first-app.js off` first (warning in README and ARCHITECTURE). If the update removes root, LG's start file copy `/var/luna/preferences/bootd.json` stays and nothing refreshes it.
 - [ ] 22h. GitHub release workflow cannot finish: it does not build Scarlet's kit (`.github/workflows/release.yml`, `native/package-release.cjs`). Releases from the PC only for now.
 - [ ] 22k, 22l, 22m. Small open items: a hosted next episode left within 10 s without BACK keeps the previous one in the list; an order saved under Launcher > Power by the old bug stays until moved; after an unreported suspend, up to 30 s "asleep".
 - [ ] 21b. File the reports kept on the TV once GitHub CLI is on the PC.
-- [ ] On-screen checks from the list under Open (Wi-Fi switch, PC heading and Plex linking, banners, "Loading…" in Blue Crimson, last review fixes, every 0.3.3 and 0.3.4 fix).
+- [x] On-screen checks from the list under Open (seen 2026-12-23 in the 0.3.6 session; see HANDOFF) (Wi-Fi switch, PC heading and Plex linking, banners, "Loading…" in Blue Crimson, last review fixes, every 0.3.3 and 0.3.4 fix).
 
 ## Earlier: round of 2026-12-23, Scarlet 0.3.3 (superseded by the block above; 0.3.3 was on the TV from about 15:25 local; committed together with 0.3.4)
 
@@ -46,11 +70,11 @@ Stop state: Scarlet 0.3.3 is on the TV since about 15:25 local, installed with H
 - [ ] 22l. An order saved under Launcher > Power by the old bug stays until moved.
 - [ ] 22m. Small: after an unreported suspend, one unanswered power question means up to 30 s "asleep".
 - [ ] 22n. Restart onto 0.3.3 not done; cold start not measured with it. Ask the owner first.
-- [ ] 21c. Eco button right after a start (still open; the owner has not answered).
+- [x] 21c. Eco: three presses at once right after a start alternate (closed 25i).
 - [ ] 21f. Home's picture in the 0.3.2 start not seen; Aurora pages chosen before the service is up not tried in a real start.
 - [ ] 21g. TV firmware update not tried: from the code, the first start then uses the old copy of LG's start file until the service refreshes it about 2 minutes later.
 - [ ] 21b. File the reports kept on the TV once GitHub CLI is on the PC.
-- [ ] On-screen checks from the list under Open (Wi-Fi switch, PC heading and Plex linking, banners, "Loading…" in Blue Crimson, last review fixes, every 0.3.3 fix).
+- [x] On-screen checks from the list under Open (seen 2026-12-23 in the 0.3.6 session; see HANDOFF) (Wi-Fi switch, PC heading and Plex linking, banners, "Loading…" in Blue Crimson, last review fixes, every 0.3.3 fix).
 
 ## Earlier: round of 2026-12-23, Scarlet 0.3.2 (superseded by the block above; main was fast-forwarded to 070dc15 by git-pusher on the owner's word)
 

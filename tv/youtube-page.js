@@ -116,13 +116,19 @@
       });
     });
   }
-  /* A row YouTube laid out before this script came keeps its old places: every row is laid out once more with the factor. */
+  /* A row YouTube laid out before this script came keeps its old places, and at the start YouTube puts them back once more: a row
+   * whose first tile still stands at YouTube's own 6.5 rem is laid out again until it does not. */
   function settle() {
     if (!proto || typeof proto.A !== 'function') return;
     var s = factor();
     each(function (list) {
-      if (list.__laid === s || (s === 1 && !list.__laid) || !list.__raw || list.__raw.layout !== 'horizontal' ||
-        !list.el || !list.el.isConnected || !list.el.closest(SECTION) || list.el.closest(PLAYER)) return;
+      if (!list.el || !list.el.isConnected || !list.__raw || list.__raw.layout !== 'horizontal' ||
+        !list.el.closest(SECTION) || list.el.closest(PLAYER)) return;
+      if (list.__laid !== s) list.__again = 0;
+      // Only a row that is scaled, and 40 times at most: one YouTube means to stand there is left alone.
+      var stale = s !== 1 && list.__raw.size === 80 && list.__again < 40 && list.el.querySelector('[style*="translateX(6.5rem)"]');
+      if (!stale && (list.__laid === s || (s === 1 && !list.__laid))) return;
+      if (list.__laid === s) list.__again++;
       list.__laid = s; list.__fit = null;
       try { list.A(); } catch (e) { /* a shelf that just left the page */ }
     });

@@ -79,14 +79,19 @@ pub(crate) fn cast(data: &Data, id: &'static str) -> Row {
             }
         } else if known && !strv(&page["connected"]).is_empty() {
             v.push(Tile::new(strv(&page["connected"]), Say("Connected".into())).note("Connected ✓"))
+        } else if id == "miracast" {
+            // LG's app has no page of its own: it comes by itself with the first device.
+            v.push(Tile::new("Waiting for a phone or PC…", ReadCast))
         }
-        let (label, app) = match id {
-            "airplay" => ("LG’s AirPlay page", "airplay"),
-            "chromecast" => ("LG’s Chromecast page", "com.webos.chromecast-settings"),
-            "miracast" => ("LG’s Screen Share page", "com.webos.app.miracast"),
-            _ => ("LG Home Hub", "com.webos.app.homeconnect"),
+        let page = match id {
+            "airplay" => Some(("LG’s AirPlay page", "airplay")),
+            "chromecast" => Some(("LG’s Chromecast page", "com.webos.chromecast-settings")),
+            "miracast" => None,
+            _ => Some(("LG Home Hub", "com.webos.app.homeconnect")),
         };
-        v.push(Tile::new(label, Launch(app.into())).note("›"));
+        if let Some((label, app)) = page {
+            v.push(Tile::new(label, Launch(app.into())).note("›"))
+        }
     }
     let mut row = Row::new(&title, v);
     row.at = 1;
@@ -152,7 +157,9 @@ impl Shell {
         if get(&self.data, "connection")["id"] != id || id == "discovery" {
             self.data.remove("connection");
         }
-        if get(&self.data, "features")[id]["enabled"] == true {
+        // A switch under way is not known to the service yet: its answer asks again.
+        if get(&self.data, "features")[id]["enabled"] == true && !self.writes.contains("features") {
+            self.inputs_poll = Some(Instant::now() + Duration::from_secs(3));
             self.request(&format!("connection-{id}"), &format!("/connections?id={id}"), None)
         }
         self.redraw_menus()
