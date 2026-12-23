@@ -548,12 +548,39 @@ function create(opts) {
     if (!/^\d+$/.test(String(q.section || ''))) throw Object.assign(new Error('section must be a number'), { status: 400 });
     const section = (await sectionList()).find(d => String(d.key) === String(q.section));
     if (section && /torrent/i.test(section.title) && section.type === 'movie') {
+      if (q.fresh === '1' && !start) torrentCache.delete(q.section);     // the PC was just asked to look for new files
       const result = await torrentLibrary(q.section);
       return { total: result.cards.length, items: result.cards.slice(start, start + size) };
     }
     const j = await pms('/library/sections/' + q.section + '/all?sort=addedAt:desc&X-Plex-Container-Start=' + start + '&X-Plex-Container-Size=' + size, { timeout: 20000 });
     const mc = j.MediaContainer || {}, raw = mc.Metadata || [];
     return { total: mc.totalSize || raw.length, items: await decorate(raw.map(item), raw) };
+  }
+  /* A name searched in every library of films and shows. A show grouped from file names is found by its own name, as its
+     library shows it; a title that lies in two libraries comes once. */
+  async function search(q) {
+    const words = String(q.query || '').slice(0, 80).split(/\s+/).map(norm).filter(Boolean);
+    if (!words.length) return { total: 0, items: [] };
+    const found = [], seen = new Set();
+    const lists = await Promise.all((await sections()).map(async s => {
+      try {
+        if (/torrent/i.test(s.title) && s.type === 'movie') return (await torrentLibrary(s.key)).cards.map(card => ({ ...card, section: s.key }));
+        const j = await pms('/library/sections/' + s.key + '/all?title=' + encodeURIComponent(String(q.query).trim().slice(0, 80)) + '&X-Plex-Container-Start=0&X-Plex-Container-Size=40', { timeout: 15000 });
+        const raw = j.MediaContainer?.Metadata || [];
+        return await decorate(raw.map(item), raw);
+      } catch (e) { log('search', s.title, 'failed:', e.message); return null; }
+    }));
+    if (lists.every(list => !list)) throw new Error('The PC did not answer');
+    for (const it of lists.flatMap(list => list || [])) {
+      const name = norm(it.show || it.title);
+      const once = name + ':' + (it.type === 'torrentShow' || it.type === 'show' ? 'show' : it.year || it.key);
+      if (!words.every(w => name.includes(w)) || seen.has(once)) continue;
+      seen.add(once); found.push(it);
+    }
+    const start = q => norm(q.show || q.title).startsWith(words.join('')) ? 0 : 1;
+    found.sort((a, b) => start(a) - start(b));
+    const items = found.slice(0, 120);
+    return { total: items.length, items };
   }
   const torrentCache = new Map();
   async function torrentLibrary(section) {
@@ -820,6 +847,7 @@ function create(opts) {
           return [200, { ok: true }];
         case 'sections': return [200, { sections: await sections() }];
         case 'items': return [200, await items(q)];
+        case 'search': return [200, await search(q)];
         case 'ondeck': return [200, await ondeck()];
         case 'episodes': return [200, await episodes(q)];
         case 'native': return [200, await nativeLink(q)];

@@ -16,6 +16,10 @@ pub(super) struct Theme<'a> {
     /// TV (the owner, 2026-12-23): the tabs stand at the left edge, search and the rest stay at the right one.
     pub left: bool,
     pub accent: Color,
+    /// The dynamic header takes the place of the catalog's own.
+    pub bar: Option<bar::Dress<'a>>,
+    /// The side bar of Apple TV's layout is there.
+    pub side: bool,
 }
 impl Theme<'_> {
     /// A resting button or chip.
@@ -45,7 +49,9 @@ pub(super) fn header(
         .position(|t| matches!(t.action, Channel(_)))
         .unwrap_or(row.items.len());
     let split = end - 3;
-    if theme.plain {
+    if let Some(bar) = theme.bar {
+        bar.paint(g, row, focused, theme.accent, hits)
+    } else if theme.plain {
         if theme.over_art {
             g.top_shade()
         }
@@ -498,7 +504,7 @@ pub(super) fn featured(
     let layout = theme.layout;
     let (dx, dy) = (
         // Without the card its text starts where the shelves do.
-        if layout == "Apple TV" { 296. } else { 0. } - if g.midnight { 30. } else { 0. },
+        if theme.side { 296. } else { 0. } - if g.midnight { 30. } else { 0. },
         if layout == "Prime Video" { 38. } else { 0. },
     );
     // The page's own title, until focus is on a shelf: then the title under focus.

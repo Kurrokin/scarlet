@@ -1,6 +1,33 @@
 # Tasks
 
-## Now (Scarlet 0.3.7, service and Aurora 2.8.5, 2026-12-23; branch `Crimson`; installed 19:04 local, committed with this record; main follows Crimson with 0.3.7 (code commit 3d3648e, owner's "Update main"); details in HANDOFF.md)
+## Now (Scarlet 0.4.0, service 2.9.0, 2026-12-23; branch `Crimson`; Scarlet only, Aurora finished; on Crimson and main with this record; details in HANDOFF.md)
+
+Stop state: Scarlet 0.4.0 and service 2.9.0 are installed on the TV. Checks: native exit 0 on the C4; 368 JavaScript tests on the PC; 48 test files on the TV's Node (before the last Rust-only header fixes).
+
+- [x] 27a. Dynamic header (`scarlet/src/bar.rs`), on by default; off = as before. Layouter-2.0 9.6 on the header mode.
+- [x] 27b. Header mode Glass header or Blend, per page (`headerModes`). Anime Blend until chosen; others Glass header. Coder-2.0 9.4, then 9.6 with its patch.
+- [x] 27c. Clock merged with the Quick Settings button, either side (left or right).
+- [x] 27d. PC page: own settings, search in all libraries, refresh asks the PC again, libraries in the header; the player's settings screen no longer appears.
+- [x] 27e. PC player Plyn 0.11.0 as `com.aurora.pcplayer` (commit 5d479ce); player closed before a new film; Scarlet in front 0.16 s and 0.23 s after the player closes (1.5 s black before).
+- [x] 27f. HDMI 3 to Home no longer flashes (`tv/steady-picture.js`).
+- [x] 27g. Dynamic Default look for new installations, TV settings included (`tv/dynamic-default.json`, `tv/first-look.js`).
+- [x] 27h. Hidden apps: icon beside the Quick Settings icon in Apps; ReAnime and ReWatched in no list.
+- [x] 27i. Wallpapers: duplicates removed and prevented; names cleaned and in English (101 to 82; 17 of 17 favourites kept). Coder-2.0 9.6.
+- [x] 27j. Plyn app (`com.beb.plxnative`) removed from the TV on the owner's request; backup in `/media/developer/aurora/backups/`. `plexPlayer` is "auto".
+- [x] 27k. Plyn source: afb4b47 is Plyn's own commit for 0.11.0, 5d479ce is our commit with the patch and the build.
+- [ ] 27l. Owner's answer: may git-pusher push main when asked? Its file says Crimson only.
+- [ ] 27m. Cold start with 0.4.0 not measured.
+- [ ] 27n. A really new installation (Dynamic Default) not tried.
+- [ ] 27o. Going INTO HDMI 3 passes "eco" for about 0.6 s.
+- [ ] 27p. Header mode Blend over the owner's own photographs, and moving between a glass page and a Blend page: not looked at on the TV.
+- [ ] 27q. TV and Anime frames 18 to 21 ms in the hidden test; not on the screen.
+- [ ] 26d. Real remote with the Bluetooth switch off, and after standby (from 0.3.7).
+- [ ] 26e. A real headphone or gamepad while the switch is off (from 0.3.7).
+- [ ] 26f. The 0.3.7 pages not yet seen on the TV's screen.
+- [ ] 26g. Default drawer taller than the screen: last row of round buttons cut (older). The owner decides on the Wallpaper tile.
+- [ ] 26i. Older open items: the remote ••• press in a normal session; Settings and ••• open LG's panels until the service is up (about 32 to 49 s); AirPlay page asks for the name again after another page lies over it; a reopened panel shows old switch states briefly; Bluetooth connect and disconnect with the owner's headphones; a phone playing over AirPlay, Cast or Miracast; strong-wind and new-app banners; Privacy page reads (measure first); a TV firmware update (run `node /media/developer/aurora/first-app.js off` first); GitHub release workflow; the PC-focus idea (not built).
+
+## Earlier: round of 2026-12-23, Scarlet 0.3.7 (superseded by the block above; main follows Crimson with 0.3.7)
 
 Stop state: Scarlet 0.3.7 is on the TV. 78 of 78 files match the kit; the five service pages answer 200. Tests: 352 of 352 JavaScript on the PC; 44 of 44 files on the TV's Node; native checks exit 0.
 

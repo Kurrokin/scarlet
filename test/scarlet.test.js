@@ -354,7 +354,8 @@ test('Back from a Scarlet PC library returns exactly once and ordinary launches 
 test('a PC title returns only to the foreground launcher that opened it',async()=>{
   const code=source('tv/aurorad.js'), calls=[];
   const env={SCARLET:'scarlet',PC_PLAYER:'player',launcherId:()=>'aurora',isLauncher:id=>id==='aurora',
-    readForeground:async()=>env.front,performance:{now:()=>0},launch:async(id,p)=>{calls.push(id);return {returnValue:id!=='scarlet'||!env.missing};}};
+    readForeground:async()=>env.front,performance:{now:()=>0},launch:async(id,p)=>{calls.push(id);return {returnValue:id!=='scarlet'||!env.missing};},
+    setTimeout,clearTimeout,runningApps:async()=>env.running||[],closeApp:async id=>{calls.push('close '+id);env.running=env.stuck?env.running:[];}};
   vm.runInNewContext(code.slice(code.indexOf('let pcReturn = null;'),code.indexOf('/* Is a film open in the PC player')),env);
   for(const front of ['hdmi3','scarlet','aurora']){
     env.front=front;
@@ -365,6 +366,10 @@ test('a PC title returns only to the foreground launcher that opened it',async()
   env.missing=true;await env.resumePcCatalog('scarlet');
   // Scarlet's film never ends up in Aurora, also when Scarlet cannot be opened.
   assert.deepEqual(calls,['player','scarlet','player','aurora','scarlet']);
+  // A player that still runs, with its settings open, is closed first: a film chosen then waited behind them for ever.
+  calls.length=0;env.missing=false;env.front='scarlet';env.running=['scarlet','player'];
+  assert.equal((await env.launchPcTitle({plex:{ratingKey:'45'}})).returnValue,true);
+  assert.deepEqual(calls,['close player','player']);
 });
 
 test('native playback activity stays local to the active Scarlet session', () => {

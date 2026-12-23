@@ -1,6 +1,6 @@
 //! Native layout in the same logical pixels as app/style.css and app/themes.css.
 use super::*;
-fn surface(g: &mut Gpu, q: Rect, radius: f32) {
+pub(super) fn surface(g: &mut Gpu, q: Rect, radius: f32) {
     if g.midnight {
         g.shadow(q, radius, 10., 28., 0.267)
     } else if g.liquid {
@@ -79,40 +79,48 @@ pub(super) fn header(
     }
     g.icon("sliders", grow(q, -(h - 27.) * 0.5), if on { INK } else { WHITE });
     hits.push((q, Focus::Body(0, n)));
-    time(g, cfg, clock, h);
+    let w = clock_width(g, cfg, clock);
+    surface(g, [56., 34., w, h], h * 0.5);
+    clock_in(g, cfg, clock, [56., 34., h]);
     moving
 }
-/// The clock on the left: the time, the weather beside it, another city, and whose Scarlet it is.
-fn time(g: &mut Gpu, cfg: &Value, clock: &clock::Clock, h: f32) {
+/// What the clock says: the time, the weather beside it, another city; and whether the weather has its symbol.
+fn clock_parts(clock: &clock::Clock) -> (Vec<(&str, u16)>, bool) {
     let mut parts: Vec<(&str, u16)> = vec![(&clock.time, 26)];
     let weather = !clock.temp.is_empty();
-    let icon = weather && !clock.bare && !clock.icon.is_empty();
     if weather {
         parts.push((&clock.temp, 20))
     }
     if !clock.home.is_empty() {
         parts.push((&clock.home, 20))
     }
-    let person = cfg["profilesOff"] != true;
-    let first = if person { 60. } else { 24. };
+    (parts, weather && !clock.bare && !clock.icon.is_empty())
+}
+pub(super) fn clock_width(g: &mut Gpu, cfg: &Value, clock: &clock::Clock) -> f32 {
+    let (parts, icon) = clock_parts(clock);
     let gap = |i: usize| if i == 0 { 0. } else { 34. } + if i == 1 && icon { 28. } else { 0. };
-    let w = first + 24. + parts.iter().enumerate().map(|(i, (t, size))| g.measure(t, *size) + gap(i)).sum::<f32>();
-    surface(g, [56., 34., w, h], h * 0.5);
+    let first = if cfg["profilesOff"] != true { 60. } else { 24. };
+    first + 24. + parts.iter().enumerate().map(|(i, (t, size))| g.measure(t, *size) + gap(i)).sum::<f32>()
+}
+/// The clock without its glass, and whose Scarlet it is.
+pub(super) fn clock_in(g: &mut Gpu, cfg: &Value, clock: &clock::Clock, [left, y, h]: [f32; 3]) {
+    let (parts, icon) = clock_parts(clock);
+    let person = cfg["profilesOff"] != true;
     if person {
-        face(g, cfg, [56. + (h - 38.) * 0.5, 34. + (h - 38.) * 0.5, 38., 38.])
+        face(g, cfg, [left + (h - 38.) * 0.5, y + (h - 38.) * 0.5, 38., 38.])
     }
-    let mut x = 56. + first;
+    let mut x = left + if person { 60. } else { 24. };
     for (i, (text, size)) in parts.into_iter().enumerate() {
         if i > 0 {
-            g.text("·", [x, 34., 34., h], 20, [1., 1., 1., 0.44], true);
+            g.text("·", [x, y, 34., h], 20, [1., 1., 1., 0.44], true);
             x += 34.
         }
         if i == 1 && icon {
-            g.icon(clock.icon, [x, 34. + (h - 22.) * 0.5, 22., 22.], [1., 1., 1., 0.85]);
+            g.icon(clock.icon, [x, y + (h - 22.) * 0.5, 22., 22.], [1., 1., 1., 0.85]);
             x += 28.
         }
         let w = g.measure(text, size);
-        g.text(text, [x, 34., w + 1., h], size, [1., 1., 1., if i == 0 { 1. } else { 0.85 }], false);
+        g.text(text, [x, y, w + 1., h], size, [1., 1., 1., if i == 0 { 1. } else { 0.85 }], false);
         x += w
     }
 }

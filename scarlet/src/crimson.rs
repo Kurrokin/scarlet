@@ -126,21 +126,29 @@ pub(super) fn header(g: &mut Gpu, r: &mut Row, page: Page, (focused, dt): (bool,
     moving
 }
 /// The time, the weather beside it, the date and the other city under it.
-pub(super) fn clock(g: &mut Gpu, clock: &clock::Clock) {
+/// At the right it ends where the button would.
+pub(super) fn clock(g: &mut Gpu, clock: &clock::Clock, bar::Large { alpha, line: small, aside, right }: bar::Large) {
+    let whole = g.alpha;
+    g.alpha = whole * alpha;
     let w = g.measure(&clock.time, 56);
-    g.shadow_of([106., 62., w - 20., 24.], 12., 0., 40., [0., 0., 0., 0.30]);
-    g.text(&clock.time, [96., 44., w + 2., 60.], 56, WHITE, false);
+    let icon = !clock.bare && !clock.icon.is_empty();
+    let temp = if clock.temp.is_empty() { 0. } else { g.measure(&clock.temp, 28) + if icon { 56. } else { 22. } };
+    let x = aside + if right { 1824. - w - temp } else { 96. };
+    g.shadow_of([x + 10., 62., w - 20., 24.], 12., 0., 40., [0., 0., 0., 0.30]);
+    g.text(&clock.time, [x, 44., w + 2., 60.], 56, WHITE, false);
     if !clock.temp.is_empty() {
-        let icon = !clock.bare && !clock.icon.is_empty();
         if icon {
-            g.icon(clock.icon, [96. + w + 20., 60., 28., 28.], [1., 1., 1., 0.92])
+            g.icon(clock.icon, [x + w + 20., 60., 28., 28.], [1., 1., 1., 0.92])
         }
-        g.text(&clock.temp, [96. + w + if icon { 56. } else { 22. }, 44., 120., 60.], 28, [1., 1., 1., 0.92], false)
+        g.text(&clock.temp, [x + w + if icon { 56. } else { 22. }, 44., 120., 60.], 28, [1., 1., 1., 0.92], false)
     }
+    g.alpha = whole * alpha * small;
     let line = if clock.home.is_empty() { clock.date.clone() } else { format!("{}  ·  {}", clock.date, clock.home) };
     let w = g.measure(&line, 22);
-    g.shadow_of([96., 118., w, 14.], 7., 0., 24., [0., 0., 0., 0.35]);
-    g.text(&line, [96., 110., 520., 30.], 22, [1., 1., 1., 0.92], false)
+    let x = aside + if right { 1824. - w } else { 96. };
+    g.shadow_of([x, 118., w, 14.], 7., 0., 24., [0., 0., 0., 0.35]);
+    g.text(&line, [x, 110., 520., 30.], 22, [1., 1., 1., 0.92], false);
+    g.alpha = whole
 }
 /// The inputs as pills over the dock.
 pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focused): (usize, bool), hits: &mut Vec<(Rect, Focus)>, dt: f32) -> bool {

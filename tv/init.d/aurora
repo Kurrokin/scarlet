@@ -13,7 +13,7 @@ restore_backend() {
       echo "Recovered $name"
     fi
   done
-  for name in config.json tvctl.sh broadcast.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js bluetooth.js scarlet-panel.js anime-wheel.js remote.js report.js; do
+  for name in config.json tvctl.sh broadcast.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js bluetooth.js steady-picture.js first-look.js dynamic-default.json scarlet-panel.js anime-wheel.js remote.js report.js; do
     if [ ! -s "$BASE/$name" ] && [ -s "$RECOVERY/$name" ]; then
       cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1
       echo "Recovered $name"

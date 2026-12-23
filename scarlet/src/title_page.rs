@@ -469,6 +469,9 @@ impl TitlePage<'_> {
             } else if solid > 0. {
                 g.rect([0., 0., 1920., 127.], 0., [0.02, 0.02, 0.032, solid])
             }
+            if let Some(bar) = theme.bar {
+                bar.shade(g)
+            }
             catalog::header(g, row, self.menu.side, theme, hits)
         }
         moving

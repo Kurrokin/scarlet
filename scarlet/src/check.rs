@@ -171,7 +171,7 @@ pub fn check() {
     let home = rows(&data, Page::Home);
     assert_eq!(home.last().unwrap().items.len(), 2); // Hide from Apps preserves the dock.
     assert!(matches!(
-        rows(&data, Page::Apps)[1].items.last().unwrap().action,
+        rows(&data, Page::Apps)[0].items.iter().rev().nth(1).unwrap().action,
         Action::HiddenApps
     ));
     assert!(!home[0].items.iter().any(|t| t.title == "TV"));

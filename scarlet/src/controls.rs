@@ -123,6 +123,7 @@ impl Shell {
                 for id in list(&get(&self.data, "settings")["hiddenLauncherApps"])
                     .iter()
                     .filter_map(Value::as_str)
+                    .filter(|id| !crate::model::helper(id))
                 {
                     let name = apps
                         .iter()
@@ -381,6 +382,10 @@ impl Shell {
                     self.show(Options(Section::Ask("skin-off")))
                 }
             }
+            "layouts.all" if v == "dynamic" => {
+                self.save_settings(json!({"layouts":crate::settings::dynamic_default()["look"]["layouts"]}));
+                self.rebuild()
+            }
             "layouts.all" => {
                 let mut all = with("layouts", "home", v);
                 for part in ["quick", "picker", "recents"] {
@@ -447,6 +452,8 @@ impl Shell {
                 }
                 self.rebuild()
             }
+            // The glass comes or goes as it does between two pages.
+            _ if k.starts_with("header.") => self.save_settings(json!({"headerModes":with("headerModes", &k[7..], v)})),
             _ if k.starts_with("port.") => self.act(SetInput(format!("com.webos.app.{}", &k[5..]), v)),
             "rotate.minutes" => self.act(Rotate("minutes", json!(v.parse::<u32>().unwrap_or(60)))),
             "rotate.category" => self.act(Rotate("category", json!(v))),

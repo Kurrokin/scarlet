@@ -294,7 +294,7 @@ impl Service {
                 events: tx.clone(),
                 controls: tx.clone(),
                 background: tx.clone(),
-                slow: RefCell::new(SLOW.map(|k| (k, tx.clone())).into()),
+                slow: RefCell::new(SLOW.into_iter().chain(["libraries"]).map(|k| (k, tx.clone())).collect()),
                 replies: replies.clone(),
                 launch: tx,
                 remote: images.clone(),
@@ -493,6 +493,9 @@ impl Service {
             &self.controls
         } else if let Some(kind) = SLOW.into_iter().find(|k| url.starts_with(k)) {
             slow.entry(kind).or_insert_with(|| requests(self.replies.clone(), 16))
+        } else if key == "libraries" {
+            // Home asks ahead for the PC page: with the PC off that takes long, and nothing else may wait behind it.
+            slow.entry("libraries").or_insert_with(|| requests(self.replies.clone(), 1))
         } else if matches!(key, "weather" | "place" | "saved-index")
             || matches!(url, "/connection-features" | "/pixel-cleaning" | "/status" | "/plex/refresh")
         {

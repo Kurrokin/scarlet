@@ -1,4 +1,15 @@
-# Scarlet 0.3.7 for webOS
+# Scarlet 0.4.0 for webOS
+
+## Scarlet 0.4.0 (2026-12-23)
+
+- **Dynamic header.** One header for Home, PC, TV and Anime (Launcher settings > Home > Dynamic header; on by default, off restores the old header). Home stays in place; words swap with an animation; arrow up goes back to the launcher; the settings group unfolds from the settings button.
+- **Header mode.** Glass header or Blend (no glass), set for each of Home, PC, TV and Anime in its own Look settings. Anime starts on Blend.
+- **Clock** can merge with the Quick Settings button, on the left or right.
+- **PC.** Its own settings; search in all libraries; refresh asks the PC again; libraries in the header.
+- **PC player** is Plyn 0.11.0. Scarlet is in front again 0.2 s after a film closes.
+- **HDMI 3** to Home no longer flashes.
+- **Wallpapers** de-duplicated and named in English. Captions are translated with MyMemory (see PRIVACY.md).
+- **Hidden apps** icon beside the Quick Settings icon in Apps.
 
 ## Scarlet 0.3.7 (2026-12-23)
 

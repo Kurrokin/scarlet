@@ -74,7 +74,7 @@ for file in scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalo
 node --check "$SRC/tv/broadcast.js" || exit 1
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/wallpapers.js" || { echo "wallpapers.js has a syntax error - nothing changed"; exit 1; }
-node --check "$SRC/tv/tv-settings.js" && node --check "$SRC/tv/bluetooth.js" || exit 1
+node --check "$SRC/tv/tv-settings.js" && node --check "$SRC/tv/bluetooth.js" && node --check "$SRC/tv/steady-picture.js" && node --check "$SRC/tv/first-look.js" || exit 1
 node --check "$SRC/tv/remote.js" || exit 1
 node --check "$SRC/tv/report.js" || exit 1
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/plex-route.js" "$SRC/tv/home.js" "$SRC/tv/first-app.js" "$BASE/"
@@ -86,7 +86,7 @@ cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
 cp "$SRC/tv/connectivity.js" "$SRC/tv/ssh.js" "$SRC/tv/pixel-cleaning.js" "$BASE/"
-cp "$SRC/tv/picture-presets.js" "$SRC/tv/tv-settings.js" "$SRC/tv/bluetooth.js" "$BASE/"
+cp "$SRC/tv/picture-presets.js" "$SRC/tv/tv-settings.js" "$SRC/tv/bluetooth.js" "$SRC/tv/steady-picture.js" "$SRC/tv/first-look.js" "$SRC/tv/dynamic-default.json" "$BASE/"
 # The Liquid Glass look for LG's settings screens is gone: give LG's own stylesheets back if a copy is still mounted over them.
 for sheet in $(grep -o " /usr/palm/applications/com\.\(palm\.app\.settings\|webos\.app\.[a-z]*settings\)/[^ ]*\.css " /proc/mounts); do umount "$sheet" || umount -l "$sheet" || echo "Left mounted: $sheet"; done
 rm -rf "$BASE/tv-settings-glass" "$BASE/tv-settings-glass.js" "$BASE/tv-settings-glass.css"
@@ -99,7 +99,7 @@ cp "$SRC/tv/remote.js" "$SRC/tv/report.js" "$BASE/"
 cp "$SRC/tv/keybinds.json" "$BASE/keybinds-aurora.json"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
-for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js first-app.js broadcast.js scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings.js bluetooth.js updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
+for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js first-app.js broadcast.js scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings.js bluetooth.js steady-picture.js first-look.js dynamic-default.json updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done

@@ -185,6 +185,9 @@ try {
   const before = path.join(BASE, 'bluetooth-before.json');
   bluetooth = require('./bluetooth')({ luna, log, stream: listen,
     remember: output => writeJSON(before, { output }), recall: () => readJSON(before, {}).output || '' }); } catch (err) { log('Bluetooth list unavailable:', err.message); }
+let steadyPicture = null;
+try { steadyPicture = require('./steady-picture')({ luna, log,
+  first: was => { if (!state.momentPictureWas) { state.momentPictureWas = was; saveState(); } } }); } catch (err) { log('Steady picture unavailable:', err.message); }
 let tvSettings = null;
 try { tvSettings = require('./tv-settings')({ base: BASE, luna, log }); } catch (err) { log('TV settings unavailable:', err.message); }
 // The stream relay (2.6.3, tv/stream-relay.js): progressive streams for both TV players, so seeks keep playing.
@@ -346,7 +349,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   tvSettingsOrder: 'object', nativeTvSettings: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
-  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', ccCastTilesManaged: 'boolean', askLgSettings: 'boolean', btOpen: 'boolean', picturePresets: 'object',
+  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', ccCastTilesManaged: 'boolean', askLgSettings: 'boolean', btOpen: 'boolean', dynamicHeader: 'boolean', clockMerged: 'boolean', barSide: 'string', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean',
   ccDimButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
   hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', youtubeThumbs: 'string',
@@ -367,7 +370,11 @@ function idleSecs() {
   const s = settings.idleSeconds;
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : cfg.idleSeconds;
 }
-const settings = readObject(SETTINGS_FILE);
+let firstLook = null;
+try { firstLook = require('./first-look')({ base: BASE, log }); } catch (err) { log('Dynamic Default unavailable:', err.message); }
+// New only where the service never ran: state.json comes with its first start, settings.json not before something is chosen.
+const newHere = !!firstLook && !fs.existsSync(SETTINGS_FILE) && !fs.existsSync(path.join(BASE, 'state.json'));
+const settings = newHere ? firstLook.first() : readObject(SETTINGS_FILE);
 let refreshBootActivity = () => {};
 if (settings.tvTab === 'watched') settings.tvTab = 'integrated';
 // Explicit choices survive upgrades. Always send the defaults to replace stale launcher caches.
@@ -375,6 +382,7 @@ const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme', 'glassTvS
 if (settings.uiLight === 50) settings.uiLight = 30;   // the step 2.7.0 had
 RETIRED_SETTINGS.forEach(k => { delete settings[k]; });
 scarletLib.migrate(settings);
+if (newHere) writeJSON(SETTINGS_FILE, settings);
 const savedMyLook = readJSON(MYLOOK_FILE, null);
 const mylookTheme = ['aurora', 'glass', 'midnight'].includes(savedMyLook?.appearance?.overallTheme) &&
   /^\d{8}-mylook$/.test(savedMyLook?.wallpaper?.id || '') ? savedMyLook : null;
@@ -420,6 +428,7 @@ function saveSettings(change) {
     const categories = ['picture', 'motion', 'sound', 'network', 'sources', 'gaming', 'general', 'pointer', 'access', 'privacy'];
     settings.tvSettingsOrder = [...new Set(settings.tvSettingsOrder.filter(id => categories.includes(id)))];
   } else delete settings.tvSettingsOrder;
+  if (settings.barSide !== undefined && !['left', 'right'].includes(settings.barSide)) delete settings.barSide;
   if (Array.isArray(settings.hiddenLauncherApps))
     settings.hiddenLauncherApps = [...new Set(settings.hiddenLauncherApps.filter(id => typeof id === 'string' && /^[\w.-]{1,180}$/.test(id)))];
   else delete settings.hiddenLauncherApps;
@@ -824,6 +833,21 @@ function prepareOnInput() {
   }, 1800);
 }
 let pcReturn = null;
+/* The player left for one of Scarlet's pages without a film (its settings, a title that did not open): it is closed, which gives
+   its memory back and leaves nothing open in it for the next film. A film that is paused in it stays. */
+let pcTidy = 0;
+function tidyPcPlayer() {
+  clearTimeout(pcTidy);
+  const mine = pcTidy = setTimeout(async () => {
+    // Looked at again after every wait: what is opened meanwhile has a player of its own.
+    const free = () => pcTidy === mine && actualForeground === SCARLET && !pcReturn;
+    if (!free() || await pcFilmOpen().catch(() => null) !== false) return;
+    const running = await runningApps();
+    if (free() && running.includes(PC_PLAYER)) await closeApp(PC_PLAYER, 'no film in it');
+  }, 2500);
+}
+// The player is opened again: it is not left any more.
+function keepPcPlayer() { clearTimeout(pcTidy); pcTidy = 0; }
 
 function resumePcCatalog(origin) {
   if (origin !== SCARLET) return launch(launcherId(), { view: 'plex', resumePc: true });
@@ -833,7 +857,19 @@ async function launchPcTitle(params) {
   const origin = await readForeground();
   if (!/^\d+$/.test(String(params?.plex?.ratingKey || '')) || (!isLauncher(origin) && origin !== SCARLET))
     return { returnValue: false, errorText: 'PC title launch is unavailable' };
-  const handoff = pcReturn = { origin, expires: performance.now() + 15000, arrived: false };
+  keepPcPlayer();
+  const handoff = pcReturn = { origin, expires: performance.now() + 20000, arrived: false };
+  // A player that still runs keeps what was open in it: a film chosen now waited for ever behind its settings (2026-12-23).
+  // A film always starts in a fresh one.
+  if ((await runningApps()).includes(PC_PLAYER)) {
+    await closeApp(PC_PLAYER, 'a new film');
+    for (let i = 0; i < 12 && (await runningApps()).includes(PC_PLAYER); i++) await new Promise(resolve => setTimeout(resolve, 150));
+    const front = await readForeground();
+    if (pcReturn !== handoff || (front !== null && front !== origin)) {
+      if (pcReturn === handoff) pcReturn = null;
+      return { returnValue: false, errorText: 'PC title launch is unavailable' };
+    }
+  }
   const result = await launch(PC_PLAYER, params);
   if (!result.returnValue && pcReturn === handoff) pcReturn = null;
   return result;
@@ -906,7 +942,7 @@ async function leavePcPlayer(reason) {
   const origin = pcReturn?.origin;
   pcReturn = null;
   if (await readForeground() !== PC_PLAYER) return;
-  log('PC player:', reason, '-> Aurora\'s PC submenu');
+  log('PC player:', reason, '-> the PC page');
   const result = await resumePcCatalog(origin);
   if (!result.returnValue) { log('PC player: Aurora did not open:', result.errorText); return; }
   setTimeout(async () => {
@@ -1643,6 +1679,11 @@ function updateForeground(m) {
   // Scarlet's submenu that was left: Recently opened (when the viewer wants it there), and where Home goes back to.
   if (previousWindow === SCARLET && places.menu(SCARLET) && actualForeground !== CC_APP) noteRecent(SCARLET);
   places.onFront(previousWindow, actualForeground, actualForeground === CC_APP);
+  if (previousWindow === PC_PLAYER && actualForeground === SCARLET) tidyPcPlayer();
+  // Once the TV has settled on Home's own picture.
+  if (actualForeground === SCARLET && (!previousWindow || mediaIdle.isInput(previousWindow))) setTimeout(() => {
+    if (actualForeground === SCARLET) steadyPicture?.();
+  }, 2500);
   if (actualForeground === TV_PLAYER) tvGuard.start();
   if (actualForeground === YOUTUBE) youtube?.start(); else if (actualForeground !== CC_APP) youtube?.stop();
   /* 2.5.3: the PC player quits by itself when a film Aurora started ends (native/pc-return.patch). webOS then shows
@@ -1662,7 +1703,7 @@ function updateForeground(m) {
       if ((await runningApps()).includes(PC_PLAYER)) { if (++tries < 10) setTimeout(check, 500); return; }
       if (actualForeground !== shown || userActivity !== activity) return;
       pcReturn = null;
-      log('PC player quit after its film:', shown, 'in front -> Aurora\'s PC submenu');
+      log('PC player quit after its film:', shown, 'in front -> the PC page');
       resumePcCatalog(origin).catch(err => log('PC return:', err.message));
     };
     setTimeout(check, 700);
@@ -1722,18 +1763,27 @@ subscribe('luna://com.webos.applicationManager/getAppLifeStatus', {}, function (
    stayed black (no app in front, 25 s until another input was chosen): the 2.5.3 return waited for an app to come in
    front. Now, after 1.2 s with nothing in front while the TV is on, Aurora opens: its PC submenu after a film from there,
    Home otherwise. A TV turning off is left alone (the power state is read again first). */
-let emptyFrontTimer = 0;
+let emptyFrontTimer = 0, emptyFrontTurn = 0;
 function watchEmptyFront(previousWindow) {
+  const turn = ++emptyFrontTurn;             // what came in front since ends this look, also between its questions
   clearTimeout(emptyFrontTimer);
   if (actualForeground || !previousWindow || tvPower !== 'Active') return;
   const pcOrigin = pcReturn?.origin;
   const fromPcFilm = previousWindow === PC_PLAYER && !!pcReturn?.arrived;
   const fromTvPlayer = previousWindow === TV_PLAYER;
-  emptyFrontTimer = setTimeout(async () => {
-    if (actualForeground || tvPower !== 'Active' || poweringOff) return;
+  const since = performance.now();
+  const look = async () => {
+    if (turn !== emptyFrontTurn || actualForeground || tvPower !== 'Active' || poweringOff) return;
+    // A PC player that ended by itself: nobody else opens anything, and Scarlet comes at once instead of after a second of black.
+    // One that still runs was left: what the viewer opened may be on its way, and has as long as after any other app.
+    if (fromPcFilm && performance.now() - since < 1150) {
+      const running = await runningApps();
+      if (turn !== emptyFrontTurn) return;
+      if (!running.length || running.includes(PC_PLAYER)) { emptyFrontTimer = setTimeout(look, 150); return; }
+    }
     const [power, front] = await Promise.all([luna(POWER_URI, {}, 3000), readForeground().catch(() => null)]);
-    if (front !== '' || !power || power.state !== 'Active' || power.processing || tvPower !== 'Active') return;
-    log('nothing in front after ' + previousWindow + ' -> Aurora' + (fromPcFilm ? '\'s PC submenu' : fromTvPlayer ? '\'s episodes' : ''));
+    if (turn !== emptyFrontTurn || front !== '' || !power || power.state !== 'Active' || power.processing || tvPower !== 'Active') return;
+    log('nothing in front after ' + previousWindow + ' -> Aurora' + (fromPcFilm ? '\'s PC page' : fromTvPlayer ? '\'s episodes' : ''));
     if (fromPcFilm) pcReturn = null;
     // The TV catalog stays open under the player: back to its episode list, not Home (2.6.3).
     // Never loop if the native window itself has just exited.
@@ -1742,7 +1792,8 @@ function watchEmptyFront(previousWindow) {
       !fromTvPlayer && previousWindow !== SCARLET ? await launchHome() :
       await launch(launcherId(), fromTvPlayer ? { returnToCatalog: true } : { home: true });
     if (result.returnValue !== true) log('Aurora did not open over the empty screen:', result.errorText || '?');
-  }, 1200);
+  };
+  emptyFrontTimer = setTimeout(look, fromPcFilm ? 40 : 1200);
 }
 /* For the SSH reachability task (2.5.2, open): every change of the TV's connection (Wi-Fi state, address, channel,
    internet) is logged, so a time when SSH did not answer can be matched with what the TV's network did. The C4's Wi-Fi
@@ -2321,6 +2372,8 @@ const connections = require('./connectivity')({
   })
 });
 connections.start();
+// On a new TV, once it has settled: the TV's own settings of the Dynamic Default.
+if (firstLook && tvSettings) setTimeout(() => { firstLook.tv(tvSettings.write).catch(err => log('Dynamic Default:', err.message)); }, 60000);
 bluetooth?.open(btOpen(), uptimeS() < 120);
 
 /* ---------------------------------------------------------- Plex library (tv/plex.js) */
@@ -2720,6 +2773,7 @@ const server = http.createServer(async function (req, res) {
       // Scarlet's web player ends by itself too (an episode that is not available): never over what the viewer opened meanwhile.
       if (b.id === SCARLET && b.leaving === true && leftFor(await readForeground() ?? actualForeground)) return send(res, 200, { returnValue: false, errorText: 'The player is no longer in front' });
       if (b.id === PC_PLAYER) {
+        keepPcPlayer();
         if (b.returnToPc === true) return send(res, 200, await launchPcTitle(b.params));
         pcReturn = null;
       }
@@ -2870,6 +2924,9 @@ const server = http.createServer(async function (req, res) {
         }
         // What was sent along with the theme counts too: Scarlet puts changes that follow each other quickly into one request.
         saveSettings({ ...(saved && mylookTheme.appearance), ...b, overallTheme: 'mylook' });
+      } else if (b.overallTheme === 'dynamic' && firstLook) {
+        // Choosing it brings its layouts and themes back, also after they were changed.
+        saveSettings({ ...firstLook.look(settings), ...b });
       } else {
         saveSettings(b);
       }

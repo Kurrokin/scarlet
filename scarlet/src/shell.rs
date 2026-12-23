@@ -451,6 +451,8 @@ pub struct Shell {
     /// How far the rows of Home have stepped back from the deck or the cards (100: gone).
     aside: f32,
     clock_aside: f32,
+    /// The dynamic header.
+    bar: render::bar::Bar,
     wheel: timer::Wheel,
     volume_due: Option<Instant>,
     /// TV settings: the open bar's value to send, and changes behind the one under way.
@@ -583,6 +585,7 @@ impl Shell {
             dawn: None,
             aside: 0.,
             clock_aside: 0.,
+            bar: Default::default(),
             wheel: timer::Wheel::default(),
             volume_due: None,
             tv_due: None,
@@ -1161,7 +1164,7 @@ impl Shell {
             .items
             .iter()
             .position(|v| matches!(v.action,Go(x) if x==p))
-            .unwrap_or(tab.min(self.rows[0].items.len() - 1));
+            .unwrap_or(if crate::model::subpage(get(&self.data, "settings"), p) { tab_on(&self.rows[0]) } else { tab.min(self.rows[0].items.len() - 1) });
         self.at = if p == Home {
             self.rows.len() - 1
         } else {
@@ -1237,7 +1240,7 @@ impl Shell {
             && self.rows.len() == 1
             && fresh.len() > 1
             // Whoever is on their way to another tab stays there.
-            && (!self.page.catalog() || self.rows[0].selected().is_some_and(|t| t.checked))
+            && (!(self.page.catalog() || self.page == Pc) || self.rows[0].selected().is_some_and(|t| t.checked))
         {
             self.at = 1
         }
@@ -1291,7 +1294,7 @@ impl Shell {
             }
         }
         if self.page == Pc {
-            for (new, old) in fresh.iter_mut().zip(&self.rows).skip(2) {
+            for (new, old) in fresh.iter_mut().zip(&self.rows).skip(pc::first(&self.rows)) {
                 new.restore(old)
             }
         }
@@ -1618,13 +1621,17 @@ impl Shell {
     fn has_title_tabs(&self) -> bool {
         self.page.catalog()
             && (self.data.contains_key("browse")
+                || crate::model::dynamic(get(&self.data, "settings"))
                 || crate::model::catalog_layout(&self.data, self.page) != "Apple TV")
     }
     /// The header above a title page: its tabs and tools close the page first.
     fn title_tabs(&mut self, k: Key) {
+        let cfg = get(&self.data, "settings");
+        let (sub, left) = (crate::model::dynamic(cfg), crate::model::bar_left(cfg) && crate::model::dynamic(cfg));
         let row = &mut self.rows[0];
         let end = header_end(row);
         match k {
+            Key::Left | Key::Right if left => row.at = render::bar::beside(row, sub, left, if matches!(k, Key::Left) { -1 } else { 1 }),
             Key::Left => row.at = row.at.saturating_sub(1),
             Key::Right => row.at = (row.at + 1).min(end - 1),
             // The current tab leads back to the page below.
@@ -1787,6 +1794,10 @@ impl Shell {
             for menu in &mut self.menus {
                 menu.refresh(&self.data)
             }
+            // PC has other rows with the dynamic header: they change with the switch, not with the service's answer.
+            if self.page == Pc && changes.contains_key("dynamicHeader") {
+                self.rebuild()
+            }
         }
     }
     fn switch_profile(&mut self, id: &str) {
@@ -1836,7 +1847,7 @@ impl Shell {
             return self.say("Loading season…");
         }
         match a {
-            Library(_) | MorePc | PcTitle(..) | PcSeries(..) | PcLink(_) => self.pc_action(a),
+            PcSync | Library(_) | MorePc | PcTitle(..) | PcSeries(..) | PcLink(_) => self.pc_action(a),
             PcSettings => self.send("com.aurora.pcplayer", json!({"aurora":{"settings":true}})),
             Remap(body) => self.remap(body),
             PrivacyChange(body) => self.privacy(body),
@@ -2666,7 +2677,7 @@ impl Shell {
         }
         if self.page.catalog() && !self.data.contains_key("browse") {
             let layout = crate::model::catalog_layout(&self.data, self.page);
-            if layout == "Apple TV" {
+            if layout == "Apple TV" && !crate::model::dynamic(get(&self.data, "settings")) {
                 if self.at == 0 {
                     let r = &mut self.rows[0];
                     match k {
@@ -2686,6 +2697,9 @@ impl Shell {
                     return;
                 }
             }
+            let cfg = get(&self.data, "settings");
+            // At the left the buttons come first: from the last of them Right goes on to the words.
+            let ends = !(crate::model::bar_left(cfg) && crate::model::dynamic(cfg));
             let h = &mut self.rows[0];
             if let Some(start) = h.items.iter().position(|t| matches!(t.action, Channel(_))) {
                 let active = h
@@ -2704,7 +2718,7 @@ impl Shell {
                         return;
                     }
                     (0, Key::Left) if h.at == start => return,
-                    (0, Key::Right) if h.at + 1 == start => return,
+                    (0, Key::Right) if h.at + 1 == start && ends => return,
                     (1, Key::Up) => {
                         h.at = active;
                         self.at = 0;
@@ -2714,11 +2728,15 @@ impl Shell {
                 }
             }
         }
+        let cfg = get(&self.data, "settings");
+        let left = crate::model::bar_left(cfg) && crate::model::bar_used(cfg, self.page);
+        let sub = crate::model::subpage(cfg, self.page);
         let r = &mut self.rows[self.at];
         let Some(a) = r.selected().map(|v| v.action.clone()) else {
             return;
         };
         match k {
+            Key::Left | Key::Right if left && self.at == 0 => r.at = render::bar::beside(r, sub, left, dir),
             Key::Left | Key::Right => r.at = step(r.at, dir, r.items.len()),
             Key::Up | Key::Down => {
                 let at = r.at;
@@ -3106,6 +3124,7 @@ impl Shell {
                 _ => {}
             }
         }
+        self.resync_pc();
         if self.page == Pc && self.pc.poll.is_some_and(|t| Instant::now() >= t) {
             self.ask_plex()
         }
@@ -3158,7 +3177,7 @@ impl Shell {
                         self.panel.as_mut().unwrap().exit = true;
                     }
                     // Nobody asked for these: when they fail, there is nothing to say.
-                    if matches!(k.as_str(), "media-active" | "left") {
+                    if matches!(k.as_str(), "media-active" | "left") || k == "libraries" && result.is_err() {
                         continue;
                     }
                     if self.system_reply(&k, &result) {
@@ -3755,9 +3774,18 @@ impl Shell {
                         self.keep_at.get_or_insert(next.max(now + Duration::from_secs(20)));
                     }
                     if k == "home" && v["scarlet"] == true {
-                        self.listen()
+                        self.listen();
+                        self.pc_ahead()
                     }
                     match k.as_str() {
+                        // The page itself may know them by now.
+                        "libraries" => {
+                            if self.page != Pc && v["sections"].is_array() && !self.data.contains_key("pc-sections") {
+                                // "Is the PC on?" is answered with it.
+                                self.data.remove("pc-note");
+                                self.data.insert("pc-sections".into(), v["sections"].clone());
+                            }
+                        }
                         "wallpaper" if self.panel_mode() => {
                             // Nothing of the wallpaper is on screen here: its name says that it changed.
                             if changed {

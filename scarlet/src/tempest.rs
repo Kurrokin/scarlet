@@ -53,21 +53,30 @@ fn plate(g: &mut Gpu, q: Rect, r: f32) {
     g.glass(q, r)
 }
 /// The large clock with the date, the weather and the second clock under it.
-pub(super) fn clock(g: &mut Gpu, clock: &clock::Clock) {
+/// At the right it ends where the button would.
+pub(super) fn clock(g: &mut Gpu, clock: &clock::Clock, bar::Large { alpha, line: small, aside, right }: bar::Large) {
+    let whole = g.alpha;
+    g.alpha = whole * alpha;
     let w = g.measure(&clock.time, 92);
-    g.shadow([122., 74., w - 60., 40.], 20., 0., 60., 0.30);
-    g.text(&clock.time, [92., 44., 420., 100.], 92, WHITE, false);
-    let mut x = 96.;
+    let icon = !clock.bare && !clock.icon.is_empty();
+    let left = aside + if right { 1824. - w } else { 92. };
+    g.shadow([left + 30., 74., w - 60., 40.], 20., 0., 60., 0.30);
+    g.text(&clock.time, [left, 44., 420., 100.], 92, WHITE, false);
+    let line: f32 = [&clock.date, &clock.temp, &clock.home].into_iter().enumerate().filter(|(_, p)| !p.is_empty())
+        .map(|(i, p)| g.measure(p, 24) + if i > 0 { 32. } else { 0. } + if i == 1 && icon { 34. } else { 0. }).sum();
+    let start = aside + if right { 1824. - line } else { 96. };
+    g.alpha = whole * alpha * small;
+    let mut x = start;
     for (i, part) in [&clock.date, &clock.temp, &clock.home].into_iter().enumerate() {
         if part.is_empty() {
             continue;
         }
         let white = [1., 1., 1., 0.92];
-        if x > 96. {
+        if x > start {
             g.text("·", [x, 146., 32., 32.], 24, white, true);
             x += 32.
         }
-        if i == 1 && !clock.bare && !clock.icon.is_empty() {
+        if i == 1 && icon {
             g.icon(clock.icon, [x, 149., 26., 26.], white);
             x += 34.
         }
@@ -75,6 +84,7 @@ pub(super) fn clock(g: &mut Gpu, clock: &clock::Clock) {
         g.text(part, [x, 146., w + 1., 32.], 24, white, false);
         x += w
     }
+    g.alpha = whole
 }
 /// The inputs, in a line over the horizon.
 pub(super) fn ports(

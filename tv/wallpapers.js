@@ -19,17 +19,44 @@ const RULES = [
   ['nature', /\b(?:nature|landscapes?|mountains?|forests?|woodlands?|trees?|rivers?|lakes?|waterfalls?|oceans?|coasts?|beach(?:es)?|islands?|deserts?|dunes?|canyons?|valleys?|glaciers?|national park|meadows?|flowers?|volcano(?:es)?|reefs?|rocks?|aurora|northern lights|buttes?|peaks?|fjords?|caves?|sunsets?|sunrises?|autumn|dawn|cliffs?|waves?|gardens?)\b|自然|山脈|森林|滝|渓谷|海岸|荒漠|雪山|湖泊/iu]
 ];
 
-function sourceItem(date, suppliedName, market, title, credit) {
+/* Names (owner, 2026-12-23): every picture has an English one. Bing's editions share their pictures, so the text of an English edition
+ * counts first. A picture only other editions have is translated (MyMemory: it gets the caption, nothing else), and until that is done
+ * it is called by its file's name, which is English everywhere. Some editions call everything "Info": then the place is the name. */
+const TRANSLATOR = 'https://api.mymemory.translated.net/get';
+const FOREIGN = /[\u0400-\u04ff\u0600-\u06ff\u0900-\u097f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const EDITION = /^en-/i;
+// "Place (© Name)" and "Title · Place · © Name": the words, and whose picture it is.
+const credit = text => { const at = String(text || '').search(/\s*(?:·\s*)?\(?©/); return at < 0 ? [String(text || '').trim(), ''] : [text.slice(0, at).trim(), text.slice(at)]; };
+const tidy = text => String(text || '').replace(/^[\s:：·,，-]+|[\s:：·]+$/g, '').replace(/\s+/g, ' ');
+const fileWords = item => tidy((IMAGE_NAME.exec(item.name)?.[1] || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/[_-]/g, ' ').replace(/\b(?:19|20)?\d\d\b/g, '')) || 'Wallpaper';
+const nameless = title => !title || /^(?:info|image|photo)$/i.test(title);
+function category(item) {
+  const rule = RULES.find(([, pattern]) => pattern.test(fileWords(item) + ' ' + item.title + ' ' + credit(item.copyright)[0]));
+  return rule ? rule[0] : 'others';
+}
+// The text of an English edition; anything else waits for its translation.
+function inEnglish(item) {
+  item.title = tidy(item.title);
+  if (!EDITION.test(item.market) || FOREIGN.test(item.title + credit(item.copyright)[0])) return item;
+  if (nameless(item.title)) item.title = credit(item.copyright)[0] || fileWords(item);
+  item.english = true;
+  return item;
+}
+function takeText(item, from) {
+  Object.assign(item, { title: from.title, copyright: from.copyright, market: from.market, english: true });
+  if (item.category === 'others') item.category = category(item);
+}
+function sourceItem(date, suppliedName, market, title, owner) {
   const name = String(suppliedName || '').replace(/_(?:UHD|\d+x\d+)\.jpg$/i, '');
   const match = IMAGE_NAME.exec(name);
   if (!/^\d{8}$/.test(date) || !match) return null;
   const key = match[1].toLowerCase();
   const id = date + '-' + key.replace(/_+/g, '-').slice(0, 96);
   const words = match[1].replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ') + ' ' +
-    title + ' ' + credit.split('©')[0];
+    title + ' ' + owner.split('©')[0];
   const rule = RULES.find(([, pattern]) => pattern.test(words));
-  return { id, key, date, name, market, title: title.slice(0, 240), copyright: credit.slice(0, 420),
-    category: rule ? rule[0] : 'others', favorite: false };
+  return inEnglish({ id, key, date, name, market, title: title.slice(0, 240), copyright: owner.slice(0, 420),
+    category: rule ? rule[0] : 'others', favorite: false });
 }
 
 function fromFeed(row, market) {
@@ -125,13 +152,18 @@ module.exports = function createWallpapers(options) {
     fs.writeFileSync(file + '.tmp', JSON.stringify(data, null, 2));
     fs.renameSync(file + '.tmp', file);
   }
+  // One that cannot be read is set aside before a new one is written: the favourites are in it.
+  try { JSON.parse(fs.readFileSync(storage, 'utf8')); } catch (err) {
+    if (err.code !== 'ENOENT') try { fs.copyFileSync(storage, path.join(dir, 'library.damaged.json')); log('wallpapers: the library could not be read'); } catch (_) { /* nothing to keep */ }
+  }
   const saved = read(storage, {}) || {};
   const previous = saved.entries || read(path.join(dir, 'list.json'), []);
   let entries = (Array.isArray(previous) ? previous : []).map(item => item && item.name
-    ? (ID.test(item.id) && IMAGE_NAME.test(item.name) ? item : null)
+    ? (ID.test(item.id) && IMAGE_NAME.test(item.name) ? Object.assign(item, { key: item.key || IMAGE_NAME.exec(item.name)[1].toLowerCase() }) : null)
     : (item && fromFeed({ startdate: item.id, urlbase: item.urlbase, title: item.title, copyright: item.copyright }, market)))
     .filter(Boolean);
   if (!saved.entries) entries.forEach(item => { item.id = item.date; }); // reuse existing UHD cache files
+  entries.forEach(item => { if (!item.english) inEnglish(item); });
   const removed = new Set(Array.isArray(saved.removed) ? saved.removed : []);
   let rotation = Object.assign({}, DEFAULT_ROTATION, saved.rotation);
   let dailyApplied = /^\d{8}$/.test(saved.dailyApplied || '') ? saved.dailyApplied : '';
@@ -147,6 +179,74 @@ module.exports = function createWallpapers(options) {
   let refreshing = null, refreshResult = null, refreshTimer = null, rotateTimer = null, dailyTimer = null, dailyRead = null;
   let started = false, scheduleRevision = 0;
   let changes = Promise.resolve(), publication = Promise.resolve();
+
+  /* One entry for each picture. The daily one came from one edition a day before the next had it, under another date, and both were
+     kept until 2026-12-23. The one on screen stays, else the one in English; a favourite stays a favourite. */
+  function mergeDuplicates() {
+    const groups = new Map(), gone = [];
+    for (const item of entries) groups.set(item.key, (groups.get(item.key) || []).concat(item));
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const keep = group.find(item => item.id === meta?.date) || group.find(item => item.english) || group.find(item => fs.existsSync(asset(item.id))) || group[0];
+      const text = group.find(item => item.english);
+      if (text && !keep.english) takeText(keep, text);
+      keep.favorite = group.some(item => item.favorite);
+      for (const item of group) {
+        if (item === keep) continue;
+        // A picture that was fetched already is not fetched again under the other name.
+        if (!fs.existsSync(asset(keep.id)) && fs.existsSync(asset(item.id))) fs.renameSync(asset(item.id), asset(keep.id));
+        gone.push(item);
+      }
+    }
+    if (!gone.length) return;
+    entries = entries.filter(item => !gone.includes(item));
+    persist();
+    gone.forEach(deleteFiles);
+    log('wallpapers: ' + gone.length + ' that were there twice removed');
+  }
+  // What is on screen has the words of its entry, also when those came later.
+  function sameWords() {
+    const item = entries.find(entry => entry.id === meta?.date);
+    if (!item || (meta.title === label(item) && meta.copyright === item.copyright)) return;
+    Object.assign(meta, { title: label(item), copyright: item.copyright });
+    write(metaFile, meta); publishCurrent();
+  }
+  async function translate(text, from) {
+    const answer = await fetchList(TRANSLATOR + '?q=' + encodeURIComponent(text.slice(0, 450)) + '&langpair=' + encodeURIComponent(from + '|en'));
+    const said = String(answer?.responseData?.translatedText || '').slice(0, 1000), status = Number(answer?.responseStatus);
+    // The day's share is used up: its notice is no name, and nobody is asked again before the next hour.
+    if (status === 429 || answer?.quotaFinished === true || /^\s*MYMEMORY WARNING/i.test(said)) throw new Error('the translator has no more for now');
+    const out = tidy(said.replace(/&#39;|&apos;/g, '\'').replace(/&quot;/g, '"').replace(/&amp;/g, '&')).slice(0, 240);
+    if (status !== 200 || !out || FOREIGN.test(out)) throw Object.assign(new Error('no translation of one name'), { refused: true });
+    return out[0].toUpperCase() + out.slice(1);
+  }
+  /* What is not in English yet: a few at a time. A name the translator cannot do lets the others pass and is tried five times in all. */
+  let naming = null;
+  function nameAll() { return naming || (naming = nameSome().finally(() => { naming = null; })); }
+  async function nameSome() {
+    let done = 0;
+    const todo = entries.filter(entry => !entry.english && (entry.tries || 0) < 5).sort((a, b) => (a.tries || 0) - (b.tries || 0)).slice(0, 20);
+    for (const item of todo) {
+      const from = /^zh/i.test(item.market) ? 'zh-CN' : String(item.market || '').slice(0, 2), [place, owner] = credit(item.copyright);
+      try {
+        // What the picture shows comes over reliably; the poetic titles do not (Valletta became a "Barrette").
+        const where = place && await translate(tidy(place), from), title = where || nameless(item.title) ? '' : await translate(item.title, from);
+        await mutate(() => {
+          if (item.english) return;
+          takeText(item, { title: where || title || fileWords(item), copyright: (where + owner).slice(0, 420), market: item.market });
+          delete item.tries;
+          persist(); done++; sameWords();
+        });
+      } catch (err) {
+        log('wallpaper name:', err.message);
+        if (!err.refused) break;
+        await mutate(() => { item.tries = (item.tries || 0) + 1; persist(); });
+      }
+    }
+    if (done) log('wallpapers: ' + done + ' names translated');
+    return done;
+  }
+  const label = item => item.english ? item.title : fileWords(item);
 
   function persist() { write(storage, { entries, removed: [...removed], rotation, dailyApplied }); }
   function mutate(operation) {
@@ -181,7 +281,7 @@ module.exports = function createWallpapers(options) {
   }
   function snapshot() {
     return { current: meta?.date || '', rotation: { ...rotation }, refreshing: !!refreshing, refresh: refreshResult,
-      list: entries.map(item => ({ id: item.id, date: item.date, market: item.market, title: item.title,
+      list: entries.map(item => ({ id: item.id, date: item.date, market: item.market, title: label(item),
         copyright: item.copyright, thumb: imageUrl(item, '400x240'), category: item.category, favorite: !!item.favorite })) };
   }
   function file(id) {
@@ -210,7 +310,7 @@ module.exports = function createWallpapers(options) {
       await fs.promises.writeFile(target + '.tmp', data);
       await fs.promises.rename(target + '.tmp', target);
     }
-    const nextMeta = { date: item.id, file: target, title: item.title, copyright: item.copyright, latest };
+    const nextMeta = { date: item.id, file: target, title: item === mylook ? item.title : label(item), copyright: item.copyright, latest };
     write(metaFile, nextMeta);
     meta = nextMeta;
     explicitlyEmpty = false;
@@ -259,14 +359,19 @@ module.exports = function createWallpapers(options) {
     dailyRead = dailyCandidates(slot.key).then(feed => mutate(async () => {
       const today = dailySlot(now()).key;
       if (today !== slot.key) return false;
-      const candidate = feed.find(item => !removed.has(item.key)) || feed[0];
+      // A picture that is there already is no new one: another edition may have one of its own today.
+      const wanted = feed.filter(item => !removed.has(item.key));
+      const candidate = wanted.find(item => !entries.some(entry => entry.key === item.key)) || wanted[0] || feed[0];
       if (!candidate || ((meta || explicitlyEmpty) && candidate.date < today)) return false;
       if (dailyApplied >= today) return true;
       if (!removed.has(candidate.key)) {
-        const existing = entries.find(item => item.key === candidate.key && item.date === candidate.date);
+        const existing = entries.find(item => item.key === candidate.key);
+        if (existing && !existing.english && candidate.english) takeText(existing, candidate);
         const item = existing || candidate;
-        if (!meta || meta.date !== item.id || meta.latest !== item.id) {
-          await activate(item, item.id);
+        // Which edition was today's is noted by its own date, also when the picture was here before: a start later today then leaves
+        // what the viewer picked since.
+        if (!meta || meta.date !== item.id || meta.latest !== candidate.id) {
+          await activate(item, candidate.id);
           if (rotation.enabled) resetRotationTimer();
         }
         if (!existing) { entries.push(item); entries.sort(order); }
@@ -298,7 +403,8 @@ module.exports = function createWallpapers(options) {
     }
   }
   function groupImages(groups, items) {
-    for (const item of items.filter(Boolean)) {
+    // English editions first: their text is the one that is kept.
+    for (const item of items.filter(Boolean).sort((a, b) => Number(!!b.english) - Number(!!a.english))) {
       if (!groups.has(item.key)) groups.set(item.key, []);
       const group = groups.get(item.key);
       if (!group.some(other => other.name === item.name)) group.push(item);
@@ -333,16 +439,21 @@ module.exports = function createWallpapers(options) {
         await verifyCandidates(groups, verified, importLimit - entries.length);
       }
     }
-    return { primary, additions: [...verified.values()] };
+    return { primary, regional, additions: [...verified.values()] };
   }
 
   function refresh(includeHistory = false) {
     if (refreshing) return refreshing;
     refreshResult = null;
-    refreshing = collect(includeHistory).then(({ primary, additions }) => mutate(async () => {
+    refreshing = collect(includeHistory).then(({ primary, regional, additions }) => mutate(async () => {
       const present = new Set(entries.map(item => item.key));
       const fresh = additions.filter(item => !removed.has(item.key) && !present.has(item.key));
       entries.push(...fresh); entries.sort(order);
+      for (const item of entries) {
+        const text = !item.english && regional.get(item.key)?.find(other => other.english);
+        if (text) takeText(item, text);
+      }
+      sameWords();
       if (!meta && !explicitlyEmpty && !rotation.enabled) {
         const today = dailySlot(now()).key;
         const eligible = started ? entries.filter(item => item.date <= today) : entries;
@@ -359,7 +470,7 @@ module.exports = function createWallpapers(options) {
     })).catch(err => {
       log('wallpaper refresh:', err.message);
       refreshResult = { error: err.message }; return refreshResult;
-    }).finally(() => { refreshing = null; });
+    }).finally(() => { refreshing = null; nameAll().catch(err => log('wallpaper names:', err.message)); });
     return refreshing;
   }
 
@@ -412,6 +523,8 @@ module.exports = function createWallpapers(options) {
     if (started) return;
     started = true;
     const revision = ++scheduleRevision;
+    // The service starts without this too: a full storage must not take the remote's BACK away.
+    try { mergeDuplicates(); sameWords(); } catch (err) { log('wallpapers: the library stays as it is:', err.message); }
     if (meta || explicitlyEmpty) publishCurrent();
     if (rotation.enabled && !rotation.nextAt) { resetRotationTimer(); persist(); }
     scheduleRotation();
@@ -435,7 +548,7 @@ module.exports = function createWallpapers(options) {
     refreshTimer.unref();
   }
 
-  return { current, snapshot, file, edit, pick, refresh, checkDaily, start,
+  return { current, snapshot, file, edit, pick, refresh, checkDaily, nameAll, start,
     stop() { started = false; scheduleRevision++; clearTimeout(rotateTimer); clearTimeout(refreshTimer); clearTimeout(dailyTimer); } };
 };
 module.exports.dailySlot = dailySlot;

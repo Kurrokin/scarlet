@@ -253,10 +253,12 @@ impl Shell {
                 self.rebuild()
             }
             _ => {
-                let theme = if get(&self.data, "settings")["mylookBase"].is_string() { "mylook" } else { "aurora" };
-                // Everything it changes is named here: what else was saved with Default, its wallpaper and buttons, stays out of it.
-                self.save_settings(json!({"overallTheme":theme,"snapshot":false,"themes":{},"layouts":{},"theme":"glass","glassTint":"none","glassTintStrength":"medium",
-                    "glassClear":"10","screenGlass":"30","hdmiStyle":"dark","inputPickerTheme":"overall","inputPickerSize":"medium","settingsDesign":"split"}));
+                // The look Scarlet starts with; a catalog keeps its own other choices, which the service puts in.
+                let mut look = crate::settings::dynamic_default()["look"].clone();
+                if let Some(all) = look.as_object_mut() {
+                    all.retain(|k, _| !matches!(k.as_str(), "scarletTvPrefs" | "scarletAnimePrefs"))
+                }
+                self.save_settings(look);
                 self.rebuild()
             }
         }

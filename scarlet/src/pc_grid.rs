@@ -14,7 +14,10 @@ pub(super) fn draw(
     l: Layout<'_>,
 ) -> bool {
     let Layout { at, dt, theme } = l;
-    let cinema = theme == "cinema";
+    // With the dynamic header the libraries are its words, and the titles have the whole page.
+    let first_row = pc::first(rows);
+    let railed = first_row == 2;
+    let cinema = theme == "cinema" && railed;
     let mut moving = false;
     let hit =
         |hits: &mut Vec<(Rect, Focus)>, [x, y, w, h]: Rect, top: f32, bottom: f32, f: Focus| {
@@ -24,7 +27,8 @@ pub(super) fn draw(
                 hits.push(([x, t, w, b - t], f))
             }
         };
-    let rail = &rows[1];
+    let none = Row::new("", vec![]);
+    let rail = if railed { &rows[1] } else { &none };
     let height = (rail.items.len() as f32 * 56. + 22.).min(860.);
     let mut x = if cinema {
         90.
@@ -103,7 +107,7 @@ pub(super) fn draw(
         g.clip(None)
     }
     let left = if cinema { 350. } else { 70. };
-    let top = if cinema { 130. } else { 182. };
+    let top = if !railed { 112. } else if cinema { 130. } else { 182. };
     let cols = pc::columns(theme) as f32;
     let (gap, space) = if theme == "native" {
         (20., 26.)
@@ -116,11 +120,11 @@ pub(super) fn draw(
     let h = w * 1.5;
     let stride = h + 66. + space;
     let radius = if g.liquid { 24. } else { 18. };
-    let max = (rows.len().saturating_sub(2) as f32 * stride + if cinema { 86. } else { 62. } - space - height).max(0.);
+    let max = (rows.len().saturating_sub(first_row) as f32 * stride + if cinema { 86. } else { 62. } - space - height).max(0.);
     // Beside the sidebar the grid starts higher: the names of the row that left are off its edge, never cut by it.
     let below = if cinema { 130. } else { 90. };
-    if at >= 2 {
-        let y = 22. + (at - 2) as f32 * stride;
+    if at >= first_row {
+        let y = 22. + (at - first_row) as f32 * stride;
         if y < state.goal + 24. {
             state.goal = y - 24.
         } else if y + h + below > state.goal + height {
@@ -129,7 +133,7 @@ pub(super) fn draw(
     }
     state.goal = state.goal.clamp(0., max);
     moving |= ease(&mut state.scroll, state.goal, dt);
-    if rows.len() == 2 {
+    if rows.len() == first_row {
         g.text(
             if state.pending.is_empty() {
                 "No titles found"
@@ -144,8 +148,8 @@ pub(super) fn draw(
     }
     g.clip(Some([left, top, width, height]));
     let first = ((state.scroll - 22.) / stride).floor().max(0.) as usize;
-    for (i, r) in rows.iter_mut().enumerate().skip(first + 2) {
-        let y = top + 22. + (i - 2) as f32 * stride - state.scroll;
+    for (i, r) in rows.iter_mut().enumerate().skip(first + first_row) {
+        let y = top + 22. + (i - first_row) as f32 * stride - state.scroll;
         if y > 1050. {
             break;
         }

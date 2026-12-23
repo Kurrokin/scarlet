@@ -98,6 +98,8 @@ pub enum Action {
     /// AirPlay, Chromecast and the like.
     Connection(String, bool),
     PcSettings,
+    /// The PC looks for new files.
+    PcSync,
     /// Asks for a Plex sign-in code, or stops waiting for one.
     PcLink(bool),
     PcTitle(String, bool),
@@ -316,6 +318,53 @@ pub fn catalog_prefs(d: &Data, p: Page) -> &Value {
         "scarletTvPrefs"
     }]
 }
+/// The dynamic header (Launcher settings > Home): one header for the launcher and its PC, TV and Anime pages.
+pub fn dynamic(cfg: &Value) -> bool {
+    // The checks of each layout's own header came before it: there it is on where a check says so.
+    cfg["dynamicHeader"].as_bool().unwrap_or(!cfg!(feature = "diagnostics"))
+}
+/// Header mode (the owner, 2026-12-23), for the launcher and each page by itself: the header stands on glass, or its words and symbols
+/// blend into the page. Until one is chosen it is as each layout had it: a text header in Anime, and in every catalog of Midnight and
+/// Liquid Glass but Watched and Blue Crimson.
+pub fn header_mode(data: &Data, page: Page) -> &'static str {
+    let part = match page {
+        Pc => "pc",
+        Tv => "tv",
+        Anime => "anime",
+        _ => "home",
+    };
+    match strv(&get(data, "settings")["headerModes"][part]) {
+        "glass" => "glass",
+        "blend" => "blend",
+        _ if text_header(data, page) => "blend",
+        _ => "glass",
+    }
+}
+/// The header a catalog has of its own is text without glass.
+pub fn text_header(data: &Data, page: Page) -> bool {
+    if !page.catalog() {
+        return false;
+    }
+    let (cfg, layout) = (look(data, page.kind()), catalog_layout(data, page));
+    matches!(theme(cfg), "midnight" | "glass") && layout != "Blue Crimson" && !(page == Tv && matches!(layout, "Watched" | ""))
+}
+/// A page behind the launcher that has the dynamic header.
+pub fn subpage(cfg: &Value, page: Page) -> bool {
+    dynamic(cfg) && matches!(page, Pc | Tv | Anime)
+}
+/// The Quick Settings button stands at the left, and a clock of its own at the right.
+pub fn bar_left(cfg: &Value) -> bool {
+    cfg["barSide"] == "left"
+}
+/// Whether this page draws the header of bar.rs; otherwise each layout draws its own, as before.
+pub fn bar_used(cfg: &Value, page: Page) -> bool {
+    dynamic(cfg) || page == Apps || (cfg["clockMerged"] == true || bar_left(cfg)) && !page.catalog()
+}
+/// Apps that work for another one, or are Scarlet's own page already: never in a list of apps, not even of hidden ones.
+pub fn helper(id: &str) -> bool {
+    id.starts_with("com.aurora.")
+        || matches!(id, "" | "org.webosbrew.inputhook" | "io.github.kurrokin.reanime" | "io.github.kurrokin.rewatched")
+}
 /// How bright the menus are drawn, in percent (Dim menus, and the remote's Guide button).
 pub fn ui_light(cfg: &Value) -> u64 {
     if cfg["uiLight"].as_u64().is_some_and(|v| v < 100) { 30 } else { 100 }
@@ -344,7 +393,12 @@ pub fn tempest(cfg: &Value, part: &str) -> bool {
 }
 /// The theme in these settings; Default stands for the one it was saved from.
 pub fn theme(cfg: &Value) -> &str {
-    strv(if cfg["overallTheme"] == "mylook" { &cfg["mylookBase"] } else { &cfg["overallTheme"] })
+    match strv(&cfg["overallTheme"]) {
+        "mylook" => strv(&cfg["mylookBase"]),
+        // The Dynamic Default is a set of layouts and themes over Scarlet's own glass.
+        "dynamic" => "aurora",
+        theme => theme,
+    }
 }
 /// Blue Crimson brings its own colours and light.
 pub fn skinned(cfg: &Value) -> bool {
@@ -775,15 +829,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
     let available = || {
         list(&apps["apps"]).iter().filter(|a| {
             let id = strv(&a["id"]);
-            !matches!(
-                id,
-                "" | "com.aurora.scarlet"
-                    | "com.aurora.scarlet.panel"
-                    | "com.aurora.scarlet.player"
-                    | "com.aurora.launcher"
-                    | "com.aurora.pcplayer"
-                    | "org.webosbrew.inputhook"
-            ) && (id != "com.webos.app.livetv" || cfg["blockLiveTv"] == false)
+            !helper(id) && (id != "com.webos.app.livetv" || cfg["blockLiveTv"] == false)
         })
     };
     let mut out = vec![if page.catalog() {
@@ -795,6 +841,8 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
             get(data, "gallery-tab").as_u64().unwrap_or(0) as usize,
             page == Tv && !list(&get(data, "tv")["result"]["providers"]).is_empty(),
         )
+    } else if page == Pc && dynamic(cfg) {
+        crate::shell::pc::header(data)
     } else {
         header(cfg)
     }];
@@ -825,7 +873,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                     .collect();
                 tiles
                     .sort_by_key(|a| !(a["store"] == true || a["id"] == "com.webos.app.discovery"));
-                let mut grid: Vec<_> = tiles
+                let grid: Vec<_> = tiles
                     .into_iter()
                     .map(|a| {
                         let mut tile = app(a);
@@ -833,8 +881,12 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                         tile
                     })
                     .collect();
+                // Beside the Quick Settings button.
                 if hidden && get(data, "picking") != true {
-                    grid.push(Tile::new("Hidden apps", HiddenApps));
+                    let mut t = Tile::new("Hidden apps", HiddenApps);
+                    t.glyph = "hidden";
+                    let at = out[0].items.len() - 1;
+                    out[0].items.insert(at, t)
                 }
                 grid
             } else {

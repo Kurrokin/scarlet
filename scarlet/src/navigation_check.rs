@@ -862,6 +862,297 @@ fn check_early(g: &mut Gpu) {
     }
     println!("Pages and panels opened before the service wait quietly and are read when it is there OK");
 }
+/// The dynamic header (owner, 2026-12-23): Home and the button at the edge stay where they are on every page, the words, the tools and
+/// the clock change, and every one of them can be reached, on either side.
+fn check_dynamic(g: &mut Gpu) {
+    let settle = |b: &mut Bench, g: &mut Gpu| {
+        for _ in 0..40 {
+            b.0.frame(g, 1. / 60.);
+        }
+    };
+    let sections = json!({"sections":[{"key":"3","title":"Torrents"},{"key":"4","title":"Torrent TV"},{"key":"1","title":"Movies"}]});
+    let films = |n: u32| json!({"total":n,"items":(0..n).map(|i| json!({"key":(500 + i).to_string(),"type":"movie","title":format!("Film {i}")})).collect::<Vec<_>>()});
+    for (side, merged) in [("right", false), ("left", false), ("right", true), ("left", true)] {
+        for home in ["", "crimson", "tempest"] {
+            let name = format!("{home} {side} {merged}");
+            let mut b = bench(json!({"dynamicHeader":true,"barSide":side,"clockMerged":merged,"pcAppearance":"previous","layouts":{"home":home,"pc":"crimson","tv":"crimson"},"hiddenLauncherApps":["app-2"]}));
+            b.0.data.insert("anime".into(), b.0.data["tv"].clone());
+            b.0.update_clock(true);
+            b.0.go(Home);
+            settle(&mut b, g);
+            let at = |b: &Bench, j: usize| b.0.hits.iter().find(|h| h.1 == Focus::Body(0, j)).map(|h| h.0).unwrap();
+            let middle = |q: Rect| (q[0] + q[2] / 2., q[1] + q[3] / 2.);
+            let quick = b.0.rows[0].items.len() - 1;
+            let (word, button) = (at(&b, 0), at(&b, quick));
+            for page in [Tv, Anime, Pc] {
+                b.0.go(page);
+                if page == Pc {
+                    let key = b.0.pc.pending.clone();
+                    answer(&mut b, g, &key, Ok(sections.clone()));
+                    let key = b.0.pc.pending.clone();
+                    answer(&mut b, g, &key, Ok(films(30)))
+                }
+                // Half way there nothing breaks, and at the end Home and the button are where they were.
+                settle(&mut b, g);
+                let row = &b.0.rows[0];
+                let last = header_end(row) - 1;
+                assert!(matches!(row.items[0].action, Go(Home)) && row.items[1].title == "Home" && row.items[1].checked, "{name} {page:?}");
+                assert_eq!(row.items[last - 2..=last].iter().map(|t| t.glyph).collect::<Vec<_>>(), ["media-search", "media-refresh", "media-settings"]);
+                assert_eq!((at(&b, 1), middle(at(&b, last))), (word, middle(button)), "{name} {page:?}");
+                // Nothing lies on anything else, and all of it is on the screen.
+                let hits: Vec<_> = (0..=last).map(|j| at(&b, j)).collect();
+                for (i, a) in hits.iter().enumerate() {
+                    assert!(a[0] >= 0. && a[0] + a[2] <= 1920.);
+                    assert!(hits.iter().skip(i + 1).all(|c| a[0] + a[2] <= c[0] + 0.5 || c[0] + c[2] <= a[0] + 0.5), "{name} {page:?} {i}: {hits:?}")
+                }
+                // Right goes through them as they stand on the screen.
+                b.0.at = 0;
+                b.0.rows[0].at = (0..=last).min_by(|a, c| hits[*a][0].total_cmp(&hits[*c][0])).unwrap();
+                for _ in 0..last {
+                    let x = hits[b.0.rows[0].at][0];
+                    b.0.press(Key::Right);
+                    assert!(hits[b.0.rows[0].at][0] > x, "{name} {page:?}")
+                }
+                // The arrow leads to the launcher.
+                b.0.rows[0].at = 0;
+                b.0.press(Key::Ok);
+                assert_eq!(b.0.page, Home);
+                settle(&mut b, g);
+                assert_eq!((at(&b, 0), at(&b, quick)), (word, button))
+            }
+            b.0.go(Apps);
+            settle(&mut b, g);
+            let n = b.0.rows[0].items.len();
+            assert!(matches!(b.0.rows[0].items[n - 2].action, HiddenApps) && at(&b, n - 1) == button);
+            assert!((at(&b, n - 2)[0] - button[0]).abs() > 50. && b.0.rows[1..].iter().flat_map(|r| &r.items).all(|t| !matches!(t.action, HiddenApps)));
+            b.0.at = 0;
+            b.0.rows[0].at = n - 2;
+            b.0.press(Key::Ok);
+            assert_eq!(b.0.context_menu.as_ref().unwrap().items.len(), 1)
+        }
+    }
+    // Turning round half way: the same way back, without a jump.
+    let mut b = bench(json!({"dynamicHeader":true}));
+    b.0.go(Home);
+    settle(&mut b, g);
+    for frames in [4, 8, 12] {
+        b.0.go(Tv);
+        for _ in 0..frames {
+            b.0.frame(g, 1. / 60.);
+        }
+        let before = b.0.bar.words();
+        b.0.go(Home);
+        b.0.frame(g, 0.);
+        let after = b.0.bar.words();
+        assert_eq!(before.len(), after.len());
+        for (a, c) in before.iter().zip(&after) {
+            assert!(a.0 == c.0 && a.1.iter().zip(&c.1).all(|(x, y)| (x - y).abs() < 0.02), "{frames}: {a:?} {c:?}")
+        }
+        settle(&mut b, g)
+    }
+    // The page itself comes in by the clock.
+    std::thread::sleep(Duration::from_millis(250));
+    b.0.frame(g, 1. / 60.);
+    assert!(!b.0.frame(g, 1. / 60.), "at rest");
+    // Switched on over the PC page, with a header of three buttons: its rows change at once.
+    let mut b = bench(json!({"dynamicHeader":false,"pcAppearance":"previous","headerHidden":["tv","anime","apps","walls"]}));
+    b.0.go(Pc);
+    settle(&mut b, g);
+    for on in [true, false, true] {
+        b.0.act(Save("dynamicHeader", json!(on)));
+        assert_eq!(matches!(b.0.rows[0].items[0].action, Go(Home)) && b.0.rows[0].items[0].glyph == "media-back", on);
+        settle(&mut b, g)
+    }
+    // Prime Video has chips under the header: with the button at the left all of them are reached, and so are the words.
+    let mut b = bench(json!({"dynamicHeader":true,"barSide":"left","scarletTvPrefs":{"layout":"Prime Video"}}));
+    b.0.go(Tv);
+    settle(&mut b, g);
+    let (tabs, all) = (header_end(&b.0.rows[0]), b.0.rows[0].items.len());
+    assert!(all > tabs);
+    b.0.at = 0;
+    b.0.rows[0].at = tabs - 1;
+    let mut seen = HashSet::new();
+    for _ in 0..tabs {
+        seen.insert(b.0.rows[0].at);
+        b.0.press(Key::Right)
+    }
+    assert_eq!(seen.len(), tabs, "from the settings through every word");
+    b.0.rows[0].at = tabs;
+    for j in tabs..all {
+        assert_eq!(b.0.rows[0].at, j);
+        b.0.press(Key::Right)
+    }
+    println!("The dynamic header: Home and the button never move, every word and tool can be reached, on both sides OK")
+}
+/// Header mode: Glass header or Blend, for the launcher and each page by itself, and from each page's own settings.
+fn check_header_mode(g: &mut Gpu) {
+    let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous","themes":{"anime":"midnight","tv":"midnight"},"layouts":{"tv":"crimson"}}));
+    b.0.data.insert("anime".into(), b.0.data["tv"].clone());
+    crate::model::dress(&mut b.0.data);
+    let mode = |b: &Bench, p| crate::model::header_mode(&b.0.data, p);
+    assert_eq!([Home, Pc, Tv, Anime].map(|p| mode(&b, p)), ["glass", "glass", "glass", "blend"], "as each had it before");
+    for (page, sub, id) in [(Pc, "pc-look", "header.pc"), (Tv, "tv-look", "header.tv"), (Anime, "anime-look", "header.anime"), (Home, "header", "header.home")] {
+        let at = [Home, Pc, Tv, Anime].iter().position(|p| *p == page).unwrap();
+        let row = crate::settings::sub(&b.0.data, sub);
+        assert!(row.items.iter().any(|t| t.action == Choice(id)), "{sub}");
+        b.0.go(page);
+        for v in ["blend", "glass", "blend"] {
+            let before = [Home, Pc, Tv, Anime].map(|p| mode(&b, p));
+            quiet(&mut b);
+            b.0.store(id, v);
+            assert_eq!(b.1.try_iter().find(|j| j.url == "/settings").unwrap().body.unwrap()["headerModes"][&id[7..]], v);
+            for (i, p) in [Home, Pc, Tv, Anime].into_iter().enumerate() {
+                assert_eq!(mode(&b, p), if i == at { v } else { before[i] }, "only its own")
+            }
+            for _ in 0..30 {
+                b.0.frame(g, 1. / 60.);
+            }
+            assert_eq!(b.0.bar.on_glass(), v == "glass")
+        }
+    }
+    // Without the dynamic header they rest and say why.
+    let b = bench(json!({"dynamicHeader":false}));
+    assert!(crate::settings::sub(&b.0.data, "header").items[1..].iter().all(|t| t.dim && matches!(t.action, Say(_))));
+    // A mode chosen before rests too where the launcher still has this header.
+    let mut b = bench(json!({"dynamicHeader":false,"clockMerged":true,"headerModes":{"home":"blend"}}));
+    for page in [Home, Apps] {
+        b.0.go(page);
+        for _ in 0..30 {
+            b.0.frame(g, 1. / 60.);
+        }
+        assert!(b.0.bar.on_glass())
+    }
+    println!("Header mode: Glass header and Blend, each page by itself OK")
+}
+/// The PC page with the dynamic header: libraries as words, a search in all of them, and a look for new files.
+fn check_pc_tools(g: &mut Gpu) {
+    let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
+    let films = |from: u32, n: u32| json!({"total":n,"items":(from..from + n).map(|i| json!({"key":i.to_string(),"type":"movie","title":format!("Film {i}")})).collect::<Vec<_>>()});
+    b.0.go(Pc);
+    let next = |b: &mut Bench, g: &mut Gpu, v: Value| {
+        let key = b.0.pc.pending.clone();
+        assert!(!key.is_empty());
+        answer(b, g, &key, Ok(v))
+    };
+    next(&mut b, g, json!({"sections":[{"key":"3","title":"Torrents"},{"key":"4","title":"Torrent TV"}]}));
+    next(&mut b, g, films(500, 12));
+    let words = |b: &Bench| b.0.rows[0].items.iter().map(|t| t.title.clone()).collect::<Vec<_>>();
+    assert_eq!(words(&b), ["Back to Home", "Home", "Torrent TV", "Search", "Check the PC for new files", "Settings"]);
+    assert!(b.0.at == 1 && matches!(b.0.rows[1].items[0].action, PcTitle(..)), "the titles have the focus, and no row of libraries stands above them");
+    // Up to the words, and another library.
+    b.0.press(Key::Up);
+    assert_eq!(b.0.at, 0);
+    b.0.rows[0].at = 2;
+    quiet(&mut b);
+    b.0.pc.pending.clear();
+    b.0.press(Key::Ok);
+    assert!(b.1.try_recv().unwrap().url.starts_with("/plex/items?section=4"));
+    assert_eq!((b.0.at, b.0.rows[0].at, b.0.rows.len()), (0, 2, 1));
+    next(&mut b, g, films(600, 3));
+    assert_eq!((b.0.at, b.0.rows[0].at), (1, 2));
+    // Search: typed on Scarlet's keyboard, asked of every library, shown instead of one.
+    b.0.at = 0;
+    b.0.rows[0].at = 3;
+    b.0.press(Key::Ok);
+    assert!(b.0.menus.last().is_some_and(|m| m.kind == Keyboard));
+    b.0.data.insert("name-draft".into(), json!("blue river"));
+    quiet(&mut b);
+    b.0.typed();
+    assert_eq!(b.1.try_iter().last().unwrap().url, "/plex/search?query=blue%20river");
+    next(&mut b, g, json!({"total":1,"items":[{"type":"torrentShow","key":"blueriver:","title":"Blue River","section":"3"}]}));
+    assert!(b.0.pc.query == "blue river" && b.0.rows[1].items.len() == 1 && !b.0.rows[0].items.iter().any(|t| t.checked));
+    b.0.at = 1;
+    b.0.rows[1].at = 0;
+    quiet(&mut b);
+    b.0.press(Key::Ok);
+    assert_eq!(b.1.try_iter().last().unwrap().url, "/plex/episodes?section=3&group=blueriver%3A", "in the library it lies in");
+    b.0.press(Key::Back);
+    // Refresh: the PC looks, and the titles are read again while the page stays as it is.
+    b.0.rows[0].at = 1;
+    b.0.at = 0;
+    b.0.pc.cancel();
+    b.0.press(Key::Ok);
+    next(&mut b, g, films(500, 12));
+    b.0.at = 0;
+    b.0.rows[0].at = 4;
+    quiet(&mut b);
+    b.0.press(Key::Ok);
+    assert_eq!(b.1.try_iter().map(|j| j.url).collect::<Vec<_>>(), ["/plex/refresh"]);
+    assert_eq!(b.0.rows.len(), 3, "nothing goes away meanwhile");
+    b.0.pc_soon();
+    b.0.update(g).unwrap();
+    let asked = b.1.try_iter().map(|j| j.url).collect::<Vec<_>>();
+    assert!(asked.iter().any(|u| u.starts_with("/plex/items?section=3&start=0") && u.ends_with("&fresh=1")), "{asked:?}");
+    next(&mut b, g, films(499, 13));
+    assert!(b.0.rows[1].items[0].title == "Film 499" && b.0.at == 0 && b.0.rows[0].at == 4);
+    // New files come first: the focus stays on its title.
+    b.0.at = 1;
+    b.0.rows[1].at = 3;
+    let on = b.0.rows[1].items[3].title.clone();
+    b.0.pc_soon();
+    b.0.update(g).unwrap();
+    next(&mut b, g, films(498, 14));
+    assert_eq!((b.0.rows[1].selected().unwrap().title.clone(), b.0.rows[1].at), (on, 4));
+    b.0.at = 0;
+    // Its settings open over it and lead to every layout and theme; none of them leaves Scarlet but the last.
+    b.0.rows[0].at = 5;
+    b.0.press(Key::Ok);
+    assert_eq!(b.0.menus.last().unwrap().kind, Options(Section::Page("pc-tab")));
+    let page = crate::settings::sub(&b.0.data, "pc-tab");
+    assert_eq!(page.items.iter().filter(|t| matches!(t.action, PcSettings)).count(), 1);
+    assert!(page.items.iter().any(|t| matches!(t.action, Sub("layouts"))) && page.items.iter().any(|t| matches!(t.action, Sub("themes"))));
+    // Known ahead: the header has all its words from the first picture on, and the titles take the focus when they come.
+    let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
+    b.0.go(Home);
+    quiet(&mut b);
+    answer(&mut b, g, "home", Ok(json!({"scarlet":true})));
+    assert!(b.1.try_iter().any(|j| j.url == "/plex/sections"));
+    let sections = json!({"sections":[{"key":"3","title":"Torrents"},{"key":"4","title":"Torrent TV"}]});
+    answer(&mut b, g, "libraries", Ok(sections.clone()));
+    b.0.go(Pc);
+    assert_eq!(words(&b)[..3], ["Back to Home", "Home", "Torrent TV"]);
+    assert!(b.0.at == 0 && b.0.rows[0].at == 1 && b.0.rows[0].items[1].checked);
+    next(&mut b, g, sections);
+    next(&mut b, g, films(500, 12));
+    assert_eq!((b.0.at, b.0.rows[1].items.len()), (1, 8));
+    // The PC was off when its page was opened, and is on by now: the libraries come on Home, and the page opens without its note.
+    let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous","keepPlaces":true}));
+    b.0.go(Pc);
+    let key = b.0.pc.pending.clone();
+    answer(&mut b, g, &key, Err("Service unavailable (502/0)".into()));
+    b.0.go(Home);
+    b.0.notice = None;
+    b.0.pc_ahead();
+    answer(&mut b, g, "libraries", Err("Service unavailable (502/0)".into()));
+    assert!(b.0.notice.is_none(), "nobody asked for it on Home");
+    b.0.pc_ahead();
+    answer(&mut b, g, "libraries", Ok(json!({"sections":[{"key":"3","title":"Torrents"}]})));
+    b.0.go(Pc);
+    b.0.frame(g, 1. / 60.);
+    assert!(!b.0.data.contains_key("pc-note"));
+    println!("PC: libraries in the header, search in all of them, new files and its own settings OK")
+}
+/// The Dynamic Default: one choice under themes, one under all layouts; ReAnime and ReWatched are in no list of apps.
+fn check_default_look() {
+    let mut b = bench(json!({"overallTheme":"dynamic","hiddenLauncherApps":["io.github.kurrokin.reanime","io.github.kurrokin.rewatched"]}));
+    assert_eq!(crate::model::theme(get(&b.0.data, "settings")), "aurora");
+    assert!(crate::settings::choices("overallTheme", &Value::Null).contains(&("dynamic", "Dynamic Default")));
+    assert!(!crate::settings::choices("themes.tv", &Value::Null).iter().any(|c| c.0 == "dynamic"));
+    quiet(&mut b);
+    b.0.store("layouts.all", "dynamic");
+    assert_eq!(crate::settings::current(&b.0.data, "layouts.all"), "dynamic");
+    b.0.data.insert("apps".into(), json!({"apps":[{"id":"io.github.kurrokin.reanime","title":"ReAnime"},{"id":"io.github.kurrokin.rewatched","title":"ReWatched"},{"id":"app-1","title":"One"}],"dock":["io.github.kurrokin.reanime","app-1"]}));
+    for page in [Home, Apps] {
+        b.0.go(page);
+        assert!(b.0.rows.iter().flat_map(|r| &r.items).all(|t| !t.title.starts_with("Re") && !matches!(t.action, HiddenApps)), "{page:?}")
+    }
+    for s in [Section::Hidden, Section::AddApp] {
+        b.0.show(Options(s));
+        assert!(b.0.menus.last().unwrap().groups.iter().flat_map(|r| &r.items).all(|t| !t.title.starts_with("Re")));
+        b.0.menus.clear()
+    }
+    println!("Dynamic Default, and two apps that no list shows OK")
+}
 /// The wallpaper icon beside the power button (owner, 2026-12-23): OK holds it, ◀ ▶ change the wallpaper, OK again opens the gallery, unless
 /// the wallpaper was changed.
 fn check_wall_icon(g: &mut Gpu) {
@@ -1120,7 +1411,7 @@ fn check_settings_ways(g: &mut Gpu) {
         quiet(&mut b);
         b.0.press(Key::Ok);
         let moved = b.1.try_recv().unwrap().body.unwrap();
-        assert_eq!(moved["settingsRows"]["home"][1], "tabs");
+        assert_eq!(moved["settingsRows"]["home"][1], "header");
         assert_eq!(moved["settingsRows"]["launcher"], json!(["themes", "privacy"]));
         // Privacy is read however its category is reached, and once more each time it is entered; the last values stay meanwhile.
         for way in 0..3 {
@@ -1180,8 +1471,10 @@ fn check_settings_ways(g: &mut Gpu) {
     b.0.press(Key::Right);
     b.0.press(Key::Ok);
     let look = b.1.try_recv().unwrap().body.unwrap();
-    assert_eq!((&look["overallTheme"], &look["snapshot"]), (&json!("mylook"), &json!(false)));
-    assert_eq!((&look["themes"], &look["layouts"], &look["glassTint"]), (&json!({}), &json!({}), &json!("none")));
+    let usual = &crate::settings::dynamic_default()["look"];
+    assert_eq!(look["overallTheme"], "dynamic");
+    assert_eq!((&look["themes"], &look["layouts"], &look["glassTint"]), (&usual["themes"], &usual["layouts"], &usual["glassTint"]));
+    assert!(look["scarletTvPrefs"].is_null() && look["picturePresets"].is_null());
     // Quick Settings goes from the card to the deck and back without a trace of the one before.
     let mut b = bench(json!({"layouts":{"quick":"crimson"}}));
     b.0.show(Quick);
@@ -1444,12 +1737,9 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         "settings",
         json!({"hiddenLauncherApps":["app-0"]}),
     );
-    assert!(matches!(
-        s.rows.last().unwrap().items.last().unwrap().action,
-        HiddenApps
-    ));
-    s.at = s.rows.len() - 1;
-    s.rows[s.at].at = s.rows[s.at].items.len() - 1;
+    s.at = 0;
+    s.rows[0].at = s.rows[0].items.len() - 2;
+    assert!(matches!(s.rows[0].selected().unwrap().action, HiddenApps));
     s.press(Key::Ok);
     s.press(Key::Ok);
     assert_eq!(
@@ -3319,6 +3609,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_cast(g);
     check_tabs(g);
     check_wall_icon(g);
+    check_dynamic(g);
+    check_header_mode(g);
+    check_pc_tools(g);
+    check_default_look();
     check_lists_left(g);
     check_settings_ways(g);
     check_unseen();

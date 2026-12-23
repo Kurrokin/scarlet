@@ -2,6 +2,10 @@
 
 Read this before doing anything in this project, together with [HANDOFF.md](HANDOFF.md) and [TASKS.md](TASKS.md).
 
+## Scope (the owner, 2026-12-23)
+
+Only Scarlet is built from now on. Aurora is finished: do not change its build, deploy or records beyond what a Scarlet change needs. Git-pusher pushes to Crimson; main is pushed, fast-forward only, when the owner says so.
+
 ## Chat
 
 1. **Stop generating text in chat session windows until told.** (The owner's rule, added 2026-11-27.)

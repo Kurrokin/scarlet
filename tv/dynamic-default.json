@@ -1,0 +1,296 @@
+{
+ "look": {
+  "theme": "glass",
+  "themes": {
+   "quick": "aurora",
+   "tv": "midnight",
+   "anime": "midnight",
+   "pc": "midnight"
+  },
+  "layouts": {
+   "recents": "crimson",
+   "tv": "crimson",
+   "pc": "crimson",
+   "settings": "crimson"
+  },
+  "glassTint": "classic",
+  "glassTintStrength": "light",
+  "glassClear": "0",
+  "screenGlass": "0",
+  "hdmiStyle": "glass",
+  "inputPickerTheme": "overall",
+  "inputPickerSize": "medium",
+  "settingsDesign": "sidebar",
+  "pcTheme": "cinema",
+  "overallTheme": "dynamic",
+  "dynamicHeader": true,
+  "clockMerged": false,
+  "barSide": "right",
+  "scarletTvPrefs": {
+   "layout": "Watched",
+   "episodeLayout": "Watched",
+   "font": "DM Sans"
+  },
+  "scarletAnimePrefs": {
+   "layout": "Cinema",
+   "episodeLayout": "Classic"
+  },
+  "headerModes": {
+   "home": "glass",
+   "pc": "glass",
+   "tv": "glass",
+   "anime": "blend"
+  }
+ },
+ "settings": {
+  "animeTab": "integrated",
+  "tvTab": "integrated",
+  "pcAppearance": "previous",
+  "ccApps": [],
+  "ccGridShown": [
+   "pictureCycle",
+   "wifi",
+   "bluetooth",
+   "sleep",
+   "dashboard"
+  ],
+  "ccGridWidths": {
+   "pictureCycle": "full",
+   "pixelCleaningBig": "full",
+   "discoveryBig": "full"
+  },
+  "ccOrder": {
+   "grid": [
+    "wifi",
+    "bluetooth",
+    "dashboard",
+    "wallpaperCycle",
+    "sleep",
+    "pictureCycle"
+   ],
+   "round": [
+    "eco",
+    "uiDim",
+    "wallpaper",
+    "settings",
+    "game",
+    "pixelCleaning",
+    "plexSync",
+    "aurora"
+   ]
+  },
+  "ccShown": [
+   "settings",
+   "wallpaper",
+   "eco",
+   "aurora",
+   "game",
+   "plexSync",
+   "uiDim",
+   "pixelCleaning"
+  ],
+  "ccCastTilesManaged": true,
+  "ccDimButtonManaged": true,
+  "ccFeatureButtonsManaged": true,
+  "ccPixelButtonsManaged": true,
+  "fwSpeed": "off",
+  "headerHidden": [
+   "walls"
+  ],
+  "hideInactiveInputs": false,
+  "idleSeconds": 15,
+  "pausedIdleSeconds": 15,
+  "intro": false,
+  "dnd": false,
+  "notifications": false,
+  "picturePresets": [
+   {
+    "id": "standard",
+    "name": "Darker",
+    "mode": "standard"
+   },
+   {
+    "id": "eco",
+    "name": "Dark",
+    "mode": "eco"
+   },
+   {
+    "id": "cinema",
+    "name": "TV",
+    "mode": "cinema"
+   },
+   {
+    "id": "game",
+    "name": "Game Mode",
+    "mode": "game"
+   },
+   {
+    "id": "p1796906196353",
+    "name": "Dolby vision",
+    "mode": "cinemaBright",
+    "backlight": 33
+   },
+   {
+    "id": "p1796944976562",
+    "name": "Dark DV",
+    "mode": "standard",
+    "backlight": 0
+   }
+  ],
+  "pictureHidden": [],
+  "pictureShowAll": false,
+  "settingsOrder": [
+   "appearance",
+   "home",
+   "quick",
+   "streaming",
+   "pc",
+   "inputs",
+   "screensaver",
+   "apps",
+   "profiles",
+   "privacy",
+   "system",
+   "remote"
+  ],
+  "uiLight": 100,
+  "youtubeThumbs": "normal",
+  "wheel": {
+   "anime": {
+    "order": [
+     "provider/quality/0",
+     "captions",
+     "refresh",
+     "slower",
+     "faster",
+     "provider/playback speed/0",
+     "audio",
+     "server",
+     "auto",
+     "nextSeason",
+     "autoplay",
+     "provider/audio tracks/0",
+     "provider/volume boost/0",
+     "skip",
+     "provider/subtitles/0",
+     "provider/subtitle size/0",
+     "provider/subtitle timing/0",
+     "provider/subtitle quality/0"
+    ],
+    "hidden": [
+     "skip",
+     "autoplay",
+     "auto",
+     "server",
+     "faster",
+     "slower",
+     "provider/subtitle quality/0",
+     "nextSeason",
+     "audio"
+    ]
+   }
+  },
+  "hiddenLauncherApps": [
+   "com.webos.app.mediadiscovery",
+   "com.webos.app.lglink-full",
+   "com.webos.app.camera",
+   "com.webos.app.homeconnect",
+   "com.webos.app.lifeonscreen",
+   "com.webos.app.storagemanager",
+   "com.webos.app.browser",
+   "org.webosbrew.safeupdate",
+   "com.webos.app.multiviewsettings"
+  ],
+  "scarletTvPrefs": {
+   "api": true,
+   "auto": true,
+   "autoplay": true,
+   "bar": "Hide both",
+   "episodeLayout": "Watched",
+   "font": "DM Sans",
+   "host": "watched.cx",
+   "lang": "dub",
+   "layout": "Watched",
+   "player": "Automatic",
+   "showAnime": false,
+   "showFallback": false,
+   "showLive": false,
+   "size": 50,
+   "skip": true,
+   "titles": "English"
+  },
+  "scarletAnimePrefs": {
+   "auto": true,
+   "autoplay": true,
+   "episodeLayout": "Classic",
+   "host": "reanime.cz",
+   "lang": "dub",
+   "layout": "Cinema",
+   "nextSeason": true,
+   "showFallback": false,
+   "size": 50,
+   "skip": true,
+   "titles": "English"
+  }
+ },
+ "tv": {
+  "picture.pictureMode": "cinema",
+  "picture.backlight": 45,
+  "picture.contrast": 90,
+  "picture.brightness": 30,
+  "picture.color": 55,
+  "picture.tint": 0,
+  "picture.sharpness": 5,
+  "picture.colorTemperature": 7,
+  "picture.gamma": "high2",
+  "picture.colorGamut": "native",
+  "picture.peakBrightness": "off",
+  "picture.dynamicContrast": "off",
+  "picture.dynamicColor": "off",
+  "picture.hdrDynamicToneMapping": "on",
+  "picture.superResolution": "high",
+  "picture.noiseReduction": "low",
+  "picture.mpegNoiseReduction": "off",
+  "picture.smoothGradation": "off",
+  "picture.truMotionJudder": 5,
+  "picture.truMotionBlur": 0,
+  "picture.motionPro": false,
+  "picture.realCinema": true,
+  "picture.energySaving": "off",
+  "picture.eyeComfortMode": false,
+  "aiPicture.ai_Picture": false,
+  "aiPicture.ai_Brightness": false,
+  "sound.soundMode": "game",
+  "sound.autoVolume": false,
+  "sound.clearVoice": "off",
+  "sound.supportATMOS": true,
+  "sound.avSyncBypass": false,
+  "sound.aigamesound": false,
+  "sound.volumeControl": "medium",
+  "other.enableALLM": true,
+  "other.inputOptimization": "auto",
+  "other.gameGenre": "Standard",
+  "other.blackStabilizer": 10,
+  "other.whiteStabilizer": 10,
+  "other.fpsCounter": "off",
+  "other.crosshair": "off",
+  "other.simplinkEnable": false,
+  "other.simplinkAutoPowerOn": true,
+  "option.quickStartMode": true,
+  "time.automaticStandBy": "4",
+  "time.autoOff15Min": true,
+  "general.tvOnSound": "low",
+  "option.standByLight": true,
+  "picture.screenShift": true,
+  "picture.logoLuminanceAdjust": "strong",
+  "option.menuTransparency": true,
+  "option.enableToastPopup": true,
+  "option.pointerSpeed": "normal",
+  "option.pointerSize": "small",
+  "option.pointerShape": "auto",
+  "option.pointerAlignment": false,
+  "other.cursorAutoRemover": true,
+  "option.longPressInterval": "basic",
+  "option.repeatInterval": "basic"
+ }
+}

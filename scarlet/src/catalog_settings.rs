@@ -99,7 +99,7 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
         }
         "tv-look" | "anime-look" => {
             let (layout, theme) = if p == Tv { ("layouts.tv", "themes.tv") } else { ("layouts.anime", "themes.anime") };
-            let mut v = vec![named(pick(layout), "Layout"), named(pick(theme), "Theme")];
+            let mut v = vec![named(pick(layout), "Layout"), named(pick(theme), "Theme"), named(crate::settings::header_mode(d, if p == Tv { "header.tv" } else { "header.anime" }), "Header mode")];
             v.extend(change(&["episodeLayout", "titles", "font"]));
             v
         }

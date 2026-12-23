@@ -89,11 +89,12 @@ impl Shell {
     fn in_column(&self) -> bool {
         self.rows[self.at].at > 0
             && match self.page {
-                Pc => self.at == 1 && pc::theme(get(&self.data, "settings")) == "cinema",
+                Pc => self.at == 1 && pc::railed(&self.rows) && pc::theme(get(&self.data, "settings")) == "cinema",
                 p => {
                     p.catalog()
                         && self.at == 0
                         && !self.data.contains_key("browse")
+                        && !crate::model::dynamic(get(&self.data, "settings"))
                         && crate::model::catalog_layout(&self.data, p) == "Apple TV"
                 }
             }

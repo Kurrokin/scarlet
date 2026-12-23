@@ -20,7 +20,7 @@ function bing(date, id, description, market = 'EN-US') {
 function fixture(t, options) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-wallpapers-'));
   const feeds = { 'en-US': [], 'ja-JP': [] }, archive = { 'US-en': [] };
-  const downloads = [];
+  const downloads = [], translations = [];
   const fetchBytes = async (raw, partial) => {
     const url = new URL(raw);
     if (url.pathname === '/HPImageArchive.aspx') {
@@ -30,6 +30,11 @@ function fixture(t, options) {
       const market = url.pathname.slice(1, 6);
       return Buffer.from(JSON.stringify(archive[market] || []));
     }
+    if (url.hostname === 'api.mymemory.translated.net') {
+      translations.push([url.searchParams.get('langpair'), url.searchParams.get('q')]);
+      const text = { 'フクロウ': 'owls at night', '森、日本': 'Forest, Japan', '大西洋森林，巴西': '' }[url.searchParams.get('q')];
+      return Buffer.from(JSON.stringify({ responseStatus: text ? 200 : 403, responseData: { translatedText: text || '没有' } }));
+    }
     const id = url.searchParams.get('id');
     if (!partial) downloads.push(id);
     return id.includes('Small') ? jpg(3840, 2000) : UHD;
@@ -37,7 +42,7 @@ function fixture(t, options) {
   const open = additions => createWallpapers({ dir, market: 'en-US', log() {}, publish() {}, fetchBytes,
     now: () => Date.UTC(2026, 10, 29), ...options, ...additions });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  return { dir, feeds, archive, downloads, open };
+  return { dir, feeds, archive, downloads, translations, open };
 }
 
 test('imports regional variants and historical photos in verified 4K and avoids random repeats', async t => {
@@ -150,7 +155,15 @@ test('repairs an old daily marker that recorded today against an older edition o
   feeds['en-US'].unshift(bing('20261129', 'SamePhoto', 'Today’s edition'));
   const restarted = open();
   assert.equal(await restarted.checkDaily(), true);
-  assert.equal(restarted.current().id, '20261129-samephoto');
+  assert.equal(restarted.current().id, '20261128-samephoto', 'the same picture is one entry');
+  assert.equal(restarted.snapshot().list.length, 1);
+  // Today's is noted: what the viewer picks afterwards survives a start.
+  feeds['en-US'].push(bing('20261127', 'Harbour', 'A harbour'));
+  await restarted.refresh();
+  await restarted.pick({ id: '20261127-harbour' });
+  const later = open();
+  assert.equal(await later.checkDaily(), true);
+  assert.equal(later.current().id, '20261127-harbour');
 });
 
 test('resumes a saved rotation and uses its favorite filter until turned off', async t => {
@@ -193,4 +206,63 @@ test('a saved Default wallpaper stays restorable after the original is removed',
   const reopened = open();
   assert.equal(reopened.current().id, mylookWallpaper.id);
   assert.deepEqual(fs.readFileSync(reopened.file()), UHD);
+});
+
+test('a picture is there once, whatever its date and edition, and the English text is the one that stays', async t => {
+  const { dir, feeds, open, downloads } = fixture(t);
+  const entry = (date, name, market, title, copyright, more) => ({ id: date + '-' + name.toLowerCase(), key: name.toLowerCase(), date, name: 'OHR.' + name + '_' + market.toUpperCase() + '1', market, title, copyright, category: 'others', favorite: false, ...more });
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ entries: [
+    entry('20261128', 'PineForest', 'en-GB', 'Among the pines', 'A pine forest, Japan (© A/B)'), entry('20261127', 'PineForest', 'ja-JP', '静かな森', '森、日本 (© A/B)', { favorite: true }),
+    entry('20261126', 'IceCave', 'en-AU', 'Info', 'An ice cave in Iceland (© C/D)')], removed: [], dailyApplied: '20261129' }));
+  fs.writeFileSync(path.join(dir, '20261127-pineforest.uhd.jpg'), UHD);
+  const gallery = open(); gallery.start(); gallery.stop();
+  const { list } = gallery.snapshot();
+  assert.deepEqual(list.map(x => [x.id, x.title, x.favorite]), [['20261128-pineforest', 'Among the pines', true], ['20261126-icecave', 'An ice cave in Iceland', false]]);
+  assert.deepEqual(fs.readdirSync(dir).filter(f => f.endsWith('.uhd.jpg')), ['20261128-pineforest.uhd.jpg'], 'the picture that was fetched is kept under the name that stays');
+  await gallery.pick({ id: '20261128-pineforest' });
+  assert.equal(downloads.length, 0);
+  // The same picture as tomorrow's daily one of another edition is no new wallpaper.
+  feeds['en-US'] = [bing('20261129', 'PineForest', 'Among the pines')];
+  const again = open({ now: () => new Date(2026, 10, 29, 9).getTime() }); again.start(); again.stop();
+  await again.checkDaily(); await again.refresh();
+  assert.equal(again.snapshot().list.filter(x => /pineforest/.test(x.id)).length, 1);
+});
+test('a picture that only another edition has is translated once, and called by its file name until then', async t => {
+  const { feeds, open, translations } = fixture(t);
+  feeds['ja-JP'] = [{ ...bing('20261129', 'NightOwls', 'フクロウ', 'JA-JP'), copyright: '森、日本 (© A/B)' }];
+  feeds['zh-CN'] = [{ ...bing('20261128', 'Atlantica', '没有答案', 'ZH-CN'), copyright: '大西洋森林，巴西 (© FG/Getty)' }];
+  const gallery = open();
+  await gallery.refresh();
+  assert.ok(gallery.snapshot().list.every(x => /^[\x20-\x7e]+$/.test(x.title)), 'never a foreign name on screen');
+  await gallery.nameAll();
+  const owl = gallery.snapshot().list.find(x => /nightowls/.test(x.id));
+  assert.deepEqual([owl.title, owl.copyright, owl.category], ['Forest, Japan', 'Forest, Japan (© A/B)', 'animals']);
+  assert.deepEqual(translations.filter(x => x[0] === 'ja|en'), [['ja|en', '森、日本']], 'only the caption is sent, once');
+  // The translator refused the other one: it keeps the name of its file and is tried again later.
+  assert.equal(gallery.snapshot().list.find(x => /atlantica/.test(x.id)).title, 'Atlantica');
+  const before = translations.length; await gallery.nameAll();
+  assert.ok(translations.slice(before).every(x => x[0] === 'zh-CN|en'));
+  // An English edition that shows it later gives its own words.
+  feeds['en-US'] = [{ ...bing('20261130', 'Atlantica', 'A forest by the sea'), copyright: 'Atlantic Forest, Brazil (© FG/Getty)' }];
+  await gallery.refresh();
+  assert.equal(gallery.snapshot().list.find(x => /atlantica/.test(x.id)).title, 'A forest by the sea');
+});
+test('what goes wrong stays small: a full storage, one name that cannot be done, a notice instead of a name', async t => {
+  const { dir, feeds, open, translations } = fixture(t);
+  // The service must start although the library cannot be written.
+  const twin = (date, market) => ({ id: date + '-pine', key: 'pine', date, name: 'OHR.Pine_' + market.toUpperCase() + '1', market, title: 'Pine', copyright: 'A pine (© A)', category: 'nature', favorite: false });
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ entries: [twin('20261128', 'en-GB'), twin('20261127', 'en-US')], removed: [] }));
+  const full = open(), write = fs.writeFileSync;
+  fs.writeFileSync = () => { throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); };
+  try { full.start(); full.stop(); } finally { fs.writeFileSync = write; }
+  // One that is refused lets the next one pass.
+  feeds['zh-CN'] = [{ ...bing('20261129', 'Atlantica', '没有', 'ZH-CN'), copyright: '大西洋森林，巴西 (© FG)' }];
+  feeds['ja-JP'] = [{ ...bing('20261128', 'NightOwls', 'フクロウ', 'JA-JP'), copyright: '森、日本 (© A)' }];
+  const gallery = open(); await gallery.refresh(); for (let i = 0; i < 8; i++) await gallery.nameAll();
+  assert.equal(gallery.snapshot().list.find(x => /nightowls/.test(x.id)).title, 'Forest, Japan');
+  assert.ok(translations.filter(x => x[0] === 'zh-CN|en').length <= 5, 'and is not asked for ever');
+  assert.ok(gallery.snapshot().list.every(x => !/WARNING/.test(x.title)));
+  // A library that cannot be read is set aside, not overwritten.
+  fs.writeFileSync(path.join(dir, 'library.json'), '{"entries": [');
+  open(); assert.equal(fs.readFileSync(path.join(dir, 'library.damaged.json'), 'utf8'), '{"entries": [');
 });

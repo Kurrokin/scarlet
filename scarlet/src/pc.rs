@@ -20,6 +20,10 @@ pub(super) struct State {
     chosen: String,
     /// The posters on screen read again, page by page, until there are as many.
     fresh: Vec<Value>,
+    /// The PC is looking for new files: when the titles are read again, and how often that is still done.
+    again: Option<(Instant, u8)>,
+    /// The words that were searched for, while what was found is shown.
+    pub query: String,
     /// When to ask again whether the Plex code was entered.
     pub poll: Option<Instant>,
 }
@@ -49,6 +53,47 @@ pub(super) fn theme(cfg: &Value) -> &str {
     } else {
         strv(&cfg["pcTheme"])
     }
+}
+/// The libraries stand in a row of their own; with the dynamic header they are its words.
+pub(super) fn railed(rows: &[Row]) -> bool {
+    rows.get(1).is_some_and(|r| r.title == "Libraries")
+}
+/// The first row of titles.
+pub(super) fn first(rows: &[Row]) -> usize {
+    1 + usize::from(railed(rows))
+}
+fn icon(name: &str, glyph: &'static str, a: Action) -> Tile {
+    let mut t = Tile::new(name, a);
+    t.glyph = glyph;
+    t
+}
+/// Search, a look for new files on the PC, and the page's settings.
+fn tools() -> [Tile; 3] {
+    [
+        icon("Search", "media-search", Type(json!({"for":"pc"}))),
+        icon("Check the PC for new files", "media-refresh", PcSync),
+        icon("Settings", "media-settings", Show(Options(Section::Page("pc-tab")))),
+    ]
+}
+/// The dynamic header of the PC page: the libraries are its words, and the first of them (Torrents) is its Home.
+pub(crate) fn header(d: &Data) -> Row {
+    let mut items = vec![icon("Back to Home", "media-back", Go(Home))];
+    let mut words = libraries(d);
+    match words.first_mut() {
+        Some(home) => {
+            home.title = "Home".into();
+            // Before the first opening none is chosen: this one will be.
+            home.checked |= !d.contains_key("pc-library")
+        }
+        None => {
+            let mut home = Tile::new("Home", Go(Pc));
+            home.checked = true;
+            words.push(home)
+        }
+    }
+    items.extend(words);
+    items.extend(tools());
+    Row::new("PC", items)
 }
 pub(super) fn columns(theme: &str) -> usize {
     match theme {
@@ -107,23 +152,36 @@ fn libraries(d: &Data) -> Vec<Tile> {
 pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
     let mut tabs = libraries(d);
     if tabs.is_empty() {
+        // While the libraries are on their way the header has the focus: Blue Crimson draws no buttons here.
+        if crate::model::dynamic(get(d, "settings")) && !d.contains_key("pc-note") {
+            return;
+        }
         let first = match strv(&get(d, "pc-note")["act"]) {
             "link" => Tile::new("Link Plex", PcLink(true)),
             "code" => Tile::new("Get another code", PcLink(true)),
             "cancel" => Tile::new("Cancel", PcLink(false)),
             _ => Tile::new("Try again", Retry),
         };
-        let mut row = Row::new("Libraries", vec![first, Tile::new("Settings", PcSettings)]);
+        let mut row = Row::new("Libraries", vec![first, Tile::new("Settings", Show(Options(Section::Page("pc-tab"))))]);
         if d.contains_key("pc-note") {
             row.items.insert(1, Tile::new("Open PC player", Launch("com.aurora.pcplayer".into())))
         }
         out.push(row);
         return;
     }
-    tabs.push(Tile::new("Settings", PcSettings));
-    let mut rail = Row::new("Libraries", tabs);
-    rail.at = rail.items.iter().position(|t| t.checked).unwrap_or(0);
-    out.push(rail);
+    if !crate::model::dynamic(get(d, "settings")) {
+        for mut t in tools() {
+            // Beside the libraries they have names.
+            t.glyph = "";
+            if matches!(t.action, PcSync) {
+                t.title = "Refresh".into()
+            }
+            tabs.push(t)
+        }
+        let mut rail = Row::new("Libraries", tabs);
+        rail.at = rail.items.iter().position(|t| t.checked).unwrap_or(0);
+        out.push(rail)
+    }
     let items = list(get(d, "pc-items"));
     let mut cards: Vec<_> = items
         .iter()
@@ -136,7 +194,8 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
                 show
             };
             let command = if v["type"] == "torrentShow" {
-                PcSeries(key, title.into())
+                // A series found by a search lies in a library of its own.
+                PcSeries(match v["section"].as_str() { Some(s) => format!("{s}/{key}"), None => key }, title.into())
             } else if link(&key) {
                 PcTitle(key, v["type"] == "show")
             } else {
@@ -219,13 +278,14 @@ impl Shell {
     }
     /// What the page says instead of titles, and what its first button does.
     fn pc_note(&mut self, text: &str, act: &str) {
+        self.pc.again = None;
         let had = self.data.insert("pc-note".into(), json!({"text":text,"act":act})).is_some();
         // The focus stays where the viewer put it, also on the tabs.
         let (at, tab, button) = (self.at.min(1), self.rows[0].at, self.rows.get(1).map_or(0, |r| r.at));
         self.rows = crate::model::rows(&self.data, Pc);
         self.rows[0].at = tab.min(self.rows[0].items.len() - 1);
-        self.at = at;
-        if had {
+        self.at = at.min(self.rows.len() - 1);
+        if had && self.rows.len() > 1 {
             self.rows[1].at = button.min(self.rows[1].items.len() - 1)
         }
     }
@@ -236,12 +296,21 @@ impl Shell {
             self.pc.poll = Some(Instant::now() + Duration::from_secs(2))
         }
     }
+    /// The libraries are the words of the PC page's header: they are asked for on Home, so the header goes there in one move.
+    pub(super) fn pc_ahead(&mut self) {
+        let cfg = get(&self.data, "settings");
+        if !self.panel_mode() && self.page != Pc && crate::model::dynamic(cfg) && cfg["pcAppearance"] == "previous" && !self.data.contains_key("pc-sections") {
+            self.request("libraries", "/plex/sections", None)
+        }
+    }
     pub(super) fn open_pc(&mut self) {
         self.pc.poll = None;
         if self.data.remove("pc-note").is_some() {
             self.rows = crate::model::rows(&self.data, Pc);
-            self.at = 1
+            self.at = 1.min(self.rows.len() - 1);
+            self.rows[0].at = tab_on(&self.rows[0])
         }
+        self.pc.query.clear();
         self.pc.scroll = 0.;
         self.pc.goal = 0.;
         self.pc.rail = 0.;
@@ -254,19 +323,75 @@ impl Shell {
         if get(&self.data, "pc-note")["act"] == "start" && !self.starting() {
             return self.open_pc();
         }
+        self.pc.query.clear();
         self.rebuild();
         self.pc_get("sections", "/plex/sections")
+    }
+    /// The PC is asked to look for new files. What it finds comes by itself while the page is open.
+    fn sync_pc(&mut self) {
+        self.say("Looking for new files on the PC…");
+        self.request("sync", "/plex/refresh", Some(json!({})));
+        if self.page == Pc && !self.data.contains_key("pc-note") {
+            self.pc.again = Some((Instant::now() + Duration::from_secs(4), 4))
+        }
+    }
+    #[cfg(feature = "diagnostics")]
+    pub(super) fn pc_soon(&mut self) {
+        if let Some((at, _)) = &mut self.pc.again {
+            *at = Instant::now()
+        }
+    }
+    /// Reads the library on screen again while the PC looks for new files; what is shown stays until then.
+    pub(super) fn resync_pc(&mut self) {
+        let Some((at, left)) = self.pc.again else { return };
+        if self.page != Pc || !self.pc.query.is_empty() {
+            self.pc.again = None;
+            return;
+        }
+        if Instant::now() < at || !self.pc.pending.is_empty() || !self.menus.is_empty() {
+            return;
+        }
+        self.pc.again = (left > 1).then(|| (at.max(Instant::now()) + Duration::from_secs(8), left - 1));
+        self.pc.fresh.clear();
+        self.read_fresh(true)
+    }
+    /// What was typed is searched for in every library.
+    pub(super) fn search_pc(&mut self, words: String) {
+        if self.page != Pc || self.data.contains_key("pc-note") {
+            return;
+        }
+        self.pc.again = None;
+        self.empty_pc(String::new());
+        let url = format!("/plex/search?query={}", encode(&words));
+        self.pc.query = words;
+        self.pc_get("items", &url)
     }
     /// Another library: the stage waits for its first title instead of showing one that is not in it.
     fn clear_stage(&mut self) {
         self.pc.stage = None;
         self.pc.poster = Default::default()
     }
-    fn read_fresh(&mut self) {
+    fn read_fresh(&mut self, new: bool) {
         let start = self.pc.fresh.len();
         let size = list(get(&self.data, "pc-items")).len().saturating_sub(start).clamp(48, PAGE);
         let library = encode(strv(get(&self.data, "pc-library")));
-        self.pc_get("fresh", &format!("/plex/items?section={library}&start={start}&size={size}"))
+        // While the PC looks for new files the service must not answer from what it kept.
+        let new = if new { "&fresh=1" } else { "" };
+        self.pc_get("fresh", &format!("/plex/items?section={library}&start={start}&size={size}{new}"))
+    }
+    /// The page without titles, for what is asked for next.
+    fn empty_pc(&mut self, library: String) {
+        self.clear_stage();
+        self.pc.query.clear();
+        self.pc.last_row = 2;
+        self.data.insert("pc-library".into(), json!(library));
+        self.data.remove("pc-items");
+        self.data.remove("pc-more");
+        self.rows = crate::model::rows(&self.data, Pc);
+        self.at = 1.min(self.rows.len() - 1);
+        self.rows[0].at = tab_on(&self.rows[0]);
+        self.pc.scroll = 0.;
+        self.pc.goal = 0.;
     }
     fn select_library(&mut self, k: String, more: bool) {
         let start = if more {
@@ -275,15 +400,7 @@ impl Shell {
             0
         };
         if !more {
-            self.clear_stage();
-            self.pc.last_row = 2;
-            self.data.insert("pc-library".into(), json!(k));
-            self.data.remove("pc-items");
-            self.data.remove("pc-more");
-            self.rows = crate::model::rows(&self.data, Pc);
-            self.at = 1;
-            self.pc.scroll = 0.;
-            self.pc.goal = 0.;
+            self.empty_pc(k.clone())
         }
         self.pc_get(
             "items",
@@ -291,6 +408,9 @@ impl Shell {
         );
     }
     pub(super) fn pc_action(&mut self, a: Action) {
+        if matches!(a, PcSync) {
+            return self.sync_pc();
+        }
         if self.page != Pc {
             return;
         }
@@ -318,7 +438,10 @@ impl Shell {
                 self.data.insert("pc-title".into(), json!(title));
                 self.data.remove("pc-episodes");
                 self.show(Options(Section::PcEpisodes));
-                let lib = encode(strv(get(&self.data, "pc-library")));
+                let (lib, k) = match k.split_once('/').filter(|(lib, _)| link(lib)) {
+                    Some((lib, k)) => (encode(lib), k.to_owned()),
+                    None => (encode(strv(get(&self.data, "pc-library"))), k),
+                };
                 self.pc_get(
                     "episodes",
                     &format!("/plex/episodes?section={lib}&group={}", encode(&k)),
@@ -394,7 +517,7 @@ impl Shell {
                 self.say("Could not open this title. The PC or its Plex server did not answer.");
                 return true;
             }
-            self.say("Could not load the PC library. Choose the library to retry.");
+            self.say(if self.pc.query.is_empty() { "Could not load the PC library. Choose the library to retry." } else { "Could not search the PC. Try again" });
             return true;
         };
         if k.starts_with("pc-link-") {
@@ -437,12 +560,14 @@ impl Shell {
                 if !list(get(&self.data, "pc-items")).is_empty() && get(&self.data, "pc-library") == k.as_str() {
                     self.pc.fresh.clear();
                     self.rebuild();
-                    self.read_fresh()
+                    self.read_fresh(false)
                 } else {
                     // The titles come by themselves: whoever is on the tabs stays there.
                     let (at, tab) = (self.at, self.rows[0].at);
+                    // On the tab that is on they may go into the titles.
+                    let on = self.rows[0].selected().is_some_and(|t| t.checked) && crate::model::dynamic(get(&self.data, "settings"));
                     self.select_library(k.clone(), false);
-                    if at == 0 {
+                    if at == 0 && !on {
                         self.at = 0;
                         self.rows[0].at = tab.min(self.rows[0].items.len().saturating_sub(1))
                     }
@@ -468,7 +593,7 @@ impl Shell {
                 if let Value::Array(all) = all {
                     self.pc.fresh = all
                 }
-                self.read_fresh();
+                self.read_fresh(false);
                 return false;
             }
             self.data.insert(
@@ -476,7 +601,14 @@ impl Shell {
                 json!(more && total > read as u64),
             );
             self.data.insert("pc-items".into(), all);
+            // New files come first: the focus stays on its title, not on its place.
+            let on = self.rows[self.at].selected().map(|t| t.action.clone()).filter(|a| k.starts_with("pc-fresh-") && matches!(a, PcTitle(..) | PcSeries(..)));
             self.rebuild();
+            let place = on.and_then(|a| self.rows.iter().enumerate().skip(1).find_map(|(i, r)| r.items.iter().position(|t| t.action == a).map(|j| (i, j))));
+            if let Some((i, j)) = place {
+                self.at = i;
+                self.rows[i].at = j
+            }
         } else if k.starts_with("pc-episodes-") {
             // Quick Settings or the input picker may be open over the panel.
             if self
@@ -513,8 +645,9 @@ impl Shell {
     }
     pub(super) fn pc_move(&mut self, k: Key) -> bool {
         // The note's buttons stand side by side in every theme.
-        let cinema = theme(get(&self.data, "settings")) == "cinema" && !self.data.contains_key("pc-note");
-        let on_rail = self.at == 1;
+        let railed = railed(&self.rows);
+        let cinema = railed && theme(get(&self.data, "settings")) == "cinema" && !self.data.contains_key("pc-note");
+        let on_rail = railed && self.at == 1;
         let col = self.rows[self.at].at;
         match k {
             Key::Up | Key::Down if cinema && on_rail => {

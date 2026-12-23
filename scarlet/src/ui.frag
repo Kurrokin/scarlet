@@ -51,7 +51,7 @@ void shade(){
   gl_FragColor=vec4(.03,.034,.065,1.-(1.-horizontal)*(1.-vertical));return;
  }
  if(mode==12.0){
-  float a=options.w==2. ? .85*tex.x : options.w==1. ?
+  float a=options.w==3. ? (1.-tex.y*tex.y)*(1.-tex.y*tex.y) : options.w==2. ? .85*tex.x : options.w==1. ?
     min(min(tex.y*2.22,.533+(tex.y-.24)*1.262),1.) :
     min(.98-.721*tex.y,1.298*(1.-tex.y));
   gl_FragColor=vec4(color.rgb,a*color.a);return;

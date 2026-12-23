@@ -293,6 +293,8 @@ pub struct Gpu {
     /// Where the cached drawer lies, and how large its picture is.
     drawer_size: [f32; 2],
     pub drawer_valid: bool,
+    /// The face it was drawn with.
+    drawer_face: usize,
     drawer_pass: bool,
     /// Its left and bottom edge on the screen.
     drawer_at: [f32; 2],
@@ -449,6 +451,7 @@ impl Gpu {
                 drawer_pass: false,
                 drawer_at: [0.; 2],
                 drawer_valid: false,
+                drawer_face: 0,
                 atlas,
                 icons: texture(glyphs.w, glyphs.h, ALPHA, Some(&alpha)),
                 selected: atlas,
@@ -977,6 +980,10 @@ impl Gpu {
             strip([0., 833., 1920., 247.], 1.)
         }
     }
+    /// Over the wallpaper: lighter than on a page, and it runs out without an edge.
+    pub fn wall_shade(&mut self) {
+        self.quad([0., 0., 1920., 240.], [0., 0., 1., 1.], [0.035, 0.039, 0.063, 0.74], [0., 12., 0., 3.], 0)
+    }
     /// Dark behind a header without pills (Aurora's header scrim).
     pub fn top_shade(&mut self) {
         self.quad(
@@ -1188,6 +1195,11 @@ impl Gpu {
         }
         self.drawer_pass = false;
         self.drawer_valid = !self.dry;
+        self.drawer_face = self.face
+    }
+    /// The drawer's kept picture can be shown: nothing took it away, and it has the letters of now.
+    pub fn drawer_ready(&self) -> bool {
+        self.drawer_valid && self.drawer_face == self.face
     }
     pub fn draw_drawer(&mut self, x: f32, y: f32, alpha: f32) {
         self.flush();
@@ -1443,14 +1455,10 @@ impl Gpu {
         self.face
     }
     pub fn select_font(&mut self, name: &str) {
-        let face = match name {
+        self.face = match name {
             "DM Sans" => self.dm_sans,
             "Outfit" => self.dm_sans + 1,
             _ => 0,
-        };
-        if self.face != face {
-            self.drawer_valid = false;
-            self.face = face
         }
     }
     fn glyph(&mut self, c: char, size: u16) -> (Metrics, Rect) {

@@ -8,11 +8,13 @@ The Watched webOS tile uses the Watched logo from the owner-supplied Watched And
 
 Scarlet embeds [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) under the [SIL Open Font License 1.1](scarlet/assets/OFL.txt). LG fonts are read from the TV at runtime. The native package includes license files and a dependency list generated from the locked Cargo graph, including image, fontdue, serde_json and libc. The shell uses the installed SDL2, OpenGL ES and libcurl libraries. The webOS SDK is a build dependency and is excluded from the package.
 
-## PlxNative
+## Plyn (formerly PlxNative)
 
-Aurora's PC header opens the original PlxNative app by Gleb Linnik and contributors. It ships separately with its own
-GPL-3.0-or-later license, the Apache 2.0 exception for `plx_owp`, and the notices and licenses for its dependencies.
-The 0.10.1 package and source archive are available from the upstream release. [PlxNative release](https://github.com/plxnative/plx-native/releases/tag/v0.10.1)
+Scarlet's PC player is Plyn 0.11.0, formerly PlxNative, by Gleb Linnik and contributors. Its source and one patch are in this repository and are built on GitHub; it runs as `com.aurora.pcplayer`. Plyn keeps its own GPL-3.0-or-later license, the Apache 2.0 exception for `plx_owp`, and the notices and licenses for its dependencies. The 0.10.1 package and source archive are available from the upstream release. [PlxNative release](https://github.com/plxnative/plx-native/releases/tag/v0.10.1)
+
+## MyMemory (translation)
+
+Scarlet translates wallpaper captions that exist only in other languages with the MyMemory service (https://mymemory.translated.net). Only a caption and its language pair are sent, nothing else (`tv/wallpapers.js`). Its terms apply to that service.
 
 ## Glasshouse
 

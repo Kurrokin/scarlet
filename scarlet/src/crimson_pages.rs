@@ -35,17 +35,20 @@ fn hit(hits: &mut Vec<(Rect, Focus)>, [x, y, w, h]: Rect, top: f32, f: Focus) {
     }
 }
 /// The name of a list, where the first page of Anime has its own, and what it is filtered by.
-pub(super) fn heading(g: &mut Gpu, header: &Row, left: bool, (title, summary): (&str, &str)) {
-    let (start, end) = catalog::beside_tabs(g, header, left);
+pub(super) fn heading(g: &mut Gpu, header: &Row, theme: catalog::Theme<'_>, (title, summary): (&str, &str)) {
+    let left = theme.left && theme.bar.is_none();
+    let (start, end) = theme.bar.map_or_else(|| catalog::beside_tabs(g, header, left), |d| d.bar.beside());
     // Right beside the tabs the one that is on says the name already: only the filters stand there.
     if left && header.items.iter().any(|t| t.checked && t.glyph.is_empty() && t.title == title) {
         g.text(summary, [start, 48., (end - start).max(0.), 52.], 22, SUB, false);
         return;
     }
+    // On the line of the header above it.
+    let y = theme.bar.map_or(74., |d| d.bar.middle()) - 30.;
     let room = (end - start).clamp(0., 500.);
-    g.text(title, [start, 44., room, 64.], 44, WHITE, false);
+    g.text(title, [start, y, room, 64.], 44, WHITE, false);
     let x = start + g.measure(title, 44).min(room) + 28.;
-    g.text(summary, [x, 58., (end - x).max(0.), 52.], 21, SUB, false)
+    g.text(summary, [x, y + 14., (end - x).max(0.), 52.], 21, SUB, false)
 }
 /// The buttons that end a list; without titles they say so.
 fn tools(g: &mut Gpu, r: &Row, i: usize, on: bool, y: f32, hits: &mut Vec<(Rect, Focus)>) {
@@ -79,7 +82,7 @@ pub(super) fn tv(
 ) -> bool {
     let Shelves { at, theme, data, dt, list, quiet, scroll: (pos, speed, goal) } = s;
     if let Some(list) = list {
-        heading(g, &rows[0], theme.left, list);
+        heading(g, &rows[0], theme, list);
         if rows[1].key == "tools" {
             nothing(g, &rows[1], at == 1 && !quiet, hits);
             return false;
@@ -220,7 +223,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
     // Seven covers of a list end where the page does.
     let pitch = if list.is_some() { 249.333 } else { 252. };
     if let Some(list) = list {
-        heading(g, &rows[0], theme.left, list);
+        heading(g, &rows[0], theme, list);
         if rows[1].key == "tools" {
             nothing(g, &rows[1], at == 1 && !quiet, hits);
             return false;
@@ -357,17 +360,9 @@ fn leaf(g: &mut Gpu, t: &mut Tile, [x, y]: [f32; 2], end: f32, shown: f32) {
     g.alpha = alpha;
     t.leaf = Some(text)
 }
-/// PC: the title under focus large on the left, the library beside it.
-pub(super) fn pc(
-    g: &mut Gpu,
-    images: &mut Images<'_>,
-    rows: &mut [Row],
-    hits: &mut Vec<(Rect, Focus)>,
-    state: &mut pc::State,
-    (at, dt): (usize, f32),
-) -> bool {
+/// The name of the library and all of them in a row, where the launcher's own header is above.
+fn libraries(g: &mut Gpu, library: &mut Row, (at, dt): (usize, f32), hits: &mut Vec<(Rect, Focus)>) -> bool {
     let mut moving = false;
-    let library = &mut rows[1];
     let name = library.items.iter().find(|t| t.checked).map_or("PC", |t| t.title.as_str());
     g.text(name, [96., 44., 800., 64.], 44, WHITE, false);
     let widths: Vec<f32> = library.items.iter().map(|t| g.measure(&t.title, 20) + 48.).collect();
@@ -393,11 +388,35 @@ pub(super) fn pc(
         hit(hits, q, 0., Focus::Body(1, j))
     }
     g.clip(None);
+    moving
+}
+/// PC: the title under focus large on the left, the library beside it.
+pub(super) fn pc(
+    g: &mut Gpu,
+    images: &mut Images<'_>,
+    rows: &mut [Row],
+    hits: &mut Vec<(Rect, Focus)>,
+    state: &mut pc::State,
+    (at, dt): (usize, f32),
+    room: Option<(f32, f32, f32)>,
+) -> bool {
+    let mut moving = false;
+    let first = pc::first(rows);
+    if let Some((start, end, middle)) = room {
+        // The dynamic header names the library; what was searched for stands beside it.
+        if !state.query.is_empty() {
+            g.text(&format!("“{}”", state.query), [start, middle - 32., (end - start).max(0.), 64.], 36, WHITE, false)
+        }
+    } else {
+        moving |= libraries(g, &mut rows[1], (at, dt), hits)
+    }
+    // Without the row of libraries the titles start under the header.
+    let top = if first == 1 { 132. } else { 204. };
+    let empty = rows.len() == first;
     // The stage keeps the last title while focus is on the tabs or the libraries.
-    let empty = rows.len() == 2;
     let title = |t: &&Tile| !matches!(t.action, MorePc);
-    let next = if at >= 2 { rows[at].selected().filter(title) } else { None };
-    let next = next.or(rows.get(2).and_then(|r| r.items.first()).filter(title).filter(|_| state.stage.is_none()));
+    let next = if at >= first { rows[at].selected().filter(title) } else { None };
+    let next = next.or(rows.get(first).and_then(|r| r.items.first()).filter(title).filter(|_| state.stage.is_none()));
     if let Some(t) = next {
         if state.stage.as_ref().is_none_or(|s| s.title != t.title || s.icon != t.icon || s.note != t.note) {
             state.stage = Some(t.clone())
@@ -425,29 +444,29 @@ pub(super) fn pc(
     }
     const W: f32 = 194.;
     const H: f32 = 291.;
-    const ROOM: f32 = 1080. - 204.;
+    let space = 1080. - top;
     let waiting = !state.pending.is_empty();
     let pitch = H + 20.;
-    let max = (rows.len().saturating_sub(2) as f32 * pitch - 20. + 60. - ROOM).max(0.);
-    if at >= 2 {
-        let y = (at - 2) as f32 * pitch;
-        state.goal = state.goal.min(y).max(y + H + 60. - ROOM)
+    let max = (rows.len().saturating_sub(first) as f32 * pitch - 20. + 60. - space).max(0.);
+    if at >= first {
+        let y = (at - first) as f32 * pitch;
+        state.goal = state.goal.min(y).max(y + H + 60. - space)
     }
     state.goal = state.goal.clamp(0., max);
     moving |= ease(&mut state.scroll, state.goal, dt);
-    g.clip(Some([524., 172., 1396., 908.]));
+    g.clip(Some([524., top - 32., 1396., 1112. - top]));
     if empty {
         if waiting {
             for i in 0..12 {
-                g.leaf([560. + (i % 6) as f32 * 214., 204. + (i / 6) as f32 * pitch, W, H], 18.)
+                g.leaf([560. + (i % 6) as f32 * 214., top + (i / 6) as f32 * pitch, W, H], 18.)
             }
         } else {
             g.text("No titles found", [560., 480., 1264., 42.], 24, SUB, true)
         }
     }
-    let first = (state.scroll / pitch).floor().max(0.) as usize;
-    for (i, r) in rows.iter_mut().enumerate().skip(2 + first) {
-        let y = 204. + (i - 2) as f32 * pitch - state.scroll;
+    let skip = (state.scroll / pitch).floor().max(0.) as usize;
+    for (i, r) in rows.iter_mut().enumerate().skip(first + skip) {
+        let y = top + (i - first) as f32 * pitch - state.scroll;
         if y > 1080. {
             break;
         }

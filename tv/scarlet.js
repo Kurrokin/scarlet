@@ -51,12 +51,13 @@ module.exports = function places(settings) {
 Object.assign(module.exports, { SCARLET, PLAYER, MENUS, PAGES });
 
 /* The settings only Scarlet has. Everything that is not one of the known values goes. */
-const THEMES = ['aurora', 'glass', 'midnight', 'crimson', 'mylook'];
+const THEMES = ['aurora', 'glass', 'midnight', 'crimson', 'mylook', 'dynamic'];
 const PARTS = ['home', 'quick', 'picker', 'recents', 'tv', 'anime', 'pc', 'settings'];
 const LAYOUTS = { home: ['crimson', 'tempest'], quick: ['crimson', 'tempest'], picker: ['crimson', 'tempest'], recents: ['crimson', 'tempest'],
   tv: ['crimson'], anime: ['crimson'], pc: ['crimson'], settings: ['crimson'] };
 const INPUTS = ['com.webos.app.hdmi1', 'com.webos.app.hdmi2', 'com.webos.app.hdmi3', 'com.webos.app.hdmi4'];
-const TYPES = { themes: 'object', layouts: 'object', recentMenus: 'object', homeInputs: 'object', settingsRows: 'object', wheel: 'object',
+const HEADERS = ['home', 'pc', 'tv', 'anime'];
+const TYPES = { headerModes: 'object', themes: 'object', layouts: 'object', recentMenus: 'object', homeInputs: 'object', settingsRows: 'object', wheel: 'object',
   clockWeather: 'string', keepPlaces: 'boolean', homeReturns: 'boolean' };
 const pickOf = (from, keys, ok) => Object.fromEntries(keys.filter(k => ok(from[k], k)).map(k => [k, from[k]]));
 function clean(settings) {
@@ -64,6 +65,7 @@ function clean(settings) {
   const part = (name, make) => { if (!(name in settings)) return; const v = plain(settings[name]) ? make(settings[name]) : null; if (v) settings[name] = v; else delete settings[name]; };
   part('themes', v => pickOf(v, PARTS, x => THEMES.includes(x)));
   part('layouts', v => pickOf(v, PARTS, (x, k) => LAYOUTS[k].includes(x)));
+  part('headerModes', v => pickOf(v, HEADERS, x => x === 'glass' || x === 'blend'));
   part('recentMenus', v => pickOf(v, MENUS, x => typeof x === 'boolean'));
   part('homeInputs', v => pickOf(v, INPUTS, x => typeof x === 'boolean'));
   part('settingsRows', v => Object.fromEntries(Object.entries(v).slice(0, 60).filter(([k, rows]) => /^[a-z][\w-]{0,40}$/.test(k) && Array.isArray(rows))

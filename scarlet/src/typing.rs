@@ -14,6 +14,7 @@ pub(super) fn title(purpose: &Value) -> &'static str {
         "profile" if purpose["id"].is_null() => "New profile name",
         "profile" => "Profile name",
         "weather" => "Weather location: city",
+        "pc" => "Search the PC",
         _ => "Preset name",
     }
 }
@@ -89,6 +90,7 @@ impl Shell {
         let id = purpose["id"].as_str();
         match strv(&purpose["for"]) {
             "profile" => self.profile_named(id, name),
+            "pc" => self.search_pc(name),
             "weather" => {
                 // Typed again before the first answer: the last one wins.
                 self.wait.remove("place");

@@ -1,5 +1,31 @@
 # Architecture
 
+## Scarlet 0.4.0 and service 2.9.0 (2026-12-23)
+
+**Scope.** Only Scarlet is built; Aurora is finished (RULES.md, "Scope").
+
+**Dynamic header** (`scarlet/src/bar.rs`). One header for Home, PC, TV and Anime, shown when the setting `dynamicHeader` is on (default); off gives the previous header. Home stays in its place; the words change with an animation; arrow up returns to the launcher; the search, refresh and settings group unfolds from the settings button; the clock fades.
+
+**Header mode** (`headerModes` {home, pc, tv, anime}). "Glass header" or "Blend" (no glass). Each page has its own choice in its Look settings; Home's is in Launcher settings. Until chosen: Anime Blend (with a text header), the others Glass header.
+
+**Clock and Quick Settings button.** The clock can be merged with the Quick Settings button; either can stand on the left or right.
+
+**PC page.** Own settings (layout, theme, header mode, PC settings); search in all libraries; refresh asks the PC again; libraries in the header ("Torrents" is Home). The player's settings screen is gone.
+
+**PC player** (`com.aurora.pcplayer`) is Plyn 0.11.0, formerly PlexNative: its source and one patch are in the repository and built on GitHub (commit 5d479ce). A running player is closed before a new film. Scarlet comes back to the front at once: 0.16 s and 0.23 s measured on the TV between the player closing and Scarlet in front (1.5 s of black before).
+
+**HDMI 3 to Home** (`tv/steady-picture.js`). The picture slot of that moment gets Home's picture mode; the old value is remembered. This stops the flash.
+
+**Dynamic Default** (`tv/dynamic-default.json`, `tv/first-look.js`). The owner's look is the default for new installations, including TV settings.
+
+**Hidden apps** is an icon beside the Quick Settings icon in Apps. ReAnime and ReWatched appear in no list.
+
+**Wallpapers** (`tv/wallpapers.js`). Duplicates are removed and prevented; names are cleaned and translated to English (101 to 82 entries; all 17 favourites kept). The translator, MyMemory, receives only a wallpaper's caption, see docs/PRIVACY.md.
+
+**Plyn removed.** The separately installed Plyn app (`com.beb.plxnative`) was removed from the TV on the owner's request. Backup: `/media/developer/aurora/backups/plyn-0.11.0-2026-12-23.tar.gz`; image cache in `backups/plyn-leftovers`. `plexPlayer` is now "auto"; nothing reads it to pick a player.
+
+**Known gaps.** Going into HDMI 3 passes "eco" for about 0.6 s. Cold start with 0.4.0 not measured. Header mode Blend over the owner's own photographs not looked at on the TV.
+
 ## Scarlet 0.3.7 (2026-12-23)
 
 **Bluetooth switch (`btOpen`).** A setting on the Bluetooth page, across from the title. Off: `tv/bluetooth.js` `open()` and `guard()` stop the search, the TV is not discoverable (only "discoverable" is sent; power is never touched), new connections from the list are refused (409), and a headphone or gamepad that connects by itself is disconnected, with its sound going back. Connected devices stay. The Magic Remote is a paired BLE device on the same adapter: it never reaches the list, and LG remote names and nameless input devices are never disconnected. The switch counts only while Scarlet is Home. `tv/aurorad.js` `btOpen()` holds the state; `listen(..., onEnd)` reports when a connection ends. Quick Settings read the tile's state when they open. Fallback if the remote ever fails with the switch off: `btOpen` true in the service's `settings.json` over SSH, or POST `{"btOpen":true}` to `/settings`.

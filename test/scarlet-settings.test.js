@@ -7,7 +7,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
 /* The service's own POST /settings with its own rules, on settings and a Default theme of the test. */
 function service(before, mylook) {
   const picked = [], kept = {};
-  const scope = { path, fs: { existsSync: () => false }, BASE: '/b', PANEL_FILE: '/b/panel', cfg: {}, scarletLib: require('../tv/scarlet'), youtube: null, liveTvDisabled: true, scarletKit: () => null,
+  const scope = { path, fs: { existsSync: file => /settings\.json$/.test(file) }, log() {}, BASE: '/b', PANEL_FILE: '/b/panel', cfg: {}, scarletLib: require('../tv/scarlet'), youtube: null, liveTvDisabled: true, scarletKit: () => null,
     readObject: () => ({ ...before }), readJSON: () => mylook, writeJSON: (file, v) => { kept[path.basename(file)] = plain(v); },
     wallpapers: { now: 'mine', current: () => ({ id: scope.wallpapers.now }), pick: async ({ id }) => { picked.push(id); if (mylook.gone) return { ok: false }; scope.wallpapers.now = id; return { ok: true }; } },
     require: name => require('../tv/' + name.slice(2)), readBody: async req => req.body, send: (res, code, body) => { res.code = code; res.body = plain(body); } };
@@ -19,6 +19,16 @@ function service(before, mylook) {
 const MYLOOK = { appearance: { overallTheme: 'glass', theme: 'classic', glassTint: 'blue', pcTheme: 'cinema', ccOrder: { round: ['volume'] } }, wallpaper: { id: '20261129-mylook' } };
 const MINE = { overallTheme: 'midnight', theme: 'glass', pcTheme: 'fusion', ccOrder: { round: ['input'] }, themes: { tv: 'glass' }, layouts: { home: 'tempest' }, glassTint: 'red' };
 
+test('choosing the Dynamic Default brings its layouts and themes back and leaves the rest', async () => {
+  const s = service({ ...MINE, scarletTvPrefs: { host: 'example.org', layout: 'Netflix' }, picturePresets: [] }, null);
+  const { body } = await s.post({ overallTheme: 'dynamic' });
+  const { look } = require('../tv/dynamic-default.json');
+  assert.deepEqual([body.overallTheme, body.themes, body.layouts, body.glassTint, body.dynamicHeader], ['dynamic', look.themes, look.layouts, look.glassTint, true]);
+  assert.deepEqual([body.scarletTvPrefs.host, body.scarletTvPrefs.layout, body.ccOrder], ['example.org', look.scarletTvPrefs.layout, MINE.ccOrder]);
+  // A single part changed afterwards does not bring the others back.
+  const next = await s.post({ layouts: { home: 'crimson' }, barSide: 'nowhere' });
+  assert.deepEqual([next.body.layouts, next.body.overallTheme, next.body.barSide], [{ home: 'crimson' }, 'dynamic', undefined]);
+});
 test('choosing the Default theme brings back all that was saved with it, its wallpaper too', async () => {
   const s = service(MINE, MYLOOK);
   const { code, body } = await s.post({ overallTheme: 'mylook' });

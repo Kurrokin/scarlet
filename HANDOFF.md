@@ -1,8 +1,46 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 · service and Aurora 2.8.5, Scarlet 0.3.7 (0.3.6, 0.3.5, 0.3.4, 0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson_
+_Round of 2026-12-23 · service 2.9.0, Scarlet 0.4.0 (0.3.7, 0.3.6, 0.3.5, 0.3.4, 0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson · Scarlet only: Aurora is finished_
 
-## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.7
+## Stop point 2026-12-23 · branch Crimson · Scarlet 0.4.0 (service 2.9.0)
+
+**Scope (the owner, 2026-12-23).** Only Scarlet is built from now on. Aurora is finished (RULES.md, "Scope").
+
+**On the TV:** Scarlet 0.4.0 and service 2.9.0, all installed. Committed on Crimson with this record; main follows fast-forward, on the owner's word ("deploy to tv and upload to main").
+
+**What 0.4.0 / 2.9.0 does:**
+1. **Dynamic header** (Launcher settings > Home > Dynamic header, on by default; off = as before). One header for launcher, PC, TV and Anime: Home stays in its place, the words swap with an animation, arrow up goes back to the launcher, the search, refresh and settings group unfolds from the settings button, the clock fades (`scarlet/src/bar.rs`).
+2. **Header mode:** "Glass header" or "Blend" (no glass), for Home, PC, TV and Anime each by itself. Set in each page's own Look settings; Home's only in Launcher settings. Until chosen: Anime Blend (with a text header), the others Glass header. Setting `headerModes` {home, pc, tv, anime}.
+3. **Clock** can be merged with the Quick Settings button; both can stand left or right.
+4. **PC page:** its own settings (layout, theme, header mode, full PC settings); search in all libraries; refresh asks the PC again; libraries in the header ("Torrents" is Home). The player's own settings screen no longer appears.
+5. **PC player is Plyn 0.11.0** (formerly PlexNative) as `com.aurora.pcplayer`; its source and one patch are in the repo and built on GitHub (commit 5d479ce, pushed). A player still running is closed before a new film. After a film Scarlet comes back at once: 0.16 s and 0.23 s measured on the TV between the player closing and Scarlet in front (1.5 s of black before).
+6. **HDMI 3 to Home no longer flashes:** the picture slot of that moment gets Home's picture mode (`tv/steady-picture.js`); the old value is remembered.
+7. **Dynamic Default:** the owner's look is the default for new installations, including TV settings (`tv/dynamic-default.json`, `tv/first-look.js`).
+8. **Hidden apps** is an icon beside the Quick Settings icon in Apps. ReAnime and ReWatched appear in no list.
+9. **Wallpapers:** duplicates removed and prevented; names cleaned and translated into English (101 to 82 entries; all 17 favourites kept). The translator MyMemory gets only the picture's caption (`tv/wallpapers.js`, `translate()`; see docs/PRIVACY.md and THIRD_PARTY_NOTICES.md).
+10. **Plyn app removed from the TV** on the owner's request (it was the separately installed `com.beb.plxnative`). Backup on the TV: `/media/developer/aurora/backups/plyn-0.11.0-2026-12-23.tar.gz`; its image cache in `backups/plyn-leftovers`. The player option `plexPlayer` was "plxnative" and is now "auto"; nothing reads it to pick a player.
+
+**Checks.** Native checks exit 0 on the C4. 368 JavaScript tests on the PC. 48 test files on the TV's Node; that TV run was before the last header fixes, which touched only Rust. Reviews: layouter-2.0 9.6 on the header mode; coder-2.0 9.6 on wallpapers; coder-2.0 on the header mode 9.4, then 9.6 with its patch (in).
+
+**Not verified (open):**
+- The real remote with the Bluetooth switch off, and after standby (from 0.3.7).
+- A real headphone or gamepad while the switch is off (from 0.3.7).
+- Cold start time with 0.4.0: not measured.
+- A really new installation (the Dynamic Default) not tried.
+- Going INTO HDMI 3 passes "eco" for about 0.6 s.
+- Header mode Blend over the owner's own photographs, and the movement between a glass page and a Blend page: not looked at on the TV.
+- TV and Anime frames 18 to 21 ms in the hidden test.
+
+**Notes for the next session.**
+- PC player source: `afb4b47` is Plyn's own commit for 0.11.0 (pinned in `native/prepare-pc-player.py` and in `dist/pc-player-build.json`); 5d479ce is our commit that carries the patch and the build.
+- Open question to the owner: may git-pusher push main when asked? Its own file says Crimson only.
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. Done with this record: 0.4.0 on Crimson and main.
+2. Measure the cold start with 0.4.0 once, when the owner asks.
+3. The open items above, then the older items in TASKS.md "Now".
+
+## Earlier stop point · 2026-12-23 · Scarlet 0.3.7 (superseded by the stop point above)
 
 **On the TV:** Scarlet 0.3.7, service and Aurora 2.8.5. Installed at 19:04 local. The input in front stayed in front. 78 of 78 installed files match the kit; all five service pages answer 200. Committed on Crimson with this record. main follows Crimson with 0.3.7 (code commit 3d3648e): the owner said "Update main" on 2026-12-23; a plain fast-forward, pushed right after this record.
 

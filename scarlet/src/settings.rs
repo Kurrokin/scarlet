@@ -4,7 +4,7 @@ use crate::customize::{shown, Section};
 use crate::model::{
     get, layout_of, list, port_on_home, strv, theme,
     Action::{self, *},
-    Data,
+    Data, Page,
     Panel::{self, *},
     Row, Tile, PARTS, PORTS, TABS,
 };
@@ -40,8 +40,13 @@ pub fn design(data: &Data) -> &str {
     let v = strv(&cfg["settingsDesign"]);
     if spec()["designs"][v].is_string() { v } else { "split" }
 }
+/// The Dynamic Default as the service has it: what a new installation starts with.
+pub fn dynamic_default() -> &'static Value {
+    static FILE: OnceLock<Value> = OnceLock::new();
+    FILE.get_or_init(|| serde_json::from_str(include_str!("../../tv/dynamic-default.json")).unwrap())
+}
 type Choices = Vec<(&'static str, &'static str)>;
-const THEMES: [(&str, &str); 5] = [("aurora", "Scarlet"), ("glass", "Liquid Glass"), ("midnight", "Midnight"), ("crimson", "Blue Crimson"), ("mylook", "Default")];
+const THEMES: [(&str, &str); 6] = [("dynamic", "Dynamic Default"), ("aurora", "Scarlet"), ("glass", "Liquid Glass"), ("midnight", "Midnight"), ("crimson", "Blue Crimson"), ("mylook", "Default")];
 const CATALOGS: [(&str, &str); 6] =
     [("Cinema", "Cinema"), ("Gallery", "Gallery"), ("Spotlight", "Spotlight"), ("Netflix", "Netflix"), ("Prime Video", "Prime Video"), ("Apple TV", "Apple TV")];
 /// The values a setting takes, as stored and as shown.
@@ -60,12 +65,12 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         // Scarlet and Liquid Glass differ in the catalogues only: elsewhere the twin of the overall theme would change nothing.
         k if k.starts_with("themes.") => {
             let part = &k[7..];
-            let base = if cfg["overallTheme"] == "mylook" { &cfg["mylookBase"] } else { &cfg["overallTheme"] };
+            let base = theme(cfg);
             let twin = if base == "glass" { "aurora" } else { "glass" };
             let both = matches!(part, "tv" | "anime") || cfg["themes"][part] == twin;
-            std::iter::once(("", "Same as overall")).chain(themes().filter(|t| both || t.0 != twin)).collect()
+            std::iter::once(("", "Same as overall")).chain(themes().filter(|t| t.0 != "dynamic" && (both || t.0 != twin))).collect()
         }
-        "layouts.all" => own(&[("", "Standard")], true),
+        "layouts.all" => own(&[("dynamic", "Dynamic Default"), ("", "Standard")], true),
         "layouts.home" => own(&[("classic", "Classic"), ("glass", "Glass")], true),
         "layouts.quick" | "layouts.recents" => own(&[("", "Standard")], true),
         "layouts.picker" => own(&[("", "Standard"), ("square", "Square corners")], true),
@@ -79,6 +84,8 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         "clockZone" | "ccClockZone" => {
             std::iter::once(("", "Off")).chain(list(&spec()["zones"]).iter().map(|z| (strv(&z[0]), strv(&z[1])))).collect()
         }
+        "barSide" => vec![("right", "Right"), ("left", "Left")],
+        k if k.starts_with("header.") => vec![("glass", "Glass header"), ("blend", "Blend")],
         "clockWeather" => vec![("off", "Off"), ("temp", "Temperature"), ("both", "Icon and temperature")],
         "glassTint" => vec![
             ("none", "None"),
@@ -143,6 +150,7 @@ pub fn current(data: &Data, key: &str) -> String {
         // Tempest has four parts, Blue Crimson all of them.
         "layouts.all" => match () {
             _ if PARTS.iter().all(|p| own(p.0) == "crimson") => "crimson",
+            _ if PARTS.iter().all(|p| own(p.0) == strv(&dynamic_default()["look"]["layouts"][p.0])) => "dynamic",
             _ if PARTS[..4].iter().all(|p| own(p.0) == "tempest") => "tempest",
             _ if PARTS.iter().all(|p| own(p.0).is_empty()) => "",
             _ => "mixed",
@@ -155,6 +163,10 @@ pub fn current(data: &Data, key: &str) -> String {
         "layouts.pc" if own("pc").is_empty() => or(&cfg["pcTheme"], "classic"),
         "layouts.settings" if own("settings").is_empty() => or(&cfg["settingsDesign"], "split"),
         k if k.starts_with("layouts.") => own(&k[8..]).into(),
+        k if k.starts_with("header.") => {
+            let page = [("pc", Page::Pc), ("tv", Page::Tv), ("anime", Page::Anime)].into_iter().find(|p| p.0 == &k[7..]).map_or(Page::Home, |p| p.1);
+            crate::model::header_mode(data, page).into()
+        }
         k if k.starts_with("themes.") => strv(&cfg["themes"][&k[7..]]).into(),
         k if k.starts_with("port.") => {
             let id = format!("com.webos.app.{}", &k[5..]);
@@ -162,6 +174,7 @@ pub fn current(data: &Data, key: &str) -> String {
         }
         k if k.starts_with("rotate.") => or(&get(data, "walls")["rotation"][&k[7..]], ""),
         "clockWeather" => or(&cfg[key], "off"),
+        "barSide" => or(&cfg[key], "right"),
         "glassTint" => or(&cfg[key], "none"),
         "glassTintStrength" | "inputPickerSize" => or(&cfg[key], "medium"),
         "glassClear" => or(&cfg[key], "10"),
@@ -177,7 +190,7 @@ pub fn current(data: &Data, key: &str) -> String {
 /// The value a setting starts with, for "Back to the default".
 pub fn usual(key: &str) -> Option<&'static str> {
     Some(match key {
-        "overallTheme" => "aurora",
+        "overallTheme" => "dynamic",
         "glassTint" => "none",
         "glassTintStrength" | "inputPickerSize" => "medium",
         "glassClear" => "10",
@@ -187,6 +200,9 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "fwSpeed" => "slow",
         "idleSeconds" | "pausedIdleSeconds" => "15",
         "clockWeather" => "off",
+        "barSide" => "right",
+        "header.anime" => "blend",
+        k if k.starts_with("header.") => "glass",
         "layouts.home" => "glass",
         "layouts.tv" => "Watched",
         "layouts.anime" => "Cinema",
@@ -276,6 +292,10 @@ pub fn port_state(data: &Data, id: &str) -> (bool, bool) {
     let hidden = list(&get(data, "inputs")["inputs"]).iter().any(|v| v["id"] == id && v["hidden"] == true);
     (port_on_home(get(data, "settings"), id), !hidden)
 }
+/// How the header of one page looks. It belongs to the dynamic header.
+pub fn header_mode(data: &Data, id: &'static str) -> Tile {
+    faint(pick(data, id), !crate::model::dynamic(get(data, "settings")), "It is part of the dynamic header, which is off.")
+}
 /// The rows of one page, a category or a page opened from one.
 fn rows(data: &Data, id: &str) -> Vec<Tile> {
     let cfg = get(data, "settings");
@@ -317,9 +337,10 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
         "home" => {
             let people = list(&cfg["profiles"]["list"]);
             let name = people.iter().find(|p| p["id"] == cfg["activeProfile"]).or_else(|| people.first()).and_then(|p| p["name"].as_str()).unwrap_or("Me");
-            let hidden = list(&cfg["hiddenLauncherApps"]).len();
+            let hidden = list(&cfg["hiddenLauncherApps"]).iter().filter(|id| !crate::model::helper(strv(id))).count();
             let dock = list(&get(data, "apps")["dock"]).len();
             vec![
+                page("header", "header").note(if on("dynamicHeader", true) { "On" } else { "Off" }),
                 page("tabs", "tabs"),
                 row("dock", PickApps).note(&match dock {
                     1 => "1 app".into(),
@@ -332,6 +353,12 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 switch("profilesOff", cfg["profilesOff"] != true, Save("profilesOff", json!(cfg["profilesOff"] != true))),
                 faint(open("profile", Section::Profiles).note(name), cfg["profilesOff"] == true, "Profiles are off."),
             ]
+        }
+        "header" => {
+            let now = on("dynamicHeader", true);
+            let mut v = vec![save("dynamicHeader", now)];
+            v.extend(["header.home", "header.pc", "header.tv", "header.anime"].map(|id| header_mode(data, id)));
+            v
         }
         "tabs" => {
             let hidden = list(&cfg["headerHidden"]);
@@ -355,6 +382,8 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
         "clock" => {
             let place = cfg["weather"]["city"].as_str().or(get(data, "config")["weather"]["city"].as_str()).unwrap_or("");
             vec![
+                save("clockMerged", on("clockMerged", false)),
+                pick("barSide"),
                 row("place", Type(json!({"for":"weather"}))).note(place),
                 pick("clockWeather"),
                 pick("clockZone"),
@@ -428,10 +457,19 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             pick("pcAppearance"),
             page("tv-tab", "tv-tab"),
             page("anime-tab", "anime-tab"),
-            row("pcSettings", PcSettings).note("›"),
+            page("pc-tab", "pc-tab"),
             row("pcOpen", Launch("com.aurora.pcplayer".into())).note("›"),
             pick("youtubeThumbs"),
         ],
+        "pc-tab" => vec![
+            page("look", "pc-look").note(label(data, "layouts.pc")),
+            row("pcSync", PcSync),
+            pick("pcAppearance"),
+            page("pcLayouts", "layouts"),
+            page("pcThemes", "themes"),
+            row("pcSettings", PcSettings).note("›"),
+        ],
+        "pc-look" => vec![pick("layouts.pc"), pick("themes.pc"), header_mode(data, "header.pc")],
         "recents" => {
             let lists = |id: &'static str| {
                 let k = &id[7..];

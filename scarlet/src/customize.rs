@@ -272,7 +272,7 @@ pub fn options(data: &Data, section: Section) -> Row {
         AddApp => {
             for a in apps {
                 let id = strv(&a["id"]);
-                if id.is_empty() {
+                if crate::model::helper(id) {
                     continue;
                 }
                 let has = list(&cfg["ccApps"]).iter().any(|v| v == id);
@@ -288,6 +288,7 @@ pub fn options(data: &Data, section: Section) -> Row {
             for id in list(&cfg["hiddenLauncherApps"])
                 .iter()
                 .filter_map(Value::as_str)
+                .filter(|id| !crate::model::helper(id))
             {
                 v.push(Tile::new(&title(id), Restore(id.into())).note("Show"));
             }

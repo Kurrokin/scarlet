@@ -259,7 +259,7 @@ pub(super) fn draw(
     let [left, up, width, height] = d.place();
     let away = 1. - progress;
     let (x, y) = if d.deck { (left, up + 36. * away) } else { (left + 40. * away, up) };
-    if d.dirty || !g.drawer_valid || old != d.offset {
+    if d.dirty || !g.drawer_ready() || old != d.offset {
         let surface = if d.card { crimson::quick } else { surface };
         if g.start_drawer([left, up, width, height]) {
             surface(g, images, d, clock, (left, up));

@@ -11,6 +11,8 @@ use crate::tints::{self, BLUE_CRIMSON, BLUE_CRIMSON_BRIGHT, PLAIN};
 mod gallery;
 #[path = "home.rs"]
 mod home;
+#[path = "bar.rs"]
+pub(super) mod bar;
 #[path = "crimson.rs"]
 mod crimson;
 #[path = "tempest.rs"]
@@ -378,7 +380,7 @@ impl Shell {
         g.set_crimson(skin, skin && self.panel.is_none());
         let dark = midnight(cfg);
         let liquid_catalog = self.page.catalog() && crate::model::theme(cfg) == "glass";
-        g.select_font(if self.page == Tv {
+        let font = if self.page == Tv {
             prefs["font"].as_str().unwrap_or("DM Sans")
         } else if self.page == Anime {
             if self.menus.iter().any(|m| m.kind == Episodes) {
@@ -390,7 +392,8 @@ impl Shell {
             }
         } else {
             ""
-        });
+        };
+        g.select_font(font);
         // The large numerals of a Top 10 cost a frame when they come all at once: one per frame, before they are in view.
         if !g.dry && self.page.catalog() && self.menus.is_empty() && self.rows.iter().any(|r| r.key == "ranked") {
             moving |= g.numerals()
@@ -424,7 +427,10 @@ impl Shell {
         // Blue Crimson has a page of its own for lists too.
         let own_list = browse && layout == "Blue Crimson";
         let gallery = catalog && !browse && layout == "Gallery";
-        let side = catalog && !browse && layout == "Apple TV";
+        let settings = get(&self.data, "settings");
+        let subpage = crate::model::subpage(settings, self.page);
+        let bar_used = crate::model::bar_used(settings, self.page);
+        let side = catalog && !browse && layout == "Apple TV" && !subpage;
         let prime = catalog && !browse && layout == "Prime Video";
         let spotlight = catalog && !browse && layout == "Spotlight";
         let grid = browse && !own_list || gallery;
@@ -490,20 +496,34 @@ impl Shell {
             _ if skin => tints::CRIMSON.accent,
             _ if liquid_catalog => [0.514, 0.925, 1., 1.],
             _ if !dark => WHITE,
+            _ if !catalog => [0.584, 0.906, 0.922, 1.],
             "Netflix" => [1., 0.212, 0.278, 1.],
             "Prime Video" => [0.412, 0.792, 1., 1.],
             _ if site => [0.847, 0.984, 1., 1.],
             _ if self.page == Tv => [0.584, 0.906, 0.922, 1.],
             _ => [1., 0.333, 0.431, 1.],
         };
+        let plain = crate::model::text_header(&self.data, self.page);
+        // Without the dynamic header its modes rest, on Apps and with the clock in one piece too.
+        let blend = crate::model::dynamic(settings) && crate::model::header_mode(&self.data, self.page) == "blend";
+        if bar_used {
+            // The pages behind the launcher mark the open tab alike; Home has the mark of its layout.
+            let line = subpage;
+            let focused = !panel_open && self.at == 0 && self.wall_control.is_none() || self.menus.last().is_some_and(|m| m.kind == Episodes && m.side);
+            moving |= self.bar.aim(g, &mut self.rows[0], &self.data, self.page, &self.clock, (blend, line, focused), dt);
+            g.select_font(font)
+        }
+        let bar = bar_used.then_some(bar::Dress { bar: &self.bar, cfg: settings, clock: &self.clock, font });
         let theme = catalog::Theme {
             layout: if browse && !own_list { "" } else { layout },
             aurora: !dark && !liquid_catalog,
-            plain: (dark || liquid_catalog) && !site && layout != "Blue Crimson",
+            plain,
             over_art: !grid && !spotlight,
             tabs_only: false,
             left: self.page == Tv,
             accent,
+            bar,
+            side,
         };
         let title_theme = catalog::Theme {
             layout: if layout == "Blue Crimson" { layout } else { "" },
@@ -618,7 +638,7 @@ impl Shell {
                         crimson_pages::anime(g, &mut images, &mut self.rows, shelves, &mut self.hits)
                     }
                 } else if own_list {
-                    crimson_pages::heading(g, &self.rows[0], theme.left, listed(get(&self.data, "browse")))
+                    crimson_pages::heading(g, &self.rows[0], theme, listed(get(&self.data, "browse")))
                 } else if let Some(row) = self.rows.get(self.at.max(1)) {
                     moving |= if spotlight {
                         catalog::preview(g, &mut images, &mut self.hero, row, dt)
@@ -636,6 +656,12 @@ impl Shell {
                         )
                     }
                 }
+                if let Some(bar) = bar.filter(|_| theme.over_art) {
+                    bar.shade(g)
+                }
+                if let Some(large) = bar.and_then(|b| b.bar.large_clock()) {
+                    if storm(settings, "home") { tempest::clock(g, &self.clock, large) } else { crimson::clock(g, &self.clock, large) }
+                }
                 if side {
                     catalog::side(g, &self.rows[0], self.at == 0 && !panel_open, &mut self.hits)
                 } else {
@@ -646,7 +672,34 @@ impl Shell {
                 let focus = (self.at == 0 && self.wall_control.is_none() && !panel_open, dt);
                 dress_as(g, cfg, Glass::Bar, page);
                 let head = if self.page == Pc { "pc" } else { "home" };
-                moving |= if own(head) {
+                moving |= if let Some(bar) = bar {
+                    let mut moving = false;
+                    if home {
+                        let taken = self.menus.iter().any(|m| match m.kind {
+                            Quick => self.drawer.deck || self.drawer.card,
+                            Recent => crate::model::tempest(cfg, "recents") && m.groups[0].items.len() > 6,
+                            _ => false,
+                        });
+                        moving = ease(&mut self.clock_aside, if taken && !self.closing { 100. } else { 0. }, dt)
+                    }
+                    if home {
+                        bar.shade(g)
+                    }
+                    if let Some(large) = bar.bar.large_clock() {
+                        g.alpha = 1. - self.clock_aside / 100.;
+                        if g.alpha > 0. {
+                            if storm(settings, "home") { tempest::clock(g, &self.clock, large) } else { crimson::clock(g, &self.clock, large) }
+                        }
+                        g.alpha = 1.
+                    }
+                    if self.page == Apps && own(head) {
+                        g.alpha = bar.bar.name();
+                        g.text("Apps", [bar.bar.beside().0.max(104.), 44., 500., 64.], 44, WHITE, false);
+                        g.alpha = 1.
+                    }
+                    bar.paint(g, &self.rows[0], focus.0, accent, &mut self.hits);
+                    moving
+                } else if own(head) {
                     let storm = storm(cfg, head);
                     if home {
                         // The deck and the card have the time themselves.
@@ -659,7 +712,7 @@ impl Shell {
                         moving |= ease(&mut self.clock_aside, if taken && !self.closing { 100. } else { 0. }, dt);
                         g.alpha = 1. - self.clock_aside / 100.;
                         if g.alpha > 0. {
-                            if storm { tempest::clock(g, &self.clock) } else { crimson::clock(g, &self.clock) }
+                            if storm { tempest::clock(g, &self.clock, bar::Large::REST) } else { crimson::clock(g, &self.clock, bar::Large::REST) }
                         }
                         g.alpha = 1.
                     } else if self.page == Apps {
@@ -686,13 +739,13 @@ impl Shell {
             }
             if shelved {
                 // Drawn above, under its header.
-            } else if self.page == Pc && self.data.contains_key("pc-note") {
-                if part(cfg, "pc") {
+            } else if self.page == Pc && self.data.contains_key("pc-note") && pc::railed(&self.rows) {
+                if part(cfg, "pc") && bar.is_none() {
                     g.text("PC", [96., 44., 800., 64.], 44, WHITE, false)
                 }
                 pc_grid::note(g, &self.rows[1], self.at == 1 && !panel_open, strv(&get(&self.data, "pc-note")["text"]), &mut self.hits)
             } else if self.page == Pc && part(cfg, "pc") {
-                moving |= crimson_pages::pc(g, &mut images, &mut self.rows, &mut self.hits, &mut self.pc, (self.at, dt));
+                moving |= crimson_pages::pc(g, &mut images, &mut self.rows, &mut self.hits, &mut self.pc, (self.at, dt), bar.filter(|_| subpage).map(|d| { let (from, to) = d.bar.beside(); (from, to, d.bar.middle()) }));
             } else if self.page == Pc {
                 moving |= pc_grid::draw(
                     g,
@@ -1086,23 +1139,6 @@ impl Shell {
                             break;
                         }
                         let active = i == self.at && r.at == j;
-                        if matches!(t.action, HiddenApps) {
-                            let button = [x, top + h * 0.5 - 25., w, 50.];
-                            if active {
-                                g.focus(button, 23.)
-                            } else {
-                                g.leaf(button, 23.)
-                            }
-                            g.text(
-                                "Hidden apps",
-                                button,
-                                19,
-                                if active { INK } else { WHITE },
-                                true,
-                            );
-                            self.hits.push((button, Focus::Body(i, j)));
-                            continue;
-                        }
                         let q = {
                             let zoom = &mut r.zoom[j];
                             moving |= ease(zoom, if active { 100. } else { 0. }, dt);

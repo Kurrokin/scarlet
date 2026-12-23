@@ -10,7 +10,8 @@ extern "C" {
 }
 fn art(g: &mut Gpu, key: &str, w: u32, h: u32, seed: u32, wall: bool) {
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    let hue = |k: u32| ((seed * 67 + k * 83) % 200 + 40) as f32;
+    // 99: a bright sky.
+    let hue = |k: u32| if seed == 99 { 255. + k as f32 * 20. } else { ((seed * 67 + k * 83) % 200 + 40) as f32 };
     for y in 0..h {
         for x in 0..w {
             let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
@@ -240,6 +241,7 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
         }
         s.places.clear();
         s.data.insert("settings".into(), cfg);
+        crate::model::dress(&mut s.data);
         s.go(Home);
         s.rebuild();
         s.at = s.rows.len() - 1;
@@ -315,6 +317,147 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
         }
     }
     g.clear_wall().unwrap();
+}
+/// The dynamic header on its way into each page and back, in every layout of Home and with the clock and the button on either side.
+fn header_moves(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
+    let films: Vec<_> = (0..40).map(|i| json!({"key":format!("{}", 100 + i),"type":"movie","title":title(i, "")["title"]["english"],"year":2012 + i % 14,"poster":format!("https://art/c{}", i % 8),"duration":2400})).collect();
+    s.data.insert("pc-sections".into(), json!([{"key":"3","title":"Torrents"},{"key":"4","title":"Torrent TV"},{"key":"6","title":"Torrent Movies"},{"key":"2","title":"TV Shows"},{"key":"1","title":"Movies"}]));
+    s.data.insert("pc-library".into(), json!("3"));
+    s.data.insert("pc-items".into(), json!(films));
+    let only = std::env::var("SCARLET_BAR").unwrap_or_default();
+    for (name, home, more) in [
+        ("own", "", json!({})),
+        ("merged", "", json!({"clockMerged":true})),
+        ("left", "", json!({"barSide":"left"})),
+        ("merged-left", "", json!({"clockMerged":true,"barSide":"left"})),
+        ("crimson", "crimson", json!({})),
+        ("tempest", "tempest", json!({})),
+    ] {
+        if only.len() > 1 && !only.split(',').any(|n| n == name) {
+            continue;
+        }
+        let mut cfg = json!({"layouts":{"home":home,"tv":"crimson","pc":"crimson"},"themes":{"tv":"midnight","anime":"midnight","pc":"midnight"},"headerHidden":["walls"],
+            "dynamicHeader":true,"hiddenLauncherApps":["app-3"],"scarletAnimePrefs":{"layout":"Cinema"}});
+        for (k, v) in more.as_object().unwrap() {
+            cfg[k] = v.clone()
+        }
+        s.data.insert("settings".into(), settings("glass", "aurora", cfg));
+        crate::model::dress(&mut s.data);
+        s.places.clear();
+        s.update_clock(true);
+        s.go(Home);
+        cam.shot(s, g, &format!("bar-{name}-home"));
+        s.at = 0;
+        s.rows[0].at = s.rows[0].items.len() - 1;
+        cam.shot(s, g, &format!("bar-{name}-home-button"));
+        for (page, short) in [(Tv, "tv"), (Anime, "anime"), (Pc, "pc")] {
+            for (to, way) in [(page, "in"), (Home, "out")] {
+                s.go(to);
+                if to == Pc {
+                    s.rebuild()
+                }
+                for i in 0..=24 {
+                    s.frame(g, 1. / 60.);
+                    g.flush();
+                    if i % 4 == 0 && (name == "own" || i == 12) {
+                        cam.write(&format!("bar-{name}-{short}-{way}-{i:02}"))
+                    }
+                }
+                if to != Home {
+                    cam.shot(s, g, &format!("bar-{name}-{short}"));
+                    s.at = 0;
+                    s.rows[0].at = 0;
+                    cam.shot(s, g, &format!("bar-{name}-{short}-arrow"));
+                    s.rows[0].at = s.rows[0].items.len() - 2;
+                    cam.shot(s, g, &format!("bar-{name}-{short}-tool"))
+                }
+            }
+        }
+        if name == "own" {
+            // How long each picture of the movement takes, letters and GPU included.
+            for on in [false, true] {
+                s.data.get_mut("settings").unwrap()["dynamicHeader"] = json!(on);
+                crate::model::dress(&mut s.data);
+                s.rebuild();
+            for (page, short) in [(Tv, "tv"), (Anime, "anime"), (Pc, "pc")] {
+                for (to, way) in [(page, "in"), (Home, "out")] {
+                    for _ in 0..2 {
+                        s.go(to);
+                        let mut ms = vec![];
+                        for i in 0..22 {
+                            let start = Instant::now();
+                            fresh();
+                            s.present(g, 1. / 60., i == 0);
+                            g.flush();
+                            unsafe { glFinish() };
+                            ms.push(start.elapsed().as_secs_f32() * 1000.)
+                        }
+                        let first = ms.remove(0);
+                        ms.sort_by(f32::total_cmp);
+                        println!("frame header {on} {short} {way}: first {first:.1}, middle {:.1}, longest {:.1} ms", ms[10], ms[20]);
+                        s.go(if to == Home { page } else { Home });
+                        cam.settle(s, g)
+                    }
+                }
+            }
+            }
+            // Turning round half way.
+            s.go(Tv);
+            for _ in 0..8 {
+                s.frame(g, 1. / 60.);
+                g.flush()
+            }
+            cam.write("bar-own-turn-1");
+            s.go(Home);
+            for i in 2..=5 {
+                s.frame(g, 1. / 60.);
+                g.flush();
+                cam.write(&format!("bar-own-turn-{i}"))
+            }
+        }
+        if matches!(name, "crimson" | "tempest") {
+            // Blend under the large clock, over a bright picture.
+            s.data.get_mut("settings").unwrap()["headerModes"] = json!({"home":"blend"});
+            crate::model::dress(&mut s.data);
+            art(g, "wall", 960, 540, 99, true);
+            s.go(Home);
+            cam.shot(s, g, &format!("bar-{name}-blend"));
+            art(g, "wall", 960, 540, 3, true);
+            s.data.get_mut("settings").unwrap().as_object_mut().unwrap().remove("headerModes");
+            crate::model::dress(&mut s.data)
+        }
+        s.go(Apps);
+        cam.shot(s, g, &format!("bar-{name}-apps"));
+        s.at = 0;
+        s.rows[0].at = s.rows[0].items.len() - 2;
+        cam.shot(s, g, &format!("bar-{name}-apps-hidden"));
+        if name == "own" {
+            // The other mode of each.
+            s.data.get_mut("settings").unwrap()["headerModes"] = json!({"home":"blend","pc":"blend","tv":"blend","anime":"glass"});
+            crate::model::dress(&mut s.data);
+            for (page, short) in [(Home, "home"), (Pc, "pc"), (Tv, "tv"), (Anime, "anime"), (Apps, "apps")] {
+                s.go(page);
+                cam.shot(s, g, &format!("bar-other-{short}"))
+            }
+            s.go(Home);
+            art(g, "wall", 960, 540, 99, true);
+            cam.shot(s, g, "bar-other-bright");
+            s.at = 0;
+            s.rows[0].at = 2;
+            cam.shot(s, g, "bar-other-bright-tab");
+            art(g, "wall", 960, 540, 3, true);
+            s.go(Home);
+            s.show(Options(Section::Page("header")));
+            cam.shot(s, g, "bar-other-settings");
+            s.menus.clear();
+            s.data.get_mut("settings").unwrap().as_object_mut().unwrap().remove("headerModes");
+            crate::model::dress(&mut s.data);
+            s.go(Pc);
+            s.show(Options(Section::Page("pc-tab")));
+            cam.shot(s, g, "bar-own-pc-settings");
+            s.menus.clear()
+        }
+    }
 }
 /// Blue Crimson and Tempest with made-up titles and pictures, in their own theme and in the others.
 fn blue_crimson(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
@@ -755,6 +898,9 @@ pub fn shots(g: &mut Gpu, dir: String) {
     pictures(g);
     if std::env::var("SCARLET_PAGES").is_ok() {
         return setting_pages(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_BAR").is_ok() {
+        return header_moves(&mut s, g, &cam, &settings);
     }
     if std::env::var("SCARLET_CAST").is_ok() {
         return casting(&mut s, g, &cam, &settings);

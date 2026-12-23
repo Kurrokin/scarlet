@@ -11,11 +11,7 @@ pub(super) fn picker(
     let manage = menu.kind == ManageInputs;
     let theme = match strv(&cfg["inputPickerTheme"]) {
         "" | "overall" => {
-            if cfg["overallTheme"] == "mylook" {
-                strv(&cfg["mylookBase"])
-            } else {
-                strv(&cfg["overallTheme"])
-            }
+            crate::model::theme(cfg)
         }
         theme => theme,
     };

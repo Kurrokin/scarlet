@@ -80,6 +80,10 @@ node /media/developer/aurora/services.js off uploadd      # or: on uploadd | rec
 touch a core list of apps taken from Glasshouse (Settings, Home, Live TV, inputs, the Homebrew Channel, the browser, AirPlay, ...)
 and a few system shells. Hiding some of those leaves launches that "succeed" and open nothing.
 
+### 5. Wallpaper captions sent to a translator
+
+Scarlet 0.4.0 translates the captions of wallpapers that only other editions name, with MyMemory (`tv/wallpapers.js`). Only the caption text (up to 450 characters) and its language pair go out, nothing else: no device, network or account data. Nothing is sent for English captions.
+
 ## Command line (ssh as root)
 ```sh
 /media/developer/aurora/privacyctl.sh status                 # everything, as JSON

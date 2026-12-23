@@ -142,6 +142,9 @@
   "hdmi2": "HDMI 2",
   "hdmi3": "HDMI 3",
   "hdmi4": "HDMI 4",
+  "header": "Dynamic header",
+  "pc-tab": "PC tab settings",
+  "pc-look": "Look",
   "tv-tab": "TV tab settings",
   "tv-look": "Look",
   "tv-play": "Playback",
@@ -489,6 +492,66 @@
    "What the PC tab opens.",
    "plex"
   ],
+  "header": [
+   "Dynamic header",
+   "One header for the launcher, PC, TV and Anime, and how it looks.",
+   "move"
+  ],
+  "header.home": [
+   "Header mode on Home",
+   "On glass, or blended into the wallpaper.",
+   "home"
+  ],
+  "header.pc": [
+   "Header mode in PC",
+   "On glass, or blended into the page.",
+   "pc"
+  ],
+  "header.tv": [
+   "Header mode in TV",
+   "On glass, or blended into the page.",
+   "streamer"
+  ],
+  "header.anime": [
+   "Header mode in Anime",
+   "On glass, or blended into the page.",
+   "star"
+  ],
+  "dynamicHeader": [
+   "Dynamic header",
+   "PC, TV and Anime keep this header: Home stays, the rest changes.",
+   "move"
+  ],
+  "clockMerged": [
+   "Clock in one piece with Quick Settings",
+   "The time stands inside the Quick Settings button.",
+   "recent"
+  ],
+  "barSide": [
+   "Side of the Quick Settings button",
+   "A clock of its own takes the other side.",
+   "width"
+  ],
+  "pc-tab": [
+   "PC tab settings",
+   "Look, new files and the player.",
+   "pc"
+  ],
+  "pcSync": [
+   "Check the PC for new files",
+   "Plex goes through its folders again.",
+   "sync"
+  ],
+  "pcLayouts": [
+   "All layouts",
+   "The layout of every part.",
+   "apps"
+  ],
+  "pcThemes": [
+   "All themes",
+   "The theme of every part.",
+   "image"
+  ],
   "tv-tab": [
    "TV tab settings",
    "Look, playback, catalogue and connection.",
@@ -501,7 +564,7 @@
   ],
   "pcSettings": [
    "PC player settings",
-   "Quality, subtitles and languages.",
+   "Quality, subtitles and languages. Opens the player.",
    "sliders"
   ],
   "pcOpen": [
