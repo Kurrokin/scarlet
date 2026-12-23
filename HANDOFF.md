@@ -4,7 +4,7 @@ _Round of 2026-12-23 · service and Aurora 2.8.5, Scarlet 0.3.7 (0.3.6, 0.3.5, 0
 
 ## Stop point 2026-12-23 · branch Crimson · Scarlet 0.3.7
 
-**On the TV:** Scarlet 0.3.7, service and Aurora 2.8.5. Installed at 19:04 local. The input in front stayed in front. 78 of 78 installed files match the kit; all five service pages answer 200. Committed on Crimson with this record. main is at 3768ca8 (Scarlet 0.3.6), per the coordinator.
+**On the TV:** Scarlet 0.3.7, service and Aurora 2.8.5. Installed at 19:04 local. The input in front stayed in front. 78 of 78 installed files match the kit; all five service pages answer 200. Committed on Crimson with this record. main follows Crimson with 0.3.7 (code commit 3d3648e): the owner said "Update main" on 2026-12-23; a plain fast-forward, pushed right after this record.
 
 **What 0.3.7 changes:**
 1. **TV page tabs.** Home to Services and Filters stand at the left edge; search, refresh and settings stay at the right. In lists the name is not repeated beside the tabs; only the filters stand there. Anime is unchanged. (`scarlet/src/catalog.rs` `Theme.left`, `beside_tabs()`; `scarlet/src/crimson_pages.rs` `heading()`.)
@@ -22,7 +22,7 @@ _Round of 2026-12-23 · service and Aurora 2.8.5, Scarlet 0.3.7 (0.3.6, 0.3.5, 0
 - Open, older than this change: with the default choice of tiles the ordinary drawer is taller than the screen and its last row of round buttons is cut (it scrolls). Layouter suggests taking the Wallpaper tile out of the default; that is the owner's decision.
 
 **Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
-1. Main is still at 0.3.6: update it only when the owner says so.
+1. Done: main follows Crimson with 0.3.7 (code commit 3d3648e, fast-forward, owner's "Update main"). Nothing more to do here unless the owner asks.
 2. Press the remote with the Bluetooth switch off, then after standby and wake, and note the result.
 3. Look at the new pages and the wallpaper icon on the TV's screen.
 4. The owner decides about the default drawer height and the Wallpaper tile.

@@ -1,6 +1,6 @@
 # Tasks
 
-## Now (Scarlet 0.3.7, service and Aurora 2.8.5, 2026-12-23; branch `Crimson`; installed 19:04 local, committed with this record; main at 3768ca8 (0.3.6); details in HANDOFF.md)
+## Now (Scarlet 0.3.7, service and Aurora 2.8.5, 2026-12-23; branch `Crimson`; installed 19:04 local, committed with this record; main follows Crimson with 0.3.7 (code commit 3d3648e, owner's "Update main"); details in HANDOFF.md)
 
 Stop state: Scarlet 0.3.7 is on the TV. 78 of 78 files match the kit; the five service pages answer 200. Tests: 352 of 352 JavaScript on the PC; 44 of 44 files on the TV's Node; native checks exit 0.
 
