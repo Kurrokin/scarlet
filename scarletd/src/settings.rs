@@ -7,7 +7,7 @@ use std::{path::Path, sync::{Mutex, OnceLock}};
 type Table = Map<String, Value>;
 const TEXT: &[&str] = &["theme", "activeProfile", "fwSpeed", "plexPlayer", "pcTheme", "pcAppearance", "tvTab", "animeTab", "settingsDesign", "overallTheme",
     "inputPickerTheme", "inputPickerSize", "barSide", "clockZone", "ccClockZone", "glassTint", "glassTintStrength", "hdmiStyle", "glassClear",
-    "screenGlass", "youtubeThumbs", "clockWeather"];
+    "screenGlass", "youtubeThumbs", "clockWeather", "hdmiMark", "hdmiOff"];
 const FLAG: &[&str] = &["intro", "notifications", "dnd", "blueHold", "profilesOff", "nativeTvSettings", "scarletHome", "ccFeatureButtonsManaged",
     "ccPixelButtonsManaged", "ccCastTilesManaged", "askLgSettings", "btOpen", "dynamicHeader", "clockMerged", "clockTemp", "ccTemp", "ccDimButtonManaged",
     "startOnLauncher", "pictureShowAll", "ccTime", "ccDate", "clockDate", "keepPlaces", "homeReturns"];
@@ -44,6 +44,8 @@ const WORDS: &[(&str, &[&str])] = &[
     ("glassTintStrength", &["light", "medium", "strong"]),
     ("settingsDesign", &["split", "tiles", "sidebar", "classic"]),
     ("hdmiStyle", &["dark", "glass"]),
+    ("hdmiMark", &["dot", "button"]),
+    ("hdmiOff", &["red", "grey"]),
     ("glassClear", GLASS),
     ("screenGlass", GLASS),
     ("youtubeThumbs", &["tiny", "small", "normal", "large"]),

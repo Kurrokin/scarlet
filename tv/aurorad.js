@@ -354,7 +354,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', ccCastTilesManaged: 'boolean', askLgSettings: 'boolean', btOpen: 'boolean', dynamicHeader: 'boolean', clockMerged: 'boolean', barSide: 'string', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean',
   ccDimButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
-  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', youtubeThumbs: 'string',
+  hdmiStyle: 'string', hdmiMark: 'string', hdmiOff: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', youtubeThumbs: 'string',
   ...scarletLib.TYPES };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;

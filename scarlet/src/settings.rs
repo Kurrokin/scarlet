@@ -106,6 +106,8 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         "glassTintStrength" => vec![("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
         "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
         "youtubeThumbs" => vec![("tiny", "Very small"), ("small", "Small"), ("normal", "Normal"), ("large", "Large")],
+        "hdmiMark" => vec![("dot", "A dot"), ("button", "The whole button")],
+        "hdmiOff" => vec![("red", "Red"), ("grey", "Grey")],
         "inputPickerSize" => vec![("small", "Small"), ("medium", "Medium"), ("large", "Large")],
         "tvTab" => vec![
             ("integrated", "Built in"),
@@ -182,6 +184,8 @@ pub fn current(data: &Data, key: &str) -> String {
         "glassTintStrength" | "inputPickerSize" => or(&cfg[key], "medium"),
         "glassClear" => or(&cfg[key], "10"),
         "screenGlass" => or(&cfg[key], "30"),
+        "hdmiMark" => or(&cfg[key], "dot"),
+        "hdmiOff" => or(&cfg[key], "red"),
         "youtubeThumbs" => or(&cfg[key], "normal"),
         "tvTab" | "animeTab" => or(&cfg[key], "integrated"),
         "fwSpeed" => or(&cfg[key], "slow"),
@@ -197,6 +201,8 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "glassTintStrength" | "inputPickerSize" => "medium",
         "glassClear" => "10",
         "screenGlass" => "30",
+        "hdmiMark" => "dot",
+        "hdmiOff" => "red",
         "youtubeThumbs" => "normal",
         "tvTab" | "animeTab" => "integrated",
         "fwSpeed" => "slow",
@@ -451,6 +457,10 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                     })
                 })
                 .collect();
+            v.push(pick("hdmiMark"));
+            v.push(pick("hdmiOff"));
+            let glass = cfg["screenGlass"] != "0";
+            v.push(faint(switch("hdmiGlass", glass, Save("screenGlass", json!(if glass { "0" } else { "30" }))), theme(cfg) == "midnight", "Midnight has no glass over a picture."));
             v.push(faint(pick("inputPickerSize"), !standard("picker"), "This picker has one size."));
             v.push(row("preview", Show(Inputs)).note("›"));
             v

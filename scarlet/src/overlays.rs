@@ -16,21 +16,19 @@ pub(super) fn picker(
         theme => theme,
     };
     let glass = !manage && theme == "glass";
-    let (w, h, r) = if manage {
-        (440., 1024., 34.)
-    } else if glass {
-        match strv(&cfg["inputPickerSize"]) {
-            "small" => (430., 415., 38.),
-            "large" => (650., 635., 38.),
-            _ => (510., 460., 38.),
-        }
-    } else {
-        (465., 480., 34.)
+    // Small, medium and large: the panel, its rows and its letters together, in every theme.
+    let k = match strv(&cfg["inputPickerSize"]) {
+        _ if manage => 1.,
+        "small" => 0.84,
+        "large" => 1.24,
+        _ => 1.,
     };
+    let font = |size: f32| (size * k).round() as u16;
+    let (w, h, r) = if manage { (440., 1024., 34.) } else if glass { (510. * k, 460. * k, 38. * k) } else { (465. * k, 480. * k, 34. * k) };
     // As tall as its inputs need, up to Aurora's height: no empty glass below a short list.
     let rows = menu.current().items.len().max(1) as f32;
     let empty = if menu.current().items.len() <= usize::from(!manage) { 58. } else { 0. };
-    let h: f32 = if manage { f32::min(h, 102. + rows * 70.) } else { f32::min(h, 109. + empty + rows * if glass { 74. } else { 70. }) };
+    let h: f32 = if manage { f32::min(h, 102. + rows * 70.) } else { f32::min(h, (109. + empty + rows * if glass { 74. } else { 70. }) * k) };
     g.square = theme == "regular" && crate::model::layout_of(cfg, "picker").is_empty();
     let x = 1892. - w + (1. - progress) * 40.;
     let rect = [x, 28., w, h];
@@ -42,12 +40,12 @@ pub(super) fn picker(
         g.glass(rect, r);
     }
     let row = menu.current();
-    g.text(&row.title, [x + 23., 56., w - 46., 31.], 24, WHITE, false);
-    let height = if glass { 64. } else { 60. };
-    let pitch = height + 10.;
-    let top = if manage { 112. } else { 119. };
+    g.text(&row.title, [x + 23. * k, 28. + 28. * k, w - 46. * k, 31. * k], font(24.), WHITE, false);
+    let height = if glass { 64. } else { 60. } * k;
+    let pitch = height + 10. * k;
+    let top = if manage { 112. } else { 28. + 91. * k };
     let room = h - 28. - (top - 28.);
-    let offset = ((row.at + 1) as f32 * pitch - 10. - room).max(0.);
+    let offset = ((row.at + 1) as f32 * pitch - 10. * k - room).max(0.);
     let mut y = top - offset;
     // Room for Midnight's focus ring.
     g.clip(Some([x, top - 8., w, room + 8.]));
@@ -57,29 +55,29 @@ pub(super) fn picker(
         } else {
             "No HDMI inputs are visible."
         };
-        g.text(text, [x + 22., y, w - 44., 50.], 15, SUB, true);
-        y += 58.;
+        g.text(text, [x + 22. * k, y, w - 44. * k, 50. * k], font(15.), SUB, true);
+        y += 58. * k;
     }
     for (i, t) in row.items.iter().enumerate() {
-        let q = [x + 25., y, w - 50., height];
+        let q = [x + 25. * k, y, w - 50. * k, height];
         let active = row.at == i;
-        let size = 18;
+        let size = font(18.);
         let note = g.measure(&t.note, size).min(q[2] * 0.52);
         if active {
-            g.focus(q, 18.)
+            g.focus(q, 18. * k)
         } else {
-            g.leaf(q, 18.)
+            g.leaf(q, 18. * k)
         }
         g.text(
             &t.title,
-            [q[0] + 20., y, q[2] - 56. - note, height],
-            20,
+            [q[0] + 20. * k, y, q[2] - 56. * k - note, height],
+            font(20.),
             if active { INK } else { WHITE },
             false,
         );
         g.text(
             &t.note,
-            [x + w - note - 45., y, note, height],
+            [x + w - note - 45. * k, y, note, height],
             size,
             if active { INK } else { SUB },
             false,

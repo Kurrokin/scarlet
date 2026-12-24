@@ -147,6 +147,26 @@ pub(super) fn grow_by([x, y, w, h]: Rect, k: f32) -> Rect {
     [x - w * (k - 1.) * 0.5, y - h * (k - 1.) * 0.5, w * k, h * k]
 }
 
+/// An input whose whole button has the colour of its state: deep, so white can be read on it, and bright with a white ring under focus.
+pub(super) fn state_face(g: &mut Gpu, q: Rect, r: f32, t: &Tile, on: bool) -> bool {
+    let Some([red, green, blue, _]) = t.face else { return false };
+    if on {
+        g.shadow(q, r, 8., 22., 0.26);
+        g.rect(grow(q, 4.), r + 4., WHITE);
+        g.rect(q, r, [red, green, blue, 1.])
+    } else {
+        g.rect(q, r, [red * 0.5, green * 0.5, blue * 0.5, 0.94]);
+        g.outline(q, r, [1., 1., 1., 0.22], 0.14)
+    }
+    true
+}
+/// The symbol of an input: while the TV has not said its state it has the colour of its dot.
+pub(super) fn state_ink(t: &Tile, ink: crate::gl::Color, on: bool) -> crate::gl::Color {
+    match t.dot.filter(|_| t.waits) {
+        Some([r, g, b, _]) => { let k = if on { 0.6 } else { 1. }; [r * k, g * k, b * k, 1.] }
+        None => ink,
+    }
+}
 pub(super) fn ports(
     g: &mut Gpu,
     images: &mut Images<'_>,
@@ -176,7 +196,9 @@ pub(super) fn ports(
             62. * scale,
         ];
         let color = if active { INK } else { WHITE };
-        if active {
+        if state_face(g, q, 31. * scale, t, active) {
+            // Its colour says it all.
+        } else if active {
             g.focus(q, 31. * scale)
         } else if g.midnight {
             surface(g, q, 31.)
@@ -198,7 +220,7 @@ pub(super) fn ports(
             36. * scale,
         ];
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
-            g.icon(t.glyph, grow(icon, -1.), color);
+            g.icon(t.glyph, grow(icon, -1.), state_ink(t, color, active));
             images.want(&t.icon, 72, 72);
         }
         g.text(&t.title, [x + 67., y + 11.5, w - 88., 22.], 18, color, false);
@@ -228,6 +250,17 @@ pub(super) struct DockFocus {
     pub editing: bool,
     /// Its app's name shows: also under Quick Settings, which keep the place on the dock.
     pub named: bool,
+    /// Room on the plate left of the apps, which stay where they are (Stillwater): now, and at most.
+    pub beside: [f32; 2],
+}
+/// Where the dock stands with so many apps: left, width, height, middle.
+pub(super) fn dock_place(g: &Gpu, n: usize, most: f32) -> [f32; 4] {
+    let (w, pad, max, h) = if g.liquid { (198., 26., 1720., 156.) } else { (168., 28., 1792., 148.) };
+    let width = (n as f32 * (w + 22.) + pad * 2. - 20.).clamp(300., max);
+    let x = (1920. - width) * 0.5;
+    // With many apps the plate would leave the screen at the left: the apps give way.
+    let left = x.max(if most > 0. { 64. + most } else { 0. });
+    [left, x + width - left, h, 888. + h * 0.5 - if g.liquid { 0.5 } else { 0. }]
 }
 pub(super) fn dock(
     g: &mut Gpu,
@@ -239,18 +272,12 @@ pub(super) fn dock(
     dt: f32,
 ) -> bool {
     let glass = g.liquid;
-    let DockFocus { focused, editing, named } = focus;
-    let (w, pad, max, h, radius) = if glass {
-        (198., 26., 1720., 156., 38.)
-    } else {
-        (168., 28., 1792., 148., 32.)
-    };
+    let DockFocus { focused, editing, named, beside: [beside, most] } = focus;
+    let (w, pad, radius) = if glass { (198., 26., 38.) } else { (168., 28., 32.) };
     let pitch = w + 22.;
     let total = r.items.len() as f32 * pitch + pad * 2. - 20.;
-    let width = total.clamp(300., max);
-    let x = (1920. - width) * 0.5;
-    let cy = 888. + h * 0.5 - if glass { 0.5 } else { 0. };
-    surface(g, [x, 888., width, h], radius);
+    let [x, width, h, cy] = dock_place(g, r.items.len(), most);
+    surface(g, [x - beside, 888., width + beside, h], radius);
     let left = pad + r.at as f32 * pitch;
     if focused {
         r.target = r
@@ -305,14 +332,18 @@ pub(super) fn dock(
         if let Some(t) = r.selected().filter(|t| matches!(t.action, Launch(_))) {
             let name = if t.icon == "@youtube" { "YouTube" } else { &t.title };
             let y = if glass { 849. } else { 839. };
+            // In the middle of the screen, or over its app where the inputs stand beside them.
+            let mid = if beside > 0. { x + pad + 1. + r.at as f32 * pitch - r.scroll + (width - total).max(0.) * 0.5 + w * 0.5 } else { 960. };
+            let half = g.measure(name, 20) * 0.5 + 20.;
+            let mid = mid.clamp(64. + half, 1856. - half);
             // Aurora's text shadow: 1 px down, blurred by 10 px.
             for (radius, dark) in [(4., 0.05), (8., 0.03)] {
                 for i in 0..8 {
                     let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-                    g.text(name, [160. + radius * cos, y + 1. + radius * sin, 1600., 26.], 20, [0., 0., 0., dark], true)
+                    g.text(name, [mid - 800. + radius * cos, y + 1. + radius * sin, 1600., 26.], 20, [0., 0., 0., dark], true)
                 }
             }
-            g.text(name, [160., y, 1600., 26.], 20, WHITE, true)
+            g.text(name, [mid - 800., y, 1600., 26.], 20, WHITE, true)
         }
     }
     moving

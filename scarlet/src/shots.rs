@@ -990,6 +990,32 @@ fn first_minute(s: &mut Shell, g: &mut Gpu, cam: &Camera) {
         s.press(Key::Back);
         cam.settle(s, g)
     }
+    // The state of an input: a dot or the whole button, in every Home, and the third one not known yet.
+    s.data.get_mut("inputs").unwrap()["inputs"][2]["deviceState"] = json!("unknown");
+    for home in ["", "crimson", "tempest", "stillwater", "icons"] {
+        for (mark, off) in [("dot", "red"), ("dot", "grey"), ("button", "red"), ("button", "grey")] {
+            s.data.insert("settings".into(), json!({"overallTheme":"glass","hdmiStyle":"glass","hdmiMark":mark,"hdmiOff":off,"layouts":{"home":home}}));
+            crate::model::dress(&mut s.data);
+            s.go(Home);
+            cam.shot(s, g, &format!("hdmi-{home}-{mark}-{off}-rest"));
+            if off == "red" {
+                s.at = 1;
+                s.rows[1].at = 1;
+                cam.shot(s, g, &format!("hdmi-{home}-{mark}-{off}-focus"))
+            }
+        }
+    }
+    for size in ["small", "medium", "large"] {
+        for theme in ["aurora", "glass", "midnight"] {
+            s.data.insert("settings".into(), json!({"overallTheme":theme,"inputPickerSize":size}));
+            crate::model::dress(&mut s.data);
+            s.go(Home);
+            s.show(Inputs);
+            cam.shot(s, g, &format!("picker-{theme}-{size}"));
+            s.press(Key::Back);
+            cam.settle(s, g)
+        }
+    }
 }
 /// The large title of TV and Anime: a turn step by step with its frame times, and the title watched last.
 fn heroes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {

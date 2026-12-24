@@ -165,7 +165,9 @@ pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focus
         let k = 1. + r.zoom[j] * 0.0005;
         let x = first + STEP * j as f32;
         let q = home::grow_by([x, 728., 240., 72.], k);
-        if on {
+        if home::state_face(g, q, 36. * k, t, on) {
+            // Its colour says it all.
+        } else if on {
             g.focus(q, 36. * k)
         } else {
             pill(g, q)
@@ -174,7 +176,7 @@ pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focus
         g.zoom = [k, x + 120., 764., 1.05];
         let icon = home::grow_by([x + 24., 746., 36., 36.], k);
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
-            g.icon(t.glyph, icon, c);
+            g.icon(t.glyph, icon, home::state_ink(t, c, on));
             images.want(&t.icon, 72, 72)
         }
         // An input without a name of its own is "HDMI 4": it is not said twice.

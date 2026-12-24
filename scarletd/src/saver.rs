@@ -304,7 +304,7 @@ fn capture(method: &str) -> bool {
 }
 /* Over an input or a playing title only the video is taken: the panel is not in that picture, so it opens at once and the picture comes
    in under its glass. Over an app's own pages the picture of its graphics comes first. */
-pub fn panel_glass() -> bool {
+pub fn panel_glass(key: &str) -> bool {
     let front = core::front();
     if is_input(&front) || [PC_PLAYER, PLAYER].contains(&front.as_str()) || played_ago() < 8000. {
         spawn(|| {
@@ -314,7 +314,8 @@ pub fn panel_glass() -> bool {
         sleep(5);
         return true;
     }
-    capture("GRAPHIC")
+    // That takes a quarter of a second: Recently opened, which a held BACK opens, does not wait for it.
+    key != "recents" && capture("GRAPHIC")
 }
 /// GET /glass-shot.jpg, which waits for a capture that still runs.
 pub fn shot() -> Answer {

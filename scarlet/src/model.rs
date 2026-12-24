@@ -167,6 +167,10 @@ pub struct Tile {
     pub background: [f32; 4],
     pub glyph: &'static str,
     pub dot: Option<[f32; 4]>,
+    /// An input whose whole button has the colour of its state, instead of a dot.
+    pub face: Option<[f32; 4]>,
+    /// The TV has not said the state yet.
+    pub waits: bool,
     pub checked: bool,
     pub progress: f32,
     pub favorite: bool,
@@ -198,6 +202,8 @@ impl Tile {
             background: [0.094, 0.094, 0.094, 1.],
             glyph: "",
             dot: None,
+            face: None,
+            waits: false,
             checked: false,
             progress: 0.,
             favorite: false,
@@ -507,6 +513,9 @@ pub fn app(a: &Value) -> Tile {
     }
     app
 }
+pub const GREEN: [f32; 4] = [0.333, 0.839, 0.541, 1.];
+pub const RED: [f32; 4] = [0.953, 0.42, 0.455, 1.];
+pub const GREY: [f32; 4] = [0.62, 0.62, 0.64, 1.];
 fn input_state(v: &Value) -> &str {
     match strv(&v["deviceState"]) {
         "" if v["connected"] == false => "unplugged",
@@ -566,12 +575,17 @@ fn inputs(data: &Data, home: bool) -> Vec<Tile> {
             .note(&port)
             .art(src);
             t.glyph = glyph;
-            let state = input_state(v);
-            t.dot = match state {
-                "off" | "no-signal" | "unplugged" => Some([0.953, 0.42, 0.455, 1.]),
-                "on" | "idle" => Some([0.333, 0.839, 0.541, 1.]),
-                _ => None,
+            // Off is red or grey, as the viewer chose; until the TV has said something it is the other one.
+            let (off, wait) = if cfg["hdmiOff"] == "grey" { (GREY, RED) } else { (RED, GREY) };
+            let color = match input_state(v) {
+                "off" | "no-signal" | "unplugged" => off,
+                "on" | "idle" => GREEN,
+                _ => {
+                    t.waits = true;
+                    wait
+                }
             };
+            if home && cfg["hdmiMark"] == "button" { t.face = Some(color) } else { t.dot = Some(color) }
             t
         })
         .collect()

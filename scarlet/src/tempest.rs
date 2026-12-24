@@ -101,13 +101,15 @@ pub(super) fn ports(
     for (j, t) in r.items.iter().enumerate() {
         let on = focused && r.at == j;
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
-        let state = if t.dot.is_some_and(|d| d[1] > d[0]) { format!("{} · On", t.note) } else { t.note.clone() };
+        let state = if t.dot.or(t.face).is_some_and(|d| d[1] > d[0]) { format!("{} · On", t.note) } else { t.note.clone() };
         let wide = g.measure(&t.title, 20).max(g.measure(&state, 16) + 16.);
         let w = (92. + wide).clamp(180., 300.);
         let k = 1. + r.zoom[j] * 0.0005;
         let q = home::grow_by([x, 694., w, 64.], k);
         let c = if on { INK } else { WHITE };
-        if on {
+        if home::state_face(g, q, 20. * k, t, on) {
+            // Its colour says it all.
+        } else if on {
             g.focus(q, 20. * k)
         } else {
             g.glass(q, 20.)
@@ -115,7 +117,7 @@ pub(super) fn ports(
         g.zoom = [k, x + w * 0.5, 726., 1.05];
         let icon = [q[0] + 18. * k, q[1] + 14. * k, 36. * k, 36. * k];
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
-            g.icon(t.glyph, grow(icon, -1.), c);
+            g.icon(t.glyph, grow(icon, -1.), home::state_ink(t, c, on));
             images.want(&t.icon, 72, 72)
         }
         g.text(&t.title, [x + 68., 705., w - 84., 24.], 20, c, false);
@@ -141,7 +143,7 @@ pub(super) fn horizon(
     hits: &mut Vec<(Rect, Focus)>,
     dt: f32,
 ) -> bool {
-    let home::DockFocus { focused, editing, named } = focus;
+    let home::DockFocus { focused, editing, named, .. } = focus;
     let edge = std::mem::replace(&mut g.edge, [0.; 3]);
     if g.midnight {
         g.rect([0., 826., 1920., 254.], 0., [0.075, 0.08, 0.11, 1.])

@@ -277,6 +277,21 @@
    "Glass instead of dark plates on Home.",
    "hdmi"
   ],
+  "hdmiMark": [
+   "State shown on Home by",
+   "Green: on. Red or grey: off, or not known yet.",
+   "hdmi"
+  ],
+  "hdmiOff": [
+   "Colour of an input that is off",
+   "The other one stands there until the TV knows.",
+   "dim"
+  ],
+  "hdmiGlass": [
+   "Glass over HDMI",
+   "Quick Settings, inputs and Recently opened show the picture.",
+   "image"
+  ],
   "inputPickerSize": [
    "Input picker size",
    "How large the picker’s panel is.",

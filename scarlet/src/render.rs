@@ -785,6 +785,7 @@ impl Shell {
                             focused,
                             editing: self.moving_dock,
                             named: i == self.at && self.menus.len() == 1 && self.menus[0].kind == Quick,
+                                beside: [0.; 2],
                         };
                         let draw = if storm { tempest::horizon } else { crimson::dock };
                         draw(g, &mut images, r, i, focus, &mut self.hits, dt)
@@ -826,6 +827,7 @@ impl Shell {
                                 focused: i == self.at && !panel_open,
                                 editing: self.moving_dock,
                                 named: i == self.at && self.menus.len() == 1 && self.menus[0].kind == Quick,
+                                beside: [0.; 2],
                             },
                             &mut self.hits,
                             dt,

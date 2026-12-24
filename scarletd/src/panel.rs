@@ -219,7 +219,7 @@ fn open(key: &str) -> bool {
             backs: 0, pending: None, glass: false, news: None, timer: 0 });
         id
     };
-    let glass = key != "recents" && settings::screen_glass() && saver::panel_glass();
+    let glass = settings::screen_glass() && saver::panel_glass(key);
     {
         let mut p = lock(&PANEL);
         if p.is(&id) {
