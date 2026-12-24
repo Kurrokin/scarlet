@@ -992,8 +992,9 @@ impl Shell {
     fn ask_hero(&mut self) {
         let Some(Detail(item)) = self.rows.get(1).filter(|r| r.title == crate::model::LAST_WATCHED).map(|r| &r.items[0].action) else { return };
         let id = strv(&item["initialId"]);
-        // Without an answer it is asked again after a minute.
-        if self.hero_asked.0 == id && self.hero_asked.1.elapsed() < Duration::from_secs(60) || !strv(&item["description"]).is_empty() {
+        let known = get(&self.data, &format!("hero-{}", self.page.kind()));
+        // Without an answer it is asked again after a minute. One that says nothing about the title is an answer too.
+        if self.hero_asked.0 == id && self.hero_asked.1.elapsed() < Duration::from_secs(60) || !strv(&item["description"]).is_empty() || known["key"] == id || known["anime_id"] == id {
             return;
         }
         self.hero_asked = (id.into(), Instant::now());
@@ -3178,7 +3179,7 @@ impl Shell {
         let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due)
             || self.banner_moves()
             || self.notice.as_ref().is_some_and(|(_, end)| end.saturating_duration_since(Instant::now()) <= Duration::from_millis(250));
-        if self.page.catalog() {
+        if self.page.catalog() && !self.sleeping() {
             self.ask_hero()
         }
         // Also while the focus is on the tabs: only on My list and Details it waits, which act on the title that stands there.
@@ -3201,8 +3202,8 @@ impl Shell {
                 let n = marks.iter().position(|t| t.checked).unwrap_or(0) as u64;
                 // It waits for the next picture, up to 4 s, so text and picture change together.
                 let ready = marks.get((n as usize + 1) % titles.max(1)).is_none_or(|t| {
-                    let key = format!("{}#hero", t.about);
-                    t.about.is_empty() || g.cached(&key) || self.failed.contains_key(&key) || stands >= due + Duration::from_secs(4)
+                    let there = |key: &str| g.cached(key) || self.failed.contains_key(key);
+                    (t.about.is_empty() || there(&format!("{}#hero", t.about))) && (t.note.is_empty() || there(&t.note)) || stands >= due + Duration::from_secs(4)
                 });
                 if titles < 2 {
                     self.featured_at = Instant::now()

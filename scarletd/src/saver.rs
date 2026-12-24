@@ -102,6 +102,10 @@ static WAIT: Mutex<Wait> = Mutex::new(Wait { runs: false, played: None });
 pub fn played_ago() -> f64 {
     lock(&WAIT).played.map_or(f64::MAX, |p| now() - p)
 }
+/// The TV said that something plays, and has not said yet that it ended.
+pub fn running() -> bool {
+    lock(&WAIT).runs
+}
 pub fn plays() -> bool {
     lock(&WAIT).runs || played_ago() < 8000.
 }

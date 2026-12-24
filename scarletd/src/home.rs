@@ -1,5 +1,5 @@
 //! Opening apps, Home, Recently opened, and the way back from the PC player (parts of tv/aurorad.js).
-use crate::{base::{after, cancel, lock, now, sleep, spawn, unix_ms}, core::{self, core, Core, Film, LAUNCHER, OVERLAY, POWER_URI}, idle::is_input, keys, log, luna, panel, picture, places::{self, PC_PLAYER, PLAYER, SCARLET}, settings, store::{self, list}, tvguard};
+use crate::{base::{after, cancel, lock, now, sleep, spawn, unix_ms}, core::{self, core, Core, Film, LAUNCHER, OVERLAY, POWER_URI}, idle::is_input, keys, log, luna, panel, picture, places::{self, PC_PLAYER, PLAYER, SCARLET}, saver, settings, store::{self, list}, tvguard};
 use serde_json::{json, Value};
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex};
 
@@ -242,48 +242,67 @@ fn film_waits() -> bool {
     OPEN.load(Ordering::SeqCst) && core::runs(PC_PLAYER)
 }
 fn look_for_film() {
-    if core::front() == PC_PLAYER {
-        // Without an answer it counts as open: a film is never closed by mistake.
-        spawn(|| OPEN.store(film_open() != Some(false), Ordering::SeqCst))
+    let (here, film) = { let c = core(); (c.front == PC_PLAYER, c.film.as_ref().is_some_and(|f| f.arrived)) };
+    if !here {
+        return;
     }
+    let asked = now();
+    spawn(move || match film_open() {
+        // The video is given back by then: this "no" says nothing. What was known before counts.
+        Some(false) if now() - asked > 300. && core::front() != PC_PLAYER => if film { OPEN.store(true, Ordering::SeqCst) },
+        // Without an answer it counts as open: a film is never closed by mistake.
+        open => OPEN.store(open != Some(false), Ordering::SeqCst),
+    })
 }
-fn keep_player() {
-    TIDY.store(0, Ordering::SeqCst)
+/// Counts up with everything that opens the player: a watch over what was open in it before ends.
+static WATCH: AtomicU64 = AtomicU64::new(0);
+fn keep_player() -> u64 {
+    TIDY.store(0, Ordering::SeqCst);
+    WATCH.fetch_add(1, Ordering::SeqCst) + 1
 }
 /// Back into the film that waits in the player. It does not go back to Scarlet by itself any more once it was opened like this, and would
 /// show its own Home after the film: the PC page opens instead, also when no film is in it.
 fn resume_film() -> Value {
-    keep_player();
+    let mine = keep_player();
     core().film = None;
     let r = launch(PC_PLAYER, json!({}), 5000);
-    static BUSY: AtomicBool = AtomicBool::new(false);
-    if !luna::done(&r) || BUSY.swap(true, Ordering::SeqCst) {
-        return r;
+    if luna::done(&r) {
+        spawn(move || watch_film(mine))
     }
-    spawn(|| {
-        let (begin, mut seen, mut none) = (now(), false, None);
-        loop {
-            sleep(500);
-            if core::front() != PC_PLAYER {
-                if seen || now() - begin > 6000. {
-                    break;
-                }
-                continue;
-            }
-            match film_open() {
-                Some(true) => (seen, none) = (true, None),
-                // The next episode follows behind a moment of black.
-                Some(false) if now() - *none.get_or_insert_with(now) >= if seen { 2500. } else { 5000. } => {
-                    core().page_due = Some(("plex".into(), now()));
-                    leave_player();
-                    break;
-                }
-                _ => {}
-            }
-        }
-        BUSY.store(false, Ordering::SeqCst)
-    });
     r
+}
+fn watch_film(mine: u64) {
+    let (begin, mut there, mut patience, mut none, mut asked) = (now(), false, 5000., None, f64::MIN);
+    loop {
+        sleep(500);
+        let front = core::front();
+        if WATCH.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        if front == OVERLAY || front.is_empty() {
+            // The screensaver or Recently opened lies over it: the player gives its video back, and opens it again afterwards.
+            (patience, none) = (5000., None);
+            continue;
+        }
+        if front != PC_PLAYER {
+            if there || now() - begin > 6000. {
+                return;
+            }
+            continue;
+        }
+        there = true;
+        // While it plays the TV tells by itself when that ends (saver.rs): asked only now and then, not twice a second for a whole film.
+        if saver::running() && now() - asked < 5000. {
+            continue;
+        }
+        asked = now();
+        match film_open() {
+            // The next episode follows behind a moment of black.
+            Some(true) => (patience, none) = (2500., None),
+            Some(false) if now() - *none.get_or_insert_with(now) >= patience => return leave_player(true),
+            _ => {}
+        }
+    }
 }
 const NOT_NOW: &str = "PC title launch is unavailable";
 /// Opens a film. It always starts in a fresh player: one that still runs keeps what was open in it, and the film would wait behind that.
@@ -293,11 +312,13 @@ fn film(params: &Value) -> Value {
     if key.is_empty() || !key.bytes().all(|b| b.is_ascii_digit()) || core::read_front().is_none_or(|f| !core::is_home(&f)) {
         return no(NOT_NOW);
     }
-    // The film that waits in the player goes on where it was left.
-    if *lock(&LAST) == key && params["plex"]["action"] != "open" && film_waits() {
+    // The film that waits in the player goes on where it was left. With episodes after it the player may have gone on to another one.
+    let alone = list(&params["aurora"]["next"]).is_empty();
+    let same = alone && *lock(&LAST) == key;
+    if same && params["plex"]["action"] != "open" && film_waits() {
         return resume_film();
     }
-    lock(&LAST).clone_from(&key);
+    *lock(&LAST) = if alone { key } else { String::new() };
     OPEN.store(false, Ordering::SeqCst);
     keep_player();
     let expires = now() + 20_000.;
@@ -376,7 +397,7 @@ fn watch_stop() {
                 let since = *closed.get_or_insert_with(now);
                 let patience = if core().film.as_ref().is_some_and(|f| f.arrived) { 12_500. } else { 900. };
                 if now() - since >= patience {
-                    leave_player();
+                    leave_player(false);
                     break;
                 }
             } else {
@@ -387,18 +408,24 @@ fn watch_stop() {
         *lock(&UNTIL) = 0.
     })
 }
-fn leave_player() {
+/// `page`: Scarlet may stand on another page than PC.
+fn leave_player(page: bool) {
     core().film = None;
     OPEN.store(false, Ordering::SeqCst);
     if core::read_front().as_deref() != Some(PC_PLAYER) {
         return;
     }
     log!("PC player: film stopped -> the PC page");
+    if page && !core::deliver_any("page", json!({"page":"plex"})) {
+        core().page_due = Some(("plex".into(), now()))
+    }
     let r = launch(SCARLET, json!({}), 5000);
     if !luna::done(&r) {
         return log!("PC player: Scarlet did not open: {}", luna::why(&r));
     }
-    after(2500, || if core::front() != PC_PLAYER && film_open() != Some(true) {
+    // Not when another film was chosen meanwhile: its player is a new one.
+    let free = || { let c = core(); c.front != PC_PLAYER && c.film.is_none() };
+    after(2500, move || if free() && film_open() != Some(true) && free() {
         core::close(PC_PLAYER, "after the film");
     });
 }

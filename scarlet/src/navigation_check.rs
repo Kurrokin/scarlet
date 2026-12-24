@@ -3898,11 +3898,21 @@ fn check_hero(g: &mut Gpu) {
         let key = format!("hero-{k}");
         let asked: Vec<_> = b.1.try_iter().filter(|j| j.key == key).collect();
         assert!(asked.len() == 1 && asked[0].body.as_ref().unwrap()["kind"] == "detail");
-        answer(&mut b, g, &key, Ok(json!({"result":reply})));
+        answer(&mut b, g, &key, Ok(json!({"result":reply.clone()})));
         let Detail(item) = &b.0.rows[1].items[0].action else { panic!() };
         assert_eq!(item["description"], "What it is about.");
         b.0.update(g).unwrap();
         assert!(!b.1.try_iter().any(|j| j.key == key));
+        let mut bare = reply.clone();
+        bare[if p == Tv { "title" } else { "anime" }]["description"] = Value::Null;
+        for (had, again) in [(bare, false), (Value::Null, true)] {
+            b.0.data.insert(key.clone(), if had.is_null() { Value::Null } else { had[if p == Tv { "title" } else { "anime" }].clone() });
+            b.0.rebuild();
+            b.0.hero_asked.1 -= Duration::from_secs(61);
+            b.0.wait.clear();
+            b.0.update(g).unwrap();
+            assert_eq!(b.1.try_iter().any(|j| j.key == key), again, "{k} {layout}")
+        }
         b.0.at = 1;
         for _ in 0..4 {
             b.0.frame(g, 1. / 60.);

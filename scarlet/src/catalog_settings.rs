@@ -62,7 +62,8 @@ fn icon(key: &str) -> &'static str {
 }
 /// How long a featured title stays, in seconds.
 pub(crate) fn hero_seconds(d: &Data, p: Page) -> u64 {
-    strv(&value(d, p, "heroEvery").0).split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(3)
+    // Read before each picture: without the list of all choices.
+    strv(&catalog_prefs(d, p)["heroEvery"]).split(' ').next().and_then(|n| n.parse().ok()).filter(|n| (1..=5).contains(n)).unwrap_or(3)
 }
 /// The pages behind "TV tab settings" and "Anime tab settings".
 pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {

@@ -119,13 +119,16 @@ fn set_mode(mode: &str) -> bool {
     }
     !refused
 }
+/// Counts the modes that were chosen here: what was read before one of them is old.
+static CHOICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Each input and app has a picture mode of its own: the menus follow the one on screen.
 pub fn follow_eco() {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     crate::base::cancel(NEXT.load(std::sync::atomic::Ordering::SeqCst));
     NEXT.store(crate::base::after(1200, || if !core::dark() {
+        let choices = CHOICES.load(std::sync::atomic::Ordering::SeqCst);
         let mode = preset()["pictureMode"].as_str().unwrap_or("").to_owned();
-        if !mode.is_empty() {
+        if !mode.is_empty() && choices == CHOICES.load(std::sync::atomic::Ordering::SeqCst) {
             eco_light(mode == "eco", false)
         }
     }), std::sync::atomic::Ordering::SeqCst)
@@ -136,6 +139,9 @@ fn eco_next(now: i64, before: Option<i64>, eco: bool) -> Option<i64> {
 }
 /// Eco also turns the menus down to 15 %. Leaving it gives them back what they had, unless the viewer changed them meanwhile.
 pub fn eco_light(eco: bool, chosen: bool) {
+    if chosen {
+        CHOICES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
     // Only when that changes: what the viewer sets while it stays the same is kept.
     static LAST: Mutex<Option<bool>> = Mutex::new(None);
     let last = lock(&LAST).replace(eco);

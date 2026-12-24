@@ -851,8 +851,13 @@ pub fn featured(data: &Data, page: Page) -> Option<Row> {
     // As many pictures as stay loaded: with more, every turn would fetch one again.
     picks.items.truncate(if watched { 6 } else { 5 });
     let index = get(data, "featured-index").as_u64().unwrap_or_default() as usize % picks.items.len();
-    // Each mark knows the picture of its title: the next one is fetched while this one stands.
-    let banners: Vec<String> = picks.items.iter().map(|t| if let Detail(item) = &t.action { strv(&item["banner"]).to_owned() } else { String::new() }).collect();
+    // Each mark knows the picture and the logo of its title: the next ones are fetched while this one stands.
+    let pictures: Vec<[String; 2]> = picks.items.iter().map(|t| {
+        let Detail(item) = &t.action else { return Default::default() };
+        // Watched draws the title's logo instead of its name.
+        let logo = trending.iter().find(|v| watched && v["key"] == item["initialId"]).map_or("", |v| strv(&v["logo"]));
+        [strv(&item["banner"]).into(), logo.into()]
+    }).collect();
     let mut play = picks.items.swap_remove(index);
     if let (true, Detail(item)) = (watched, &mut play.action) {
         item["logo"] = trending
@@ -873,7 +878,7 @@ pub fn featured(data: &Data, page: Page) -> Option<Row> {
     for n in 0..=picks.items.len() {
         let mut pip = Tile::new("Featured title", Featured(4 + n));
         pip.checked = n == index;
-        pip.about.clone_from(&banners[n]);
+        [pip.about, pip.note] = pictures[n].clone();
         buttons.push(pip);
     }
     let mut row = Row::new("Featured", buttons);

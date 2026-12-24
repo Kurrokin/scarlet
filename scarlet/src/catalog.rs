@@ -256,11 +256,14 @@ impl Hero {
         let Some(pips) = row.map(|r| r.items.get(3..).unwrap_or_default()) else { return };
         let pips: Vec<&Tile> = pips.iter().filter(|t| matches!(t.action, Featured(4..))).collect();
         let Some(now) = pips.iter().position(|t| t.checked) else { return };
-        let next = &pips[(now + 1) % pips.len()].about;
-        if pips.len() > 1 && !next.is_empty() {
-            let key = format!("{next}#hero");
-            if !g.cached(&key) && !images.failed.contains_key(&key) {
-                images.want(&key, 1280, 720)
+        let next = pips[(now + 1) % pips.len()];
+        if pips.len() < 2 {
+            return;
+        }
+        let picture = if next.about.is_empty() { String::new() } else { format!("{}#hero", next.about) };
+        for (key, w, h) in [(picture.as_str(), 1280, 720), (next.note.as_str(), 520, 140)] {
+            if !key.is_empty() && !g.cached(key) && !images.failed.contains_key(key) {
+                images.want(key, w, h)
             }
         }
     }
