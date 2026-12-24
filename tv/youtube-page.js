@@ -26,13 +26,12 @@
   function fit(p, el) {
     var s = factor();
     if (s === 1 || !p) return p;
-    var under = !!(el && el.closest(PLAYER));
     if (p.layout === 'vertical' && typeof p.getSize === 'function') {
       // Known once the list is in the page; until then it is not laid out for good.
       if (!el || !el.parentElement || el.parentElement.tagName !== SECTION) return p;
       var size = p.getSize;
       var next = Object.assign({}, p, { getSize: function (a, b) { return size(a, b) * s; } });
-      if (under && s < 1) {
+      if (s < 1) {
         next.items = together(p.items, Math.ceil(3 / s - 0.2));
         if (next.selectedIndex >= next.items.length) next.selectedIndex = Math.max(0, next.items.length - 1);
       }
@@ -43,12 +42,13 @@
       return row80(p, s);
     return p;
   }
-  // Rows of three without a name of their own, one after the other, become rows of `many`. The same videos give the same row again.
+  // Rows of three, one after the other, become rows of `many`: under a video, and in Subscriptions, where only the first row of a day has a
+  // name. A name begins a new row. The same videos give the same row again.
   var rows = new WeakMap();
   function tiles(row) {
     var s = row && row.shelfRenderer, l = s && s.content && s.content.horizontalListRenderer, t = s && s.headerRenderer && s.headerRenderer.shelfHeaderRenderer;
     var name = t && t.title ? t.title.simpleText || (t.title.runs || []).map(function (r) { return r.text; }).join('') : '';
-    return l && Array.isArray(l.items) && l.items.length <= 3 && !String(name).trim() ? l.items : null;
+    return l && Array.isArray(l.items) && l.items.length <= 3 ? { items: l.items, named: !!String(name).trim() } : null;
   }
   function together(items, many) {
     if (!Array.isArray(items)) return items;
@@ -57,27 +57,32 @@
       for (var i = 0; run && i < run.all.length; i += many) {
         var some = run.all.slice(i, i + many), key = some[0], known = key && typeof key === 'object' && rows.get(key);
         if (!known || known.many !== many || known.n !== some.length) {
-          var s = run.like.shelfRenderer, l = Object.assign({}, s.content.horizontalListRenderer, { items: some, visibleItemCount: many });
+          var s = Object.assign({}, run.like.shelfRenderer), l = Object.assign({}, s.content.horizontalListRenderer, { items: some, visibleItemCount: many });
+          if (i && s.headerRenderer) s.headerRenderer = { shelfHeaderRenderer: { title: { simpleText: ' ' } } };
           known = { many: many, n: some.length, row: Object.assign({}, run.like, { shelfRenderer: Object.assign({}, s, { content: Object.assign({}, s.content, { horizontalListRenderer: l }) }) }) };
           if (key && typeof key === 'object') rows.set(key, known);
         }
         out.push(known.row);
       }
+      if (run && run.alone) { out.pop(); out.push(run.like); }      // nothing to put together: YouTube's own row
       run = null;
     };
     items.forEach(function (row) {
       var t = tiles(row);
       if (!t) { end(); out.push(row); return; }
-      if (!run) run = { like: row, all: [] };
-      run.all = run.all.concat(t);
+      if (t.named) end();
+      if (!run) run = { like: row, all: [], alone: true }; else run.alone = false;
+      run.all = run.all.concat(t.items);
     });
     end();
     return out;
   }
-  // YouTube shortens its names anew with every release: the space before the first tile is found by its 6.5 rem.
+  // YouTube shortens its names anew with every release: the space before the first tile is found by its size, 6.5 rem on the home page and
+  // 4 rem where the menu at the left is closed: channels, subscriptions and under a video.
+  function pad(p) { var four = 0; for (var k in p) { if (p[k] === 6.5) return 6.5; if (p[k] === 4) four = 4; } return four || 6.5; }
   function row80(p, s) {
-    var next = Object.assign({}, p, { size: 80 / s });
-    for (var k in p) if (p[k] === 6.5) next[k] = 6.5 / s;
+    var next = Object.assign({}, p, { size: 80 / s }), start = pad(p);
+    for (var k in p) if (p[k] === start) next[k] = start / s;
     return next;
   }
   function patch() {
@@ -111,7 +116,7 @@
     var s = factor(), t = '';
     if (s !== 1 && proto) {
       var list = (state.all ? 'ytlr-app' : 'body:not(.WEB_PAGE_TYPE_WATCH)') + ' ytlr-section-list-renderer>yt-virtual-list>div>div>*';
-      t += list + '{zoom:' + s + '}' + list + ' ytlr-shelf-header{margin-left:' + (6.5 / s - 6.5).toFixed(4) + 'rem}' +
+      t += list + '{zoom:' + s + '}' + list + ' ytlr-shelf-header{margin-left:calc(var(--scarletPad,6.5rem)*' + (1 / s - 1).toFixed(4) + ')}' +
         list + ' yt-virtual-list[style*="width: 80rem"]{width:' + (80 / s) + 'rem!important}';
     }
     if (state.light < 1) {
@@ -308,6 +313,10 @@
   }
   /* A row YouTube laid out before this script came keeps its old places, and at the start YouTube puts them back once more: a row
    * whose first tile still stands at YouTube's own 6.5 rem is laid out again until it does not. */
+  function old80(el, start) {
+    var inner = el.firstElementChild;
+    return el.style && el.style.width === '80rem' || inner && inner.style && inner.style.marginLeft === start + 'rem' || el.querySelector('[style*="translateX(' + start + 'rem)"]');
+  }
   function settle(often) {
     if (!proto || typeof proto.A !== 'function') return;
     var s = factor();
@@ -315,8 +324,11 @@
       if (!list.el || !list.el.isConnected || !list.__raw || list.__raw.layout !== 'horizontal' ||
         !list.el.closest(SECTION) || !state.all && list.el.closest(PLAYER)) return;
       if (list.__laid !== s) list.__again = 0;
+      // Its name stands over its first video.
+      var start = pad(list.__raw), shelf = list.el.closest('ytlr-shelf-renderer');
+      if (shelf && shelf.style && shelf.__pad !== start) { shelf.__pad = start; shelf.style.setProperty('--scarletPad', start + 'rem'); }
       // Only a row that is scaled, and 40 times at most: one YouTube means to stand there is left alone.
-      var stale = s !== 1 && list.__raw.size === 80 && list.__again < 40 && list.el.querySelector('[style*="translateX(6.5rem)"]');
+      var stale = s !== 1 && list.__raw.size === 80 && list.__again < 40 && old80(list.el, start);
       // Looked at with every change of the page: a row that never comes right is laid out ten times a second at most.
       if (often && stale && list.__laid === s && Date.now() - (list.__when || 0) < 100 && list.__again > 2) return;
       if (!stale && (list.__laid === s || (s === 1 && !list.__laid))) return;

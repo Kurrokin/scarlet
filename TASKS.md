@@ -74,6 +74,7 @@ The owner's list of 2026-12-25:
 - [ ] 39k. Scarlet updates itself from GitHub.
 - [ ] 39l. YouTube's thumbnail size affects YouTube's home screen only.
 - [ ] 39m. A switch for the thumbnail size in all of YouTube, with as many in a row as fit, so that no part of the screen stays black.
+- [ ] 39v. Subscriptions and channel pages: no empty part of the screen beside smaller thumbnails (the owner, 2026-12-25).
 - [ ] 39n. In Launcher settings and TV settings the pointer only highlights an option; a press opens it. System: "Pointer navigation", free or pressed.
 - [ ] 39o. Red shows and hides the playback bar (it does not).
 - [ ] 39p. A long press on Blue chooses the highest quality of the stream.

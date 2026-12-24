@@ -135,7 +135,9 @@ test('smaller videos under a playing one fill the row: rows of three become long
   const raw = { layout: 'vertical', size: 36, getSize: () => 30, selectedIndex: 4, items: [row(0), row(1), row(2), row(3), row(4, 'Music'), row(5)] };
   p.lists[0].props = raw;
   const items = p.lists[0].props.items, count = items.map(r => r.shelfRenderer.content.horizontalListRenderer.items.length);
-  assert.deepEqual([...count], [5, 5, 2, 3, 3]);
+  assert.deepEqual([...count], [5, 5, 2, 5, 1], 'the name "Music" begins a new row');
+  const names = items.map(r => r.shelfRenderer.headerRenderer.shelfHeaderRenderer.title.simpleText.trim());
+  assert.deepEqual([...names], ['', '', '', 'Music', '']);
   assert.deepEqual([...items.flatMap(r => r.shelfRenderer.content.horizontalListRenderer.items.map(i => i.id))], Array.from({ length: 18 }, (_, i) => i), 'no video is lost');
   assert.equal(raw.items[0].shelfRenderer.content.horizontalListRenderer.items.length, 3, 'what YouTube holds stays');
   // More videos arrive: the rows that are full are the same ones, so the focus stays in them.
