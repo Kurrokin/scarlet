@@ -709,14 +709,18 @@ function seasonMenu(){
 }
 function sheet(name,html,focusAction){
   if(!overlay.innerHTML)sheetFocus=document.activeElement;
-  overlay.className='';
+  // Over a playing episode it is a small panel in the corner: the picture stays in view.
+  overlay.className=watch&&solo?'small':'';
   overlay.innerHTML='<section class="sheet" role="dialog" aria-label="'+esc(name)+'"><div class="row"><h1>'+esc(name)+'</h1>'+round('close','close','Close')+'</div>'+html+'</section>';
   focus([...overlay.querySelectorAll('button')].find(b=>b.dataset.action===focusAction)||overlay.querySelector('.setting')||overlay.querySelector('button'));
 }
 function closeSheet(){
   menuTitle=null;
   if(!overlay.innerHTML)return;
-  overlay.innerHTML='';overlay.className='';if(sheetFocus?.isConnected)focus(sheetFocus);sheetFocus=null;
+  overlay.innerHTML='';overlay.className='';
+  const prior=sheetFocus;sheetFocus=null;
+  if(watch){watch.editRows=null;playbackRow('bottom');showControls();Promise.resolve().then(pendingEnd)}
+  else if(prior?.isConnected)focus(prior);
 }
 let expanded='';
 function settings(sel,open){
@@ -765,6 +769,7 @@ function storeProgress(){
   save('recent',historyList);
 }
 function disposePlayer(){
+  if(watch&&overlay.innerHTML){overlay.innerHTML='';overlay.className='';sheetFocus=null}
   ++serial;storeProgress();clearTimeout(controlsTimer);clearInterval(ticker);remotePointer.wake();watch=null;
   player.className='';player.innerHTML='';
 }
@@ -812,15 +817,15 @@ function playerKey(name){
   quietUntil=Date.now()+5000;
   const bar=player.querySelector('.controls');
   if(!watch||watch.closing||!bar||player.querySelector('.transitionView:not(.leaving)'))return null;
-  const listed=player.querySelector('.qualityPanel [data-action^="caption:"]');
+  const listed=overlay.querySelector('[data-action^="pick:"]');
   if(name==='bar'){
-    if(watch.quality)finishQuality();
+    closeSheet();
     if(bar.classList.contains('hide')){remotePointer.resume();showControls();return true}
     remotePointer.hide(watch);hideControls();return false;
   }
   if(watch.reloading)return null;
-  if(name==='settings'){if(listed)openPlayerSettings();else{remotePointer.resume();togglePlayerMenu()}}
-  else if(name==='list'){if(listed)finishQuality();else captionList()}
+  if(name==='settings'){if(listed||watch.editRows&&overlay.innerHTML)playerWheel();else{remotePointer.resume();togglePlayerMenu()}}
+  else if(name==='list'){if(listed)closeSheet();else captionList()}
   else if(name==='subs')toggleCaptions();
   else if(name==='audio')swapSoundtrack();
   else if(name==='size'){
@@ -831,16 +836,15 @@ function playerKey(name){
   return null;
 }
 function captionList(){
-  const v=player.querySelector('video'),tracks=v?subtitleTracks(v):[];
-  if(!tracks.length)return notify('No subtitles for this stream');
-  remotePointer.resume();openPlayerSettings();
-  const on=tracks.findIndex(t=>t.mode==='showing');
-  const row=(name,i)=>btn('caption:'+i,'<span>'+esc(name)+'</span>'+(i===on?icon('check'):''),'playOption');
-  player.querySelector('.qualityPanel').innerHTML='<div class="qualityCopy"><h2>Subtitles</h2>'+row('Off',-1)+
-    tracks.map((t,i)=>row(t.label||t.language||'Track '+(i+1),i)).join('')+'</div>';
-  focus(player.querySelector('.qualityPanel [data-action="caption:'+on+'"]'),false);
+  const v=player.querySelector('video');
+  if(!v||!subtitleTracks(v).length)return notify('No subtitles for this stream');
+  remotePointer.resume();clearTimeout(controlsTimer);clearPreview();wheelGroup('subtitles');
 }
-function togglePlayerMenu(){ if(watch.quality)finishQuality();else openPlayerSettings(); }
+function togglePlayerMenu(){
+  if(!watch||watch.closing||watch.reloading)return;
+  if(overlay.innerHTML){closeSheet();return}
+  clearTimeout(controlsTimer);clearPreview();playerWheel();
+}
 let greenPress;
 function cancelGreen(){
   if(greenPress)clearTimeout(greenPress.timer);
@@ -850,7 +854,7 @@ function releaseGreen(ev){
   if(!greenPress||(ev.keyCode!==404&&ev.key!=='ColorF1Green'))return;
   const press=greenPress;
   cancelGreen();
-  if(press.long||!watch||watch!==press.owner||watch.quality||watch.settings||watch.closing||overlay.innerHTML)return;
+  if(press.long||!watch||watch!==press.owner||watch.closing||overlay.innerHTML)return;
   const bar=player.querySelector('.controls');
   if(bar?.classList.contains('hide')){remotePointer.resume();showControls()}
   else if(bar){remotePointer.hide(watch);hideControls()}
@@ -881,7 +885,7 @@ function remoteColor(ev){
       press.long=true;remotePointer.resume();
       togglePlayerMenu();
     },650);
-  }else if(!watch.quality&&!watch.settings&&!overlay.innerHTML){
+  }else if(!overlay.innerHTML){
     if(key===405)swapSoundtrack();else toggleCaptions();
   }
   return true;
@@ -889,13 +893,13 @@ function remoteColor(ev){
 function showControls(){
   if(remotePointer.hidden(watch))return;
   const c=player.querySelector('.controls');
-  if(!watch||!c||watch.quality||watch.closing)return;
+  if(!watch||!c||watch.closing||overlay.innerHTML)return;
   const revealed=c.classList.contains('hide');
   c.classList.remove('hide');player.classList.remove('quiet');
   if(revealed||!player.contains(document.activeElement)||document.activeElement?.tagName==='IFRAME')playbackRow('bottom');
   clearTimeout(controlsTimer);
   controlsTimer=setTimeout(()=>{
-    if(watch?.playing&&!watch.quality&&!watch.closing){
+    if(watch?.playing&&!watch.closing&&!overlay.innerHTML){
       hideControls();
     }
   },4700);
@@ -966,24 +970,141 @@ function playbackRow(row){
   const target=row==='next'?'.upNext [data-action="nextEpisode"]':row==='top'?'[data-action="stop"]':row==='bottom'?'[data-action="toggle"]':'.track';
   focus(player.querySelector(target),false);
 }
-function playerSettingsContent(){
-  const w=watch;
-  const entry=(key,label,value)=>btn(key,'<span>'+esc(label)+'</span><small>'+esc(value)+'</small>'+icon('next'),'playOption');
-  return '<section class="qualityPanel" role="dialog" aria-label="Player settings">'+
-    '<div class="qualityCopy"><h2>Player settings</h2>'+
-    btn('applyQuality','Apply & return'+icon('check'),'playOption')+
-    entry('quality','Quality',w.source.quality)+entry('subtitle','Subtitles',w.caption||'Off')+
-    entry('captionSize','Subtitle size',cfg.size+'%')+entry('speed','Playback speed',w.rate+'×')+
-    entry('playerLang','Soundtrack',w.activeAudio||w.source.language)+entry('server','Video server',w.source.name)+
-    '</div></section>';
+/* The settings behind the wheel: the same small panel as in the Anime submenu (the owner, 2026-12-24), and the video plays on under it. */
+// Order and visibility belong to the TV. Store no player addresses or track data.
+const savedWheel=load('wheelLayout',{});
+function wheelKeys(value){
+  return [...new Set((Array.isArray(value)?value:[]).filter(x=>typeof x==='string'&&x.length<150))].slice(0,80);
 }
-function menuKeys(event){
-  const k=event.keyCode;
-  event.preventDefault();
-  if(k===13){if(!event.repeat)document.activeElement?.click();return}
-  const list=Array.from(player.querySelectorAll('.qualityPanel button'));
-  const i=list.indexOf(document.activeElement);
-  if(k===38||k===40)focus(list[Math.max(0,Math.min(list.length-1,i+(k===40?1:-1)))],false);
+let wheelOrder=wheelKeys(savedWheel?.order);
+const hiddenWheel=new Set(wheelKeys(savedWheel?.hidden));
+// What can be chosen here: the names, which one is on, and what choosing it does.
+function wheelChoice(key){
+  const w=watch,v=player.querySelector('video');
+  const of=(title,options,selected,pick)=>({title,options,selected,pick});
+  const field=(title,name)=>{
+    const values=[...new Set((w.sources||[]).map(s=>s[name]).filter(Boolean))];
+    return of(title,values,values.indexOf(w.source[name]),i=>{
+      if(values[i]===w.source[name])return;
+      const fits=w.sources.filter(s=>s[name]===values[i]);
+      selectSource(fits.find(s=>s.language===w.source.language&&s.name===w.source.name)||fits.find(s=>s.language===w.source.language)||fits[0]);
+    });
+  };
+  if(key==='quality')return field('Quality','quality');
+  if(key==='server')return field('Video server','name');
+  if(key==='audio'){
+    const tracks=Array.from(v?.audioTracks||[]);
+    if(tracks.length<2)return field('Soundtrack','language');
+    return of('Soundtrack',tracks.map((t,i)=>t.label||t.language||'Track '+(i+1)),tracks.findIndex(t=>t.enabled),i=>{
+      for(const t of tracks)t.enabled=t===tracks[i];
+      w.activeAudio=tracks[i].label||tracks[i].language||'Track '+(i+1);
+      const button=player.querySelector('.controls [data-action="playerLang"]');if(button)button.textContent=w.activeAudio;
+    });
+  }
+  if(key==='subtitles'){
+    const tracks=v?subtitleTracks(v):[];
+    return of('Subtitles',['Off',...tracks.map((t,i)=>t.label||t.language||'Track '+(i+1))],tracks.findIndex(t=>t.mode==='showing')+1,i=>setCaption(tracks,tracks[i-1]));
+  }
+  if(key==='size')return of('Subtitle size',choices.size.map(n=>n+'%'),choices.size.indexOf(cfg.size),i=>{
+    cfg.size=choices.size[i];save('preferences',cfg);v?.style.setProperty('--captions',cfg.size/50+'rem');
+  });
+  if(key==='speed'){
+    const rates=[.5,.75,1,1.25,1.5,2];
+    return of('Playback speed',rates.map(n=>n+'×'),rates.indexOf(w.rate),i=>{w.rate=rates[i];if(v)v.playbackRate=w.rate});
+  }
+}
+function wheelItems(w){
+  const rows=[];
+  const add=(key,title,value,action='wheel:'+key)=>rows.push({key,title,value,action});
+  for(const key of ['audio','subtitles','size','quality','server','speed']){
+    const c=wheelChoice(key);
+    add(key,c.title,c.options.length?c.options[c.selected]??'':key==='audio'?w.source.language||'':'','group:'+key);
+  }
+  for(const [k,label] of [['auto','Auto next episode'],['nextSeason','Auto next season'],['autoplay','Auto play'],['skip','Skip intro & outro']])add(k,label,cfg[k]?'On':'Off');
+  const map=new Map(rows.map(r=>[r.key,r]));
+  return [...new Set([...wheelOrder,...map.keys()])].map(k=>map.get(k)).filter(Boolean);
+}
+function wheelTabs(edit){
+  const tab=(key,label,on)=>'<button type="button" role="tab" aria-selected="'+on+'" data-action="wheel:'+key+'">'+label+'</button>';
+  return '<div class="wheelTabs" role="tablist" aria-label="Player settings">'+
+    tab('return','Settings',!edit)+tab('edit','Edit',edit)+'</div>';
+}
+function playerWheel(selected){
+  const w=watch;
+  w.editRows=null;
+  const rows=wheelItems(w).filter(r=>!hiddenWheel.has(r.key));
+  sheet('Player settings',wheelTabs(false)+rows.map(r=>setting(r.action,r.title,r.value)).join('')+
+    setting('wheel:close','Done'),selected||rows[0]?.action||'wheel:edit');
+}
+function editWheel(at=0){
+  const scroll=overlay.querySelector('.sheet')?.scrollTop||0;
+  const rows=watch.editRows??=wheelItems(watch);
+  const items=rows.map(({title,key},i)=>{
+    const hidden=hiddenWheel.has(key);
+    const arrow=(dir,sign)=>'<button aria-label="Move '+esc(title)+' '+dir+'" data-action="arrange:'+i+':'+dir+'">'+sign+'</button>';
+    return '<div class="wheelItem">'+btn('arrange:'+i+':toggle','<span>'+esc(title)+'</span><small>'+(hidden?'Hidden':'Shown')+'</small>','setting'+(hidden?' muted':''))+
+      arrow('up','↑')+arrow('down','↓')+'</div>';
+  });
+  sheet('Player settings',wheelTabs(true)+'<p>OK hides or shows a setting. Left moves it up and Right moves it down.</p>'+
+    items.join('')+setting('wheel:reset','Restore default order and visibility')+setting('wheel:return','Done'),'arrange:'+at+':toggle');
+  const panel=overlay.querySelector('.sheet');
+  if(panel&&scroll){panel.scrollTop=scroll;document.activeElement?.scrollIntoView?.({block:'nearest'})}
+}
+function arrangeWheel(i,operation){
+  const rows=watch.editRows;
+  if(!rows?.[i])return;
+  const key=rows[i].key;
+  if(operation==='toggle'){
+    if(hiddenWheel.has(key))hiddenWheel.delete(key);else hiddenWheel.add(key);
+  }else{
+    const to=i+(operation==='up'?-1:1);
+    if(!rows[to])return;
+    [rows[i],rows[to]]=[rows[to],rows[i]];
+    i=to;
+    // Leave slots for settings absent on this server intact.
+    const current=new Set(rows.map(r=>r.key));
+    const merged=[...new Set([...wheelOrder,...current])];
+    let slot=0;
+    wheelOrder=merged.map(k=>current.has(k)?rows[slot++].key:k).slice(-80);
+  }
+  save('wheelLayout',{order:wheelOrder,hidden:[...hiddenWheel]});
+  editWheel(i);
+}
+function editWheelArrow(k){
+  const action=document.activeElement?.dataset?.action||'';
+  if(!watch.editRows||!action.startsWith('arrange:'))return false;
+  const at=+action.split(':')[1];
+  if(k===37||k===39)arrangeWheel(at,k===37?'up':'down');
+  else{
+    const to=at+(k===38?-1:1);
+    const target=to<0?'wheel:edit':to>=watch.editRows.length?'wheel:reset':'arrange:'+to+':toggle';
+    focus(overlay.querySelector('[data-action="'+target+'"]'));
+  }
+  return true;
+}
+function wheelGroup(key){
+  const c=wheelChoice(key);
+  if(!c)return playerWheel();
+  sheet(c.title,c.options.map((name,i)=>setting('pick:'+key+':'+i,name,c.selected===i?'Selected':'')).join('')+
+    setting('wheel:return','Back'),'pick:'+key+':'+Math.max(0,c.selected));
+}
+function wheelAction(a,v,j){
+  if(a==='arrange')return arrangeWheel(+v,j);
+  if(a==='wheel'&&v==='edit')return editWheel();
+  if(a==='wheel'&&v==='reset'){
+    wheelOrder=[];hiddenWheel.clear();save('wheelLayout',{order:[],hidden:[]});
+    watch.editRows=null;return editWheel();
+  }
+  if(a==='group')return wheelGroup(v);
+  if(a==='pick'){wheelChoice(v)?.pick(+j);return playerWheel('group:'+v)}
+  if(a==='wheel'&&v==='return')return playerWheel();
+  if(a==='wheel'&&['auto','nextSeason','autoplay','skip'].includes(v)){
+    cfg[v]=!cfg[v];save('preferences',cfg);
+    player.querySelector('[data-action="quick:'+v+'"]')?.classList.toggle('enabled',cfg[v]);
+    if(v==='nextSeason'&&cfg.nextSeason)prepareSeason(watch);
+    return playerWheel('wheel:'+v);
+  }
+  closeSheet();
 }
 function transitionView(a,e){
   return '<div class="transitionView">'+img(banner(a),'transitionArt')+'<div class="transitionCopy">'+head(a.format==='Movie'?'Movie':'Season '+a.season+' · Episode '+e.n)+'<h2>'+esc(title(a))+'</h2><p>'+esc(e.t||'')+'</p><div class="actions"><div class="spinner"></div>'+btn('stop','Cancel','btn chip')+'</div></div></div>';
@@ -1023,7 +1144,7 @@ async function prepareSeason(w){
   finally{w.loadingSeason=false}
 }
 function pendingEnd(){
-  if(!watch||!watch.ended||watch.quality||watch.closing||watch.userPaused||watch.nextCanceled||watch.reloading||overlay.innerHTML||document.hidden)return;
+  if(!watch||!watch.ended||watch.closing||watch.userPaused||watch.nextCanceled||watch.reloading||overlay.innerHTML||document.hidden)return;
   if(nextEpisode()&&autoEnabled())advance();
 }
 const upNextShown=()=>{const p=player.querySelector('.upNext');return !!p&&!p.hidden&&p.classList.contains('on')};
@@ -1055,7 +1176,7 @@ function timeUpNext(pane,left){
   bar.replaceWith(fresh);
 }
 function checkNext(){
-  if(!watch||watch.closing||watch.quality||watch.reloading||document.hidden)return;
+  if(!watch||watch.closing||overlay.innerHTML||watch.reloading||document.hidden)return;
   if(watch.ended){pendingEnd();return}
   if(!watch.durationSec)return;
   const pane=player.querySelector('.upNext'),left=watch.durationSec-watch.time;
@@ -1073,22 +1194,6 @@ function checkNext(){
   timeUpNext(pane,left);
   if(left<=.6&&!watch.userPaused)advance();
 }
-function openPlayerSettings(key='applyQuality'){
-  if(!watch||watch.closing)return;
-  if(!watch.quality)watch.quality={playing:watch.playing};
-  clearPreview();clearTimeout(controlsTimer);send('pause');
-  player.classList.add('choosing');
-  player.querySelector('.qualityPanel')?.remove();
-  player.insertAdjacentHTML('beforeend',playerSettingsContent());
-  focus(player.querySelector('.qualityPanel [data-action="'+key+'"]'),false);
-}
-function finishQuality(){
-  const resume=watch.quality.playing;
-  player.querySelector('.qualityPanel')?.remove();player.classList.remove('choosing');
-  if(watch.loadingSource)watch.resume=resume;
-  watch.quality=null;playbackRow('bottom');showControls();Promise.resolve().then(pendingEnd);
-  if(resume)send('play');
-}
 function languageOf(label){
   if(/^(en|eng|english)\b/i.test(label))return 'en';
   if(/^(ja|jpn|jp|japanese)\b|日本語/i.test(label))return 'ja';
@@ -1097,7 +1202,7 @@ function languageOf(label){
 function selectSource(source){
   const w=watch,v=player.querySelector('video');
   w.recovery=null;w.rescuing=false;w.source=source;w.activeAudio=null;
-  if(!w.loadingSource)w.resume=!w.quality&&w.playing;
+  if(!w.loadingSource)w.resume=w.playing;
   w.seek=w.seekTo??(w.seek||w.time);w.loadingSource=true;w.ended=false;w.retryHosted=false;
   v.src=streamOf(source);
   const server=$('.controls [data-action="server"]'),audio=$('.controls [data-action="playerLang"]');
@@ -1132,7 +1237,7 @@ function swapSoundtrack(){
   notify(label+' audio');
 }
 function subtitleTracks(v){
-  return Array.from(v.textTracks).filter(t=>t.kind==='subtitles'||t.kind==='captions');
+  return Array.from(v.textTracks||[]).filter(t=>t.kind==='subtitles'||t.kind==='captions');
 }
 function setCaption(tracks,selected){
   for(const track of tracks)track.mode=track===selected?'showing':'disabled';
@@ -1154,27 +1259,13 @@ function toggleCaptions(){
 function changeOption(action){
   const w=watch,v=player.querySelector('video');
   if(!v)return;
-  if(action==='captionSize'){
-    cfg.size=choices.size[(choices.size.indexOf(cfg.size)+1)%choices.size.length];
-    save('preferences',cfg);v.style.setProperty('--captions',cfg.size/50+'rem');
-  }else if(action==='speed'){
-    const rates=[.5,.75,1,1.25,1.5,2];
-    v.playbackRate=w.rate=rates[(rates.indexOf(w.rate)+1)%rates.length];
-  }else if(action==='subtitle'){
-    const tracks=subtitleTracks(v);
-    if(!tracks.length)return notify('No subtitle tracks for this source');
-    const next=(tracks.findIndex(t=>t.mode==='showing')+1)%(tracks.length+1);
-    setCaption(tracks,tracks[next]);
-  }else{
-    const field=({server:'name',quality:'quality',playerLang:'language'})[action];
-    if(!field)return;
-    const options=[...new Set(w.sources.map(s=>s[field]))];
-    if(options.length<2)return notify('No alternative available for this stream');
-    const next=options[(options.indexOf(w.source[field])+1)%options.length];
-    const choices=w.sources.filter(s=>s[field]===next);
-    selectSource(choices.find(s=>s.language===w.source.language&&s.name===w.source.name)||choices.find(s=>s.language===w.source.language)||choices[0]);
-  }
-  if(w.quality)openPlayerSettings(action);
+  const field=({server:'name',playerLang:'language'})[action];
+  if(!field)return;
+  const options=[...new Set(w.sources.map(s=>s[field]))];
+  if(options.length<2)return notify('No alternative available for this stream');
+  const next=options[(options.indexOf(w.source[field])+1)%options.length];
+  const choices=w.sources.filter(s=>s[field]===next);
+  selectSource(choices.find(s=>s.language===w.source.language&&s.name===w.source.name)||choices.find(s=>s.language===w.source.language)||choices[0]);
 }
 function rememberOpening(a,n){
   const old=historyList.find(x=>x.key===a.key&&x.n===n&&x.season===a.season);
@@ -1232,9 +1323,9 @@ function directPlayer(sources,tracks,continuous){
     w.loadingSource=false;
     w.durationSec=Number.isFinite(v.duration)?v.duration:0;
     if(w.seek>0){v.currentTime=w.seek;w.seekTo=w.seek}
-    w.seek=0;v.playbackRate=w.rate;drawTime(v.currentTime);if(!w.quality&&!w.closing)revealEpisode();
+    w.seek=0;v.playbackRate=w.rate;drawTime(v.currentTime);if(!w.closing)revealEpisode();
     // Behind "Leave this episode?" the video stays paused; Stay plays it.
-    if(w.resume&&!w.quality&&!document.hidden){if(w.closing)w.closing.play=true;else send('play')}
+    if(w.resume&&!document.hidden){if(w.closing)w.closing.play=true;else send('play')}
   };
   v.ontimeupdate=()=>{
     if(w!==watch||w.loadingSource||w.seeking)return;
@@ -1264,7 +1355,7 @@ function directPlayer(sources,tracks,continuous){
     if(w!==watch)return;
     // The relay could not serve it (a redirect, aurorad restarting): the address itself, from where the video was.
     if(w.source.relay&&!w.source.direct){w.source.direct=true;w.seek=w.real||w.time||w.seek||0;w.resume=w.resume||w.playing;v.src=w.source.url;return}
-    if(w.quality||w.closing||w.userPaused||document.hidden||(!w.playing&&!w.resume)){
+    if(w.closing||w.userPaused||document.hidden||(!w.playing&&!w.resume)){
       w.retryHosted=true;w.loadingSource=false;notify('Stream unavailable. Press Play to retry in the full player.');return;
     }
     return hosted(w.a,w.n);
@@ -1314,8 +1405,9 @@ function advance(){
 }
 function back(){
   remotePointer.resume();
+  if(watch?.editRows&&overlay.innerHTML)return playerWheel('wheel:edit');
+  if(watch&&overlay.innerHTML&&overlay.querySelector('[data-action^="pick:"]'))return playerWheel();
   if(overlay.innerHTML)return closeSheet();
-  if(watch?.quality)return finishQuality();
   if(watch?.closing)return stay();
   if(watch)return confirmStop();
   if(document.activeElement?.id==='query'){document.activeElement.blur();focus($('[data-action="submit"]'));return}
@@ -1330,16 +1422,12 @@ function action(key){
   const [a,v,w]=key.split(':');
   if(watch){
     if(a==='hosted')return hosted(watch.a,watch.n);
-    if(watch.quality){
-      if(a==='applyQuality')return finishQuality();
-      if(a==='caption'){const box=player.querySelector('video'),tracks=box?subtitleTracks(box):[];if(tracks.length)setCaption(tracks,tracks[+key.split(':')[1]]);return finishQuality()}
-      return changeOption(a);
-    }
+    if(overlay.innerHTML)return wheelAction(a,v,w);
     if(watch.closing){if(a==='stay')stay();if(a==='leave')endPlayer();return}
     showControls();
     switch(a){
       case 'server':case 'playerLang':return changeOption(a);
-      case 'playerSettings':return openPlayerSettings();
+      case 'playerSettings':return togglePlayerMenu();
       case 'quick':{
         cfg[v]=!cfg[v];save('preferences',cfg);
         player.querySelector('[data-action="quick:'+v+'"]').classList.toggle('enabled',cfg[v]);
@@ -1441,7 +1529,7 @@ function action(key){
   }
 }
 function move(code){
-  const root=watch?player:overlay.firstChild?overlay:app;
+  const root=overlay.firstChild?overlay:watch?player:app;
   const el=document.activeElement;
   if(!root.contains(el))return focus(root.querySelector('button'));
   const horizontal=code===37||code===39,sign=code===37||code===38?-1:1;
@@ -1504,7 +1592,14 @@ document.addEventListener('keydown',ev=>{
     if(k!==40&&k!==38&&!(k===39&&ev.target.selectionEnd===ev.target.value.length))return;
   }
   if(watch){
-    if(watch.quality)return menuKeys(ev);
+    if(overlay.innerHTML){
+      ev.preventDefault();
+      // Pause and Play work with the settings open: the video plays on under them.
+      if((k===19||k===415)&&!ev.repeat){watch.pausedStart=false;watch.userPaused=k===19;send(k===19?'pause':'play');return}
+      if(k===13&&!ev.repeat)document.activeElement.click();
+      if(k>=37&&k<=40&&!editWheelArrow(k))move(k);
+      return;
+    }
     if(watch.closing){
       ev.preventDefault();
       if(k===37||k===39)focus(player.querySelector(k===37?'[data-action="stay"]':'[data-action="leave"]'),false);
@@ -1557,11 +1652,11 @@ document.addEventListener('keydown',ev=>{
   }
 });
 document.addEventListener('mousemove',e=>{
-  if(!watch||watch.quality||watch.closing||!e.target.closest('.reveal,.controls,.topControls,.upNext'))return;
+  if(!watch||overlay.innerHTML||watch.closing||!e.target.closest('.reveal,.controls,.topControls,.upNext'))return;
   showControls();if(e.target.closest('.track'))pointerTime(e);else clearPreview();
 });
 player.addEventListener('click',e=>{
-  if(!watch||watch.quality||watch.closing)return;
+  if(!watch||overlay.innerHTML||watch.closing)return;
   if(e.target.closest('.track')&&(e.detail||e.clientX)){
     e.stopPropagation();jump(pointerTime(e));
   }else if(e.target.closest('.reveal')){

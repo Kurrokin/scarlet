@@ -147,7 +147,7 @@ impl Shell {
     pub(super) fn setting_menu(&mut self) {
         let anchor = self.option_anchor([1200., 128., 600., 70.]);
         let Some(m) = self.menus.last_mut() else { return };
-        if shelves::fixed(m.current().key) {
+        if !m.side && shelves::fixed(m.current().key) {
             return;
         }
         let row = m.current().selected().filter(|_| !m.side);
@@ -507,7 +507,7 @@ impl Shell {
         }
     }
     fn settings_press(&mut self, k: Key) {
-        let look = crate::settings::design(&self.data);
+        let look = crate::settings::design(&self.data, self.menus.last().unwrap().kind);
         let m = self.menus.last_mut().unwrap();
         let side = matches!(look, "sidebar" | "columns");
         if m.reordering && matches!(k, Key::Back | Key::Ok) {
@@ -517,7 +517,7 @@ impl Shell {
                 return m.refresh(&self.data);
             }
             let (key, ids): (&str, Vec<_>) = if m.side {
-                (crate::settings::order_key(m.kind), m.groups.iter().filter(|r| r.key != "power").map(|r| json!(r.key)).collect())
+                (crate::settings::order_key(&self.data, m.kind), m.groups.iter().filter(|r| r.key != "power").map(|r| json!(r.key)).collect())
             } else {
                 (crate::settings::rows_of(m.kind, m.current().key), m.current().items.iter().filter(|t| !t.id.is_empty()).map(|t| json!(t.id)).collect())
             };
@@ -552,7 +552,8 @@ impl Shell {
             if j < 0 {
                 return;
             }
-            let end = m.groups.len() - usize::from(m.reordering);
+            // Power stays last where there is one; the settings of PC, TV and Anime have none.
+            let end = m.groups.len() - usize::from(m.reordering && m.groups.last().is_some_and(|r| r.key == "power"));
             if j as usize >= end && !matches!(k, Key::Down) {
                 return;
             }

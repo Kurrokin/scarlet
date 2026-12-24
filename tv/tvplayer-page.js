@@ -304,9 +304,81 @@
     setTimeout(function () { if (!document.hidden && history.length > 1) history.go(1 - history.length); }, 1500);
     return 'leave';
   }
+  /* The site's settings, in the look of the wheel in the Anime submenu (app/catalog/anime.css, #overlay.small): a small panel of plain
+   * rows, white under focus. Only its looks: what the rows do is the site's. A site with other names keeps its own look. */
+  var ROOT = '[class*="player-settings_panel"]', GEAR = 'button[aria-label="Playback settings"]';
+  function part(name) { return ROOT + ' [class*="player-settings_' + name + '__"]'; }
+  var rows = [part('tile'), part('row'), part('listRow')], all3 = function (tail) { return rows.map(function (r) { return r + (tail || ''); }).join(','); };
+  var LOOK =
+    ROOT + '{position:fixed!important;right:3.4vw!important;left:auto!important;top:auto!important;bottom:7.4vw!important;width:23vw!important;max-width:none!important;max-height:36vw!important;box-sizing:border-box!important;overflow-y:auto!important;scroll-padding:3vw 0;padding:1vw!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:1.35vw!important;background:linear-gradient(155deg,#4a4a4af0,#2c2c2cf4 62%,#232323f6)!important;box-shadow:0 1vw 3vw #0009!important;backdrop-filter:none!important;color:#fff!important;font-size:1.06vw!important}' +
+    ROOT + '::-webkit-scrollbar{display:none}' +
+    part('tiles') + '{display:block!important;padding:0!important;margin:0!important;border:0!important}' +
+    part('tiles') + '::before{content:"Player settings";display:block;font-size:1.32vw;font-weight:600;letter-spacing:-.02vw;line-height:1.2;margin:.35vw .3vw .85vw}' +
+    all3() + '{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;gap:.8vw!important;width:100%!important;height:auto!important;min-height:2.42vw!important;box-sizing:border-box!important;margin:.2vw 0!important;padding:.45vw .85vw!important;border:1px solid transparent!important;border-radius:.75vw!important;background:rgba(255,255,255,.09)!important;box-shadow:none!important;outline:none!important;color:#fff!important;font-size:1.06vw!important;line-height:1.3!important;text-align:left!important;transform:none!important}' +
+    all3(' *') + '{color:inherit!important}' +
+    [part('tileLabel'), part('rowLabel'), part('listName')].join(',') + '{font-size:1.06vw!important;font-weight:500!important;line-height:1.35!important;letter-spacing:0!important;text-transform:none!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;opacity:1!important}' +
+    part('tileLabel') + ' svg,' + part('rowLabel') + ' svg,' + part('row') + '>svg:first-child{display:none!important}' +
+    part('tileValue') + '{margin-left:auto!important;max-width:55%!important;line-height:1.35!important;font-size:.96vw!important;font-weight:500!important;opacity:.75!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}' +
+    part('listLabel') + '{flex:1!important;min-width:0!important}' + part('listMeta') + '{font-size:.88vw!important;opacity:.7!important}' +
+    ROOT + ' button svg{width:.95vw!important;height:.95vw!important;flex:none!important;opacity:.75}' +
+    'html body ' + ROOT + ROOT + ROOT + ROOT + ' button:focus{background:rgba(255,255,255,.94)!important;color:#131313!important;outline:none!important;box-shadow:0 .4vw 1.1vw rgba(0,0,0,.26)!important}' +
+    ROOT + ' button:focus *{color:inherit!important}' +
+    ROOT + ' [class*="player-settings_divider"],' + ROOT + ' hr{display:none!important}' +
+    part('navHeader') + '{display:flex!important;align-items:center!important;gap:.6vw!important;margin:0 0 .55vw!important;padding:0!important;border:0!important;background:none!important;position:static!important}' +
+    part('navBack') + '{display:flex!important;align-items:center!important;justify-content:center!important;width:2.1vw!important;height:2.1vw!important;border:0!important;border-radius:50%!important;background:rgba(255,255,255,.09)!important;color:#fff!important}' +
+    part('navTitle') + '{font-size:1.32vw!important;font-weight:600!important;letter-spacing:-.02vw!important;margin:0!important;color:#fff!important}' +
+    part('sectionLabel') + '{font-size:.96vw!important;font-weight:500!important;letter-spacing:0!important;text-transform:none!important;color:rgba(255,255,255,.72)!important;margin:.8vw .3vw .4vw!important}' +
+    part('options') + '{display:flex!important;flex-wrap:wrap!important;gap:.4vw!important;padding:0!important;margin:0!important}' +
+    part('empty') + ',' + part('sectionNote') + '{font-size:.96vw!important}' +
+    ROOT + ' :has(>input[type=range])>*{font-size:.96vw!important}' +
+    part('opt') + '{min-height:2.1vw!important;padding:.3vw .8vw!important;border:1px solid transparent!important;border-radius:.65vw!important;background:rgba(255,255,255,.09)!important;color:#fff!important;font-size:1vw!important;font-weight:500!important}' +
+    ROOT + ' [class*="player-settings_optOn"]:not(:focus){border-color:rgba(255,255,255,.75)!important;background:rgba(255,255,255,.2)!important}' +
+    part('toggle') + '{border-radius:2vw!important;background:none!important;box-shadow:none!important}' +
+    'html body ' + ROOT + ROOT + ROOT + ROOT + ' [class*="player-settings_toggle__"]:focus{background:none!important;outline:.16vw solid #fff!important;outline-offset:.12vw!important}' +
+    part('search') + '{display:none!important}';
+  var dressed = null;
+  function dress() {
+    if (!document.head || dressed && dressed.isConnected) return;
+    var s = dressed = document.createElement('style'); s.textContent = LOOK; document.head.appendChild(s);
+  }
+  dress(); window.addEventListener('DOMContentLoaded', dress);
+  function panel() { var p = document.querySelector(ROOT); return p && (!p.getClientRects || p.getClientRects().length) ? p : null; }
+  function gear() { var b = document.querySelector(GEAR); if (b) b.click(); return !!b; }
+  // Focus goes to the first row, or the one in use, so that the arrows and OK start there.
+  function into() {
+    var p = panel(), b = p && (p.querySelector('[class*="player-settings_listRowOn"]') || p.querySelector('[class*="player-settings_tile__"],[class*="player-settings_listRow__"],[class*="player-settings_optOn"]') || p.querySelector('button'));
+    if (b) b.focus();
+  }
+  // A list opens on its row in use; the site itself starts on its Back button.
+  window.addEventListener('click', function (e) {
+    var p = panel(); if (!p || !e.target || !p.contains(e.target)) return;
+    var head = function () { var q = panel(), h = q && q.querySelector('h3'); return h ? h.textContent : ''; }, was = head();
+    [120, 400].forEach(function (ms) { setTimeout(function () { var now = document.activeElement; if (panel() && head() !== was && (!now || now === document.body || now.getAttribute('aria-label') === 'Back')) into(); }, ms); });
+  }, true);
+  // One page back, or shut. False: it was not open.
+  var shut = null;
+  function panelBack() {
+    var p = panel(); if (!p) return false;
+    var b = p.querySelector('button[aria-label="Back"]');
+    if (b) { b.click(); setTimeout(into, 60); return true; }
+    if (shut === p || !gear()) return false;   // it does not go: BACK asks to leave, as always
+    shut = p; setTimeout(function () { if (!panel()) shut = null; }, 400);
+    return true;
+  }
+  function openPanel(tile) {
+    dress(); wakePointer();
+    if (panel()) return void gear();
+    if (!gear()) return void siteKey(404, 900);
+    setTimeout(function () {
+      var p = panel(), t = tile && p && Array.from(p.querySelectorAll('button')).filter(function (b) { return b.textContent.trim().indexOf(tile) === 0; })[0];
+      if (!t) return into();
+      t.click();
+    }, 80);
+  }
   api.back = function () {
     if (dialog) return stay();
     if (picker) { closePicker(); return 'stay'; }
+    if (panelBack()) return 'stay';
     if (!onPlayer()) return leave();
     openDialog();
     return 'dialog';
@@ -355,14 +427,16 @@
       if (asleep) wakePointer(); else sleepPointer();
       return asleep;
     }
-    if (name === 'settings') { closePicker(); wakePointer(); siteKey(404, 900); return null; }
+    if (name === 'settings') { closePicker(); openPanel(); return null; }
     var all = captions(v), now = all.filter(function (t) { return t.mode === 'showing'; })[0];
     if (name === 'subs') {
       if (!all.length) siteKey(406);
       else if (now) { lastTrack = now; showTrack(v, null); }
       else showTrack(v, all.indexOf(lastTrack) >= 0 ? lastTrack : all.filter(function (t) { return /^en/i.test(t.language || t.label); })[0] || all[0]);
     } else if (name === 'list') {
-      if (picker) closePicker(); else if (all.length) { wakePointer(); openPicker(v); } else siteKey(406);
+      if (picker) closePicker();
+      else if (document.querySelector(GEAR)) openPanel('Subtitles');   // the site's own list has every language
+      else if (all.length) { wakePointer(); openPicker(v); } else siteKey(406);
     } else if (name === 'size') {
       small = small === 50 ? 75 : 50;
       if (!cueStyle) { cueStyle = document.createElement('style'); document.head.appendChild(cueStyle); }

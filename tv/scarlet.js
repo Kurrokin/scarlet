@@ -58,7 +58,9 @@ const LAYOUTS = { home: ['crimson', 'tempest', 'stillwater', 'icons'], quick: ['
 const INPUTS = ['com.webos.app.hdmi1', 'com.webos.app.hdmi2', 'com.webos.app.hdmi3', 'com.webos.app.hdmi4'];
 const HEADERS = ['home', 'pc', 'tv', 'anime'];
 const TYPES = { ccTime: 'boolean', ccDate: 'boolean', clockDate: 'boolean', headerModes: 'object', themes: 'object', layouts: 'object', recentMenus: 'object', homeInputs: 'object', settingsRows: 'object', wheel: 'object',
-  clockWeather: 'string', keepPlaces: 'boolean', homeReturns: 'boolean' };
+  clockWeather: 'string', keepPlaces: 'boolean', homeReturns: 'boolean',
+  // Scarlet's newer ones: scarletd checks their values (scarletd/src/settings.rs); this fallback only keeps them.
+  pcEpisodes: 'string', submenuSettings: 'string', headerArrow: 'boolean', animeShelves: 'object', animeHidden: 'object', buttonHolds: 'object' };
 const pickOf = (from, keys, ok) => Object.fromEntries(keys.filter(k => ok(from[k], k)).map(k => [k, from[k]]));
 function clean(settings) {
   const plain = v => v && typeof v === 'object' && !Array.isArray(v);

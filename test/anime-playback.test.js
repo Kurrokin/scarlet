@@ -81,7 +81,8 @@ test('the remote\'s forward key jumps 30 seconds and the timeline arrows 10',()=
 test('server selector returns whenever an alternate exists, including after upgrades',()=>{
   const {run}=harness();
   run("watch.a={title:{english:'Test'}};watch.lang='sub';watch.source={name:'HD-1'};cfg.bar='Hide both'");
-  assert.match(run('watch.alternate=true;controls()'),/data-action="server"[^>]*>Server 1</);
+  assert.match(run('watch.alternate=true;controls()'),/data-action="server"[^>]*>Server 2</);
+  assert.equal(run("['HD-1','HD-2','HD-3','Vidstream'].map(name=>serverName({name})).join()"),'Server 2,Server 1,Server 3,Vidstream','1 and 2 are swapped, by name only');
   assert.doesNotMatch(run('controls()'),/playerLang|playerBrowser/);
   assert.doesNotMatch(run('watch.alternate=false;controls()'),/data-action="server"/);
 });

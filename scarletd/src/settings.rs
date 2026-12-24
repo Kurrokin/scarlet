@@ -7,7 +7,7 @@ use std::{path::Path, sync::{Mutex, OnceLock}};
 type Table = Map<String, Value>;
 const TEXT: &[&str] = &["theme", "activeProfile", "fwSpeed", "plexPlayer", "pcTheme", "pcAppearance", "tvTab", "animeTab", "settingsDesign", "overallTheme",
     "inputPickerTheme", "inputPickerSize", "barSide", "clockZone", "ccClockZone", "glassTint", "glassTintStrength", "hdmiStyle", "glassClear",
-    "screenGlass", "youtubeThumbs", "clockWeather", "hdmiMark", "hdmiOff", "pcEpisodes"];
+    "screenGlass", "youtubeThumbs", "clockWeather", "hdmiMark", "hdmiOff", "pcEpisodes", "submenuSettings"];
 const FLAG: &[&str] = &["intro", "notifications", "dnd", "blueHold", "profilesOff", "nativeTvSettings", "scarletHome", "ccFeatureButtonsManaged",
     "ccPixelButtonsManaged", "ccCastTilesManaged", "askLgSettings", "btOpen", "dynamicHeader", "clockMerged", "clockTemp", "ccTemp", "ccDimButtonManaged",
     "startOnLauncher", "pictureShowAll", "ccTime", "ccDate", "clockDate", "keepPlaces", "homeReturns", "headerArrow"];
@@ -44,6 +44,7 @@ const WORDS: &[(&str, &[&str])] = &[
     ("glassTintStrength", &["light", "medium", "strong"]),
     ("settingsDesign", &["split", "tiles", "sidebar", "classic"]),
     ("hdmiStyle", &["dark", "glass"]),
+    ("submenuSettings", &["launcher", "split", "tiles", "sidebar", "classic", "list"]),
     ("pcEpisodes", &["side", "page", "thumbs", "classic", "list", "grid"]),
     ("hdmiMark", &["dot", "button"]),
     ("hdmiOff", &["red", "grey"]),

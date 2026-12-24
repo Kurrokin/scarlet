@@ -523,7 +523,6 @@ fn large(url: &str) -> String {
 
 /// Settings in three columns: the categories, the settings of one, and what the one under focus is and can be.
 pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(Rect, Focus)>, progress: f32, dt: f32) -> bool {
-    let tv = m.kind == Television;
     let group = crate::settings::group(m.kind);
     let dy = 24. * (1. - progress);
     let shown = entered(m.turned);
@@ -535,7 +534,7 @@ pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(R
     for (knob, t) in r.zoom.iter_mut().zip(&r.items) {
         moving |= ease(knob, if t.checked { 100. } else { 0. }, dt)
     }
-    g.text(if tv { "TV settings" } else { "Launcher settings" }, [96., 61. + dy, 360., 40.], 28, [1., 1., 1., 0.72], false);
+    g.text(crate::settings::name(data, m.kind), [96., 61. + dy, 360., 40.], 28, [1., 1., 1., 0.72], false);
     for (i, row) in m.groups.iter().enumerate() {
         let y = 150. + 60. * i as f32 + dy;
         let q = [84., y, 344., 54.];
@@ -660,6 +659,7 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), 
             .map(|(_, label)| (label.to_string(), *label == t.note))
             .collect(),
         TvOpen(id) => tv_settings::labels(data, id),
+        CatalogChange(p, key) if !preferences::switched(t) => crate::shell::catalog_settings::labels(data, *p, key),
         _ => vec![],
     };
     // A long list shows the part around the choice in use.
@@ -683,11 +683,12 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), 
         g.text(&format!("+ {} more", more + 1), [x, top, 460., 48.], 18, SUB, false)
     }
     let hint = match (&t.action, preferences::switched(t), t.checked) {
-        (Say(_), ..) => return,
+        (Say(_) | HideAnime(..), ..) => return,
         (_, true, true) => "On · OK switches it off",
         (_, true, false) => "Off · OK switches it on",
-        (Choice(_) | TvOpen(_), ..) => "OK changes it",
-        (Command(_) | StartSaver(_) | Refresh(_) | TvRead, ..) => "OK does it now",
+        (Choice(_) | TvOpen(_) | CatalogChange(..), ..) => "OK changes it",
+        (Command(_) | StartSaver(_) | Refresh(_) | TvRead | PcSync, ..) => "OK does it now",
+        (Shelf(..), false, _) => "OK chooses it",
         _ => "OK opens it",
     };
     g.text(hint, foot, 18, SUB, false)

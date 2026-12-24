@@ -21,8 +21,35 @@ pub const LAUNCHER: [&str; 13] =
 pub const TELEVISION: [&str; 12] =
     ["picture", "motion", "sound", "network", "hdmi", "gaming", "care", "pointer", "access", "privacy", "lg", "power"];
 /// Where the order of the categories is kept, beside the order of the rows of each page.
-pub fn order_key(p: Panel) -> &'static str {
-    if p == Television { "television" } else { "launcher" }
+pub fn order_key(data: &Data, p: Panel) -> &'static str {
+    match submenu(data) {
+        _ if p == Television => "television",
+        // Not the page's own name: that keeps the order of the rows in the list at the side.
+        Some(("pc-tab", ..)) => "pc-pages",
+        Some(("tv-tab", ..)) => "tv-pages",
+        Some(_) => "anime-pages",
+        None => "launcher",
+    }
+}
+/// The settings of a submenu, in the same kind of pages as Launcher settings: where they belong, their name, their categories.
+type Submenu = (&'static str, &'static str, &'static [&'static str]);
+const SUBMENUS: [(&str, Submenu); 3] = [
+    ("plex", ("pc-tab", "PC settings", &["pc-look", "pc-files"])),
+    ("tv", ("tv-tab", "TV tab settings", &["tv-look", "tv-play", "tv-list", "tv-net"])),
+    ("anime", ("anime-tab", "Anime settings", &["anime-look", "anime-rows", "anime-play", "anime-hidden", "anime-list", "anime-net"])),
+];
+/// Which submenu's settings are open instead of the launcher's.
+fn submenu(data: &Data) -> Option<Submenu> {
+    let kind = get(data, "settings-of").as_str()?;
+    SUBMENUS.iter().find(|s| s.0 == kind).map(|s| s.1)
+}
+/// The name over the categories.
+pub fn name(data: &Data, p: Panel) -> &'static str {
+    if p == Television { "TV settings" } else { submenu(data).map_or("Launcher settings", |s| s.1) }
+}
+/// The page of a submenu as a list at the side, when the viewer chose that.
+pub fn at_the_side(data: &Data, kind: &str) -> Option<&'static str> {
+    SUBMENUS.iter().find(|s| s.0 == kind && get(data, "settings")["submenuSettings"] == "list").map(|s| s.1.0)
 }
 /// Where a category's rows come from, and under which name their order is kept: the TV's own Power page has its standby settings
 /// too, and an order of its own.
@@ -32,8 +59,19 @@ pub fn rows_of(p: Panel, id: &'static str) -> &'static str {
 pub fn group(p: Panel) -> &'static str {
     if p == Television { "tv" } else { "launcher" }
 }
-pub fn design(data: &Data) -> &str {
+pub fn design(data: &Data, p: Panel) -> &str {
     let cfg = get(data, "settings");
+    if p != Television && submenu(data).is_some() {
+        let v = strv(&cfg["submenuSettings"]);
+        if spec()["designs"][v].is_string() {
+            return v;
+        }
+        // As in Dynamic Default, whatever Launcher settings look like.
+        if v != "launcher" {
+            let look = &dynamic_default()["look"];
+            return if look["layouts"]["settings"] == "crimson" { "columns" } else { strv(&look["settingsDesign"]) };
+        }
+    }
     if crate::model::crimson(cfg, "settings") {
         return "columns";
     }
@@ -106,6 +144,15 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         "glassTintStrength" => vec![("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
         "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
         "hdmiMark" => vec![("dot", "A dot"), ("button", "The whole button")],
+        "submenuSettings" => vec![
+            ("", "Dynamic Default"),
+            ("split", "Split view"),
+            ("tiles", "Tiles"),
+            ("sidebar", "Sidebar"),
+            ("classic", "Classic"),
+            ("list", "List at the side"),
+            ("launcher", "As Launcher settings"),
+        ],
         "pcEpisodes" => vec![("side", "List at the side"), ("page", "Title page"), ("thumbs", "Thumbnails"), ("classic", "Classic"), ("list", "List"), ("grid", "Grid")],
         "hdmiOff" => vec![("red", "Red"), ("grey", "Grey")],
         "inputPickerSize" => vec![("small", "Small"), ("medium", "Medium"), ("large", "Large")],
@@ -214,6 +261,7 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "screenGlass" => "30",
         "hdmiMark" => "dot",
         "pcEpisodes" => "side",
+        "submenuSettings" => "",
         "hdmiOff" => "red",
         "tvTab" | "animeTab" => "integrated",
         "fwSpeed" => "slow",
@@ -498,11 +546,20 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             page("pc-tab", "pc-tab"),
             row("youtubeThumbs", TvOpen("youtubeThumbs".into())).note(&thumbs(cfg).1),
         ],
+        "pc-look" => vec![
+            named(pick("layouts.pc"), "Layout"),
+            named(pick("themes.pc"), "Theme"),
+            named(header_mode(data, "header.pc"), "Header mode"),
+            pick("pcEpisodes"),
+            pick("submenuSettings"),
+        ],
+        "pc-files" => vec![row("pcSync", PcSync), row("pcSettings", PcSettings).note("›")],
         "pc-tab" => vec![
             named(pick("layouts.pc"), "Layout"),
             named(pick("themes.pc"), "Theme"),
             named(header_mode(data, "header.pc"), "Header mode"),
             pick("pcEpisodes"),
+            pick("submenuSettings"),
             row("pcSync", PcSync),
             row("pcSettings", PcSettings).note("›"),
         ],
@@ -694,8 +751,12 @@ fn make(data: &Data, id: &'static str, title: &str) -> Row {
     row
 }
 pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
-    let mut ids = if p == Television { TELEVISION.to_vec() } else { LAUNCHER.to_vec() };
-    let order = list(&get(data, "settings")["settingsRows"][order_key(p)]);
+    let mut ids = match submenu(data) {
+        _ if p == Television => TELEVISION.to_vec(),
+        Some(s) => s.2.to_vec(),
+        None => LAUNCHER.to_vec(),
+    };
+    let order = list(&get(data, "settings")["settingsRows"][order_key(data, p)]);
     ids.sort_by_key(|id| if *id == "power" { usize::MAX } else { order.iter().position(|v| v == id).unwrap_or(usize::MAX - 1) });
     ids.into_iter()
         .map(|id| {
@@ -712,7 +773,10 @@ pub fn check() {
     let mut data = Data::new();
     data.insert("settings".into(), json!({"mylookBase":"glass"}));
     data.insert("walls".into(), json!({"rotation":{"enabled":true}}));
-    let mut open: Vec<&'static str> = LAUNCHER.into_iter().chain(TELEVISION).chain(["standby"]).collect();
+    let mut open: Vec<&'static str> = LAUNCHER.into_iter().chain(TELEVISION).chain(["standby"]).chain(SUBMENUS.iter().flat_map(|s| s.1.2.iter().copied())).collect();
+    for id in SUBMENUS.iter().flat_map(|s| s.1.2) {
+        assert!((0..3).all(|i| spec()["launcher"][*id][i].is_string()), "{id}: name, icon and line")
+    }
     let mut seen = std::collections::HashSet::new();
     while let Some(id) = open.pop() {
         if !seen.insert(id) {

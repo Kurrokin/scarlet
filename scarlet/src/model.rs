@@ -74,6 +74,8 @@ pub enum Action {
     ReadPost(String, String),
     Provider(String, String),
     Channel(usize),
+    /// The settings of PC, TV or Anime.
+    Submenu(&'static str),
     /// A row of the Anime page and what is in it.
     Shelf(&'static str, Value),
     /// A title of the Anime page: hidden, or shown again.
@@ -655,7 +657,7 @@ fn catalog_header(data: &Data, page: Page, tab: Option<usize>) -> Row {
         icon(
             "Settings",
             "media-settings",
-            Show(Options(crate::customize::Section::Page(if page == Tv { "tv-tab" } else { "anime-tab" }))),
+            Submenu(page.kind()),
         ),
     ]);
     if section.is_empty() {

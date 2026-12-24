@@ -64,6 +64,66 @@
    "Power",
    "screenOff",
    "Screen off, sleep timer, restart and turn off"
+  ],
+  "pc-look": [
+   "Look",
+   "image",
+   "Layout, theme, header and the list of episodes"
+  ],
+  "pc-files": [
+   "Files & player",
+   "plex",
+   "New files on the PC, and the player’s own settings"
+  ],
+  "tv-look": [
+   "Look",
+   "image",
+   "Layout, theme, large title and title pages"
+  ],
+  "tv-play": [
+   "Playback",
+   "play",
+   "What starts by itself, sound and subtitles"
+  ],
+  "tv-list": [
+   "Catalogue",
+   "apps",
+   "Streaming services, Live TV and Anime"
+  ],
+  "tv-net": [
+   "Connection",
+   "wifi",
+   "Where the titles come from"
+  ],
+  "anime-look": [
+   "Look",
+   "image",
+   "Layout, theme, large title and title pages"
+  ],
+  "anime-rows": [
+   "Rows of the page",
+   "apps",
+   "Change them, or leave them out"
+  ],
+  "anime-play": [
+   "Playback",
+   "play",
+   "What starts by itself, sound and subtitles"
+  ],
+  "anime-hidden": [
+   "Hidden anime",
+   "hidden",
+   "What you do not want to see"
+  ],
+  "anime-list": [
+   "News & community",
+   "media-info",
+   "What others write"
+  ],
+  "anime-net": [
+   "Connection",
+   "wifi",
+   "Where the titles come from"
   ]
  },
  "tv": {
@@ -144,13 +204,13 @@
   "hdmi4": "HDMI 4",
   "header": "Dynamic header",
   "clock-quick": "Clock in Quick Settings",
-  "pc-tab": "PC tab settings",
+  "pc-tab": "PC settings",
   "tv-tab": "TV tab settings",
   "tv-look": "Look",
   "tv-play": "Playback",
   "tv-list": "Catalogue",
   "tv-net": "Connection",
-  "anime-tab": "Anime tab settings",
+  "anime-tab": "Anime settings",
   "anime-look": "Look",
   "anime-play": "Playback",
   "anime-list": "News & community",
@@ -176,7 +236,9 @@
   "light": "Light & HDR",
   "trumotion": "TruMotion",
   "soundbar": "Soundbar & receiver",
-  "care-saver": "Screensaver"
+  "care-saver": "Screensaver",
+  "pc-look": "Look",
+  "pc-files": "Files & player"
  },
  "rows": {
   "overallTheme": [
@@ -216,7 +278,7 @@
   ],
   "themes.pc": [
    "PC",
-   "Scarlet’s own PC page.",
+   "The PC tab and its title pages.",
    "plex"
   ],
   "themes.settings": [
@@ -261,7 +323,7 @@
   ],
   "layouts.pc": [
    "PC",
-   "Scarlet’s own PC page.",
+   "The first page of the PC tab.",
    "plex"
   ],
   "layouts.settings": [
@@ -330,9 +392,9 @@
    "apps"
   ],
   "hidden": [
-   "Hidden apps",
-   "Bring back apps hidden from Apps.",
-   "apps"
+   "Hidden anime",
+   "What you do not want to see, and how it comes back.",
+   "hidden"
   ],
   "walls": [
    "Wallpapers",
@@ -585,7 +647,7 @@
    "width"
   ],
   "pc-tab": [
-   "PC tab settings",
+   "PC settings",
    "Layout, theme, new files and the player.",
    "pc"
   ],
@@ -600,7 +662,7 @@
    "settings"
   ],
   "anime-tab": [
-   "Anime tab settings",
+   "Anime settings",
    "Look, playback, news and connection.",
    "settings"
   ],
@@ -914,11 +976,6 @@
    "New episodes, trending and the others: change them or leave them out.",
    "apps"
   ],
-  "hidden": [
-   "Hidden anime",
-   "What you do not want to see, and how it comes back.",
-   "hidden"
-  ],
   "shelf.own": [
    "As it is",
    "As the site has it.",
@@ -948,6 +1005,11 @@
    "Connection",
    "Where the titles come from.",
    "wifi"
+  ],
+  "submenuSettings": [
+   "Settings page",
+   "How the settings of PC, TV and Anime look.",
+   "sliders"
   ]
  },
  "designs": {

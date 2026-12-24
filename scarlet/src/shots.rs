@@ -104,6 +104,10 @@ impl Camera {
         )
     }
     fn shot(&self, s: &mut Shell, g: &mut Gpu, name: &str) {
+        // SCARLET_ONLY=sub-: only the pictures whose names start so.
+        if std::env::var("SCARLET_ONLY").is_ok_and(|p| !name.starts_with(&p)) {
+            return;
+        }
         self.first(s, g, name);
         self.settle(s, g);
         self.write(name)
@@ -1091,6 +1095,30 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
     s.context();
     cam.shot(s, g, "anime-hold");
     s.context_menu = None;
+    // The settings of PC, TV and Anime: every page of each, then each layout.
+    for kind in ["plex", "tv", "anime"] {
+        for design in ["", "split", "tiles", "sidebar", "classic", "list"] {
+            put(s, json!({"dynamicHeader":true,"submenuSettings":design,"animeHidden":[{"id":"title-4","title":"Paper Moons"},{"id":"title-5","title":"Northbound"}]}));
+            s.go(Home);
+            s.act(Submenu(kind));
+            let name = if design.is_empty() { "dynamic" } else { design };
+            cam.shot(s, g, &format!("sub-{kind}-{name}"));
+            if design.is_empty() {
+                let pages = s.menus[0].groups.len();
+                for i in 0..pages {
+                    s.menus[0].group = i;
+                    s.menus[0].side = false;
+                    s.menus[0].groups[i].at = 0;
+                    cam.shot(s, g, &format!("sub-{kind}-page{i}"))
+                }
+            } else if matches!(design, "split" | "sidebar" | "tiles" | "classic") {
+                s.press(Key::Ok);
+                cam.shot(s, g, &format!("sub-{kind}-{name}-in"))
+            }
+            s.menus.clear()
+        }
+    }
+    put(s, json!({"dynamicHeader":true}));
     s.go(Home);
     s.show(Launcher);
     s.menus[0].side = false;

@@ -64,17 +64,70 @@ test('one TV toolbar has one timeline and one settings control',()=>{
   assert.doesNotMatch(toolbar,/data-action="(rewind|forward|skipAhead)"|−10s|\+10s|\+30s/);
   assert.doesNotMatch(toolbar,/quality|captions|\+85s|playerBrowser|provider|returnTV|screenshot|picture.in.picture|fullscreen/i);
 });
-test('browser action stays out of playback settings with fallback enabled',()=>{
-  const {run}=harness();
-  for(const alternate of [true,false]){
-    const html=run("cfg.showFallback=true;watch.lang='dub';watch.source={name:'HD-2',language:'English',quality:'Auto'};watch.alternate="+alternate+";playerSettingsContent()");
-    const actions=Array.from(html.matchAll(/data-action="([^"]+)"/g),m=>m[1]);
-    assert.equal(actions.includes('playerBrowser'),false);
-    assert.ok(actions.includes('server')&&actions.includes('quality')&&actions.includes('subtitle'));
-    assert.ok(actions.includes('applyQuality')&&actions.includes('playerLang'));
-    assert.match(html,/Video server<.*HD-2/);
-    assert.doesNotMatch(html,/screenshot|picture.in.picture|fullscreen/i);
+// The panel behind the wheel, without a page: what sheet() was given last.
+function wheel(setup=''){
+  const h=harness();
+  h.run("let kept=[],shown='';save=(k,v)=>kept.push([k,JSON.stringify(v)]);notify=()=>{};playbackRow=()=>{};pendingEnd=()=>{};sheet=(name,html,at)=>{shown=name;overlay.innerHTML=html;overlay.at=at};overlay.innerHTML='';const film={style:{setProperty(){}},textTracks:[]};overlay.querySelector=s=>s==='video'?film:null;"+
+    "watch.rate=1;watch.sources=[{name:'One',quality:'1080p',language:'English'},{name:'One',quality:'720p',language:'English'},{name:'Two',quality:'1080p',language:'Japanese'}];watch.source=watch.sources[0];selectSource=s=>{watch.source=s};"+setup);
+  return h;
+}
+test('the wheel of the TV player has every setting, as the Anime submenu shows them, and no browser button',()=>{
+  const {run}=wheel();
+  run("action('playerSettings')");
+  const html=run('overlay.innerHTML');
+  assert.match(html,/class="wheelTabs".*Settings.*Edit/);
+  assert.deepEqual(Array.from(html.matchAll(/class="setting[^"]*"[^>]*data-action="([^"]+)"|data-action="([^"]+)"[^>]*class="setting/g),m=>m[1]||m[2]),
+    ['group:audio','group:subtitles','group:size','group:quality','group:server','group:speed','wheel:auto','wheel:nextSeason','wheel:autoplay','wheel:skip','wheel:close']);
+  assert.match(html,/Video server<small>One</);
+  assert.doesNotMatch(html,/browser|screenshot|picture.in.picture|fullscreen/i);
+});
+test('every list behind the wheel of the TV player does what it says and returns to its row',()=>{
+  const {run}=wheel();
+  const choose=(key,i)=>{run("action('playerSettings')");run("action('group:"+key+"')");const html=run('overlay.innerHTML');run("action('pick:"+key+":"+i+"')");assert.equal(run('overlay.at'),'group:'+key);run("action('wheel:close')");return html};
+  assert.match(choose('quality',1),/1080p<small>Selected.*720p/);
+  assert.equal(run('watch.source.quality'),'720p');
+  choose('server',1);assert.equal(run('watch.source.name'),'Two');
+  choose('audio',0);assert.equal(run('watch.source.language'),'English');
+  choose('speed',3);assert.equal(run('watch.rate'),1.25);
+  choose('size',0);assert.equal(run('cfg.size'),run('choices.size[0]'));
+  run("tracks=[{kind:'subtitles',label:'English',mode:'disabled'},{kind:'captions',label:'Dansk',mode:'showing'}];subtitleTracks=()=>tracks");
+  assert.match(choose('subtitles',1),/Off<.*English<.*Dansk<small>Selected/);
+  assert.equal(run('tracks.map(t=>t.mode).join()'),'showing,disabled');
+  choose('subtitles',0);assert.equal(run('watch.caption'),'Off');
+});
+test('the switches of the TV wheel are kept, and none of it stops the video',()=>{
+  const {run,commands}=wheel("watch.playing=true;");
+  for(const key of ['auto','nextSeason','autoplay','skip']){
+    const before=run('cfg.'+key);
+    run("overlay.innerHTML='';action('playerSettings');action('wheel:"+key+"')");
+    assert.equal(run('cfg.'+key),!before);
+    assert.equal(run('kept.at(-1)[0]'),'preferences');
+    assert.equal(run('overlay.at'),'wheel:'+key);
   }
+  assert.deepEqual(commands,[]);
+  assert.equal(run('watch.playing'),true);
+});
+test('BACK leaves the lists and Edit of the TV wheel first, then the wheel, then asks',()=>{
+  const {run}=wheel("confirmStop=()=>{shown='asked'};");
+  run("action('playerSettings');action('group:speed');overlay.querySelector=s=>s.includes('pick')&&overlay.innerHTML.includes('pick:')?{}:null;back()");
+  assert.equal(run('shown'),'Player settings');
+  run("action('wheel:edit');back()");
+  assert.equal(run('watch.editRows'),null);
+  run('back()');assert.equal(run('overlay.innerHTML'),'');
+  run('back()');assert.equal(run('shown'),'asked');
+});
+test('the arrows stay in the panel over the video, in both players',()=>{
+  // Walked through in the real pages on 2026-12-24; the TV player looked behind the panel first.
+  for(const name of ['tv','anime'])assert.ok(readFileSync(join(__dirname,'../app/catalog/'+name+'.js'),'utf8').includes('const root=overlay.firstChild?overlay:watch?player:app;'),name);
+});
+test('Edit of the TV wheel hides and moves settings and brings them back',()=>{
+  const {run}=wheel();
+  run("action('playerSettings');action('wheel:edit');action('arrange:5:up');action('arrange:0:toggle');action('wheel:return')");
+  assert.equal(run('kept.at(-1)[0]'),'wheelLayout');
+  assert.doesNotMatch(run('overlay.innerHTML'),/group:audio/);
+  assert.match(run('overlay.innerHTML'),/group:speed.*group:server/);
+  run("action('wheel:edit');action('wheel:reset');action('wheel:return')");
+  assert.match(run('overlay.innerHTML'),/group:audio.*group:server.*group:speed/);
 });
 
 test('the remote\'s forward key jumps 30 seconds and the timeline arrows 10',()=>{
@@ -90,7 +143,7 @@ test('bar visibility does not remove options from player settings',()=>{
     const html=run('cfg.bar=choices.bar['+i+'];controls()');
     assert.equal(html.includes('data-action="server"'),server);
     assert.equal(html.includes('data-action="playerLang"'),audio);
-    assert.match(run('playerSettingsContent()'),/playerLang.*Original.*server.*HD-1/);
+    assert.match(run("wheelItems(watch).map(r=>r.key+' '+r.value).join()"),/audio Original.*server/);
   }
 });
 test('episode layouts preserve numbers, titles and runtimes',()=>{

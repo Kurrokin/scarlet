@@ -73,7 +73,7 @@ fn tools() -> [Tile; 3] {
     [
         icon("Search", "media-search", Type(json!({"for":"pc"}))),
         icon("Check the PC for new files", "media-refresh", PcSync),
-        icon("Settings", "media-settings", Show(Options(Section::Page("pc-tab")))),
+        icon("Settings", "media-settings", Submenu("plex")),
     ]
 }
 /// The dynamic header of the PC page: the libraries are its words, and the first of them (Torrents) is its Home.
@@ -163,7 +163,7 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
             "cancel" => Tile::new("Cancel", PcLink(false)),
             _ => Tile::new("Try again", Retry),
         };
-        out.push(Row::new("Libraries", vec![first, Tile::new("Settings", Show(Options(Section::Page("pc-tab"))))]));
+        out.push(Row::new("Libraries", vec![first, Tile::new("Settings", Submenu("plex"))]));
         return;
     }
     if !crate::model::dynamic(get(d, "settings")) {

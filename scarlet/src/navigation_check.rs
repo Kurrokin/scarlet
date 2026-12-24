@@ -1315,7 +1315,8 @@ fn check_pc_tools(g: &mut Gpu) {
     // Its settings open over it, for the PC page alone; none of them leaves Scarlet but the last.
     b.0.rows[0].at = 5;
     b.0.press(Key::Ok);
-    assert_eq!(b.0.menus.last().unwrap().kind, Options(Section::Page("pc-tab")));
+    assert_eq!(b.0.menus.last().unwrap().kind, Launcher);
+    assert_eq!(b.0.menus[0].groups.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Look", "Files & player"]);
     let page = crate::settings::sub(&b.0.data, "pc-tab");
     assert_eq!(page.items.iter().filter(|t| matches!(t.action, PcSettings)).count(), 1);
     assert!(!page.items.iter().any(|t| matches!(t.action, Sub("layouts" | "themes"))));
@@ -1798,6 +1799,10 @@ fn check_catalogs(g: &mut Gpu) {
     println!("Catalogs after hours, Blue Crimson's header, PC libraries and long lists OK");
 }
 pub fn check_frames(g: &mut Gpu, mut data: Data) {
+    // SCARLET_CHECK=submenus: only the settings of PC, TV and Anime.
+    if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "submenus") {
+        return check_submenu_settings(g);
+    }
     let (svc, jobs, replies) = Service::isolated();
     let cards: Vec<_> = (1..14)
         .map(|id| json!({"key":format!("tv-{id}"),"title":{"english":"Card"}}))
@@ -3842,6 +3847,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_hero(g);
     check_first_minute(g);
     check_last_list(g);
+    check_submenu_settings(g);
     check_series(g);
     check_header_mode(g);
     check_clock_parts(g);
@@ -3855,8 +3861,90 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     let mut b = bench(json!({}));
     banners::check(&mut b.0, g);
 }
-/// Quick Settings as a new installation has them fit the screen whole in every look, also with a second city; with more, a row is whole
-/// or a hint. An input that is off has a red dot. The buttons of the remote work while the service is not there yet.
+/// The settings of PC, TV and Anime: pages of their own from the gear of each, in Dynamic Default or the layout chosen for them.
+fn check_submenu_settings(g: &mut Gpu) {
+    let mut b = bench(json!({"dynamicHeader":true,"settingsDesign":"tiles"}));
+    let own = [("plex", "PC settings", 2), ("tv", "TV tab settings", 4), ("anime", "Anime settings", 6)];
+    for (kind, name, pages) in own {
+        b.0.act(Submenu(kind));
+        assert_eq!((b.0.menus.len(), b.0.menus[0].kind, b.0.menus[0].groups.len()), (1, Launcher, pages), "{kind}");
+        assert_eq!((crate::settings::name(&b.0.data, Launcher), crate::settings::design(&b.0.data, Launcher)), (name, "columns"), "not as Launcher settings");
+        for r in &b.0.menus[0].groups {
+            assert!(!r.items.is_empty() || r.key == "anime-hidden", "{}", r.key)
+        }
+        // Every setting of every page opens or changes something, and BACK leads out again.
+        for page in 0..pages {
+            let n = b.0.menus[0].groups[page].items.len();
+            for at in 0..n {
+                b.0.menus.clear();
+                b.0.act(Submenu(kind));
+                let last = b.0.menus.len() - 1;
+                b.0.menus[last].group = page;
+                b.0.menus[last].side = false;
+                b.0.menus[last].groups[page].at = at;
+                let (t, before) = (b.0.menus[last].groups[page].items[at].clone(), get(&b.0.data, "settings").clone());
+                let opens = matches!(t.action, Choice(_) | Sub(_) | TvOpen(_));
+                quiet(&mut b);
+                b.0.press(Key::Ok);
+                b.0.update(g).unwrap();
+                let did = b.0.menus.len() != last + 1 || !b.0.menus[last].sub.is_empty() || *get(&b.0.data, "settings") != before || b.1.try_iter().next().is_some();
+                assert!(did || t.dim || matches!(t.action, Say(_) | Refresh(_)), "{kind} {} does nothing", t.title);
+                assert!(!opens || b.0.menus.len() > last + 1 || b.0.menus.get(last).is_some_and(|m| !m.sub.is_empty()) || t.dim, "{kind} {} opens nothing", t.title);
+                for _ in 0..6 {
+                    if !b.0.menus.is_empty() && !b.0.closing {
+                        b.0.press(Key::Back)
+                    }
+                }
+                assert!(b.0.menus.is_empty() || b.0.closing, "BACK from {kind} {}", t.title);
+                b.0.closing = false;
+                b.0.data.insert("settings".into(), before);
+                b.0.act(Submenu(kind));
+                assert_eq!(b.0.menus.len(), 1);
+            }
+        }
+        b.0.menus.clear();
+    }
+    // Every category moves, also down into the last place and those whose rows have a fixed order.
+    b.0.act(Submenu("anime"));
+    for (from, key) in [(1, Key::Up), (4, Key::Down)] {
+        let m = &mut b.0.menus[0];
+        (m.side, m.group) = (true, from);
+        let held = m.groups[from].key;
+        b.0.setting_menu();
+        assert!(b.0.menus[0].reordering, "{held}");
+        b.0.press(key);
+        b.0.press(Key::Ok);
+        let to = if from == 1 { 0 } else { 5 };
+        assert_eq!(b.0.menus[0].groups[to].key, held);
+        assert!(get(&b.0.data, "settings")["settingsRows"]["anime-pages"].is_array(), "kept apart from the list at the side");
+    }
+    b.0.menus.clear();
+    // TV settings keep their own look after a submenu's settings, and Launcher settings asked for from those take their place.
+    b.0.act(Submenu("anime"));
+    b.0.show(Television);
+    assert_eq!(crate::settings::design(&b.0.data, Television), "tiles");
+    b.0.menus.clear();
+    b.0.act(Submenu("anime"));
+    b.0.show(Launcher);
+    assert_eq!((b.0.menus.len(), b.0.menus[0].groups.len(), crate::settings::name(&b.0.data, Launcher)), (1, 13, "Launcher settings"));
+    b.0.menus.clear();
+    // Launcher settings are what they were, also right after a submenu's.
+    b.0.act(Submenu("tv"));
+    b.0.menus.clear();
+    b.0.show(Launcher);
+    assert_eq!((crate::settings::name(&b.0.data, Launcher), crate::settings::design(&b.0.data, Launcher), b.0.menus[0].groups.len()), ("Launcher settings", "tiles", 13));
+    b.0.menus.clear();
+    for (v, design) in [("split", "split"), ("tiles", "tiles"), ("sidebar", "sidebar"), ("classic", "classic"), ("launcher", "tiles")] {
+        b.0.data.insert("settings".into(), json!({"settingsDesign":"tiles","submenuSettings":v}));
+        b.0.act(Submenu("anime"));
+        assert_eq!((b.0.menus[0].kind, crate::settings::design(&b.0.data, Launcher)), (Launcher, design));
+        b.0.menus.clear();
+    }
+    b.0.data.insert("settings".into(), json!({"submenuSettings":"list"}));
+    b.0.act(Submenu("anime"));
+    assert_eq!(b.0.menus[0].kind, Options(Section::Page("anime-tab")), "the list at the side, as it was");
+    b.0.menus.clear();
+}
 /// The owner's last list: the rows of the Anime page, hidden titles, the header without its arrow, PC's title pages, the remote's holds,
 /// the bar for YouTube's thumbnails.
 fn check_last_list(g: &mut Gpu) {
@@ -4001,6 +4089,8 @@ fn check_last_list(g: &mut Gpu) {
 fn frame_of(b: &mut Bench, g: &mut Gpu) {
     b.0.frame(g, 1. / 60.);
 }
+/// Quick Settings as a new installation has them fit the screen whole in every look, also with a second city; with more, a row is whole
+/// or a hint. An input that is off has a red dot. The buttons of the remote work while the service is not there yet.
 fn check_first_minute(g: &mut Gpu) {
     for look in [json!({}), json!({"layouts":{"quick":"crimson"}}), json!({"layouts":{"quick":"square"}}), json!({"layouts":{"quick":"tempest"}}), json!({"ccClockZone":"Asia/Tokyo"}), json!({"profilesOff":true})] {
         let mut b = bench(look.clone());

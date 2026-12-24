@@ -14,8 +14,8 @@ fn choices(p: Page) -> Vec<Choice4> {
         ("auto", "Auto next episode", "Goes on after the end.", json!([true, false])),
         ("nextSeason", "Auto next season", "Goes on with the first episode.", json!([true, false])),
         ("skip", "Skip intro and outro", "Where the player knows them.", json!([false, true])),
-        ("showFallback", "Website links", "Rows that open the site in the TV’s browser.", json!([false, true])),
         ("host", "Domain", "The address the titles come from.", if tv { json!(["watched.cx", "www.watched.cx"]) } else { json!(["reanime.cz", "reanime.bz", "reanime.wtf", "reanime.to"]) }),
+        ("showFallback", "Website links", "Rows that open the site in the TV’s browser.", json!([false, true])),
     ];
     if tv {
         out.extend([
@@ -35,20 +35,29 @@ fn value(d: &Data, p: Page, key: &str) -> (Value, String) {
     let now = &catalog_prefs(d, p)[key];
     let usual = &values[if key == "heroEvery" { 2 } else { 0 }];
     let v = list(&values).iter().find(|v| *v == now).unwrap_or(usual).clone();
-    let label = match &v {
+    let label = name(&v);
+    (v, label)
+}
+/// The choices of a setting by name, and which one is on.
+pub(crate) fn labels(d: &Data, p: Page, key: &str) -> Vec<(String, bool)> {
+    let now = value(d, p, key).0;
+    let all = choices(p).into_iter().find(|c| c.0 == key).map(|c| c.3).unwrap_or_default();
+    list(&all).iter().map(|v| (name(v), *v == now)).collect()
+}
+fn name(v: &Value) -> String {
+    match v {
         Value::Bool(on) => if *on { "On" } else { "Off" }.into(),
         Value::Number(n) => format!("{n}%"),
-        _ if v == "sub" => "Original".into(),
-        _ if v == "dub" => "English dub".into(),
-        _ => strv(&v).to_owned(),
-    };
-    (v, label)
+        _ if *v == "sub" => "Original".into(),
+        _ if *v == "dub" => "English dub".into(),
+        _ => strv(v).to_owned(),
+    }
 }
 fn icon(key: &str) -> &'static str {
     match key {
         "episodeLayout" => "apps",
-        "hero" => "recent",
-        "heroEvery" => "media-next",
+        "hero" => "image",
+        "heroEvery" => "recent",
         "titles" | "font" => "media-info",
         "lang" => "volume",
         "autoplay" => "play",
@@ -91,6 +100,10 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
         t.glyph = icon;
         t
     };
+    let about = |mut t: Tile, line: &str| {
+        t.about = line.into();
+        t
+    };
     let named = crate::settings::named;
     let open = |id: &'static str, sub: &'static str, note: String| crate::settings::row(id, Sub(sub)).note(&note);
     if let Some(v) = shelves::pages(d, id) {
@@ -119,31 +132,32 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
             v.extend(change(&["hero"]));
             v.extend(change(&["heroEvery"]).into_iter().map(|t| crate::settings::faint(t, last, "The last watched title stays.")));
             v.extend(change(&["episodeLayout", "titles", "font"]));
+            v.push(pick("submenuSettings"));
             v
         }
         "tv-play" | "anime-play" => change(&["lang", "autoplay", "auto", "nextSeason", "skip", "size", "bar", "nativeVideo"]),
         "tv-list" => {
-            let mut v = vec![glyph(Tile::new("Streaming services", Show(Options(Section::Providers))).note("›"), "apps")];
+            let mut v = vec![about(glyph(Tile::new("Streaming services", Show(Options(Section::Providers))).note("›"), "apps"), "The titles of one service.")];
             v.extend(change(&["showLive", "showAnime"]));
             v
         }
         "anime-list" => {
             let mut v = vec![
-                glyph(Tile::new("News", Show(Options(Section::Feed("news")))).note("›"), "media-info"),
-                glyph(Tile::new("Community", Show(Options(Section::Feed("community")))).note("›"), "user"),
+                about(glyph(Tile::new("News", Show(Options(Section::Feed("news")))).note("›"), "media-info"), "What is new on the site."),
+                about(glyph(Tile::new("Community", Show(Options(Section::Feed("community")))).note("›"), "user"), "What viewers write."),
             ];
             if catalog_prefs(d, p)["showFallback"] == true {
                 let pages = [("Full website", "home"), ("Watch2gether", "watch2gether"), ("Leaderboard", "leaderboard"), ("Requests", "requests"), ("Guides", "guides"), ("Support", "support"), ("Random anime", "random")];
-                v.extend(pages.map(|(name, page)| glyph(Tile::new(name, site(page)).note("›"), "media-globe")))
+                v.extend(pages.map(|(name, page)| about(glyph(Tile::new(name, site(page)).note("›"), "media-globe"), "Opens in the TV’s browser.")))
             }
             v
         }
         _ => {
             let mut v = change(&["host", "api", "showFallback"]);
             if catalog_prefs(d, p)["showFallback"] == true {
-                v.push(glyph(Tile::new("Open the website", site(if p == Tv { "tvui" } else { "" })).note("›"), "media-globe"))
+                v.push(about(glyph(Tile::new("Open the website", site(if p == Tv { "tvui" } else { "" })).note("›"), "media-globe"), "Opens in the TV’s browser."))
             }
-            v.push(glyph(Tile::new("Refresh the catalogue", Refresh(kind)), "sync"));
+            v.push(about(glyph(Tile::new("Refresh the catalogue", Refresh(kind)), "sync"), "Reads all titles again."));
             v
         }
     }

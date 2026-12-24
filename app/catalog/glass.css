@@ -30,7 +30,7 @@ body.aurora header,body.aurora header.solid {
   background:linear-gradient(#0007,transparent); backdrop-filter:none; border:0;
 }
 body.aurora header nav,body.aurora header .tools,body.aurora .sheet,body.aurora .hero .copy,
-body.aurora .qualityPanel,body.aurora .confirmBox {
+body.aurora .confirmBox {
   border:1px solid var(--liquid-edge); box-shadow:var(--liquid-depth);
   background:linear-gradient(var(--glass-color),var(--glass-color)),var(--liquid-plain);
   border-radius:34px; backdrop-filter:none;

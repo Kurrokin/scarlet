@@ -415,6 +415,8 @@ pub struct Shell {
     hero_asked: (String, Instant),
     /// The next answer of the Anime page looks for header pictures again.
     headers_again: bool,
+    /// Whose settings open next: a submenu's instead of the launcher's.
+    submenu: Option<&'static str>,
     /// The pointer is to be shown, or put away.
     pub pointer_turn: Option<bool>,
     play_featured: Option<u64>,
@@ -587,6 +589,7 @@ impl Shell {
             turned: None,
             hero_asked: (String::new(), now),
             headers_again: false,
+            submenu: None,
             pointer_turn: None,
             play_featured: None,
             browse_id: 0,
@@ -1060,7 +1063,7 @@ impl Shell {
     fn read_catalog(&mut self, key: &str) {
         if !self.wait.contains(key) {
             let (k, prefs) = (self.page.kind(), catalog_prefs(&self.data, self.page));
-            let headers = std::mem::take(&mut self.headers_again) && k == "anime";
+            let headers = k == "anime" && std::mem::take(&mut self.headers_again);
             let mut body = json!({"kind":"home","host":prefs["host"],"api":prefs["api"]!=false});
             if headers {
                 body["headers"] = json!(true)
@@ -1471,6 +1474,19 @@ impl Shell {
         self.show(Television)
     }
     fn show(&mut self, p: Panel) {
+        if p == Launcher {
+            let next = self.submenu.take();
+            // Those of another place are open: these come instead of them.
+            if get(&self.data, "settings-of").as_str() != next {
+                if let Some(i) = self.menus.iter().position(|m| m.kind == Launcher) {
+                    self.menus.truncate(i)
+                }
+            }
+            match next {
+                Some(kind) => self.data.insert("settings-of".into(), json!(kind)),
+                None => self.data.remove("settings-of"),
+            };
+        }
         // Where the row stands that a list opens beside.
         let row = self.option_anchor([0., 128., 0., 0.]);
         self.hits.clear();
@@ -1517,8 +1533,9 @@ impl Shell {
                     | Section::Remote
             )
         );
-        let design = crate::settings::design(&self.data);
-        let from = self.menus.iter().any(|m| matches!(m.kind, Launcher | Television));
+        let from = self.menus.iter().rev().find(|m| matches!(m.kind, Launcher | Television)).map(|m| m.kind);
+        let design = crate::settings::design(&self.data, from.unwrap_or(p));
+        let from = from.is_some();
         let inside = matches!(p, Options(_)) && plain && !dialog::is(p) && design == "columns" && from;
         // From the other designs a list stands at the right edge of the page, level with its row.
         let beside = (matches!(p, Options(s) if s != Section::Remote) && !dialog::is(p) && !inside && from).then(|| {
@@ -2317,6 +2334,13 @@ impl Shell {
                 self.headers_again = true;
                 self.load()
             }
+            Submenu(kind) => match crate::settings::at_the_side(&self.data, kind) {
+                Some(page) => self.show(Options(Section::Page(page))),
+                None => {
+                    self.submenu = Some(kind);
+                    self.show(Launcher)
+                }
+            },
             Shelf(slot, v) => self.set_shelf(slot, v),
             HideAnime(id, title, hide) => self.hide_anime(id, title, hide),
         }
@@ -3080,7 +3104,7 @@ impl Shell {
                         if !m.side {
                             return false;
                         }
-                        if i + 1 < m.groups.len() && i != m.group {
+                        if m.groups[i].key != "power" && i != m.group {
                             let picked = m.groups.remove(m.group);
                             m.groups.insert(i, picked);
                             m.turn_to(i);

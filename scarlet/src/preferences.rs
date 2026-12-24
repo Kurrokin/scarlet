@@ -169,13 +169,12 @@ pub(super) fn draw(
     progress: f32,
     dt: f32,
 ) -> bool {
-    let look = design(data);
+    let look = design(data, m.kind);
     let side = look == "sidebar";
     let tiles = look == "tiles";
     let classic = look == "classic";
-    let tv = m.kind == Television;
     let group = crate::settings::group(m.kind);
-    let title = if tv { "TV settings" } else { "Launcher settings" };
+    let title = crate::settings::name(data, m.kind);
     let glass = g.liquid;
     let dy = 32. * (1. - progress);
     // Over another app the darkened picture itself lies behind.
@@ -207,7 +206,9 @@ pub(super) fn draw(
         let (x, y, w, cols, pitch, top) = if side {
             (96., 54. + dy, 420., 1, 62., 76.)
         } else {
-            (330., 54. + dy, 1260., 2, 96., 128.)
+            // A few categories stand in the middle of the screen, not at its top.
+            let height = n.div_ceil(2) as f32 * 96. + 212.;
+            (330., if n < 10 { (1080. - height) * 0.5 } else { 54. } + dy, 1260., 2, 96., 128.)
         };
         let height = if side {
             972.

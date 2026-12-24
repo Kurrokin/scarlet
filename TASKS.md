@@ -52,6 +52,13 @@ New installs (added by the owner on 2026-12-24):
 - [ ] 37a. The owner, 2026-12-24: it then deletes the old YouTube app, "officials and unofficials, unless its the same exactly version of my youtube app".
 - [ ] 37b. The owner, 2026-12-24: Aurora does not count as Scarlet. "if i install scarlet on aurora it should delete aurora, and its still considered a new install."
 
+Settings of the submenus and the TV player (added by the owner on 2026-12-24):
+
+- [ ] 38a. The settings pages of PC, Anime and TV, and every setting in them, look as in Dynamic Default; at least one more layout to choose from.
+- [ ] 38b. layouter-2.0 opens the settings page of each of the three and all settings within them.
+- [ ] 38c. TV: the settings behind the wheel of the player have the style of the Anime submenu's, and everything in them works.
+- [ ] 38d. Anime: Server 2 is called Server 1 and the other way round.
+
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 
 Stop state: branch main (the only one). Push to main with these records. Checks: native exit 0 on the C4; scarletd 65 of 65 unit tests; 383 JavaScript tests on the PC; three restarts. Details in HANDOFF.md.

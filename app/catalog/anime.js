@@ -968,7 +968,7 @@ function releaseGreen(ev){
   if(!greenPress||(ev.keyCode!==404&&ev.key!=='ColorF1Green'))return;
   const press=greenPress;
   cancelGreen();
-  if(press.long||!watch||watch!==press.owner||watch.quality||watch.closing||overlay.innerHTML)return;
+  if(press.long||!watch||watch!==press.owner||watch.closing||overlay.innerHTML)return;
   const bar=player.querySelector('.controls');
   if(bar?.classList.contains('hide')){remotePointer.resume();showControls()}
   else if(bar){remotePointer.hide(watch);hideControls()}
@@ -999,7 +999,7 @@ function remoteColor(ev){
       press.long=true;remotePointer.resume();
       togglePlayerMenu();
     },650);
-  }else if(!watch.quality&&!overlay.innerHTML){
+  }else if(!overlay.innerHTML){
     if(key===405)swapSoundtrack();else toggleCaptions();
   }
   return true;
@@ -1181,8 +1181,9 @@ function checkNext(){
   // The end: moves on unless the viewer paused on purpose (the player can report Paused rather than Ended there).
   if(left<=.6&&!watch.userPaused)advance();
 }
-// The provider calls its servers HD-1, HD-2...; the player shows them as Server 1, Server 2... (2.6.4).
-const serverName=s=>{const m=/^HD[\s-]?(\d+)$/i.exec(s?.name||'');return m?'Server '+m[1]:(s?.name||'Server')};
+// The provider calls its servers HD-1, HD-2...; the player shows them as Server 1, Server 2... (2.6.4). HD-2, which plays first, is
+// Server 1 and HD-1 is Server 2 (the owner, 2026-12-24): only the shown names, nothing else knows of it.
+const serverName=s=>{const m=/^HD[\s-]?(\d+)$/i.exec(s?.name||'');return m?'Server '+({1:2,2:1}[+m[1]]||m[1]):(s?.name||'Server')};
 function requestMarkers(w){
   const mal=w.a.mal_id||w.a.mal;
   if(!cfg.skip||!mal||w.markers||w.loadingMarkers)return;
@@ -1546,6 +1547,8 @@ document.addEventListener('keydown',ev=>{
   if(watch){
     if(overlay.innerHTML){
       ev.preventDefault();
+      // Pause and Play work with the settings open: the video plays on under them.
+      if((k===19||k===415)&&!ev.repeat){watch.pausedStart=false;watch.userPaused=k===19;send(k===19?'pause':'play');return}
       if(k===13&&!ev.repeat)document.activeElement.click();
       if(k>=37&&k<=40&&!editWheelArrow(k))move(k);
       return;
