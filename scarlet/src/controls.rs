@@ -410,6 +410,7 @@ impl Shell {
             }
             _ if k.starts_with("layouts.") => {
                 let part = &k[8..];
+                let own = own || part == "home" && matches!(v, "stillwater" | "icons");
                 let layouts = with("layouts", part, if own || part == "quick" { v } else { "" });
                 let mut body = json!({"layouts":layouts});
                 match part {

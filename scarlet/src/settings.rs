@@ -71,7 +71,11 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
             std::iter::once(("", "Same as overall")).chain(themes().filter(|t| t.0 != "dynamic" && (both || t.0 != twin))).collect()
         }
         "layouts.all" => own(&[("dynamic", "Dynamic Default"), ("", "Standard")], true),
-        "layouts.home" => own(&[("classic", "Classic"), ("glass", "Glass")], true),
+        "layouts.home" => {
+            let mut v = own(&[("classic", "Classic"), ("glass", "Glass")], true);
+            v.extend([("stillwater", "Stillwater"), ("icons", "Icon inputs")]);
+            v
+        }
         "layouts.recents" => own(&[("", "Standard")], true),
         "layouts.quick" | "layouts.picker" => own(&[("", "Standard"), ("square", "Square corners")], true),
         "layouts.tv" => own(&[&[("Watched", "Watched")], &CATALOGS[..]].concat(), false),
@@ -334,7 +338,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 pick("screenGlass"),
                 faint(
                     switch("hdmiStyle", cfg["hdmiStyle"] == "glass", Save("hdmiStyle", json!(if cfg["hdmiStyle"] == "glass" { "dark" } else { "glass" }))),
-                    theme(cfg) == "midnight" || !standard("home"),
+                    theme(cfg) == "midnight" || !(standard("home") || layout_of(cfg, "home") == "icons"),
                     "This Home has shortcuts of its own.",
                 ),
             ]

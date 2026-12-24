@@ -17,6 +17,8 @@ pub(super) mod bar;
 mod crimson;
 #[path = "tempest.rs"]
 mod tempest;
+#[path = "still.rs"]
+mod still;
 #[path = "crimson_pages.rs"]
 mod crimson_pages;
 #[path = "overlays.rs"]
@@ -456,7 +458,8 @@ impl Shell {
 
         let glass = glass_layout(cfg);
         // Which layouts are chosen is one table for all parts.
-        let own = |part: &str| !matches!(layout_of(cfg, part), "" | "square");
+        // A header and pages of their own have Blue Crimson and Tempest.
+        let own = |part: &str| matches!(layout_of(cfg, part), "crimson" | "tempest");
         let panel_open = !self.menus.is_empty() && !self.closing;
         let behind = if self.panel.is_none() {
             Behind::Wallpaper
@@ -787,12 +790,24 @@ impl Shell {
                         draw(g, &mut images, r, i, focus, &mut self.hits, dt)
                     }
                 }
+            } else if home && layout_of(cfg, "home") == "stillwater" {
+                g.alpha *= aside;
+                dress_as(g, cfg, Glass::Bar, page);
+                let water = still::Water {
+                    at: self.at,
+                    open: !panel_open,
+                    editing: self.moving_dock,
+                    named: self.menus.len() == 1 && self.menus[0].kind == Quick,
+                    cfg,
+                };
+                moving |= still::water(g, &mut images, &mut self.rows, water, &mut self.hits, dt)
             } else if home {
                 g.alpha *= aside;
                 for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
                     dress_as(g, cfg, if r.title == "Inputs" { Glass::Port } else { Glass::Bar }, page);
                     if r.title == "Inputs" {
-                        moving |= home::ports(
+                        let draw = if layout_of(cfg, "home") == "icons" { still::ports } else { home::ports };
+                        moving |= draw(
                             g,
                             &mut images,
                             r,
@@ -1275,7 +1290,7 @@ impl Shell {
                 let w = g.measure(hint, 18) + 40.;
                 let q = [
                     960. - w / 2.,
-                    if self.moving_dock { if part(cfg, "home") { 664. } else { 700. } } else { 1000. },
+                    if self.moving_dock { if layout_of(cfg, "home") == "stillwater" { 800. } else if part(cfg, "home") { 664. } else { 700. } } else { 1000. },
                     w,
                     44.,
                 ];

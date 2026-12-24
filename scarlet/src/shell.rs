@@ -468,6 +468,8 @@ pub struct Shell {
     /// Chosen before the service was there: opens as soon as it is.
     first_launch: Option<Value>,
     /// The HDMI states as the TV told them, null before it did, and when that was.
+    /// Stillwater: the row the header was reached from.
+    home_row: usize,
     ports: Value,
     ports_at: Option<Instant>,
     keep_at: Option<Instant>,
@@ -619,6 +621,7 @@ impl Shell {
             banners: Default::default(),
             answered: false,
             first_launch: None,
+            home_row: 0,
             ports: Value::Null,
             ports_at: None,
             keep_at: None,
@@ -2665,22 +2668,47 @@ impl Shell {
         if self.page == Pc && self.pc_move(k) {
             return;
         }
-        if self.page == Home && matches!(k, Key::Up) {
-            if self.at == 2 && self.rows.len() == 3 {
-                self.focus_port_above_dock();
-            } else {
-                self.at = 0;
-                self.rows[0].at = 0;
+        if self.page == Home {
+            let layout = crate::model::layout_of(get(&self.data, "settings"), "home");
+            let (water, icons) = (layout == "stillwater", layout == "icons");
+            let ports = self.rows.len() == 3;
+            // Stillwater: inputs and apps are one row for the keys.
+            if water && ports && self.at > 0 {
+                let row = &self.rows[self.at];
+                if self.at == 1 && matches!(k, Key::Right) && row.at + 1 == row.items.len() {
+                    self.at = 2;
+                    self.rows[2].at = 0;
+                    return;
+                }
+                if self.at == 2 && matches!(k, Key::Left) && row.at == 0 {
+                    self.at = 1;
+                    self.rows[1].at = self.rows[1].items.len() - 1;
+                    return;
+                }
             }
-            return;
-        }
-        if self.page == Home && matches!(k, Key::Down) {
-            if self.at + 1 < self.rows.len() {
-                self.at = self.rows.len() - 1;
-                return;
-            }
-            if glass_layout(crate::model::look(&self.data, "home")) {
-                return self.go(Apps);
+            match k {
+                // To the open input: nothing opens on arrival.
+                Key::Up if self.at == 2 && ports && icons => {
+                    self.at = 1;
+                    return;
+                }
+                Key::Up if self.at == 2 && ports && !water => return self.focus_port_above_dock(),
+                Key::Up => {
+                    if self.at > 0 {
+                        self.home_row = self.at
+                    }
+                    self.at = 0;
+                    self.rows[0].at = 0;
+                    return;
+                }
+                Key::Down if water && self.at > 0 => return self.go(Apps),
+                Key::Down if self.at + 1 < self.rows.len() => {
+                    // Down from the header leads back to where it was left.
+                    self.at = if water && ports && self.at == 0 && self.home_row == 1 { 1 } else { self.rows.len() - 1 };
+                    return;
+                }
+                Key::Down if water || glass_layout(crate::model::look(&self.data, "home")) => return self.go(Apps),
+                _ => {}
             }
         }
         if self.page == Walls

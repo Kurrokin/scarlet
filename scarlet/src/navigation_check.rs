@@ -862,6 +862,81 @@ fn check_early(g: &mut Gpu) {
     }
     println!("Pages and panels opened before the service wait quietly and are read when it is there OK");
 }
+/// Stillwater and Icon inputs (owner, 2026-12-24): every input and app is reached by the keys and by the pointer, on one plate or above it.
+fn check_still(g: &mut Gpu) {
+    for layout in ["stillwater", "icons"] {
+        let mut b = bench(json!({"layouts":{"home":layout}}));
+        b.0.data.get_mut("apps").unwrap()["dock"] = json!(["app-1", "app-2"]);
+        b.0.go(Home);
+        let settle = |b: &mut Bench, g: &mut Gpu| for _ in 0..40 { b.0.frame(g, 1. / 60.); };
+        settle(&mut b, g);
+        let (ports, apps) = (b.0.rows[1].items.len(), b.0.rows[2].items.len());
+        assert!(ports > 1 && apps > 1 && b.0.rows.len() == 3);
+        b.0.at = 1;
+        b.0.rows[1].at = 0;
+        settle(&mut b, g);
+        // Only the one in focus is open, and nothing lies on anything else.
+        let of = |b: &Bench, row: usize| -> Vec<Rect> { b.0.hits.iter().filter(|h| matches!(h.1, Focus::Body(r, _) if r == row)).map(|h| h.0).collect() };
+        let all = of(&b, 1);
+        let small = if layout == "icons" { 56. } else { 72. };
+        assert!(all.len() == ports && all[0][2] >= 160. && all[1..].iter().all(|q| q[2] == small) && all.windows(2).all(|w| w[0][0] + w[0][2] < w[1][0]), "{all:?}");
+        // While another one opens, the first keeps its left end and the last its right one, and no app moves.
+        let (ends, dock) = (|q: &[Rect]| (q[0][0], q[q.len() - 1][0] + q[q.len() - 1][2]), of(&b, 2));
+        for _ in 1..ports {
+            b.0.press(Key::Right);
+            for _ in 0..20 {
+                b.0.frame(g, 1. / 60.);
+                let now = of(&b, 1);
+                assert!((ends(&now).0 - ends(&all).0).abs() < 0.01 && (ends(&now).1 - ends(&all).1).abs() < 0.01 && of(&b, 2) == dock, "{now:?}")
+            }
+        }
+        assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1));
+        b.0.press(Key::Right);
+        if layout == "stillwater" {
+            // One row for the keys, and the way up leads to the header from everywhere.
+            assert_eq!((b.0.at, b.0.rows[2].at), (2, 0));
+            settle(&mut b, g);
+            // The last input stays open, and nothing went elsewhere.
+            assert_eq!(ends(&of(&b, 1)), ends(&all));
+            b.0.press(Key::Left);
+            assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1));
+            b.0.press(Key::Up);
+            assert_eq!(b.0.at, 0);
+            b.0.press(Key::Down);
+            assert_eq!(b.0.at, 1);
+            b.0.press(Key::Right);
+            b.0.press(Key::Up);
+            assert_eq!(b.0.at, 0);
+            b.0.press(Key::Down);
+            assert_eq!(b.0.at, 2);
+            b.0.press(Key::Down);
+            assert_eq!(b.0.page, Apps);
+            b.0.go(Home)
+        } else {
+            assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1));
+            b.0.press(Key::Down);
+            assert_eq!(b.0.at, 2);
+            b.0.press(Key::Up);
+            assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1))
+        }
+        // The last app can be seen whole, with an input open too.
+        b.0.at = 2;
+        b.0.rows[2].at = apps - 1;
+        settle(&mut b, g);
+        let last = b.0.hits.iter().find(|h| h.1 == Focus::Body(2, apps - 1)).unwrap().0;
+        assert!(last[0] >= 0. && last[0] + last[2] <= 1920. && last[1] + last[3] <= 1060., "{last:?}")
+    }
+    // Without inputs the plate holds the apps alone.
+    let mut b = bench(json!({"layouts":{"home":"stillwater"}}));
+    b.0.data.insert("inputs".into(), json!({"inputs":[]}));
+    b.0.go(Home);
+    b.0.frame(g, 1. / 60.);
+    assert_eq!(b.0.rows.len(), 2);
+    b.0.at = 1;
+    b.0.press(Key::Up);
+    assert_eq!(b.0.at, 0);
+    println!("Stillwater and Icon inputs OK");
+}
 /// The dynamic header (owner, 2026-12-23): Home and the button at the edge stay where they are on every page, the words, the tools and
 /// the clock change, and every one of them can be reached, on either side.
 fn check_dynamic(g: &mut Gpu) {
@@ -3728,6 +3803,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_tabs(g);
     check_wall_icon(g);
     check_dynamic(g);
+    check_still(g);
     check_header_mode(g);
     check_clock_parts(g);
     check_square(g);

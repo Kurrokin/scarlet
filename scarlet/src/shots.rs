@@ -888,6 +888,74 @@ fn early(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str,
         s.notice = None
     }
 }
+/// Home with round inputs and with the plate (still.rs): at rest, each part in focus, on the way, and how long a frame of the movement takes.
+fn homes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
+    let all = s.data["apps"].clone();
+    for (layout, short) in [("stillwater", "still"), ("icons", "icons")] {
+        for (look, overall, more) in [("scarlet", "aurora", json!({})), ("glass", "glass", json!({"clockMerged":true,"dynamicHeader":true})), ("midnight", "midnight", json!({})), ("crimson", "crimson", json!({"dynamicHeader":true,"barSide":"left"})), ("bright", "aurora", json!({}))] {
+            art(g, "wall", 960, 540, if look == "bright" { 99 } else { 3 }, true);
+            let mut cfg = more;
+            cfg["layouts"] = json!({"home":layout});
+            s.data.insert("settings".into(), settings("glass", overall, cfg));
+            crate::model::dress(&mut s.data);
+            s.places.clear();
+            s.update_clock(true);
+            s.go(Home);
+            let dock = s.rows.len() - 1;
+            let mut shot = |s: &mut Shell, at: usize, item: usize, name: &str| {
+                s.at = at;
+                s.rows[at].at = item;
+                cam.shot(s, g, &format!("{short}-{look}-{name}"))
+            };
+            shot(s, 0, 0, "rest");
+            shot(s, 1, 1, "input");
+            shot(s, dock, 2, "app");
+            if look == "scarlet" {
+                shot(s, dock, 8, "last");
+                s.moving_dock = true;
+                shot(s, dock, 3, "moving");
+                s.moving_dock = false
+            }
+        }
+        art(g, "wall", 960, 540, 3, true);
+        for (n, name) in [(0, "none"), (2, "two"), (14, "many")] {
+            let mut apps = all.clone();
+            apps["dock"] = (0..n).map(|i| json!(format!("app-{i}"))).collect();
+            s.data.insert("apps".into(), apps);
+            s.rebuild();
+            let dock = s.rows.len() - 1;
+            s.at = dock;
+            s.rows[dock].at = s.rows[dock].items.len() - 1;
+            cam.shot(s, g, &format!("{short}-{name}"));
+            s.at = 1;
+            s.rows[1].at = 0;
+            cam.shot(s, g, &format!("{short}-{name}-input"))
+        }
+        s.data.insert("apps".into(), all.clone());
+        s.rebuild();
+        // From one input to the next, and on to the apps.
+        s.at = 1;
+        s.rows[1].at = 0;
+        cam.settle(s, g);
+        for (step, from) in [(Key::Right, "next"), (Key::Up, "header")] {
+            s.press(step);
+            let mut ms = vec![];
+            for i in 0..18 {
+                let start = Instant::now();
+                fresh();
+                s.present(g, 1. / 60., i == 0);
+                g.flush();
+                unsafe { glFinish() };
+                ms.push(start.elapsed().as_secs_f32() * 1000.);
+                if i % 3 == 0 {
+                    cam.write(&format!("{short}-way-{from}-{i:02}"))
+                }
+            }
+            ms.sort_by(f32::total_cmp);
+            println!("frame home {short} {from}: middle {:.1}, longest {:.1} ms", ms[9], ms[17])
+        }
+    }
+}
 pub fn shots(g: &mut Gpu, dir: String) {
     let cam = Camera { dir };
     if let Ok(dir) = std::env::var("SCARLET_REAL") {
@@ -990,6 +1058,9 @@ pub fn shots(g: &mut Gpu, dir: String) {
     }
     if std::env::var("SCARLET_BAR").is_ok() {
         return header_moves(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_HOMES").is_ok() {
+        return homes(&mut s, g, &cam, &settings);
     }
     if std::env::var("SCARLET_CAST").is_ok() {
         return casting(&mut s, g, &cam, &settings);

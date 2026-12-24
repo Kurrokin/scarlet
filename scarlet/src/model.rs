@@ -380,7 +380,8 @@ pub const PARTS: [(&str, &str); 8] = [
     ("pc", "PC"),
     ("settings", "Settings pages"),
 ];
-/// The layout chosen for a part: "crimson", "tempest" or "" for its ordinary one.
+/// The layout chosen for a part: "crimson", "tempest" or "" for its ordinary one. Quick Settings have "square" too, and Home
+/// "stillwater" and "icons" (still.rs).
 pub fn layout_of<'a>(cfg: &'a Value, part: &str) -> &'a str {
     strv(&cfg["layouts"][if part == "plex" { "pc" } else { part }])
 }
