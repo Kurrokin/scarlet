@@ -805,7 +805,7 @@ module.exports = create;
 // Everything scarletd (Rust) needs as data; scarletd/tables.cjs writes it to scarletd/tables.json.
 const TABLES = { ads: ADS, regional: REGIONAL, extraAcr: EXTRA_ACR, regionPrefixes: REGION_PREFIXES, fallbackCountries: FALLBACK_COUNTRIES,
   lgChannels: LG_CHANNELS, lgChannelsRegional: LG_CHANNELS_REGIONAL, removable: REMOVABLE, consent: CONSENT, consentLocked: Object.keys(CONSENT_LOCKED),
-  consentHidden: Object.keys(CONSENT_HIDDEN), consentByDocument: CONSENT_BY_DOCUMENT, groupNames: GROUP_NAMES, lgRows: LG_ROWS, begin: BEGIN };
+  consentHidden: Object.keys(CONSENT_HIDDEN), consentByDocument: CONSENT_BY_DOCUMENT, groupNames: GROUP_NAMES, lgRows: LG_ROWS, begin: BEGIN, end: END, consentKeep: Object.keys(CONSENT_KEEP) };
 create.pure = { tables: TABLES, ADS: ADS, REGIONAL: REGIONAL, isClockName: isClockName, BEGIN: BEGIN, END: END, withPrefixes: withPrefixes, adsList: adsList, parseCustom: parseCustom,
   foreignLines: foreignLines, buildTable: buildTable, managed: managed, planConsent: planConsent, groupsFromEula: groupsFromEula,
   consentRows: consentRows, consentSettable: consentSettable, LG_ROWS: LG_ROWS, CONSENT: CONSENT, REMOVABLE: REMOVABLE, NEVER_REMOVE: NEVER_REMOVE,

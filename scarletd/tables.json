@@ -338,6 +338,11 @@
   }
  ],
  "begin": "# BEGIN aurora-block (ad & telemetry hosts; names from Glasshouse, MIT)",
+ "end": "# END aurora-block",
+ "consentKeep": [
+  "voiceAllowed",
+  "voice2Allowed"
+ ],
  "services": [
   {
    "id": "uploadd",
@@ -432,6 +437,773 @@
    "recommended": false,
    "title": "USB camera listener",
    "desc": "Background USB webcam detection. Unnecessary unless a webcam is attached. Saves about 2.5 MB of RAM."
+  }
+ ],
+ "tvPages": [
+  {
+   "id": "picture",
+   "title": "Picture",
+   "items": [
+    {
+     "id": "picture.pictureMode",
+     "title": "Picture mode",
+     "about": "The TV keeps its own values for each mode and input.",
+     "kind": "choice",
+     "labels": {
+      "personalized": "Personalised",
+      "vivid": "Vivid",
+      "normal": "Standard",
+      "eco": "Eco",
+      "cinema": "Cinema",
+      "cinemaBright": "Cinema Home",
+      "sports": "Sports",
+      "game": "Game Optimizer",
+      "filmMaker": "Filmmaker",
+      "expert1": "Expert (bright room)",
+      "expert2": "Expert (dark room)",
+      "hdrVivid": "HDR Vivid",
+      "hdrStandard": "HDR Standard",
+      "hdrCinema": "HDR Cinema",
+      "hdrCinemaBright": "HDR Cinema Home",
+      "hdrGame": "HDR Game Optimizer",
+      "hdrFilmMaker": "HDR Filmmaker",
+      "hdrEco": "HDR Eco",
+      "hdrPersonalized": "HDR Personalised",
+      "dolbyHdrVivid": "Dolby Vision Vivid",
+      "dolbyHdrStandard": "Dolby Vision Standard",
+      "dolbyHdrCinema": "Dolby Vision Cinema",
+      "dolbyHdrCinemaBright": "Dolby Vision Cinema Home",
+      "dolbyHdrGame": "Dolby Vision Game",
+      "dolbyHdrPersonalized": "Dolby Vision Personalised"
+     }
+    },
+    {
+     "id": "picture.backlight",
+     "title": "OLED brightness",
+     "about": "How much light the pixels give.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.contrast",
+     "title": "Contrast",
+     "about": "The brightest parts of the picture.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.brightness",
+     "title": "Black level",
+     "about": "The darkest parts of the picture.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.color",
+     "title": "Colour depth",
+     "about": "How strong the colours are.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.tint",
+     "title": "Tint",
+     "about": "Between red and green.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.sharpness",
+     "title": "Sharpness",
+     "about": "How hard edges are drawn.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.colorTemperature",
+     "title": "White balance",
+     "about": "Warm to the left, cool to the right.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.gamma",
+     "title": "Gamma",
+     "about": "How the middle tones are spread.",
+     "kind": "choice",
+     "labels": {
+      "low": "1.9",
+      "medium": "2.2",
+      "high1": "BT.1886",
+      "high2": "2.4"
+     }
+    },
+    {
+     "id": "picture.colorGamut",
+     "title": "Colour gamut",
+     "about": "The range of colours.",
+     "kind": "choice",
+     "labels": {
+      "auto": "Auto detect",
+      "native": "Native",
+      "dynamic": "Dynamic",
+      "adobeRGB": "Adobe RGB"
+     }
+    },
+    {
+     "id": "picture.peakBrightness",
+     "title": "Peak brightness",
+     "about": "How bright small highlights may get.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+     }
+    },
+    {
+     "id": "picture.dynamicContrast",
+     "title": "Dynamic contrast",
+     "about": "Contrast that follows the scene.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+     }
+    },
+    {
+     "id": "picture.dynamicColor",
+     "title": "Dynamic colour",
+     "about": "Colours that follow the scene.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+     }
+    },
+    {
+     "id": "picture.hdrDynamicToneMapping",
+     "title": "HDR tone mapping",
+     "about": "How HDR is fitted to this TV.",
+     "kind": "choice",
+     "labels": {
+      "on": "On",
+      "off": "Off",
+      "HGIG": "HGIG"
+     }
+    }
+   ]
+  },
+  {
+   "id": "motion",
+   "title": "Clarity & motion",
+   "items": [
+    {
+     "id": "picture.superResolution",
+     "title": "Super resolution",
+     "about": "Adds detail to low resolutions.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+     }
+    },
+    {
+     "id": "picture.noiseReduction",
+     "title": "Noise reduction",
+     "about": "Removes grain.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "auto": "Auto"
+     }
+    },
+    {
+     "id": "picture.mpegNoiseReduction",
+     "title": "Compression noise",
+     "about": "Removes blocks from compressed video.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "auto": "Auto"
+     }
+    },
+    {
+     "id": "picture.smoothGradation",
+     "title": "Smooth gradation",
+     "about": "Hides steps in skies and shadows.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+     }
+    },
+    {
+     "id": "picture.truMotionMode",
+     "title": "TruMotion",
+     "about": "Makes movement smoother.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "cinemaClear": "Cinematic movement",
+      "natural": "Natural",
+      "smooth": "Smooth",
+      "user": "Own setting",
+      "clear": "Clear"
+     }
+    },
+    {
+     "id": "picture.truMotionJudder",
+     "title": "De-judder",
+     "about": "For TruMotion “Own setting”.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.truMotionBlur",
+     "title": "De-blur",
+     "about": "For TruMotion “Own setting”.",
+     "kind": "range"
+    },
+    {
+     "id": "picture.motionPro",
+     "title": "OLED motion",
+     "about": "Black frames for sharper movement; darker.",
+     "kind": "switch"
+    },
+    {
+     "id": "picture.realCinema",
+     "title": "Real Cinema",
+     "about": "Shows films at their own 24 pictures a second.",
+     "kind": "switch"
+    },
+    {
+     "id": "picture.energySaving",
+     "title": "Energy saving",
+     "about": "Lowers the light to save power.",
+     "kind": "choice",
+     "labels": {
+      "auto": "Auto",
+      "off": "Off",
+      "min": "Minimum",
+      "med": "Medium",
+      "max": "Maximum"
+     }
+    },
+    {
+     "id": "picture.eyeComfortMode",
+     "title": "Eye comfort",
+     "about": "Less blue light for the evening.",
+     "kind": "switch"
+    },
+    {
+     "id": "aiPicture.ai_Picture",
+     "title": "AI picture",
+     "about": "The TV chooses clarity by itself.",
+     "kind": "switch"
+    },
+    {
+     "id": "aiPicture.ai_Brightness",
+     "title": "AI brightness",
+     "about": "Light follows the room.",
+     "kind": "switch"
+    }
+   ]
+  },
+  {
+   "id": "sound",
+   "title": "Sound",
+   "items": [
+    {
+     "id": "sound.soundOutput",
+     "title": "Sound output",
+     "about": "Where the sound comes from.",
+     "kind": "choice",
+     "labels": {
+      "tv_speaker": "TV speakers",
+      "external_arc": "HDMI (ARC / eARC)",
+      "external_optical": "Optical",
+      "bt_soundbar": "Bluetooth",
+      "tv_speaker_external_optical": "TV and optical",
+      "headphone": "Headphones",
+      "wisa_speaker": "WiSA speakers",
+      "lineout": "Line out"
+     },
+     "write": [
+      "luna://com.webos.service.apiadapter/audio/changeSoundOutput",
+      "output"
+     ],
+     "live": true
+    },
+    {
+     "id": "sound.soundMode",
+     "title": "Sound mode",
+     "about": "For the TV’s own speakers.",
+     "kind": "choice",
+     "labels": {
+      "aiSoundPlus": "AI Sound Pro",
+      "standard": "Standard",
+      "movie": "Cinema",
+      "news": "Clear voice",
+      "sports": "Sports",
+      "music": "Music",
+      "game": "Game Optimizer"
+     }
+    },
+    {
+     "id": "sound.autoVolume",
+     "title": "Even volume",
+     "about": "Keeps channels and apps equally loud.",
+     "kind": "switch"
+    },
+    {
+     "id": "sound.clearVoice",
+     "title": "Clear voice",
+     "about": "Lifts speech.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "level1": "Level 1",
+      "level2": "Level 2",
+      "level3": "Level 3"
+     }
+    },
+    {
+     "id": "sound.audioBalance",
+     "title": "Balance",
+     "about": "Left and right.",
+     "kind": "range"
+    },
+    {
+     "id": "sound.soundOutputDigital",
+     "title": "Digital sound out",
+     "about": "What goes to a soundbar or receiver.",
+     "kind": "choice",
+     "labels": {
+      "pcm": "PCM",
+      "auto": "Auto",
+      "passThrough": "Pass through"
+     }
+    },
+    {
+     "id": "sound.eArcSupport",
+     "title": "eARC",
+     "about": "Better sound over the HDMI cable of a soundbar.",
+     "kind": "switch"
+    },
+    {
+     "id": "sound.supportATMOS",
+     "title": "Dolby Atmos",
+     "about": "For apps and discs that have it.",
+     "kind": "switch"
+    },
+    {
+     "id": "sound.avSyncBypass",
+     "title": "Bypass for sound sync",
+     "about": "Sends the sound on without delay.",
+     "kind": "switch"
+    },
+    {
+     "id": "sound.aigamesound",
+     "title": "AI game sound",
+     "about": "In Game Optimizer.",
+     "kind": "switch"
+    },
+    {
+     "id": "sound.volumeControl",
+     "title": "Volume steps",
+     "about": "How much one press changes.",
+     "kind": "choice",
+     "labels": {
+      "low": "Small",
+      "medium": "Medium",
+      "high": "Large"
+     }
+    },
+    {
+     "id": "sound.tvSetupConfiguration",
+     "title": "Where the TV stands",
+     "about": "Tunes the speakers.",
+     "kind": "choice",
+     "labels": {
+      "stand": "On a stand",
+      "wall_mount": "On the wall"
+     }
+    }
+   ]
+  },
+  {
+   "id": "gaming",
+   "title": "HDMI & gaming",
+   "items": [
+    {
+     "id": "other.uhdDeepColorHDMI1",
+     "title": "HDMI 1 deep colour",
+     "about": "4K 120, HDR. Off for older devices.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "on": "4K",
+      "4k": "4K",
+      "8k": "8K"
+     }
+    },
+    {
+     "id": "other.uhdDeepColorHDMI2",
+     "title": "HDMI 2 deep colour",
+     "about": "4K 120, HDR. Off for older devices.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "on": "4K",
+      "4k": "4K",
+      "8k": "8K"
+     }
+    },
+    {
+     "id": "other.uhdDeepColorHDMI3",
+     "title": "HDMI 3 deep colour",
+     "about": "4K 120, HDR. Off for older devices.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "on": "4K",
+      "4k": "4K",
+      "8k": "8K"
+     }
+    },
+    {
+     "id": "other.uhdDeepColorHDMI4",
+     "title": "HDMI 4 deep colour",
+     "about": "4K 120, HDR. Off for older devices.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "on": "4K",
+      "4k": "4K",
+      "8k": "8K"
+     }
+    },
+    {
+     "id": "other.enableALLM",
+     "title": "Low latency by itself",
+     "about": "A console switches the TV to its fast mode.",
+     "kind": "switch"
+    },
+    {
+     "id": "other.inputOptimization",
+     "title": "Input delay",
+     "about": "Boost is faster, at 60 pictures a second.",
+     "kind": "choice",
+     "labels": {
+      "auto": "Standard",
+      "on": "Boost"
+     }
+    },
+    {
+     "id": "other.gameGenre",
+     "title": "Game type",
+     "about": "For Game Optimizer.",
+     "kind": "choice",
+     "labels": {
+      "Standard": "Standard",
+      "FPS": "Shooter",
+      "RPG": "Role playing",
+      "RTS": "Strategy",
+      "Sports": "Sports",
+      "USER": "Own"
+     }
+    },
+    {
+     "id": "other.blackStabilizer",
+     "title": "Black stabilizer",
+     "about": "Makes dark places visible in games.",
+     "kind": "range"
+    },
+    {
+     "id": "other.whiteStabilizer",
+     "title": "White stabilizer",
+     "about": "Keeps bright places visible in games.",
+     "kind": "range"
+    },
+    {
+     "id": "other.fpsCounter",
+     "title": "Picture counter",
+     "about": "Pictures a second, in a corner.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "topLeft": "Top left",
+      "topRight": "Top right",
+      "bottomRight": "Bottom right",
+      "bottomLeft": "Bottom left"
+     }
+    },
+    {
+     "id": "other.crosshair",
+     "title": "Crosshair",
+     "about": "In Game Optimizer.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "redCross": "Red cross",
+      "greenCross": "Green cross",
+      "redDot": "Red dot",
+      "greenDot": "Green dot"
+     }
+    },
+    {
+     "id": "other.simplinkEnable",
+     "title": "SIMPLINK (HDMI-CEC)",
+     "about": "The TV’s remote controls connected devices.",
+     "kind": "switch"
+    },
+    {
+     "id": "other.simplinkAutoPowerOn",
+     "title": "Devices turn on with the TV",
+     "about": "Over HDMI-CEC.",
+     "kind": "switch"
+    }
+   ]
+  },
+  {
+   "id": "general",
+   "title": "Screen & power",
+   "items": [
+    {
+     "id": "option.quickStartMode",
+     "title": "Quick Start+",
+     "about": "The TV wakes at once; uses more power in standby.",
+     "kind": "switch"
+    },
+    {
+     "id": "time.automaticStandBy",
+     "title": "Turn off after no key",
+     "about": "Hours without a press.",
+     "kind": "choice",
+     "labels": {
+      "0": "Never",
+      "2": "2 hours",
+      "4": "4 hours",
+      "6": "6 hours",
+      "8": "8 hours"
+     }
+    },
+    {
+     "id": "time.autoOff15Min",
+     "title": "Turn off without a signal",
+     "about": "After 15 minutes.",
+     "kind": "switch"
+    },
+    {
+     "id": "general.tvOnSound",
+     "title": "Start sound",
+     "about": "The melody when the TV turns on.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "veryLow": "Very low",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "veryHigh": "Very high"
+     }
+    },
+    {
+     "id": "option.standByLight",
+     "title": "Standby light",
+     "about": "The red light while the TV is off.",
+     "kind": "switch"
+    },
+    {
+     "id": "picture.screenShift",
+     "title": "Screen move",
+     "about": "Moves the picture a little, against burn-in.",
+     "kind": "switch"
+    },
+    {
+     "id": "picture.logoLuminanceAdjust",
+     "title": "Logo dimming",
+     "about": "Darkens still logos, against burn-in.",
+     "kind": "choice",
+     "labels": {
+      "off": "Off",
+      "light": "Light",
+      "strong": "Strong"
+     }
+    },
+    {
+     "id": "option.menuTransparency",
+     "title": "See-through menus",
+     "about": "LG’s own menus.",
+     "kind": "switch"
+    },
+    {
+     "id": "option.enableToastPopup",
+     "title": "LG messages",
+     "about": "Short messages from the TV.",
+     "kind": "switch"
+    }
+   ]
+  },
+  {
+   "id": "pointer",
+   "title": "Pointer & remote",
+   "items": [
+    {
+     "id": "option.pointerSpeed",
+     "title": "Pointer speed",
+     "about": "Of the Magic Remote.",
+     "kind": "choice",
+     "labels": {
+      "very slow": "Very slow",
+      "slow": "Slow",
+      "normal": "Normal",
+      "fast": "Fast"
+     }
+    },
+    {
+     "id": "option.pointerSize",
+     "title": "Pointer size",
+     "about": "",
+     "kind": "choice",
+     "labels": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+     }
+    },
+    {
+     "id": "option.pointerShape",
+     "title": "Pointer shape",
+     "about": "",
+     "kind": "choice",
+     "labels": {
+      "auto": "Automatic",
+      "a": "Shape 1",
+      "b": "Shape 2",
+      "c": "Shape 3",
+      "d": "Shape 4"
+     }
+    },
+    {
+     "id": "option.pointerAlignment",
+     "title": "Centre the pointer",
+     "about": "It starts in the middle after a shake.",
+     "kind": "switch"
+    },
+    {
+     "id": "other.cursorAutoRemover",
+     "title": "Hide the pointer by itself",
+     "about": "While nothing moves.",
+     "kind": "switch"
+    },
+    {
+     "id": "option.longPressInterval",
+     "title": "Long press",
+     "about": "Seconds until a held key counts.",
+     "kind": "choice",
+     "labels": {
+      "2": "2 s",
+      "3": "3 s",
+      "4": "4 s",
+      "5": "5 s",
+      "basic": "Standard",
+      "1.5": "1.5 s",
+      "2.5": "2.5 s",
+      "3.5": "3.5 s",
+      "4.5": "4.5 s"
+     }
+    },
+    {
+     "id": "option.repeatInterval",
+     "title": "Key repeat",
+     "about": "Seconds between repeats of a held key.",
+     "kind": "choice",
+     "labels": {
+      "1": "1 s",
+      "2": "2 s",
+      "3": "3 s",
+      "4": "4 s",
+      "5": "5 s",
+      "basic": "Standard",
+      "0.5": "0.5 s",
+      "1.5": "1.5 s",
+      "2.5": "2.5 s",
+      "3.5": "3.5 s",
+      "4.5": "4.5 s"
+     }
+    }
+   ]
+  },
+  {
+   "id": "access",
+   "title": "Accessibility",
+   "items": [
+    {
+     "id": "option.audioGuidance",
+     "title": "Audio guidance",
+     "about": "The TV reads its menus aloud.",
+     "kind": "switch"
+    },
+    {
+     "id": "option.audioGuidanceSpeed",
+     "title": "Reading speed",
+     "about": "",
+     "kind": "choice",
+     "labels": {
+      "verySlow": "Very slow",
+      "slow": "Slow",
+      "medium": "Medium",
+      "fast": "Fast",
+      "veryFast": "Very fast"
+     }
+    },
+    {
+     "id": "option.audioGuidanceVolume",
+     "title": "Reading volume",
+     "about": "",
+     "kind": "choice",
+     "labels": {
+      "veryLow": "Very low",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "veryHigh": "Very high"
+     }
+    },
+    {
+     "id": "option.highContrast",
+     "title": "High contrast",
+     "about": "In LG’s own menus.",
+     "kind": "switch"
+    },
+    {
+     "id": "option.focusedItemEnlarged",
+     "title": "Larger focus",
+     "about": "In LG’s own menus.",
+     "kind": "switch"
+    },
+    {
+     "id": "sound.audioDescription",
+     "title": "Audio description",
+     "about": "Spoken description of a broadcast.",
+     "kind": "switch"
+    },
+    {
+     "id": "caption.hardOfHearing",
+     "title": "Subtitles for hard of hearing",
+     "about": "For broadcasts.",
+     "kind": "switch"
+    }
+   ]
   }
  ]
 }

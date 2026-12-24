@@ -1,0 +1,276 @@
+//! Installed apps, the dock, the HDMI inputs, and closing what is in Recently opened (parts of tv/aurorad.js).
+use crate::{base::{lock, now, sleep, unix_ms}, core::{self, core, LAUNCHER, LG_HOME, OVERLAY}, home, http::encode, idle::is_input, log, luna, panel, places::{self, PLAYER, SCARLET}, settings, store::{self, list}, tvguard};
+use serde_json::{json, Value};
+use std::{path::Path, sync::Mutex};
+
+const STORES: [&str; 2] = ["com.webos.app.discovery", "org.webosbrew.hbchannel"];
+fn id(a: &Value) -> &str {
+    a["id"].as_str().unwrap_or("")
+}
+/// How an app can be taken away: a developer app or one from the store, never a part of the TV or of this.
+fn removal(a: &Value) -> Option<&'static str> {
+    let id = id(a);
+    if a["removable"] != true || a["systemApp"] == true || [SCARLET, LAUNCHER, LG_HOME, OVERLAY, tvguard::APP].contains(&id) || STORES.contains(&id) {
+        return None;
+    }
+    let at = a["folderPath"].as_str()?;
+    if at == format!("/media/developer/apps/usr/palm/applications/{id}") { Some("dev/remove") } else if at == format!("/media/cryptofs/apps/usr/palm/applications/{id}") { Some("remove") } else { None }
+}
+/// Names as people look for them: capitals, accents and signs do not count.
+pub fn sort_key(t: &str) -> String {
+    let plain: String = t.chars().flat_map(|c| crate::text::bare(c).to_lowercase().collect::<Vec<_>>()).filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+    plain.trim().to_owned()
+}
+static CACHE: Mutex<Option<(f64, Value)>> = Mutex::new(None);
+pub fn list_apps() -> Result<Value, String> {
+    let mut kept = lock(&CACHE);
+    if let Some(k) = kept.as_ref().filter(|k| now() - k.0 < 2500.) {
+        return Ok(k.1.clone());
+    }
+    let r = luna::call_for("luna://com.webos.applicationManager/listApps", json!({}), 8000);
+    if !r["apps"].is_array() {
+        return Err("Could not read installed apps".into());
+    }
+    let hidden = &store::config()["hiddenApps"];
+    let live = store::config()["blockLiveTv"] == false;
+    let mut apps: Vec<Value> = list(&r["apps"]).iter().filter(|a| {
+        let id = id(a);
+        a["visible"] != false && ![tvguard::APP, SCARLET, PLAYER, LAUNCHER, LG_HOME].contains(&id) && (live || id != "com.webos.app.livetv") && !store::strings(hidden).any(|h| h == id)
+    }).map(|a| {
+        let word = |k: &str| a[k].as_str().filter(|s| !s.is_empty());
+        let mut icon = word("extraLargeIcon").or(word("largeIcon")).or(word("icon")).unwrap_or("").to_owned();
+        if let Some(folder) = word("folderPath").filter(|_| !icon.is_empty() && !icon.starts_with('/')) {
+            icon = Path::new(folder).join(icon.trim_start_matches("./")).to_string_lossy().into_owned()
+        }
+        let title = if id(a) == STORES[0] { "App Store" } else { word("title").unwrap_or(id(a)) };
+        json!({"id":a["id"],"title":title,"store":STORES.contains(&id(a)),"removable":removal(a).is_some(),
+            "icon":if icon.is_empty() { icon } else { format!("/icon?p={}", encode(&icon)) },"color":word("iconColor").or(word("bgColor")).unwrap_or(""),"system":a["systemApp"] == true})
+    }).collect();
+    apps.sort_by_cached_key(|a| sort_key(a["title"].as_str().unwrap_or("")));
+    let apps = Value::Array(apps);
+    *kept = Some((now(), apps.clone()));
+    Ok(apps)
+}
+pub fn forget() {
+    *lock(&CACHE) = None
+}
+const DOCK: &str = "dock.json";
+pub fn dock() -> Result<Value, String> {
+    let saved = store::json(DOCK);
+    if saved.is_array() {
+        return Ok(saved);
+    }
+    let apps = list_apps()?;
+    let mut dock: Vec<&Value> = vec![];
+    for t in ["youtube", "nuvio", "stremio", "csweb", "jellyfin", "netflix", "prime video", "zee5", "jiohotstar", "glasshouse", "sysdvr", "app store", "homebrew"] {
+        if let Some(a) = list(&apps).iter().find(|a| a["title"].as_str().is_some_and(|n| n.to_lowercase().starts_with(t))) {
+            if !dock.contains(&&a["id"]) {
+                dock.push(&a["id"])
+            }
+        }
+    }
+    if dock.is_empty() {
+        dock = list(&apps).iter().filter(|a| a["system"] != true).take(12).map(|a| &a["id"]).collect()
+    }
+    Ok(json!(dock))
+}
+pub fn set_dock(v: &Value) {
+    store::save(DOCK, &list(v).iter().filter(|x| x.is_string()).cloned().collect());
+}
+pub fn uninstall(name: &str) -> (u16, Value) {
+    static BUSY: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let no = |status, why: &str| (status, json!({"error":why}));
+    {
+        let mut b = lock(&BUSY);
+        if b.iter().any(|x| x == name) {
+            return no(409, "Uninstall already in progress");
+        }
+        b.push(name.into())
+    }
+    let r = (|| {
+        let all = |ms| luna::call_for("luna://com.webos.applicationManager/listApps", json!({}), ms);
+        let installed = all(4000);
+        if !installed["apps"].is_array() {
+            return no(502, "Could not read installed apps");
+        }
+        let Some(how) = list(&installed["apps"]).iter().find(|a| id(a) == name).and_then(removal) else { return no(403, "This app cannot be uninstalled") };
+        if !luna::done(&luna::call_for(&format!("luna://com.webos.appInstallService/{how}"), json!({"id":name}), 10_000)) {
+            return no(502, "The TV rejected the uninstall");
+        }
+        let end = unix_ms() + 22_000;
+        while unix_ms() < end {
+            sleep(600);
+            let now = all(3000);
+            if !now["apps"].is_array() || list(&now["apps"]).iter().any(|a| id(a) == name) {
+                continue;
+            }
+            forget();
+            panel::refresh();
+            let without = |v: &Value| -> Value { list(v).iter().filter(|x| **x != name).cloned().collect() };
+            let dock = store::json(DOCK);
+            if dock.is_array() {
+                store::save(DOCK, &without(&dock));
+            }
+            let shown = settings::get("ccApps");
+            if shown.is_array() {
+                settings::save(&json!({"ccApps":without(&shown)}))
+            }
+            if name == "com.beb.plxnative" && settings::get("plexPlayer") == "plxnative" {
+                settings::save(&json!({"plexPlayer":"auto"}))
+            }
+            core().forget_recent(&[name.to_owned()]);
+            log!("uninstalled app {name}");
+            return (200, json!({"ok":true}));
+        }
+        no(504, "The TV has not confirmed the uninstall")
+    })();
+    lock(&BUSY).retain(|x| x != name);
+    r
+}
+
+/* ------------------------------------------------------------ Recently opened */
+pub fn recent() -> Value {
+    json!({"recent":places::shown(&core().recent)})
+}
+fn stop(id: &str) -> bool {
+    luna::done(&luna::call("luna://com.webos.applicationManager/closeByAppId", json!({"id":id})))
+        || luna::done(&luna::call("luna://com.palm.webappmanager/killApp", json!({"appId":id})))
+}
+/// Takes one off the list, and ends it. An input is only taken off the list.
+pub fn close_recent(name: &str) -> Value {
+    let name = if name == SCARLET { name.to_owned() } else { core().places.recent_id(name) };
+    core().forget_recent(&places::names(&name));
+    let answer = |stopped: bool| {
+        let mut a = recent();
+        a["ok"] = json!(true);
+        a["stopped"] = json!(stopped);
+        a
+    };
+    if name.starts_with("menu:") {
+        let running = core::running().unwrap_or_default();
+        let (front, apps) = { let c = core(); (c.front.clone(), c.places.apps(&name)) };
+        for id in apps.into_iter().filter(|a| *a != front && running.iter().any(|r| r == a)) {
+            stop(id);
+        }
+        return answer(true);
+    }
+    if core::is_home(&name) || name == LG_HOME || is_input(&name) {
+        log!("recent: closed {name} (list only)");
+        return answer(false);
+    }
+    let ok = stop(&name);
+    log!("recent: closed {name}{}", if ok { "" } else { " could not stop it" });
+    answer(ok)
+}
+pub fn close_all() -> Result<Value, String> {
+    let before = core().recent.clone();
+    let apps = list_apps()?;
+    let running = core::running().ok_or("Could not read the running apps")?;
+    let entries = places::shown(&before);
+    let end: Vec<String> = {
+        let c = core();
+        running.into_iter().filter(|id| !core::is_home(id) && id != LG_HOME && id != OVERLAY && !is_input(id)
+            && (list(&apps).iter().any(|a| a["id"] == id.as_str()) || entries.iter().any(|e| e.starts_with("menu:") && c.places.apps(e).iter().any(|a| a == id)))).collect()
+    };
+    if !core::is_home(&core().under.clone()) && !luna::done(&home::open(false)) {
+        return Err("Could not switch away from the current input or app".into());
+    }
+    let failed: Vec<String> = std::thread::scope(|s| {
+        let all: Vec<_> = end.iter().map(|id| (id, s.spawn(|| stop(id)))).collect();
+        all.into_iter().filter_map(|(id, h)| (!h.join().unwrap_or(false)).then(|| id.clone())).collect()
+    });
+    let gone: Vec<String> = before.into_iter().filter(|id| !failed.contains(id)).collect();
+    core().forget_recent(&gone);
+    let mut a = recent();
+    a["ok"] = json!(failed.is_empty());
+    a["failed"] = json!(failed.len());
+    Ok(a)
+}
+
+/* ------------------------------------------------------------ the HDMI inputs */
+#[path = "../../scarlet/src/ports_state.rs"]
+mod state;
+const INPUTS: &str = "inputs.json";
+const KINDS: [&str; 6] = ["auto", "ps5", "pc", "streamer", "tv", "hdmi"];
+pub fn is_port(id: &str) -> bool {
+    matches!(id.strip_prefix("com.webos.app.hdmi"), Some("1" | "2" | "3" | "4"))
+}
+/// What is plugged in, guessed from the name the TV shows for the input.
+fn guess(label: &str) -> &'static str {
+    use settings::re;
+    if re!(r"(?i)ps ?[45]|playstation").is_match(label) {
+        "ps5"
+    } else if re!(r"(?i)\b(pc|computer|desktop|laptop)\b").is_match(label) {
+        "pc"
+    } else if re!(r"(?i)stream|apple ?tv|chromecast|google ?tv|fire ?tv|firestick|shield|roku|mi ?box").is_match(label) {
+        "streamer"
+    } else {
+        "hdmi"
+    }
+}
+/// The devices as the TV told them just now. Several who ask at once share one question.
+static PORTS: Mutex<(f64, Value)> = Mutex::new((f64::MIN, Value::Null));
+fn ports() -> Value {
+    let mut kept = lock(&PORTS);
+    if now() - kept.0 > 800. {
+        let mut r = luna::call_for("luna://com.webos.service.eim/getAllInputStatus", json!({}), 3000);
+        if !r["devices"].is_array() || r["returnValue"] == false {
+            return Value::Null;
+        }
+        *kept = (now(), r["devices"].take())
+    }
+    kept.1.clone()
+}
+pub fn inputs() -> Value {
+    let devices = ports();
+    let saved = store::json(INPUTS);
+    let mut logos = json!({});
+    for k in ["ps5", "pc", "streamer"] {
+        let file = store::base().join("logos").join(format!("{k}.png"));
+        if file.exists() {
+            logos[k] = json!(format!("/icon?p={}", encode(&file.to_string_lossy())))
+        }
+    }
+    let under = core().under.clone();
+    let ports: Vec<Value> = (1..=4).map(|port| {
+        let id = format!("com.webos.app.hdmi{port}");
+        let none = json!({});
+        let d = list(&devices).iter().find(|d| d["appId"] == id.as_str()).unwrap_or(&none);
+        let mine = &saved[&id];
+        let label = d["label"].as_str().unwrap_or("");
+        let icon = match d["icon"].as_str().unwrap_or("") {
+            i if i.starts_with('/') => format!("/icon?p={}", encode(i)),
+            i if i.starts_with("http://") || i.starts_with("https://") => i.into(),
+            _ => String::new(),
+        };
+        let kind = mine["kind"].as_str().filter(|k| KINDS.contains(k)).unwrap_or("auto");
+        json!({"id":id,"port":port,"label":label,"tvIcon":icon,"connected":d["connected"].as_bool(),"signalActive":d["hdmiSignalExist"].as_bool(),
+            "deviceState":state::state(d),"kind":kind,"shown":if kind == "auto" { guess(label) } else { kind },"hidden":mine["hidden"] == true})
+    }).collect();
+    json!({"logos":logos,"current":if is_port(&under) { under } else { String::new() },"inputs":ports})
+}
+pub fn set_input(b: &Value) {
+    let mut all = Value::Object(store::object(INPUTS));
+    let mine = &mut all[b["id"].as_str().unwrap_or("")];
+    if !mine.is_object() {
+        *mine = json!({})
+    }
+    if b["kind"].as_str().is_some_and(|k| KINDS.contains(&k)) {
+        mine["kind"] = b["kind"].clone()
+    }
+    if b["hidden"].is_boolean() {
+        mine["hidden"] = b["hidden"].clone()
+    }
+    store::save(INPUTS, &all);
+}
+#[cfg(test)]
+#[test]
+fn removable_and_guessed() {
+    let app = |id: &str, folder: &str| json!({"id":id,"removable":true,"folderPath":format!("{folder}/usr/palm/applications/{id}")});
+    assert_eq!(removal(&app("a.b", "/media/developer/apps")), Some("dev/remove"));
+    assert_eq!(removal(&app("a.b", "/media/cryptofs/apps")), Some("remove"));
+    assert_eq!(removal(&app("a.b", "/usr/palm")), None);
+    assert_eq!(removal(&app(SCARLET, "/media/developer/apps")), None);
+    assert_eq!((guess("PS5 Game Console"), guess("My PC"), guess("SPCA"), guess("Apple TV")), ("ps5", "pc", "hdmi", "streamer"));
+    assert!(is_port("com.webos.app.hdmi3") && !is_port("com.webos.app.hdmi5") && !is_port("com.webos.app.hdmi33"));
+}

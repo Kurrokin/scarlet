@@ -4,32 +4,9 @@ use crate::ums::{checked, g_main_context_iteration, g_main_context_new, LSCall, 
 use serde_json::{json, Map, Value};
 use std::{ffi::CStr, ptr, time::Duration};
 
-/// The dot's state of one device as the input service describes it (also in scarletd, /inputs).
-pub fn state(device: &Value) -> &'static str {
-    let plugged = device["hdmiPlugIn"].as_bool().or(device["connected"].as_bool());
-    if plugged == Some(false) {
-        return "unplugged";
-    }
-    if device["hdmiSignalExist"] == true {
-        return "on";
-    }
-    let cec = device["subList"].as_array().and_then(|l| {
-        l.iter().find(|i| i["id"] == "SIMPLINK" && i["cecPower"].as_str().is_some_and(|p| !p.is_empty()))
-    });
-    match cec.and_then(|c| c["cecPower"].as_str()).unwrap_or("").to_ascii_lowercase().as_str() {
-        "on" => return "on",
-        "off" | "standby" => return "off",
-        _ => {}
-    }
-    // A live port can lose video when a PC blanks its display.
-    if device["activate"] == true {
-        "idle"
-    } else if device["hdmiSignalExist"] == false {
-        "no-signal"
-    } else {
-        "unknown"
-    }
-}
+#[path = "ports_state.rs"]
+mod state;
+pub use state::state;
 /// The answer in the words of /inputs, by input. None: it is no list.
 pub fn read(answer: &Value) -> Option<Value> {
     if answer["returnValue"] == false {

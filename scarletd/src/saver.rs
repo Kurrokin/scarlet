@@ -1,0 +1,325 @@
+//! The screensaver, the wait for it, and the picture under a panel's glass (parts of tv/aurorad.js).
+use crate::{base::{lock, now, random, sleep, spawn, unix_ms}, core::{self, core, Saver, LG_SAVER, MEDIA_URI, OVERLAY, POWER_URI}, home, http::{refuse, Answer}, idle::{self, is_input}, log, luna, panel, picture, places::{PC_PLAYER, PLAYER, SCARLET}, settings, store};
+use serde_json::{json, Value};
+use std::{collections::HashMap, sync::Mutex};
+
+fn speed() -> String {
+    Some(settings::text("fwSpeed")).filter(|s| !s.is_empty()).unwrap_or_else(|| "slow".into())
+}
+fn yes() -> Value {
+    json!({"returnValue":true})
+}
+pub fn start(automatic: bool) -> Value {
+    let (before, user) = {
+        let mut c = core();
+        if c.saver.is_some() || c.saver_starting {
+            return yes();
+        }
+        c.saver_starting = true;
+        (c.front.clone(), c.user)
+    };
+    // The panel is a window of its own and has to be told.
+    panel::stop();
+    let token = random(8);
+    let app = if before == SCARLET { SCARLET } else { OVERLAY };
+    core().saver = Some(Saver { app: app.into(), token: token.clone(), since: now(), confirmed: false, guard: automatic.then(|| (before.clone(), user)) });
+    let mine = |c: &core::Core| c.saver.as_ref().is_some_and(|s| s.token == token);
+    let taken = before == SCARLET && core::scarlet_key("fireworks", json!({"token":token,"speed":speed()}));
+    let r = if taken {
+        yes()
+    } else {
+        if app == SCARLET {
+            if let Some(s) = core().saver.as_mut() {
+                s.app = OVERLAY.into()
+            }
+        }
+        let r = home::launch(OVERLAY, json!({"fireworks":true,"fwToken":token,"fwAuto":automatic,"fwSpeed":speed()}), 5000);
+        let mut c = core();
+        if mine(&c) {
+            if !luna::done(&r) {
+                c.saver = None
+            } else if automatic && (c.user != user || c.front != before && c.front != OVERLAY) {
+                drop(c);
+                stop();
+            }
+        }
+        r
+    };
+    core().saver_starting = false;
+    r
+}
+/// A button the hook keeps for itself never reaches the window that shows the fireworks: the service ends them.
+pub fn stop() -> Value {
+    let Some(s) = core().saver.take() else { return json!({"ok":true,"wasShowing":false}) };
+    core::restart_idle();
+    if s.app == SCARLET {
+        core::scarlet_key("stopFireworks", Value::Null);
+        return json!({"ok":true});
+    }
+    // It lies over the app in front, which stays the one in front: closed whatever that is.
+    luna::call("luna://com.webos.applicationManager/closeByAppId", json!({"id":s.app}))
+}
+pub fn toggle() -> Value {
+    if core::front() == LG_SAVER {
+        core::restart_idle();
+        return luna::call("luna://com.webos.applicationManager/closeByAppId", json!({"id":LG_SAVER}));
+    }
+    if core().saver.is_some() { stop() } else { start(false) }
+}
+/// POST /screensaver: the window says when its fireworks begin and end.
+pub fn report(b: &Value) -> Value {
+    let mut c = core();
+    let token = b["token"].as_str().unwrap_or("");
+    let showing = b["showing"] == true;
+    let app = if b["native"] == true && c.saver.as_ref().is_some_and(|s| s.app == SCARLET) { SCARLET } else if b["overlay"] == true { OVERLAY } else { SCARLET };
+    if showing && c.saver.is_none() && app == SCARLET && c.front == SCARLET && settings::re!(r"^local-[\da-z-]+$").is_match(token) {
+        c.saver = Some(Saver { app: SCARLET.into(), token: token.into(), since: now(), confirmed: false, guard: None })
+    }
+    let mut accepted = false;
+    if let Some(s) = c.saver.clone().filter(|s| s.app == app && s.token == token) {
+        let there = (app != SCARLET || c.front == SCARLET && !c.overlay)
+            && s.guard.as_ref().is_none_or(|(before, user)| c.user == *user && c.under == *before && (c.front == *before || c.front == s.app));
+        accepted = showing && there;
+        if accepted {
+            c.saver.as_mut().unwrap().confirmed = true
+        } else {
+            c.saver = None;
+            drop(c);
+            core::restart_idle();
+            c = core()
+        }
+    }
+    json!({"ok":true,"showing":c.saver.is_some(),"accepted":accepted})
+}
+
+/* ------------------------------------------------------------ the wait */
+#[derive(Default)]
+struct Wait {
+    runs: bool,
+    played: Option<f64>,
+}
+static WAIT: Mutex<Wait> = Mutex::new(Wait { runs: false, played: None });
+pub fn played_ago() -> f64 {
+    lock(&WAIT).played.map_or(f64::MAX, |p| now() - p)
+}
+pub fn plays() -> bool {
+    lock(&WAIT).runs || played_ago() < 8000.
+}
+/// When something stops playing the wait begins then. True when it did just now.
+fn note(report: &Value) -> bool {
+    let mut w = lock(&WAIT);
+    if idle::playing(report) {
+        *w = Wait { runs: true, played: Some(now()) };
+        return false;
+    }
+    if !w.runs || report["returnValue"] == false || !report["foregroundAppInfo"].is_array() {
+        return false;
+    }
+    *w = Wait { runs: false, played: Some(now()) };
+    drop(w);
+    core::restart_idle();
+    true
+}
+fn may(c: &core::Core, app: &str) -> bool {
+    !app.is_empty() && app != OVERLAY && app != LG_SAVER && !is_input(app) && !store::strings(&store::config()["idleIgnoreApps"]).any(|i| i == app)
+        && app != c.saver_failed && !c.saver_starting && c.saver.is_none() && !c.power.eq_ignore_ascii_case("screen off") && !picture::switching()
+        && settings::idle_seconds() > 0.
+}
+fn due(app: &str) -> bool {
+    let c = core();
+    may(&c, app) && now() - c.last_input >= settings::idle_seconds() * 1000.
+}
+fn ask(uri: &'static str) -> impl Fn() -> Value {
+    move || luna::call_for(uri, json!({}), 3000)
+}
+/// Why it did not start although nobody pressed a key: once for each app in five minutes.
+fn not_now(app: &str, why: &str, report: &Value, pipes: &Value) {
+    static LOGGED: Mutex<Option<HashMap<String, f64>>> = Mutex::new(None);
+    let mut l = lock(&LOGGED);
+    let l = l.get_or_insert_default();
+    if l.get(app).is_none_or(|t| now() - t >= 300_000.) {
+        l.insert(app.into(), now());
+        log!("no screensaver in {app} ({why}): {}", idle::summary(report, pipes))
+    }
+}
+struct Watch {
+    empty: idle::Empty,
+    loaded: idle::Loaded,
+    paused_at: f64,
+}
+impl Watch {
+    /// A paused title gets the screensaver after its own, shorter wait. True when something was done.
+    fn paused(&mut self, app: &str) -> bool {
+        let wait = settings::paused_seconds();
+        {
+            let c = core();
+            if !may(&c, app) || now() - c.last_press.max(c.last_pointer) < wait * 1000. {
+                return false;
+            }
+        }
+        if now() - self.paused_at < 4000. && !due(app) {
+            return false;
+        }
+        self.paused_at = now();
+        // The pointer does not count here: a remote held in the hand moves all the time.
+        let presses = core().presses;
+        let (power, report) = std::thread::scope(|s| {
+            let p = s.spawn(ask(POWER_URI));
+            let m = ask(MEDIA_URI)();
+            (p.join().unwrap_or_default(), m)
+        });
+        let same = || { let c = core(); c.presses == presses && c.front == app };
+        if !same() || note(&report) {
+            return true;
+        }
+        if idle::playing(&report) {
+            core::restart_idle();
+            return true;
+        }
+        let quiet_for = now() - core().last_press.max(lock(&WAIT).played.unwrap_or(f64::MIN));
+        let stuck = self.loaded.stuck(&report, app, now()) && quiet_for >= settings::idle_seconds() * 1000.;
+        if !luna::done(&power) || power["state"] != "Active" || !(stuck || idle::paused(&report, app)) {
+            return false;
+        }
+        if core::read_front().as_deref() != Some(app) || !same() || core().saver.is_some() {
+            return true;
+        }
+        log!("{}{wait}s in {app} -> screensaver", if stuck { "nothing plays, " } else { "paused " });
+        start(true);
+        true
+    }
+    fn look(&mut self) {
+        if now() - core().front_seen >= 10_000. {
+            core::read_front();
+        }
+        let hung = core().saver.clone().filter(|s| !s.confirmed && now() - s.since >= 5000.);
+        if let Some(s) = hung {
+            if let Some((before, _)) = s.guard {
+                core().saver_failed = before
+            }
+            log!("screensaver window did not confirm its launch; closing it");
+            stop();
+            return;
+        }
+        let app = core::front();
+        if self.paused(&app) || !due(&app) {
+            return;
+        }
+        let moves = core().moves;
+        let still = || { let c = core(); c.moves == moves && c.front == app } && due(&app);
+        if core::read_front().as_deref() != Some(&app) || !still() {
+            return;
+        }
+        let (power, report, pipes) = std::thread::scope(|s| {
+            let p = s.spawn(ask(POWER_URI));
+            let q = s.spawn(ask("luna://com.webos.media/getActivePipelines"));
+            let m = ask(MEDIA_URI)();
+            (p.join().unwrap_or_default(), m, q.join().unwrap_or_default())
+        });
+        note(&report);
+        if !idle::quiet(&report, &pipes, &app) {
+            not_now(&app, "media reported busy", &report, &pipes);
+            core::restart_idle();
+            return;
+        }
+        if !luna::done(&power) || power["state"] != "Active" {
+            return;
+        }
+        if !core::is_home(&app) && !idle::told(&report, &pipes, &app) && !self.empty.confirm(&report, &pipes, &app, moves, now()) {
+            if !store::list(&report["foregroundAppInfo"]).is_empty() || idle::pipelines(&pipes).unwrap_or(&[]).iter().any(|i| i["currentAppId"] == app.as_str()) {
+                not_now(&app, "no media state yet", &report, &pipes)
+            }
+            return;
+        }
+        if still() && core::read_front().as_deref() == Some(&app) && still() {
+            log!("idle {}s in {app} -> screensaver", settings::idle_seconds());
+            start(true);
+        }
+    }
+}
+/// LG's own screensaver came up over ours: off, and the value it had is kept.
+fn lg_saver() {
+    let was = luna::settings(json!({"category":"general","keys":["screenSaverEnabled"]}))["screenSaverEnabled"].clone();
+    if !was.is_string() {
+        return;
+    }
+    let kept = store::remembered("lgScreensaverWas");
+    let back = store::config()["lgScreensaver"] == true;
+    let want = if back { kept.clone() } else { json!("off") };
+    if want.is_null() || was == want {
+        return;
+    }
+    if !back && kept.is_null() {
+        store::remember("lgScreensaverWas", was.clone())
+    }
+    let r = luna::call("luna://com.webos.settingsservice/setSystemSettings", json!({"category":"general","settings":{"screenSaverEnabled":want}}));
+    log!("LG screensaver {was} -> {want}{}", if r["returnValue"] == false { " refused" } else { "" });
+    if back && r["returnValue"] != false {
+        store::remember("lgScreensaverWas", Value::Null)
+    }
+}
+pub fn begin() {
+    luna::subscribe(MEDIA_URI, json!({}), || {}, |m| {
+        note(&m);
+    });
+    spawn(|| {
+        let mut w = Watch { empty: idle::Empty::default(), loaded: idle::Loaded::default(), paused_at: f64::MIN };
+        loop {
+            sleep(2000);
+            w.look()
+        }
+    });
+    spawn(|| {
+        sleep(8000);
+        loop {
+            lg_saver();
+            sleep(30 * 60_000)
+        }
+    })
+}
+
+/* ------------------------------------------------------------ the picture under the glass */
+const SHOT: &str = "/tmp/aurora-glass-shot.jpg";
+/// When the last capture was good, and the lock of the one that runs.
+static SHOT_AT: Mutex<i64> = Mutex::new(0);
+static CAPTURE: Mutex<()> = Mutex::new(());
+fn capture(method: &str) -> bool {
+    let Ok(_one) = CAPTURE.try_lock() else {
+        drop(lock(&CAPTURE));
+        return *lock(&SHOT_AT) > 0;
+    };
+    *lock(&SHOT_AT) = 0;
+    let t = now();
+    let r = luna::call_for("luna://com.webos.service.capture/executeOneShot", json!({"path":SHOT,"method":method,"width":480,"height":270,"format":"JPEG"}), 900);
+    let ok = luna::done(&r);
+    if ok {
+        *lock(&SHOT_AT) = unix_ms()
+    }
+    log!("glass capture {method} {:.0}ms {}", now() - t, if ok { "ok" } else { "failed" });
+    ok
+}
+/* Over an input or a playing title only the video is taken: the panel is not in that picture, so it opens at once and the picture comes
+   in under its glass. Over an app's own pages the picture of its graphics comes first. */
+pub fn panel_glass() -> bool {
+    let front = core::front();
+    if is_input(&front) || [PC_PLAYER, PLAYER].contains(&front.as_str()) || played_ago() < 8000. {
+        spawn(|| {
+            capture("VIDEO");
+        });
+        // The capture has begun before the panel asks for its picture.
+        sleep(5);
+        return true;
+    }
+    capture("GRAPHIC")
+}
+/// GET /glass-shot.jpg, which waits for a capture that still runs.
+pub fn shot() -> Answer {
+    if !settings::screen_glass() {
+        return refuse(404, "Screen glass off");
+    }
+    let t = now();
+    while CAPTURE.try_lock().is_err() && now() - t < 1200. {
+        sleep(8)
+    }
+    if unix_ms() - *lock(&SHOT_AT) < 8000 { Answer::File(SHOT.into(), false) } else { refuse(404, "no picture") }
+}

@@ -1,0 +1,420 @@
+//! Opening apps, Home, Recently opened, and the way back from the PC player (parts of tv/aurorad.js).
+use crate::{base::{after, cancel, lock, now, sleep, spawn, unix_ms}, core::{self, core, Core, Film, LAUNCHER, OVERLAY, POWER_URI}, idle::is_input, keys, log, luna, panel, picture, places::{self, PC_PLAYER, PLAYER, SCARLET}, settings, store::{self, list}, tvguard};
+use serde_json::{json, Value};
+use std::sync::{atomic::{AtomicU64, Ordering}, Mutex};
+
+pub fn no(why: &str) -> Value {
+    json!({"returnValue":false,"errorText":why})
+}
+/* webOS can hand a running app its previous launch parameters again when the next launch has none. The overlay and the PC player act on
+   each launch once: it carries its time. A launch of the PC player without a title says so, or it would start the last film again. */
+pub fn launch(id: &str, params: Value, ms: u64) -> Value {
+    if id == "com.webos.app.livetv" && store::config()["blockLiveTv"] != false {
+        return no("Live TV is blocked");
+    }
+    let mut p = if params.is_object() { params } else { json!({}) };
+    if id == PC_PLAYER && p["plex"].is_null() {
+        p["aurora"]["resume"] = json!(true)
+    }
+    if matches!(id, OVERLAY | PC_PLAYER | LAUNCHER) {
+        static LAST: Mutex<i64> = Mutex::new(0);
+        let mut last = lock(&LAST);
+        let t = unix_ms();
+        *last = if *last > t + 1000 { t } else { t.max(*last + 1) };
+        p["_t"] = json!(*last);
+        if id == OVERLAY && (p["inputs"] == true || p["controlCenter"] == true) {
+            p["screenGlass"] = json!(Some(settings::text("screenGlass")).filter(|s| !s.is_empty()).unwrap_or_else(|| "30".into()))
+        }
+    }
+    luna::call_for("luna://com.webos.applicationManager/launch", json!({"id":id,"params":p}), ms)
+}
+
+/* ------------------------------------------------------------ Home */
+/// `pressed`: the viewer pressed Home. Whatever else opens it (power-on, an empty screen) means Home itself.
+pub fn open(pressed: bool) -> Value {
+    if core::scarlet_press("home") {
+        return json!({"returnValue":true});
+    }
+    // "Home goes back to where you were": the submenu, or the title that waits in its player.
+    if pressed && settings::on("homeReturns") {
+        let running = core::running().unwrap_or_default();
+        let back = { let c = core(); c.places.back(&c.front, &running, settings::unless_off("keepPlaces")) };
+        if !back.is_empty() {
+            let r = launch(&back, if back == PLAYER { json!({"resume":true}) } else { json!({}) }, 1800);
+            if luna::done(&r) {
+                core().places.forget();
+                if back == SCARLET {
+                    watch_start(false)
+                }
+                return r;
+            }
+        }
+    }
+    // A question still open from before it was left takes the answer now: Home is then its first picture.
+    if !core::deliver_any("home", Value::Null) {
+        core().home_due = now()
+    }
+    let r = launch(SCARLET, json!({}), 1800);
+    if luna::done(&r) {
+        watch_start(false);
+        return r;
+    }
+    launch(LAUNCHER, json!({"home":true}), 1800)
+}
+/// The Home button. A second press while the first is on its way waits for that.
+pub fn pressed() -> Value {
+    static ONE: Mutex<Option<Value>> = Mutex::new(None);
+    let Ok(mut one) = ONE.try_lock() else { return lock(&ONE).clone().unwrap_or_default() };
+    panel::stop();
+    core::activity(true, false);
+    let t = now();
+    picture::screen_on();
+    let r = open(true);
+    log!("Home request {} {:.0}ms", if luna::done(&r) { "accepted" } else { "failed" }, now() - t);
+    *one = Some(r.clone());
+    r
+}
+/* Scarlet proves that it runs by asking for its keys. When it has not asked 15 s after it was opened, it crashed or hangs: Aurora opens
+   instead. Right after the switch, or the second time in a row, Aurora also becomes Home again. */
+pub fn watch_start(chosen: bool) {
+    let since = {
+        let mut c = core();
+        let user = c.user;
+        // Home pressed again on a screen that stays black is still the same start.
+        if c.trial.is_some_and(|t| c.scarlet_seen < t.0) {
+            let t = c.trial.as_mut().unwrap();
+            (t.1, t.2) = (user, t.2 || chosen);
+            return;
+        }
+        let since = now();
+        c.trial = Some((since, user, chosen));
+        since
+    };
+    after(15_000, move || {
+        let (front, chosen) = {
+            let mut c = core();
+            let Some((_, user, chosen)) = c.trial.filter(|t| t.0 == since) else { return };
+            c.trial = None;
+            // Without a press the viewer did not choose what is there: webOS can show the input under an app that ended.
+            let elsewhere = !c.front.is_empty() && !core::is_home(&c.front) && c.user != user;
+            if c.scarlet_seen >= since || c.off || c.power != "Active" || elsewhere {
+                return;
+            }
+            (c.front.clone(), chosen)
+        };
+        // Behind another app Scarlet does not ask: it runs, and the viewer opened that app. No answer ends nothing.
+        if !front.is_empty() && !core::is_home(&front) && core::running().is_none_or(|r| r.iter().any(|a| a == SCARLET)) {
+            return;
+        }
+        let undo = chosen || { let mut c = core(); c.misses += 1; c.misses >= 2 };
+        log!("Scarlet did not start: Aurora {}", if undo { "is Home again" } else { "opens this time" });
+        core::close(SCARLET, "it did not start");
+        if core::front() != LAUNCHER {
+            launch(LAUNCHER, json!({"home":true}), 1800);
+        }
+        picture::toast(&format!("Scarlet did not start. Aurora {}", if undo { "is Home again" } else { "opened instead" }), true);
+        if undo {
+            settings::save(&json!({"scarletHome":false}))
+        }
+    });
+}
+/// A submenu chosen in Recently opened over another app.
+fn open_page(page: &str) -> Value {
+    if !places::PAGES.contains(&page) {
+        return no("Unknown page");
+    }
+    if core().under == tvguard::APP {
+        tvguard::keep_position()
+    }
+    if !core::deliver_any("page", json!({"page":page})) {
+        core().page_due = Some((page.into(), now()))
+    }
+    launch(SCARLET, json!({}), 5000)
+}
+/// POST /launch.
+pub fn chosen(b: &Value) -> (u16, Value) {
+    let Some(id) = b["id"].as_str().filter(|i| !i.is_empty()) else { return (400, json!({"error":"expected {id}"})) };
+    core::activity(true, false);
+    let params = &b["params"];
+    if let Some(page) = id.strip_prefix("menu:") {
+        return (200, open_page(page));
+    }
+    let r = match id {
+        tvguard::APP => return tvguard::open(params),
+        PLAYER => {
+            let Some(kind) = params["catalog"].as_str().filter(|k| matches!(*k, "tv" | "anime")) else { return (400, json!({"error":"Invalid title"})) };
+            core().places.on_play(kind);
+            launch(id, params.clone(), 5000)
+        }
+        // The web player ends by itself too: never over what the viewer opened meanwhile.
+        SCARLET if b["leaving"] == true => {
+            let front = core::read_front().unwrap_or_else(core::front);
+            if !front.is_empty() && ![PLAYER, SCARLET, OVERLAY].contains(&front.as_str()) {
+                no("The player is no longer in front")
+            } else {
+                launch(id, params.clone(), 5000)
+            }
+        }
+        PC_PLAYER if b["returnToPc"] == true => film(params),
+        PC_PLAYER => {
+            keep_player();
+            core().film = None;
+            launch(id, params.clone(), 5000)
+        }
+        // LG's AirPlay page opens through its service only.
+        "airplay" => luna::call("luna://airplay.service/showAirplayPage", json!({})),
+        _ => launch(id, params.clone(), 5000),
+    };
+    (200, r)
+}
+
+/* ------------------------------------------------------------ the PC player */
+static TIDY: AtomicU64 = AtomicU64::new(0);
+/// It was left for one of Scarlet's pages without a film in it: it is closed, which gives its memory back. A paused film stays.
+pub fn tidy_player() {
+    let free = |id: u64| TIDY.load(Ordering::SeqCst) == id && { let c = core(); c.front == SCARLET && c.film.is_none() };
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let mine = NEXT.fetch_add(1, Ordering::SeqCst);
+    TIDY.store(mine, Ordering::SeqCst);
+    after(2500, move || {
+        if free(mine) && film_open() == Some(false) && core::runs(PC_PLAYER) && free(mine) {
+            core::close(PC_PLAYER, "no film in it");
+        }
+    });
+}
+fn keep_player() {
+    TIDY.store(0, Ordering::SeqCst)
+}
+const NOT_NOW: &str = "PC title launch is unavailable";
+/// Opens a film. It always starts in a fresh player: one that still runs keeps what was open in it, and the film would wait behind that.
+fn film(params: &Value) -> Value {
+    let key = &params["plex"]["ratingKey"];
+    let key = key.as_str().map_or_else(|| key.to_string(), str::to_owned);
+    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_digit()) || core::read_front().is_none_or(|f| !core::is_home(&f)) {
+        return no(NOT_NOW);
+    }
+    keep_player();
+    let expires = now() + 20_000.;
+    core().film = Some(Film { expires, arrived: false });
+    let mine = || core().film.as_ref().is_some_and(|f| f.expires == expires);
+    if core::runs(PC_PLAYER) {
+        core::close(PC_PLAYER, "a new film");
+        for _ in 0..12 {
+            if !core::runs(PC_PLAYER) {
+                break;
+            }
+            sleep(150)
+        }
+        if !mine() || core::read_front().is_some_and(|f| !core::is_home(&f)) {
+            if mine() {
+                core().film = None
+            }
+            return no(NOT_NOW);
+        }
+    }
+    let r = launch(PC_PLAYER, params.clone(), 5000);
+    if !luna::done(&r) && mine() {
+        core().film = None
+    }
+    r
+}
+/// Whether a film is open in the PC player: playing, paused or loading. None: the TV did not answer.
+fn film_open() -> Option<bool> {
+    let ask = |m: &str| luna::call_for(&format!("luna://com.webos.media/{m}"), json!({}), 1500);
+    let (media, pipes) = std::thread::scope(|s| {
+        let p = s.spawn(|| ask("getActivePipelines"));
+        (ask("getForegroundAppInfo"), p.join().unwrap_or_default())
+    });
+    let pipes = if pipes.is_array() { Some(&pipes) } else { Some(&pipes["pipelines"]).filter(|p| p.is_array()) };
+    if pipes.is_none() && !media["foregroundAppInfo"].is_array() {
+        return None;
+    }
+    let shown = list(&media["foregroundAppInfo"]).iter().any(|i| {
+        let s = ["playState", "playbackState", "mediaState", "state"].iter().find_map(|k| i[*k].as_str().filter(|s| !s.is_empty())).unwrap_or("").to_lowercase();
+        i["appId"].as_str().is_none_or(|a| a.is_empty() || a == PC_PLAYER) && matches!(s.strip_prefix("playstate_").unwrap_or(&s),
+            "play" | "playing" | "pause" | "paused" | "pauses" | "buffering" | "seeking" | "loading" | "loaded" | "preroll" | "starting")
+    });
+    Some(shown || list(pipes.unwrap_or(&Value::Null)).iter().any(|i| i["currentAppId"] == PC_PLAYER && i["type"] != "avconnector"
+        && list(&i["resource"]).iter().any(|r| r["resource"].as_str().is_some_and(|r| ["VDEC", "ADEC", "MSVC"].iter().any(|k| r.to_uppercase().starts_with(k))))))
+}
+/// A short BACK in the PC player: a film gets it itself ("Stop watching?"), on the player's own screens it leads back to the PC page.
+pub fn back_from_film() {
+    let open = film_open();
+    if open != Some(false) {
+        let r = keys::send_back();
+        log!("PC player: BACK passed to the film ({}){}", if open.is_some() { "open" } else { "state unknown" }, if r["returnValue"] == false { ", not sent" } else { "" });
+        watch_stop();
+        return;
+    }
+    core().film = None;
+    if core::read_front().as_deref() != Some(PC_PLAYER) {
+        return;
+    }
+    if !luna::done(&launch(SCARLET, json!({}), 5000)) && core::front() == PC_PLAYER {
+        keys::send_back();
+    }
+}
+/* "Stop watching?" ends the film. The player quits by itself then; one that stays without a film for 12 s is brought back here (Next closes
+   one film and opens the next behind a black picture). "Keep watching" keeps the film open: nothing happens for 30 s. */
+fn watch_stop() {
+    static UNTIL: Mutex<f64> = Mutex::new(0.);
+    let running = std::mem::replace(&mut *lock(&UNTIL), now() + 30_000.) > now();
+    if running {
+        return;
+    }
+    spawn(|| {
+        sleep(600);
+        let mut closed = None;
+        while now() < *lock(&UNTIL) && core::front() == PC_PLAYER {
+            if film_open() == Some(false) {
+                let since = *closed.get_or_insert_with(now);
+                let patience = if core().film.as_ref().is_some_and(|f| f.arrived) { 12_500. } else { 900. };
+                if now() - since >= patience {
+                    leave_player();
+                    break;
+                }
+            } else {
+                closed = None
+            }
+            sleep(400)
+        }
+        *lock(&UNTIL) = 0.
+    })
+}
+fn leave_player() {
+    core().film = None;
+    if core::read_front().as_deref() != Some(PC_PLAYER) {
+        return;
+    }
+    log!("PC player: film stopped -> the PC page");
+    let r = launch(SCARLET, json!({}), 5000);
+    if !luna::done(&r) {
+        return log!("PC player: Scarlet did not open: {}", luna::why(&r));
+    }
+    after(2500, || if core::front() != PC_PLAYER && film_open() != Some(true) {
+        core::close(PC_PLAYER, "after the film");
+    });
+}
+/// The player quit after its film and something else than Home is there: the PC page opens, unless a key was pressed meanwhile.
+pub fn player_left(c: &mut Core, before: &str, id: &str) {
+    if before != PC_PLAYER || !c.film.as_ref().is_some_and(|f| f.arrived) || id.is_empty() || id == OVERLAY || core::is_home(id) {
+        return;
+    }
+    let (shown, user) = (id.to_owned(), c.user);
+    spawn(move || {
+        sleep(700);
+        // It can take seconds to quit after it left the screen. One that still runs then was sent away by the viewer.
+        for _ in 0..10 {
+            let same = || { let c = core(); c.front == shown && c.user == user };
+            if !same() {
+                return;
+            }
+            if core::running().is_some_and(|r| !r.iter().any(|a| a == PC_PLAYER)) {
+                if same() {
+                    core().film = None;
+                    log!("PC player quit after its film: {shown} in front -> the PC page");
+                    launch(SCARLET, json!({}), 5000);
+                }
+                return;
+            }
+            sleep(500)
+        }
+    })
+}
+/* Nothing in front: when an app quits and webOS puts nothing in its place, the TV shows a black screen. After 1.2 s Home opens, after a
+   film at once. A TV that turns off is left alone. */
+pub fn watch_empty(c: &mut Core, before: &str) {
+    static TIMER: AtomicU64 = AtomicU64::new(0);
+    c.empty_turn += 1;
+    let turn = c.empty_turn;
+    cancel(TIMER.load(Ordering::SeqCst));
+    if !c.front.is_empty() || before.is_empty() || c.power != "Active" {
+        return;
+    }
+    let after_film = before == PC_PLAYER && c.film.as_ref().is_some_and(|f| f.arrived);
+    let before = before.to_owned();
+    TIMER.store(after(if after_film { 40 } else { 1200 }, move || {
+        let still = || { let c = core(); c.empty_turn == turn && c.front.is_empty() && c.power == "Active" && !c.off };
+        let since = now();
+        // A player that ended by itself: nobody else opens anything. One that still runs was left for something that may be on its way.
+        while after_film && now() - since < 1150. {
+            if !still() {
+                return;
+            }
+            if core::running().is_some_and(|r| !r.iter().any(|a| a == PC_PLAYER)) {
+                break;
+            }
+            sleep(150)
+        }
+        if !still() {
+            return;
+        }
+        let power = luna::call_for(POWER_URI, json!({}), 3000);
+        if core::read_front().as_deref() != Some("") || power["state"] != "Active" || !power["processing"].is_null() || !still() {
+            return;
+        }
+        log!("nothing in front after {before} -> {}", if after_film { "the PC page" } else { "Home" });
+        if after_film {
+            core().film = None
+        }
+        // Never in a loop when Scarlet itself has just ended.
+        let r = if before == SCARLET { launch(LAUNCHER, json!({"home":true}), 5000) } else if after_film || before == PLAYER || before == tvguard::APP { launch(SCARLET, json!({}), 5000) } else { open(false) };
+        if !luna::done(&r) {
+            log!("nothing opened over the empty screen: {}", luna::why(&r))
+        }
+    }), Ordering::SeqCst)
+}
+
+/* ------------------------------------------------------------ the panels' buttons */
+fn overlay(params: Value) -> Value {
+    launch(OVERLAY, params, 5000)
+}
+/// Scarlet's own panel, the waiting one over another app, or the old overlay when that does not come. None: that one is not wanted.
+fn opened(key: &str) -> Option<bool> {
+    if core::scarlet_press(key) { Some(true) } else { panel::route(key) }
+}
+fn yes() -> Value {
+    json!({"returnValue":true})
+}
+pub fn recents(hold: bool) -> Value {
+    if opened("recents") == Some(true) {
+        return yes();
+    }
+    let (recent, under) = { let c = core(); (places::shown(&c.recent), c.under.clone()) };
+    overlay(json!({"recents":true,"recent":recent,"hold":hold,"returnTo":under}))
+}
+pub fn inputs() -> Value {
+    if opened("inputs") == Some(true) { yes() } else { overlay(json!({"inputs":true})) }
+}
+pub fn quick() -> Value {
+    if opened("quick") == Some(true) { yes() } else { overlay(json!({"controlCenter":true})) }
+}
+pub fn tv_settings() -> Value {
+    if settings::unless_off("nativeTvSettings") && opened("tvsettings") == Some(true) { yes() } else { launch("com.palm.app.settings", json!({}), 5000) }
+}
+pub fn dashboard() -> Value {
+    if picture::game_on() {
+        // The TV's own Settings key, without the hook seeing it.
+        let r = luna::call_for("luna://com.webos.service.networkinput/sendSpecialKey", json!({"key":"MENU"}), 2000);
+        if luna::done(&r) {
+            return r;
+        }
+    }
+    launch("com.webos.app.gameoptimizer", json!({}), 5000)
+}
+/// "Turn off the TV": every open app is closed first, so nothing is left running in standby.
+pub fn turn_off() {
+    let apps = crate::apps::list_apps().unwrap_or_default();
+    for id in core::running().unwrap_or_default() {
+        let app = list(&apps).iter().any(|a| a["id"] == id.as_str());
+        if (app || core::heavy(&id)) && !core::is_home(&id) && id != OVERLAY && !is_input(&id) {
+            core::close(&id, "turning the TV off");
+        }
+    }
+    let all = core().recent.clone();
+    core().forget_recent(&all);
+    // A timer that goes on would turn the TV off once more after it is on again.
+    if core::power_off("remoteKey") {
+        core::set_sleep(0.);
+    }
+}

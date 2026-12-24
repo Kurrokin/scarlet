@@ -1,11 +1,12 @@
-//! Privacy status (tv/privacy.js, ported from Glasshouse, MIT: see THIRD_PARTY_NOTICES.md). Reads only.
+//! Privacy: the ad and telemetry blocker, consents, screen recognition, LG's promotions and uploads, and its built-in apps
+//! (tv/privacy.js, ported from Glasshouse, MIT: see THIRD_PARTY_NOTICES.md).
 use crate::{
     luna, services,
     store::{json, list, object, strings, tables, text},
 };
 use serde_json::{json, Map, Value};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fs, thread,
 };
 
@@ -33,7 +34,7 @@ fn clock_name(n: &str) -> bool {
         .iter()
         .any(|d| n.strip_suffix(d).is_some_and(|p| p.is_empty() || p.ends_with('.')))
 }
-fn with_prefixes(out: &mut HashSet<String>, names: &Value, prefixes: &[&str]) {
+fn with_prefixes(out: &mut BTreeSet<String>, names: &Value, prefixes: &[&str]) {
     for n in strings(names) {
         out.insert(n.into());
         for p in prefixes {
@@ -92,17 +93,19 @@ fn custom(text: &str) -> (Vec<String>, usize) {
     }
     (names, skipped)
 }
-fn adblock() -> Value {
+fn switched_off() -> bool {
+    text("adblock.mode").trim() == "off"
+}
+/// Every name that is blocked, in a fixed order: the same table is not written twice.
+fn blocked_names(off: bool) -> BTreeSet<String> {
     let t = tables();
-    let off = text("adblock.mode").trim() == "off";
     let cc = country();
     let countries: Vec<&str> = if cc.is_empty() {
         strings(&t["fallbackCountries"]).collect()
     } else {
         vec![&cc]
     };
-    let (own, skipped) = custom(&text("hosts-custom.txt"));
-    let mut names = HashSet::new();
+    let mut names = BTreeSet::new();
     if !off {
         for n in strings(&t["ads"]).chain(strings(&t["extraAcr"])) {
             names.insert(n.to_owned());
@@ -116,15 +119,26 @@ fn adblock() -> Value {
             prefixes.extend(&countries);
             with_prefixes(&mut names, &t["lgChannelsRegional"], &prefixes);
         }
-        names.extend(own.iter().cloned());
+        names.extend(custom(&text("hosts-custom.txt")).0);
         names.retain(|n| !clock_name(n));
     }
-    let hosts = fs::read_to_string("/etc/hosts").unwrap_or_default();
-    let managed = hosts.contains(t["begin"].as_str().unwrap_or("\0"))
-        || hosts.lines().any(|l| {
-            l.strip_prefix('#')
-                .is_some_and(|l| l.trim_start().starts_with("aurora-block"))
-        });
+    names
+}
+fn legacy(line: &str) -> bool {
+    line.strip_prefix('#').is_some_and(|l| {
+        let rest = l.trim_start().strip_prefix("aurora-block");
+        rest.is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+    })
+}
+fn managed(hosts: &str) -> bool {
+    hosts.contains(tables()["begin"].as_str().unwrap_or("\0")) || hosts.lines().any(legacy)
+}
+fn adblock() -> Value {
+    let off = switched_off();
+    let cc = country();
+    let (own, skipped) = custom(&text("hosts-custom.txt"));
+    let names = blocked_names(off);
+    let managed = managed(&fs::read_to_string("/etc/hosts").unwrap_or_default());
     let place = if cc.is_empty() {
         Value::Null
     } else {
@@ -133,13 +147,14 @@ fn adblock() -> Value {
     json!({"mode":if off { "off" } else { "ads" },"active":managed && !off,"names":names.len(),"custom":own.len(),
         "customSkipped":skipped,"country":place})
 }
-fn consent(flags: &Value) -> Value {
-    let t = tables();
+type Groups = BTreeMap<String, Vec<String>>;
+/// Which agreements each consent rests on.
+fn agreements() -> Groups {
     let eula: Value = fs::read_to_string("/var/palm/license/eulaInfoNetwork.json")
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut groups = Groups::new();
     for e in list(&eula["eulaMappingList"]["eulaInfo"]) {
         if let Some(key) = e["settingKey"].as_str() {
             let docs = if e["mandatory"].is_array() {
@@ -147,11 +162,16 @@ fn consent(flags: &Value) -> Value {
             } else {
                 &e["generalSelectAll"]
             };
-            let mut docs: Vec<_> = strings(docs).collect();
+            let mut docs: Vec<_> = strings(docs).map(str::to_owned).collect();
             docs.sort_unstable();
-            groups.insert(key, docs);
+            groups.insert(key.into(), docs);
         }
     }
+    groups
+}
+fn consent(flags: &Value) -> Value {
+    let t = tables();
+    let groups = agreements();
     let has = |name: &str, key: &str| strings(&t[name]).any(|k| k == key);
     let empty = Map::new();
     let named = t["consent"].as_object().unwrap_or(&empty);
@@ -210,7 +230,7 @@ fn lg_settings() -> Value {
         })
         .collect()
 }
-fn removable() -> Value {
+fn blocked_apps() -> HashSet<String> {
     let mut blocked = HashSet::new();
     let folder = "/var/preferences/com.webos.applicationManager/blockedSystemAppList";
     for f in fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -220,6 +240,10 @@ fn removable() -> Value {
             .unwrap_or_default();
         blocked.extend(strings(&v["blocked_system_applist"]).map(str::to_owned))
     }
+    blocked
+}
+fn removable() -> Value {
+    let blocked = blocked_apps();
     let apps = luna::call_for(
         "luna://com.webos.applicationManager/listApps",
         json!({}),
@@ -278,6 +302,21 @@ fn would_start(service: &str, running: &HashSet<String>) -> bool {
         .find_map(|f| starts(&fs::read_to_string(f.path()).unwrap_or_default(), service, running))
         .unwrap_or(false)
 }
+/// The consents the recognition client of this firmware asks for, found by name in its program.
+fn acr_keys() -> Vec<&'static str> {
+    static KEYS: std::sync::OnceLock<Vec<&str>> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        let binary = fs::read("/usr/sbin/acr2").unwrap_or_default();
+        let mut keys: Vec<_> = ["acrAllowed", "acrOnAllowed"].into_iter().filter(|k| binary.windows(k.len()).any(|w| w == k.as_bytes())).collect();
+        if keys.is_empty() {
+            keys.push("acrAllowed")
+        }
+        keys
+    }).clone()
+}
+#[path = "privacy_acts.rs"]
+mod acts;
+pub use acts::{act, apply_hosts, block_params, start, tuner};
 pub fn status() -> Value {
     fn key(category: Option<&str>, key: &str) -> Value {
         let mut query = json!({ "keys": [key] });
@@ -300,15 +339,7 @@ pub fn status() -> Value {
                 json!({}),
             )["ACRSolutionStatus"]
                 == true;
-        let binary = fs::read("/usr/sbin/acr2").unwrap_or_default();
-        let named = |k: &str| binary.windows(k.len()).any(|w| w == k.as_bytes());
-        let mut keys: Vec<_> = ["acrAllowed", "acrOnAllowed"]
-            .into_iter()
-            .filter(|k| named(k))
-            .collect();
-        if keys.is_empty() {
-            keys.push("acrAllowed")
-        }
+        let keys = acr_keys();
         let flags = flags.join().unwrap_or_default();
         let live = live.join().unwrap_or_default();
         let agreed = keys.iter().any(|k| flags[*k] == true);

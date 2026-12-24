@@ -1,13 +1,21 @@
 [package]
 name = "scarletd"
-version = "0.1.0"
+version = "3.0.0"
 edition = "2021"
 publish = false
-description = "Scarlet's backend for webOS: aurorad's HTTP API in Rust, one static 64-bit binary"
+description = "Scarlet's service for webOS: settings, apps, inputs, remote buttons, Plex and catalogs in one static 64-bit binary"
 
 [dependencies]
 libc = "0.2"
+serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
+regex-lite = "0.1"
+sha2 = { version = "0.10", default-features = false }
+image = { version = "0.24.9", default-features = false, features = ["jpeg", "png"] }
+# TLS without C code: this PC has no C compiler for the TV, and the TV's own OpenSSL is 32-bit only.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = "0.3"
+webpki-roots = "1"
 
 [profile.release]
 opt-level = "s"

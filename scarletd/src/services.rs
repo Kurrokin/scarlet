@@ -1,7 +1,7 @@
-//! LG background services: which exist, run or are held down (tv/services.js list).
-use crate::store::{json, list, strings, tables};
+//! LG background services: which exist, run or are held down, and holding them down (tv/services.js).
+use crate::{base::{lock, run}, log, store::{json, list, strings, tables}};
 use serde_json::{json, Value};
-use std::{collections::HashSet, fs, path::Path};
+use std::{collections::HashSet, fs, path::Path, sync::Mutex};
 
 fn any(files: &[String]) -> bool {
     files.iter().any(|f| Path::new(f).exists())
@@ -23,15 +23,18 @@ fn exists(item: &Value) -> bool {
     }
     item["stub"].as_str().is_some_and(|f| Path::new(f).exists())
 }
-/// Ids of the services with a process now: by program, or for a JavaScript service by the folder it was started with.
 fn running() -> HashSet<&'static str> {
+    processes().into_iter().map(|p| p.1).collect()
+}
+/// The processes of the services by number and id: by program, or for a JavaScript service by the folder it was started with.
+fn processes() -> Vec<(i32, &'static str)> {
     let catalog = list(&tables()["services"]);
-    let mut found = HashSet::new();
+    let mut found = vec![];
     for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
         let dir = entry.path();
-        if !entry.file_name().as_encoded_bytes()[0].is_ascii_digit() {
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
             continue;
-        }
+        };
         let Ok(exe) = fs::read_link(dir.join("exe")) else {
             continue;
         };
@@ -51,7 +54,7 @@ fn running() -> HashSet<&'static str> {
                 _ => false,
             };
             if on {
-                found.extend(item["id"].as_str());
+                found.extend(item["id"].as_str().map(|id| (pid, id)));
             }
         }
     }
@@ -68,4 +71,208 @@ pub fn status() -> Value {
                 "running":running.contains(id),"disabled":strings(&held).any(|h| h == id)})
         })
         .collect()
+}
+
+/* ---- held down: a mask in memory, or an empty program over the service's own. Both are gone after a restart of the TV. ---- */
+const HELD: &str = "services-disabled.json";
+const MASKS: &str = "/run/systemd/transient";
+fn held_list() -> Vec<String> {
+    strings(&json(HELD)).map(str::to_owned).collect()
+}
+pub fn held(id: &str) -> bool {
+    held_list().iter().any(|h| h == id)
+}
+fn item(id: &str) -> Option<&'static Value> {
+    list(&tables()["services"]).iter().find(|i| i["id"] == id)
+}
+fn name(i: &Value) -> &str {
+    i["id"].as_str().unwrap_or("?")
+}
+fn stubbed(program: &str) -> bool {
+    let at = program.replace(' ', "\\040");
+    fs::read_to_string("/proc/self/mountinfo").is_ok_and(|t| t.lines().any(|l| l.split(' ').nth(4) == Some(&at)))
+}
+fn masked(i: &Value) -> bool {
+    match (i["stub"].as_str(), i["unit"].as_str()) {
+        (Some(p), _) => stubbed(p),
+        (_, Some(u)) => fs::symlink_metadata(Path::new(MASKS).join(u)).is_ok(),
+        _ => false,
+    }
+}
+fn stub(i: &Value, program: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    if stubbed(program) {
+        return true;
+    }
+    let (kind, text, mode) = if i["stubKind"] == "js" {
+        ("js", "// Aurora: held down. Unmount this file to restore the original service.\nprocess.exit(0);\n", 0o644)
+    } else {
+        ("sh", "#!/bin/sh\n# Aurora: held down. Unmount this file to restore the original program.\nexit 0\n", 0o755)
+    };
+    let file = crate::store::base().join("stubs").join(format!("held-down.{kind}"));
+    if fs::read_to_string(&file).ok().as_deref() != Some(text) {
+        let _ = fs::create_dir_all(file.parent().unwrap());
+        if fs::write(&file, text).and_then(|()| fs::set_permissions(&file, fs::Permissions::from_mode(mode))).is_err() {
+            return false;
+        }
+    }
+    let r = run("/bin/mount", &["--bind", &file.to_string_lossy(), program], 8000);
+    if !r.ok {
+        log!("could not hold down {}: {}", name(i), r.err.trim())
+    }
+    r.ok
+}
+/// The processes of these services, looked up right before each signal: a number can belong to another program a moment later.
+fn end(items: &[&Value], signal: i32) -> bool {
+    let mut any = false;
+    for (pid, id) in processes() {
+        if items.iter().any(|i| name(i) == id) {
+            any |= unsafe { libc::kill(pid, signal) } == 0;
+            if signal == libc::SIGKILL {
+                log!("{id} did not stop, killed")
+            }
+        }
+    }
+    any
+}
+/// All masks first, then one reload and one stop for all: each reload takes the busy TV seconds.
+fn hold_down(items: Vec<&'static Value>) -> Vec<&'static Value> {
+    let ctl = |a: &[&str]| run("systemctl", a, 12_000);
+    let (mut units, mut held) = (vec![], vec![]);
+    for i in items {
+        if let Some(p) = i["stub"].as_str() {
+            if stub(i, p) {
+                held.push(i)
+            }
+            continue;
+        }
+        if let Some(u) = i["unit"].as_str() {
+            let mask = Path::new(MASKS).join(u);
+            let _ = fs::create_dir_all(MASKS);
+            if fs::symlink_metadata(&mask).is_err() && std::os::unix::fs::symlink("/dev/null", &mask).is_err() {
+                log!("could not mask {}", name(i));
+                continue;
+            }
+            units.push(u)
+        }
+        held.push(i)
+    }
+    if !units.is_empty() {
+        ctl(&["daemon-reload"]);
+        units.insert(0, "stop");
+        ctl(&units);
+    }
+    for job in held.iter().filter_map(|i| i["upstart"].as_str()) {
+        run("/sbin/initctl", &["stop", job], 8000);
+    }
+    if !held.is_empty() && end(&held, libc::SIGTERM) {
+        crate::base::sleep(3000);
+        end(&held, libc::SIGKILL);
+    }
+    held
+}
+fn release(i: &Value) -> bool {
+    if let Some(p) = i["stub"].as_str() {
+        for n in 0..5 {
+            if !stubbed(p) {
+                return true;
+            }
+            let args: &[&str] = if n < 4 { &[p] } else { &["-l", p] };
+            run("/bin/umount", args, 8000);
+        }
+        return !stubbed(p);
+    }
+    if let Some(u) = i["unit"].as_str() {
+        let mask = Path::new(MASKS).join(u);
+        if fs::symlink_metadata(&mask).is_ok() && fs::remove_file(&mask).is_err() {
+            return false;
+        }
+        run("systemctl", &["daemon-reload"], 12_000);
+    }
+    true
+}
+static ONE: Mutex<()> = Mutex::new(());
+const UNSAVED: &str = "changed now, but could not save the choice for the next boot";
+pub fn set(id: &str, on: bool) -> Value {
+    let _one = lock(&ONE);
+    let no = |title: &Value, why: &str| json!({"ok":false,"id":id,"title":title,"error":why});
+    let Some(i) = item(id) else { return no(&json!(id), "unknown service") };
+    if !exists(i) {
+        return no(&i["title"], "this TV does not have it");
+    }
+    let mut off = held_list();
+    off.retain(|h| h != id);
+    let done = if on { release(i) } else {
+        off.push(id.into());
+        hold_down(vec![i]).len() == 1
+    };
+    if !done {
+        return no(&i["title"], "could not change it");
+    }
+    if !crate::store::save(HELD, &json!(off)) {
+        return no(&i["title"], UNSAVED);
+    }
+    log!("{id} {}", if on { "allowed to run" } else { "held down" });
+    json!({"ok":true,"id":id,"title":i["title"],"disabled":!on})
+}
+pub fn recommended() -> Vec<Value> {
+    let _one = lock(&ONE);
+    let items: Vec<&Value> = list(&tables()["services"]).iter().filter(|i| i["recommended"] == true && exists(i)).collect();
+    let held: Vec<&str> = hold_down(items.clone()).into_iter().map(name).collect();
+    let mut off = held_list();
+    off.retain(|h| !held.contains(&h.as_str()));
+    off.extend(held.iter().map(|h| (*h).to_owned()));
+    let saved = held.is_empty() || crate::store::save(HELD, &json!(off));
+    items.iter().map(|i| {
+        let id = name(i);
+        if !held.contains(&id) {
+            json!({"ok":false,"id":id,"title":i["title"],"error":"could not change it"})
+        } else if saved {
+            json!({"ok":true,"id":id,"title":i["title"],"disabled":true})
+        } else {
+            json!({"ok":false,"id":id,"title":i["title"],"error":UNSAVED})
+        }
+    }).collect()
+}
+/// At the start and every few minutes: what is in the list is held down again.
+fn apply() -> Vec<&'static str> {
+    let _one = lock(&ONE);
+    let running = running();
+    let todo = held_list().iter().filter_map(|id| item(id)).filter(|i| exists(i) && (!masked(i) || running.contains(name(i)))).collect();
+    hold_down(todo).into_iter().map(name).collect()
+}
+/// LG Sports is held down from the beginning. Each is added once: letting it run again later is respected.
+fn seed() {
+    const MARK: &str = "services-defaults.json";
+    if crate::store::config()["blockLgSports"] == false {
+        return;
+    }
+    let done = json(MARK);
+    let new: Vec<&str> = ["sportsalarm", "sportsalert"].into_iter().filter(|id| item(id).is_some() && !strings(&done).any(|d| d == *id)).collect();
+    if new.is_empty() {
+        return;
+    }
+    let mut off = held_list();
+    for id in &new {
+        if !off.iter().any(|h| h == id) {
+            off.push((*id).into())
+        }
+    }
+    if crate::store::save(HELD, &json!(off)) {
+        crate::store::save(MARK, &json!(strings(&done).chain(new.iter().copied()).collect::<Vec<_>>()));
+        log!("held down by default: {}", new.join(", "))
+    }
+}
+pub fn start() {
+    crate::base::spawn(|| {
+        seed();
+        let held = apply();
+        if !held.is_empty() {
+            log!("held down at start: {}", held.join(", "))
+        }
+        loop {
+            crate::base::sleep(5 * 60_000);
+            apply();
+        }
+    })
 }
