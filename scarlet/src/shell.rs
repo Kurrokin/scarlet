@@ -2505,6 +2505,17 @@ impl Shell {
             Key::Inputs if self.menus.iter().any(|m| m.kind == Inputs) => {
                 return self.dismiss(Inputs);
             }
+            // Stillwater shows the inputs on Home: the button goes to them, and from them back to the apps.
+            Key::Inputs
+                if self.panel.is_none()
+                    && self.menus.is_empty()
+                    && self.page == Home
+                    && self.rows.len() == 3
+                    && crate::model::layout_of(get(&self.data, "settings"), "home") == "stillwater" =>
+            {
+                self.at = if self.at == 1 { 2 } else { 1 };
+                return;
+            }
             Key::Inputs => return self.show(Inputs),
             Key::Settings => return self.show(Launcher),
             _ => {}

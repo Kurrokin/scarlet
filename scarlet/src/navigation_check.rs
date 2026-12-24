@@ -913,13 +913,24 @@ fn check_still(g: &mut Gpu) {
             assert_eq!(b.0.page, Apps);
             b.0.go(Home);
             // The same input is open as before.
-            assert_eq!(b.0.rows[1].at, ports - 1)
+            assert_eq!(b.0.rows[1].at, ports - 1);
+            // The Input button goes to the inputs and back, without a panel.
+            for (from, to) in [(0, 1), (1, 2), (2, 1)] {
+                b.0.at = from;
+                b.0.press(Key::Inputs);
+                assert!(b.0.at == to && b.0.menus.is_empty())
+            }
         } else {
             assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1));
             b.0.press(Key::Down);
             assert_eq!(b.0.at, 2);
             b.0.press(Key::Up);
-            assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1))
+            assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1));
+            b.0.press(Key::Inputs);
+            assert!(b.0.menus.iter().any(|m| m.kind == Inputs));
+            b.0.press(Key::Inputs);
+            settle(&mut b, g);
+            assert!(b.0.menus.is_empty())
         }
         // The last app can be seen whole, with an input open too.
         b.0.at = 2;
