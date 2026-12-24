@@ -162,6 +162,8 @@ fn service(cold: bool) -> i32 {
         bluetooth::open(settings::unless_off("btOpen"), base::uptime() < 120.);
         give_tv_its_settings()
     });
+    // Scarlet that is in front already but does not ask for its keys: crashed or hanging, or only started a moment ago.
+    base::after(4000, || if core::front() == places::SCARLET && core::core().scarlet_seen < 0. { home::watch_start(false) });
     log!("listening on 127.0.0.1:7777, up {:.0} s", base::uptime());
     match http::serve(7777, routes::handle) {
         Ok(()) => 0,
@@ -187,6 +189,10 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     let code = match args.get(1).map(String::as_str) {
         Some("run") => service(args.get(2).is_some_and(|a| a == "--boot")),
+        Some("version") => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            0
+        }
         Some("compare") => compare(&args[2..]),
         Some("hosts") => {
             let r = privacy::apply_hosts();

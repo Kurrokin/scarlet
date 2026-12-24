@@ -2090,6 +2090,7 @@ function swapHome(on) {
         return { ok: false, error: 'Scarlet could not be opened', scarletHome: false, installed, settings: settingsResponse() };
       }
       watchScarletStart(true);
+      handOver();
     } else opened = await launchHome().catch(() => null);
     // Back on Aurora: Scarlet's GL process and textures are released once Aurora is in front.
     if (!on) setTimeout(() => { if (actualForeground !== SCARLET) closeApp(SCARLET, 'Aurora is Home again').catch(() => {}); }, 3000);
@@ -2097,6 +2098,16 @@ function swapHome(on) {
     return { ok: true, scarletHome: !!on, installed, note, opened: !!(opened && opened.returnValue !== false), settings: settingsResponse() };
   })().finally(() => { scarletSwap = null; });
   return scarletSwap;
+}
+/* Scarlet is Home: its own service (scarletd, 64-bit) takes over. This one ends, and the supervisor in init.d/aurora starts the other.
+   After the answer to the launcher, and not when scarletd could not stay up since the TV started. */
+function handOver() {
+  if (!fs.existsSync(path.join(BASE, 'scarletd')) || fs.existsSync('/tmp/scarletd-failed')) return;
+  setTimeout(() => {
+    if (settings.scarletHome !== true) return;
+    log('Scarlet is Home: scarletd takes over');
+    process.kill(process.pid, 'SIGTERM');
+  }, 3000);
 }
 const removingApps = new Set();
 async function uninstallApp(id) {

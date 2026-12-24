@@ -6,7 +6,7 @@ const source = require('node:fs').readFileSync(require.resolve('../tv/aurorad.js
 const part = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
 
 /* The Home swap (Launcher settings > System > Home launcher) with the TV replaced by stubs. */
-function harness({ installed = false, mark = '', kit = 'new', refuse = false } = {}) {
+function harness({ installed = false, mark = '', kit = 'new', refuse = false, there = [] } = {}) {
   const calls = [], timers = [];
   Object.defineProperty(calls, 'reads', { value: 0, writable: true });
   const scope = {
@@ -16,7 +16,8 @@ function harness({ installed = false, mark = '', kit = 'new', refuse = false } =
     setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: id => { if (timers[id - 1]) timers[id - 1].off = true; },
     settingsResponse: () => ({ ...scope.settings }), saveSettings: s => Object.assign(scope.settings, s),
     readJSON: (f, d) => mark ? { sha256: mark } : d, writeJSON: (f, v) => { mark = v.sha256; },
-    fs: { readdirSync: () => kit ? ['com.aurora.scarlet_0.2.0_arm.ipk', 'installed.json'] : [], readFileSync: () => { calls.reads++; return kit; }, statSync: () => ({ size: 1, mtimeMs: 1 }), copyFileSync() {}, unlink() {} },
+    process: { pid: 7, kill: (pid, signal) => calls.push('end ' + pid + ' ' + signal) },
+    fs: { existsSync: f => there.includes(f), readdirSync: () => kit ? ['com.aurora.scarlet_0.2.0_arm.ipk', 'installed.json'] : [], readFileSync: () => { calls.reads++; return kit; }, statSync: () => ({ size: 1, mtimeMs: 1 }), copyFileSync() {}, unlink() {} },
     require: name => name === 'crypto' ? { createHash: () => ({ update: v => ({ digest: () => 'sha-' + v }) }) } : { spawn: () => {
       calls.push('install'); installed = true;
       return { kill() {}, on() {}, stdout: { on: (e, f) => queueMicrotask(() => f('{"state":"installed"}')) } };
@@ -148,4 +149,19 @@ test('a newer Scarlet that waits because the old one is on the screen is said, a
   assert.equal((await h.swap(false)).note, undefined);
   const script = require('node:fs').readFileSync(require.resolve('../tools/home-launcher.ps1'), 'utf8');
   assert.match(script, /if \(\$state\.note\) \{ Write-Host \$state\.note/);
+});
+
+test('with Scarlet as Home its own service takes over, unless that could not stay up', async () => {
+  const h = harness({ installed: true, mark: 'sha-new', there: ['/b/scarletd'] });
+  await h.swap(true);
+  h.due(3000);
+  assert.equal(h.calls.at(-1), 'end 7 SIGTERM');
+  const back = harness({ installed: true, mark: 'sha-new', there: ['/b/scarletd'] });
+  await back.swap(true);
+  back.scope.settings.scarletHome = false;          // changed back within those seconds
+  back.due(3000);
+  assert.ok(!back.calls.includes('end 7 SIGTERM'));
+  const failed = harness({ installed: true, mark: 'sha-new', there: ['/b/scarletd', '/tmp/scarletd-failed'] });
+  await failed.swap(true);
+  assert.throws(() => failed.due(3000));
 });

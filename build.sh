@@ -116,6 +116,18 @@ JSON
 build $ID "Scarlet Player"
 rm -rf "$W"
 
+# Scarlet's service (scarletd/, 64-bit): it runs on the TV while Scarlet is Home.
+rm -rf dist/service
+SERVICE=scarletd/target/aarch64-unknown-linux-musl/release/scarletd
+if [ -f "$SERVICE" ]; then
+  if [ -n "$(find scarletd/src scarletd/Cargo.toml scarletd/tables.json scarlet/src/ports_state.rs tv/dynamic-default.json tv/youtube-page.js tv/tvplayer-page.js tv/anime-wheel.js -newer "$SERVICE" -print -quit)" ]; then
+    echo "$SERVICE is older than its source: run sh scarletd/build.sh first" >&2; exit 1
+  fi
+  mkdir -p dist/service
+  cp "$SERVICE" scarletd/target/notices/SERVICE-DEPENDENCIES.txt dist/service/
+  echo "kept scarletd"
+fi
+
 # Scarlet (2026-12-21): the native launcher is not installed by a deploy. Its package rides along in dist/optional and
 # install.sh keeps it in kits/; making Scarlet Home (tools/home-launcher.ps1) installs it from there.
 rm -rf dist/optional dist/panel

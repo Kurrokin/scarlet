@@ -5,7 +5,7 @@ SRC=${AURORA_INSTALL_SOURCE:-/tmp/aurora-dl}
 case "$SRC" in /tmp/aurora-dl|/media/developer/aurora/update-stage.*) ;; *) exit 1 ;; esac
 BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
-INDEPENDENT=0
+INDEPENDENT=0 SKIPPED=
 if [ "${AURORA_BLOCK_STOCK_HOME:-0}" = 1 ] || [ -f "$BASE/home-independent" ]; then INDEPENDENT=1; fi
 
 foreground_app() {
@@ -104,6 +104,19 @@ for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done
 chmod +x "$BASE/privacyctl.sh"
+# Scarlet's service: checked before it takes the old one's place. A file that runs right now is replaced by another one, not written over.
+if [ -f "$SRC/dist/service/scarletd" ]; then
+  cp "$SRC/dist/service/scarletd" "$BASE/scarletd.new"
+  chmod 755 "$BASE/scarletd.new"
+  if "$BASE/scarletd.new" version >/dev/null 2>&1 </dev/null; then
+    mv "$BASE/scarletd.new" "$BASE/scarletd"
+    cp "$SRC/dist/service/SERVICE-DEPENDENCIES.txt" "$BASE/" 2>/dev/null || true
+    rm -f /tmp/scarletd-failed
+  else
+    rm -f "$BASE/scarletd.new"
+    SKIPPED="$SKIPPED scarletd"
+  fi
+fi
 # Static fallback table for the boot script, used only if node fails there
 if node "$BASE/privacy.js" block > "$BASE/hosts-block.txt.new" 2>/dev/null && [ -s "$BASE/hosts-block.txt.new" ]; then
   mv "$BASE/hosts-block.txt.new" "$BASE/hosts-block.txt"
@@ -254,7 +267,7 @@ for KIT in "$SRC"/dist/optional/com.aurora.scarlet_*_arm.ipk; do
 done
 # A package that cannot be installed now is skipped and the rest goes on (2026-12-23): the service's files are replaced already, so
 # the local key and the restart below must always follow. The install then ends with an error, at the very end.
-SKIPPED='' CLOSED_AURORA=0 UNCOVERED=''
+CLOSED_AURORA=0 UNCOVERED=''
 skip() { echo "Skipped $APPID: $1."; SKIPPED="$SKIPPED $APPID"; }
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
@@ -375,12 +388,12 @@ if [ -r /tmp/aurora.loop ]; then
   esac
 fi
 rm -f /tmp/aurora.loop
-DAEMONS=$(pgrep -f '^node /media/developer/aurora/aurorad\.js( |$)' || true)
+DAEMONS=$(pgrep -f '^(node /media/developer/aurora/aurorad\.js|/media/developer/aurora/scarletd run)( |$)' || true)
 for pid in $DAEMONS; do kill "$pid" 2>/dev/null || true; done
 sleep 1
 for pid in $DAEMONS; do
   if [ -r "/proc/$pid/cmdline" ] &&
-     tr '\000' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -Fxq "$BASE/aurorad.js"; then
+     tr '\000' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -Fxq -e "$BASE/aurorad.js" -e "$BASE/scarletd"; then
     kill -KILL "$pid" 2>/dev/null || true
   fi
 done

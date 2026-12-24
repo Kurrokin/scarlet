@@ -1,6 +1,6 @@
 #!/bin/sh
 # Homebrew Channel hook and fallback supervisor for the local launcher.
-BASE=/media/developer/aurora
+BASE=${AURORA_BASE:-/media/developer/aurora}
 RECOVERY=/var/lib/webosbrew/aurora-backend
 PIDFILE=/tmp/aurora.loop
 
@@ -77,12 +77,32 @@ if [ "$1" = --inputhook ]; then   # install.sh
   exit $RESULT
 fi
 
+# Scarlet's own service (scarletd, 64-bit) runs while Scarlet is Home. Aurora's (aurorad.js) runs otherwise, and when scarletd is
+# not there or ended three times in its first minute: then until the TV starts again, because /tmp is empty after that.
+SCARLETD_FAILED=${AURORA_SCARLETD_FAILED:-/tmp/scarletd-failed}
+scarletd_wanted() {
+  [ -x "$BASE/scarletd" ] && [ ! -e "$SCARLETD_FAILED" ] && grep -q '"scarletHome": *true' "$BASE/settings.json" 2>/dev/null
+}
+seconds_up() { cut -d. -f1 /proc/uptime 2>/dev/null || date +%s; }
+
 if [ "$1" = --supervise ]; then
   ARG=$2
+  SHORT=0
   while true; do
-    if restore_backend; then
-      # LG's developer mode lets every app change these at each boot, and they run as root (private-files.js does the rest).
-      chmod go-w "$BASE" "$BASE"/*.js "$BASE"/*.sh 2>/dev/null
+    # LG's developer mode lets every app change these at each boot, and they run as root (the service does the rest).
+    chmod go-w "$BASE" "$BASE"/*.js "$BASE"/*.sh "$BASE/scarletd" 2>/dev/null
+    if scarletd_wanted; then
+      SINCE=$(seconds_up)
+      "$BASE/scarletd" run "$ARG"
+      CODE=$?
+      ARG=--recover
+      [ "$CODE" = 75 ] && continue      # Aurora is Home again: its service is next, at once
+      if [ $(($(seconds_up) - SINCE)) -lt 60 ]; then SHORT=$((SHORT + 1)); else SHORT=0; fi
+      if [ "$SHORT" -ge 3 ]; then
+        hook_log "scarletd ended three times right after its start (last: $CODE): aurorad runs until the TV starts again."
+        : > "$SCARLETD_FAILED"
+      fi
+    elif restore_backend; then
       # 2.6.5 (Codec): two glibc memory pools instead of one per thread. aurorad runs 48 pool threads and a worker,
       # and memory freed in those threads otherwise often stays with the process.
       UV_THREADPOOL_SIZE=48 MALLOC_ARENA_MAX=2 node "$BASE/aurorad.js" "$ARG"
@@ -119,7 +139,9 @@ if [ "$EVENT" != --recover ]; then
   LOW_PRIORITY=
   if command -v nice >/dev/null 2>&1; then LOW_PRIORITY="nice -n 10"; fi
   (
-    if [ -f "$BASE/privacy.js" ] && UV_THREADPOOL_SIZE=8 $LOW_PRIORITY node "$BASE/privacy.js" boot; then
+    if scarletd_wanted && $LOW_PRIORITY "$BASE/scarletd" hosts; then
+      :
+    elif [ -f "$BASE/privacy.js" ] && UV_THREADPOOL_SIZE=8 $LOW_PRIORITY node "$BASE/privacy.js" boot; then
       :
     elif [ -f "$BASE/hosts-block.txt" ] && [ "$(cat "$BASE/adblock.mode" 2>/dev/null)" != off ] && ! grep -q aurora-block /etc/hosts; then
       cat /etc/hosts "$BASE/hosts-block.txt" > /tmp/aurora-hosts && mount --bind /tmp/aurora-hosts /etc/hosts
