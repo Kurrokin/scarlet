@@ -171,9 +171,13 @@ pub fn chosen(b: &Value) -> (u16, Value) {
         // Its settings, which only it has.
         PC_PLAYER if params["aurora"]["settings"] == true => {
             OPEN.store(false, Ordering::SeqCst);
-            keep_player();
+            let mine = keep_player();
             core().film = None;
-            launch(id, params.clone(), 5000)
+            let r = launch(id, params.clone(), 5000);
+            if luna::done(&r) {
+                spawn(move || watch_settings(mine))
+            }
+            r
         }
         // The app is there to play: back into the film that waits in it, else Scarlet's own PC page opens.
         PC_PLAYER if core::runs(PC_PLAYER) => resume_film(),
@@ -300,6 +304,50 @@ fn watch_film(mine: u64) {
             // The next episode follows behind a moment of black.
             Some(true) => (patience, none) = (2500., None),
             Some(false) if now() - *none.get_or_insert_with(now) >= patience => return leave_player(true),
+            _ => {}
+        }
+    }
+}
+/// What the player shows, from the line it writes each second: "loop=61 route=home overlay=settings fps=0 …".
+#[derive(Debug, PartialEq)]
+enum Shows {
+    Page,
+    Home,
+    Film,
+}
+fn shows(log: &str) -> Option<Shows> {
+    let line = log.lines().rev().find(|l| l.starts_with("loop=") && l.contains(" fps="))?;
+    Some(if line.contains(" overlay=") { Shows::Page } else if line.contains(" route=home ") { Shows::Home } else { Shows::Film })
+}
+fn player_log() -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut text = vec![];
+    if let Ok(mut f) = std::fs::File::open("/tmp/com.aurora.pcplayer/plxnative-events.log") {
+        let _ = f.seek(SeekFrom::End(-4096)).or_else(|_| f.seek(SeekFrom::Start(0)));
+        let _ = f.take(4096).read_to_end(&mut text);
+    }
+    String::from_utf8_lossy(&text).into_owned()
+}
+/// The player's settings, opened from Scarlet: BACK out of them would lead to the player's own Home. The PC page comes instead, or the film
+/// that waited under them.
+fn watch_settings(mine: u64) {
+    let (begin, mut open) = (now(), false);
+    loop {
+        sleep(250);
+        let front = core::front();
+        if WATCH.load(Ordering::SeqCst) != mine || !open && now() - begin > 20_000. {
+            return;
+        }
+        if front != PC_PLAYER {
+            if open && front != OVERLAY && !front.is_empty() {
+                return;
+            }
+            continue;
+        }
+        match shows(&player_log()) {
+            Some(Shows::Page) => open = true,
+            Some(Shows::Home) if open => return leave_player(true),
+            Some(Shows::Film) if open => return watch_film(mine),
             _ => {}
         }
     }
@@ -551,4 +599,15 @@ pub fn turn_off() {
     if core::power_off("remoteKey") {
         core::set_sleep(0.);
     }
+}
+#[cfg(test)]
+#[test]
+fn what_the_player_shows() {
+    let line = |t: &str| format!("coldopen screen=settings ms=24\n{t}\n[5881] key type=0x301 raw=01\n");
+    assert_eq!(shows(&line("loop=61 route=home overlay=settings fps=0 carried=0")), Some(Shows::Page));
+    assert_eq!(shows(&line("loop=61 route=home overlay=settings fps=0 carried=0\nloop=62 route=home fps=37 carried=0")), Some(Shows::Home));
+    assert_eq!(shows(&line("loop=60 route=player fps=24 carried=0")), Some(Shows::Film));
+    // Cut in the middle: the line before counts.
+    assert_eq!(shows("loop=61 route=home overlay=settings fps=0 carried=0\nloop=6"), Some(Shows::Page));
+    assert_eq!(shows(""), None);
 }
