@@ -91,6 +91,7 @@ if [ "$1" = --supervise ]; then
   while true; do
     # LG's developer mode lets every app change these at each boot, and they run as root (the service does the rest).
     chmod go-w "$BASE" "$BASE"/*.js "$BASE"/*.sh "$BASE/scarletd" 2>/dev/null
+    restore_backend; COMPLETE=$?        # tvctl.sh and config.json serve both
     if scarletd_wanted; then
       SINCE=$(seconds_up)
       "$BASE/scarletd" run "$ARG"
@@ -102,7 +103,7 @@ if [ "$1" = --supervise ]; then
         hook_log "scarletd ended three times right after its start (last: $CODE): aurorad runs until the TV starts again."
         : > "$SCARLETD_FAILED"
       fi
-    elif restore_backend; then
+    elif [ "$COMPLETE" = 0 ]; then
       # 2.6.5 (Codec): two glibc memory pools instead of one per thread. aurorad runs 48 pool threads and a worker,
       # and memory freed in those threads otherwise often stays with the process.
       UV_THREADPOOL_SIZE=48 MALLOC_ARENA_MAX=2 node "$BASE/aurorad.js" "$ARG"

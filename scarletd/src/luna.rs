@@ -37,10 +37,20 @@ pub fn call_for(uri: &str, params: Value, ms: u64) -> Value {
             vec![]
         });
     let _ = child.wait();
-    text.iter()
-        .position(|b| *b == b'{')
-        .and_then(|i| serde_json::from_slice(&text[i..]).ok())
-        .unwrap_or_else(|| refused("no answer"))
+    parse(&text).unwrap_or_else(|| refused("no answer"))
+}
+/// What luna-send printed. Most answers are a table; the media pipelines come as a bare list.
+fn parse(text: &[u8]) -> Option<Value> {
+    let i = text.iter().position(|b| matches!(b, b'{' | b'['))?;
+    serde_json::from_slice(&text[i..]).ok()
+}
+#[cfg(test)]
+#[test]
+fn tables_and_lists() {
+    assert_eq!(parse(b"\n{\"a\":[1]}\n"), Some(json!({"a":[1]})));
+    assert_eq!(parse(b"[]\n"), Some(json!([])));
+    assert_eq!(parse(b" [{\"a\":1},{\"b\":2}]"), Some(json!([{"a":1},{"b":2}])));
+    assert_eq!(parse(b"nothing"), None);
 }
 /// `settings` of a settings-service answer, or null.
 pub fn settings(query: Value) -> Value {
@@ -87,7 +97,7 @@ fn hear(uri: &str, params: &Value, stop: Option<Arc<AtomicU32>>, mut word: impl 
     let mut lines = BufReader::new(child.0.stdout.take().unwrap());
     let mut line = vec![];
     while lines.by_ref().take(4 << 20).read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
-        if let Some(v) = line.iter().position(|b| *b == b'{').and_then(|i| serde_json::from_slice(&line[i..]).ok()) {
+        if let Some(v) = parse(&line) {
             word(v)
         }
         line.clear()

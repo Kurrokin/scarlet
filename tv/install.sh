@@ -424,7 +424,7 @@ sh /var/lib/webosbrew/init.d/aurora --inputhook || true
 i=0
 EXPECTED='"taken":true'
 [ "$INDEPENDENT" = 1 ] && EXPECTED='"stockBlocked":true'
-while [ $i -lt 25 ]; do curl -s -m 2 http://127.0.0.1:7777/home | grep -q "$EXPECTED" && break; sleep 1; i=$((i+1)); done
+while [ $i -lt 25 ]; do curl -s -m 2 http://127.0.0.1:7777/home | grep -q -e "$EXPECTED" -e '"service":"scarletd"' && break; sleep 1; i=$((i+1)); done
 FG=$(foreground_app)
 # Someone who went to an input or another app while this ran stays there (RULES.md 4).
 case "$FG" in

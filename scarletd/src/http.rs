@@ -125,6 +125,10 @@ fn read(stream: &mut BufReader<TcpStream>) -> Option<(Request, bool)> {
     if length > MAX_BODY {
         return None;
     }
+    // curl asks before it sends a long body, and waits a second for the answer.
+    if length > 0 && r.header("expect").eq_ignore_ascii_case("100-continue") {
+        stream.get_mut().write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?
+    }
     let mut body = vec![0; length];
     stream.read_exact(&mut body).ok()?;
     r.body = if length == 0 { r.post().then(|| serde_json::json!({})) } else { serde_json::from_slice(&body).ok() };

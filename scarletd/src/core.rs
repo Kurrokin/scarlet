@@ -71,6 +71,8 @@ pub struct Core {
     pub film: Option<Film>,
     pub guard: Option<(f64, u64, u32)>,
     pub empty_turn: u64,
+    /// watched.cx was opened in the browser; whether it came in front since.
+    pub trip: Option<bool>,
     pub off: bool,
 }
 static CORE: Mutex<Option<Core>> = Mutex::new(None);
@@ -252,6 +254,7 @@ pub fn front_is(id: &str) {
         after(2500, || if front() == SCARLET && store::remembered("momentPictureOff") != true { small::steady::keep() });
     }
     if id == tube::APP { tube::start() } else if !overlay { tube::stop() }
+    home::trip_front(&mut c, &before, id);
     tvguard::front(&c.under, id);
     home::player_left(&mut c, &before, id);
     home::watch_empty(&mut c, &before);
@@ -495,9 +498,12 @@ pub fn power_off(reason: &str) -> bool {
 
 /* ------------------------------------------------------------ memory */
 const HEAVY: [&str; 9] = ["com.webos.app.browser", PC_PLAYER, "netflix", "amazon", "com.disney.disneyplus-prod", "com.apple.appletv", "youtube.leanback.v4", "airplay", PLAYER];
-const BROWSER: &str = HEAVY[0];
+pub const BROWSER: &str = HEAVY[0];
 pub fn heavy(id: &str) -> bool {
     HEAVY.contains(&id)
+}
+pub fn heavy_ones() -> &'static [&'static str] {
+    &HEAVY
 }
 /* This TV restarts as a whole when it runs out of memory. When it runs short, heavy apps that are not in front are closed. Last resort,
    only for the browser in front: it is closed and Home opens with a note; no other app in front is ever closed. */
@@ -624,6 +630,11 @@ pub fn start() {
                 }
                 crate::base::sleep(30_000)
             }
+        })
+    } else {
+        spawn(|| {
+            boot::release_live_tv();
+            crate::privacy::tuner(false)
         })
     }
 }

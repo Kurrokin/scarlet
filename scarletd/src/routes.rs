@@ -321,10 +321,19 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/scarlet/home", true) => match b["on"].as_bool() {
             None => refuse(400, "expected { on: true | false }"),
             Some(true) => {
+                let (installed, note) = match apps::install_scarlet() {
+                    Ok(i) => i,
+                    Err(e) => return Answer::Json(409, json!({"ok":false,"error":e})),
+                };
                 let r = home::launch(SCARLET, json!({}), 5000);
-                let mut v = home_status();
-                v["ok"] = json!(crate::luna::done(&r));
-                v["settings"] = settings::answer();
+                if !crate::luna::done(&r) {
+                    return Answer::Json(409, json!({"ok":false,"error":"Scarlet could not be opened","scarletHome":true,"installed":installed,"settings":settings::answer()}));
+                }
+                home::watch_start(false);
+                let mut v = json!({"ok":true,"scarletHome":true,"installed":installed,"opened":true,"settings":settings::answer()});
+                if !note.is_empty() {
+                    v["note"] = json!(note)
+                }
                 v.into()
             }
             Some(false) => {
@@ -351,13 +360,11 @@ fn version() -> String {
 }
 /// Which Scarlet is on this TV, and whether it is the one this service came with.
 fn home_status() -> Value {
-    let kits = store::base().join("kits");
-    let mut names: Vec<String> = std::fs::read_dir(&kits).into_iter().flatten().flatten().filter_map(|f| f.file_name().into_string().ok()).filter(|n| re!(r"^com\.aurora\.scarlet_[\d.]+_arm\.ipk$").is_match(n)).collect();
-    names.sort();
-    let kit = names.pop().unwrap_or_default();
-    let there = crate::luna::call_for("luna://com.webos.applicationManager/getAppInfo", json!({"id":SCARLET}), 4000)["appInfo"]["id"] == SCARLET;
-    let same = !kit.is_empty() && std::fs::read(kits.join(&kit)).is_ok_and(|b| store::json("kits/installed.json")["sha256"] == crate::base::sha256(&b));
-    json!({"scarletHome":true,"installed":there,"kit":kit,"latest":there && same})
+    let kit = apps::kit();
+    let there = apps::scarlet_there();
+    let same = kit.as_ref().is_some_and(|k| k.1 == store::json("kits/installed.json")["sha256"]);
+    let name = kit.and_then(|k| k.0.file_name().and_then(|n| n.to_str()).map(str::to_owned)).unwrap_or_default();
+    json!({"scarletHome":true,"installed":there,"kit":name,"latest":there && same})
 }
 #[cfg(test)]
 mod tests {

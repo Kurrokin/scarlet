@@ -83,6 +83,8 @@ struct Closed {
     tried: HashMap<String, (u32, f64)>,
     wanted: String,
     until: f64,
+    /// When the next look is due that one of them waits for.
+    due: f64,
     _ears: Vec<Listening>,
 }
 struct State {
@@ -341,7 +343,12 @@ fn guard(turn: u64) {
         }
     }
     if next < f64::MAX {
-        after((next - now()).max(0.) as u64, move || guard(turn));
+        let mut s = lock(&STATE);
+        // One look is enough: an earlier one finds this device too.
+        if let Some(c) = s.closed.as_mut().filter(|c| c.turn == turn && !(c.due > now() && c.due <= next)) {
+            c.due = next;
+            after((next - now()).max(0.) as u64, move || guard(turn));
+        }
     }
 }
 /// The three listeners tell of one change together: one look for all of them.
@@ -392,7 +399,7 @@ pub fn open(on: bool, starting: bool) {
         let ears = [format!("{AUDIO}getPairedDevices"), format!("{INPUT}subscribeDevicesStatus"), format!("{ADAPTER}getStatus")].map(|u| hear(turn, u)).into();
         let wanted = s.job.as_ref().filter(|j| j.1).map_or(String::new(), |j| j.0.clone());
         let allowed = if starting { HashMap::from([(true, HashSet::new()), (false, HashSet::new())]) } else { HashMap::new() };
-        s.closed = Some(Closed { turn, allowed, tried: HashMap::new(), wanted, until: now() + CONNECT as f64, _ears: ears });
+        s.closed = Some(Closed { turn, allowed, tried: HashMap::new(), wanted, until: now() + CONNECT as f64, due: 0., _ears: ears });
         turn
     };
     spawn(move || while lock(&STATE).closed.as_ref().is_some_and(|c| c.turn == turn) {

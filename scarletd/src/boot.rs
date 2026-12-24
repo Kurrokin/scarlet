@@ -24,6 +24,9 @@ fn block(id: &str) -> bool {
 }
 /// LG's Home stays away, so the Home button means Scarlet. Only while Scarlet is there to take its place.
 fn block_lg_home() {
+    if !store::base().join("home-independent").exists() {
+        return log!("LG Home: left as it is, this TV was not set up without it");
+    }
     if info(SCARLET)["appInfo"]["id"] != SCARLET {
         return log!("LG Home: Scarlet is not installed, nothing blocked");
     }
@@ -43,6 +46,14 @@ fn block_lg_home() {
         }
     }
     log!("LG Home: {}{}", if already { "blocked already" } else { "blocked" }, if ended > 0 { ", ended" } else { "" })
+}
+/// The owner wants Live TV again (blockLiveTv false in config.json): what was blocked from here is given back.
+pub fn release_live_tv() {
+    let mark = store::base().join("live-tv-blocked-by-aurora");
+    if mark.exists() && (info(LIVE_TV)["appInfo"].is_object() || luna::done(&luna::call_for(&format!("{SAM}releaseBlockSystemApp"), json!({"id":LIVE_TV}), 8000))) {
+        let _ = fs::remove_file(mark);
+        log!("Live TV released")
+    }
 }
 pub fn block_live_tv() -> bool {
     let r = info(LIVE_TV);

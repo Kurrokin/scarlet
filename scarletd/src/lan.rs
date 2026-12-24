@@ -141,7 +141,7 @@ fn repair(l: &mut Lan, device: &str, router: Ipv4Addr, answers: bool, lost: &[St
     }
     // While something plays: one short try when the way is cut. Off and on waits for the end.
     let plays = !is_input(&core::front()) && saver::plays();
-    if plays && (!cut || l.tries > 0) || l.tries > 0 && now() - l.tried < if l.tries < 3 { 120_000. } else { 1_800_000. } {
+    if plays && (!cut || l.tries > 0) || now() - l.tried < if l.tries < 3 { 120_000. } else { 1_800_000. } {
         return;
     }
     l.tried = now();

@@ -108,11 +108,16 @@ pub fn watch_start(chosen: bool) {
         }
         let undo = chosen || { let mut c = core(); c.misses += 1; c.misses >= 2 };
         log!("Scarlet did not start: Aurora {}", if undo { "is Home again" } else { "opens this time" });
+        let user = core().user;
         core::close(SCARLET, "it did not start");
-        if core::front() != LAUNCHER {
+        // Closing can take seconds: the viewer may have opened something else by now.
+        let elsewhere = { let c = core(); c.user != user && !c.front.is_empty() && !core::is_home(&c.front) };
+        if !elsewhere && core::front() != LAUNCHER {
             launch(LAUNCHER, json!({"home":true}), 1800);
         }
-        picture::toast(&format!("Scarlet did not start. Aurora {}", if undo { "is Home again" } else { "opened instead" }), true);
+        if !elsewhere {
+            picture::toast(&format!("Scarlet did not start. Aurora {}", if undo { "is Home again" } else { "opened instead" }), true)
+        }
         if undo {
             settings::save(&json!({"scarletHome":false}))
         }
@@ -161,11 +166,42 @@ pub fn chosen(b: &Value) -> (u16, Value) {
             core().film = None;
             launch(id, params.clone(), 5000)
         }
+        core::BROWSER if params["target"].as_str().is_some_and(|t| t.starts_with("https://watched.cx/")) => trip(params),
         // LG's AirPlay page opens through its service only.
         "airplay" => luna::call("luna://airplay.service/showAirplayPage", json!({})),
         _ => launch(id, params.clone(), 5000),
     };
     (200, r)
+}
+
+/* watched.cx in LG's browser once held 950 MB, and this TV restarts as a whole when it runs out. So the page starts in a fresh browser, after
+   the heavy apps in the background are closed, and the browser goes once the viewer is back. */
+fn trip(params: &Value) -> Value {
+    let running = core::running().unwrap_or_default();
+    let front = core::front();
+    for id in core::heavy_ones().iter().filter(|id| **id != front && running.iter().any(|r| r == *id)) {
+        core::close(id, if *id == core::BROWSER { "a fresh page for watched.cx" } else { "room for the browser on watched.cx" });
+    }
+    if front != core::BROWSER && running.iter().any(|r| r == core::BROWSER) {
+        sleep(700)
+    }
+    core().trip = Some(false);
+    let m = core::memory();
+    log!("watched.cx in the browser | {} MB available, {} MB swap free", m.available, m.swap);
+    launch(core::BROWSER, json!({"target":params["target"]}), 5000)
+}
+pub fn trip_front(c: &mut Core, before: &str, id: &str) {
+    if c.trip.is_none() {
+        return;
+    }
+    if id == core::BROWSER {
+        c.trip = Some(true)
+    } else if c.trip == Some(true) && before == core::BROWSER && id != OVERLAY {
+        c.trip = None;
+        after(3000, || if core::front() != core::BROWSER {
+            core::close(core::BROWSER, "back from watched.cx");
+        });
+    }
 }
 
 /* ------------------------------------------------------------ the PC player */

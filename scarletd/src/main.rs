@@ -169,7 +169,7 @@ fn service(cold: bool) -> i32 {
         Ok(()) => 0,
         Err(e) => {
             log!("7777: {e}");
-            1
+            core::leave(1)
         }
     }
 }

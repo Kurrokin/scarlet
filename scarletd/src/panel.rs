@@ -172,9 +172,8 @@ pub fn back() -> bool {
     let Some(s) = p.current.as_mut() else { return false };
     if !s.ready {
         p.finish(true)
-    } else if let Some(b) = s.pending.take() {
-        b.say(json!({"key":"back"}));
-    } else {
+    } else if !s.pending.take().is_some_and(|b| b.say(json!({"key":"back"}))) {
+        // Nobody waits, or that wait ended at this moment: the next question gets it.
         s.backs = (s.backs + 1).min(8)
     }
     true
@@ -183,9 +182,8 @@ pub fn back() -> bool {
 pub fn tell(settings: Value) {
     let mut p = lock(&PANEL);
     let Some(s) = p.current.as_mut() else { return };
-    match s.pending.take() {
-        Some(b) => drop(b.say(json!({"key":"settings","settings":settings}))),
-        None => s.news = Some(settings),
+    if !s.pending.take().is_some_and(|b| b.say(json!({"key":"settings","settings":settings.clone()}))) {
+        s.news = Some(settings)
     }
 }
 /// The same button again closes, another one changes the page. False when no panel is open.
@@ -246,9 +244,8 @@ fn open(key: &str) -> bool {
                 if alive {
                     // Its next question, or the one that is open now, gets this session.
                     if let Some(b) = p.idle.take() {
-                        p.current.as_mut().unwrap().claimed = true;
                         let e = p.event();
-                        b.say(e);
+                        p.current.as_mut().unwrap().claimed = b.say(e)
                     }
                 } else {
                     p.starting = now();
