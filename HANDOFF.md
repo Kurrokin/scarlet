@@ -24,9 +24,7 @@ _Round of 2026-12-24 · service 3.0.0 (Rust, `scarletd`), Scarlet 0.5.0 (0.4.4, 
 
 **NOT tested (open):**
 - Standby and wake.
-- Captions (the film tested had none).
-- The hosted player's page guard (`com.aurora.tvplayer` closes itself when it is opened without a title; an episode was not started, because that changes Continue watching).
-- A film paused in the PC player when going Home (`aurorad.js` `tidyPcPlayer`).
+- (Tested later on 2026-12-24: captions, and a paused PC film with Home, which was closed and now stays; TASKS.md 31h to 31j. Wake-on-LAN is not a sure way to wake the TV: never turn it off from the PC.)
 - A run over days (3.5 hours in real use, with an episode and YouTube, went without a restart of the service).
 - Playback in the relay by a real player.
 - The time to the dots after a cold start (not measured on the screen).

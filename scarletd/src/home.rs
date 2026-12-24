@@ -68,6 +68,7 @@ pub fn pressed() -> Value {
     panel::stop();
     core::activity(true, false);
     let t = now();
+    look_for_film();
     picture::screen_on();
     let r = open(true);
     log!("Home request {} {:.0}ms", if luna::done(&r) { "accepted" } else { "failed" }, now() - t);
@@ -131,6 +132,7 @@ fn open_page(page: &str) -> Value {
     if core().under == tvguard::APP {
         tvguard::keep_position()
     }
+    look_for_film();
     if !core::deliver_any("page", json!({"page":page})) {
         core().page_due = Some((page.into(), now()))
     }
@@ -207,16 +209,29 @@ pub fn trip_front(c: &mut Core, before: &str, id: &str) {
 /* ------------------------------------------------------------ the PC player */
 static TIDY: AtomicU64 = AtomicU64::new(0);
 /// It was left for one of Scarlet's pages without a film in it: it is closed, which gives its memory back. A paused film stays.
-pub fn tidy_player() {
+pub fn tidy_player(film: bool) {
     let free = |id: u64| TIDY.load(Ordering::SeqCst) == id && { let c = core(); c.front == SCARLET && c.film.is_none() };
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let mine = NEXT.fetch_add(1, Ordering::SeqCst);
     TIDY.store(mine, Ordering::SeqCst);
     after(2500, move || {
+        if (film || now() - *lock(&OPEN) < 4000.) && core::runs(PC_PLAYER) {
+            return log!("PC player: kept, a film is open in it");
+        }
         if free(mine) && film_open() == Some(false) && core::runs(PC_PLAYER) && free(mine) {
             core::close(PC_PLAYER, "no film in it");
         }
     });
+}
+/// When a film was last seen open as the viewer left it. The player gives its video back 0.3 s after another app is in front, and opens it
+/// again where it was when it returns: afterwards the TV knows of none.
+static OPEN: Mutex<f64> = Mutex::new(0.);
+fn look_for_film() {
+    if core::front() == PC_PLAYER {
+        spawn(|| if film_open() == Some(true) {
+            *lock(&OPEN) = now()
+        })
+    }
 }
 fn keep_player() {
     TIDY.store(0, Ordering::SeqCst)

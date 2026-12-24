@@ -10,10 +10,10 @@ Stop state: Scarlet 0.5.0 and `scarletd` 3.0.0 are installed and running on the 
 - [x] 31d. Debugger: 11 findings, all fixed (de33d69). coder-2.0 dots 9.7; scarletd second half 8.7 HOLD, then 9.6 with its patch (5d75ef2). layouter-2.0 both layouts 9.6.
 - [x] 31e. Backups on the TV of what was there before: `/media/developer/aurora/backups/` (`settings-before-scarletd.json`, `state-before-scarletd.json`, `before-scarletd/`).
 - [x] 31f. coder-2.0 on Stillwater's Input button (4e133ff): 9.7 with its change, which is in: the second press opens the picker when it has an input that Home does not show.
-- [ ] 31g. NOT tested: standby and wake (service and remote).
-- [ ] 31h. NOT tested: captions (the film tested had none).
-- [ ] 31i. NOT tested: the hosted player's page guard.
-- [ ] 31j. NOT tested: a film paused in the PC player when going Home (`aurorad.js` `tidyPcPlayer`).
+- [ ] 31g. Standby and wake: turning off from the service works (3 s) and one start from standby went right (Scarlet opened by itself). The second time Wake-on-LAN did not wake the TV (5 minutes of tries): do not turn it off again from the PC. Open: whether the first start came from Wake-on-LAN or from the remote.
+- [x] 31h. Captions through `scarletd`: three titles, 1,060 to 1,909 lines each; a changed address is refused (404).
+- [x] 31i. The page guard of `com.aurora.tvplayer`: not needed, Scarlet never opens that player. Its own (`com.aurora.scarlet.player`) ran 40 minutes in real use with `scarletd`.
+- [x] 31j. A film paused in the PC player and left with Home was closed: the player gives its video back 0.3 s after another app is in front, so the service saw no film. `scarletd` now looks at the moment Home is pressed (`home.rs` `look_for_film`, `tidy_player`). On the TV: the player stays and the film is back, paused, on its spot; without a film the player still closes. The fallback `aurorad.js` still closes it.
 - [x] 31k. Long run: `scarletd` ran 3.5 hours in real use on 2026-12-24 without a restart. A run over days is still to be seen.
 - [ ] 31l. NOT tested: playback in the relay by a real player.
 - [ ] 31m. Time to the dots after a cold start: not measured on the screen.

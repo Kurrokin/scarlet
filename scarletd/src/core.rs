@@ -247,7 +247,8 @@ pub fn front_is(id: &str) {
     }
     c.places.on_front(&before, id, overlay);
     if before == PC_PLAYER && id == SCARLET {
-        home::tidy_player()
+        // A film that came from the PC page and was not ended: the player quits by itself after one.
+        home::tidy_player(c.film.as_ref().is_some_and(|f| f.arrived))
     }
     // Once the TV has settled on Home's own picture.
     if id == SCARLET && (before.is_empty() || is_input(&before)) {
