@@ -37,7 +37,12 @@ fn package() -> Option<(std::path::PathBuf, String)> {
         Some((f.path(), version))
     }).collect();
     all.sort();
-    all.pop().filter(|p| std::fs::read(&p.0).is_ok_and(|b| crate::base::sha256(&b) == DIGEST))
+    let newest = all.pop()?;
+    if std::fs::read(&newest.0).is_ok_and(|b| crate::base::sha256(&b) == DIGEST) {
+        return Some(newest);
+    }
+    log!("first install: the YouTube package is not whole, YouTube stays as it is");
+    None
 }
 /// Exactly the app of the package: the same ID and version, installed as ours would be.
 fn is_ours(a: &Value, version: &str) -> bool {
@@ -82,7 +87,8 @@ fn work() -> bool {
                 done &= remove(a)
             }
         }
-        if !ours && done {
+        // Also when an old one would not go: that is tried again.
+        if !ours {
             match apps::install(YOUTUBE, &file) {
                 Ok(()) => log!("first install: YouTube {version} installed"),
                 Err(e) => {

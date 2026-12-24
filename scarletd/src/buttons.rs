@@ -67,8 +67,15 @@ static ONE: Mutex<()> = Mutex::new(());
 pub fn player(name: &str) -> Value {
     let _one = lock(&ONE);
     let (front, overlay) = { let c = core(); (c.front.clone(), c.overlay) };
-    if overlay || front.is_empty() || crate::panel::active() {
+    if overlay || front.is_empty() {
         return json!({"ok":false});
+    }
+    // An open panel has the keys: its own coloured buttons, never the app behind it.
+    if crate::panel::active() {
+        if let Some(key) = colour(name) {
+            send(key);
+        }
+        return json!({"ok":true});
     }
     let shown = match front.as_str() {
         SCARLET => return json!({"ok":core::scarlet_press(&format!("player-{name}"))}),

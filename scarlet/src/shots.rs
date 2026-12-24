@@ -1071,6 +1071,18 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
     s.go(Home);
     s.go(Anime);
     cam.shot(s, g, "anime-five");
+    let studios = json!({"by":"studio","of":["Kyoto Animation","Production I.G","TMS Entertainment"]});
+    put(s, json!({"dynamicHeader":true,"animeShelves":{"latest_aired":studios,"new_on_site":studios,"upcoming":studios},"scarletAnimePrefs":{"layout":"Gallery"}}));
+    s.go(Home);
+    s.go(Anime);
+    cam.shot(s, g, "anime-studios");
+    let genres = ["Slice of Life","Supernatural","Psychological","Mahou Shoujo","Adventure"];
+    s.data.insert("shelf-latest_aired".into(), json!({"result":{"by":"genre","of":genres,"items":some(3)}}));
+    put(s, json!({"dynamicHeader":true,"animeShelves":{"latest_aired":{"by":"genre","of":genres}},"scarletAnimePrefs":{"layout":"Cinema"}}));
+    s.go(Home);
+    s.go(Anime);
+    s.press(Key::Down);
+    cam.shot(s, g, "anime-cinema-five");
     put(s, json!({"animeShelves":rows,"animeHidden":[{"id":"title-4","title":"Paper Moons"},{"id":"title-5","title":"Northbound"}],"scarletAnimePrefs":{"layout":"Cinema"}}));
     s.go(Home);
     s.go(Anime);
@@ -1086,6 +1098,17 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
         s.open_page(id);
         cam.shot(s, g, &format!("set-{id}"))
     }
+    s.menus.clear();
+    let many: Vec<_> = (0..12).map(|i| json!({"id":format!("title-{i}"),"title":title(i, "")["title"]["english"]})).collect();
+    put(s, json!({"animeHidden":many}));
+    s.show(Launcher);
+    s.menus[0].side = false;
+    s.open_page("anime-hidden");
+    cam.shot(s, g, "set-anime-hidden-many");
+    s.open_page("row-latest");
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    cam.shot(s, g, "set-genres-list");
     s.menus.clear();
     s.show(Launcher);
     s.menus[0].side = false;

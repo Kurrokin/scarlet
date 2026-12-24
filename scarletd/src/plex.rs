@@ -859,7 +859,8 @@ fn once(all: Vec<Value>, words: &[String]) -> Vec<Value> {
 }
 fn episodes(r: &crate::http::Request) -> Said<Value> {
     let answer = |all: Vec<Value>| {
-        let next = all.iter().position(|e| e["watched"] != true).unwrap_or(0);
+        // Specials (season 0) only when nothing else is left.
+        let next = all.iter().position(|e| e["watched"] != true && e["season"] != 0).or_else(|| all.iter().position(|e| e["watched"] != true)).unwrap_or(0);
         json!({"items":all,"next":next})
     };
     let (group, section, show) = (r.param("group"), r.param("section"), r.param("show"));

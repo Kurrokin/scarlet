@@ -242,7 +242,7 @@ if (Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b && b.command ||
   fs.copyFileSync(file, process.argv[3] + '/keybinds-before-colours.json');
   const preset = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
   for (const code of ['398', '399', '400', '401'])
-    if (!bindings[code] || code === '398' && /tvctl\.sh soundbar\s*$/.test(bindings[code].command || '')) bindings[code] = preset[code];
+    if (!bindings[code] || code === '398' && process.env.AURORA_SOUNDBAR_BUTTON !== '1' && /tvctl\.sh soundbar\s*$/.test(bindings[code].command || '')) bindings[code] = preset[code];
   fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode: 0o600 });
   fs.renameSync(file + '.tmp', file);
 }

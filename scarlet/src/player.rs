@@ -57,6 +57,7 @@ pub(super) struct Player {
     option: usize,
     /// The list of subtitles in place of the settings: the row under focus, 0 is Off.
     list: Option<usize>,
+    list_scroll: f32,
     hide_at: Option<Instant>,
     checkpoint: u64,
     last_save: Option<Instant>,
@@ -221,6 +222,12 @@ impl Player {
         for (v, on) in self.fades.iter_mut().zip([open && !self.wheel, open && self.wheel, self.confirm.is_some()]) {
             *v = if on { (*v + dt / 0.16).min(1.) } else { (*v - dt / 0.32).max(0.) };
             moving |= *v != f32::from(u8::from(on))
+        }
+        let goal = self.list_goal();
+        if self.fades[1] == 0. {
+            self.list_scroll = goal
+        } else {
+            moving |= super::ease(&mut self.list_scroll, goal, dt)
         }
         if !moving {
             self.faded = None
@@ -426,6 +433,9 @@ impl Player {
         {
             self.draft = index
         }
+    }
+    fn list_goal(&self) -> f32 {
+        self.list.map_or(0., |at| Self::list_from(at, self.captions.names().len()) as f32 * 63.)
     }
     /// The first row of the list on screen: the one under focus stays in the middle while there are more.
     fn list_from(at: usize, all: usize) -> usize {
@@ -678,8 +688,9 @@ impl Player {
             if first + LISTED < names.len() {
                 g.text("▼", [1376., 967., 435., 16.], 14, SUB, true)
             }
-            for (i, name) in names.iter().enumerate().skip(first).take(LISTED) {
-                let q = [1376., 333. + (i - first) as f32 * 63., 435., 61.];
+            g.clip(Some([1360., 333., 467., 630.]));
+            for (i, name) in names.iter().enumerate().skip((self.list_scroll / 63.) as usize).take(LISTED + 1) {
+                let q = [1376., 333. + i as f32 * 63. - self.list_scroll, 435., 61.];
                 let on = i == at;
                 if on {
                     g.rect(q, 13., hot)
@@ -690,6 +701,7 @@ impl Player {
                     g.icon("media-check", [q[0] + 386., q[1] + 18., 25., 25.], ink)
                 }
             }
+            g.clip(None);
         } else if wheel > 0. {
             g.alpha = wheel;
             let source = self.sources.get(self.draft).unwrap_or(&Value::Null);
@@ -1429,6 +1441,7 @@ impl Shell {
                 }
                 p.wheel = true;
                 p.list = Some(p.captions.at());
+                p.list_scroll = p.list_goal();
                 p.reveal()
             }
             "settings" => {

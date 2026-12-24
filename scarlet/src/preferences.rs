@@ -367,6 +367,9 @@ pub(super) fn draw(
         }
     }
     g.clip(None);
+    if !tiles && goal + h + 1. < pos {
+        g.text("▼", [x, y + h + 3., w, 14.], 14, SUB, true)
+    }
     g.alpha = alpha;
     g.lift = 0.;
     moving

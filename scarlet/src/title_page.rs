@@ -124,9 +124,11 @@ impl TitlePage<'_> {
                 g.text(kind, [100., y + 70., 800., 44.], 27, SUB, false)
             }
             let logo = words.logo.as_str();
-            // The logo is the title; the text stands in only when there is none.
-            leave(g, y + 200.);
-            if logo.is_empty() || images.failed.contains_key(logo) {
+            // The logo is the title; the text stands in only when there is none. The year and the text leave with it.
+            let written = logo.is_empty() || images.failed.contains_key(logo);
+            let name = y + if written { 292. } else { 200. };
+            leave(g, name);
+            if written {
                 catalog::headline(
                     g,
                     &r.title,
@@ -139,7 +141,7 @@ impl TitlePage<'_> {
                 images.want(logo, 550, 170)
             }
             // The rating, the date and the genre (Aurora .wdEyebrow).
-            if leave(g, y + 364.) {
+            if leave(g, if written { name } else { y + 364. }) {
                 let mut left = 102.;
                 for (glyph, text) in words.line.iter().filter(|(_, t)| !t.is_empty()) {
                     if left > 102. {
@@ -156,7 +158,7 @@ impl TitlePage<'_> {
                 }
             }
             let mut fy = y + 655. - words.height;
-            if words.height > 0. && leave(g, fy - 8.) {
+            if words.height > 0. && leave(g, fy - 22.) {
                 let q = [1380., fy - 8., 440., words.height + 16.];
                 g.frost(if ready || !g.cached(&last) { wash } else { &last }, WASH, q, 24.);
                 for (i, (label, lines, height)) in words.facts.iter().enumerate() {
@@ -170,7 +172,7 @@ impl TitlePage<'_> {
                     fy += height;
                 }
             }
-            if leave(g, y + 417.) {
+            if leave(g, if written { name } else { y + 417. }) {
                 for (i, line) in words.about.iter().enumerate() {
                     g.text(line, [102., y + 417. + 36. * i as f32, 1000., 36.], 25, WHITE, false)
                 }
@@ -227,6 +229,8 @@ impl TitlePage<'_> {
                     if on {
                         let name = if tile.note.is_empty() {
                             tile.title.clone()
+                        } else if tile.note == "0" && matches!(tile.action, Adjust("season")) {
+                            "Season  ·  Specials".into()
                         } else {
                             format!("{}  ·  {}", tile.title, tile.note)
                         };

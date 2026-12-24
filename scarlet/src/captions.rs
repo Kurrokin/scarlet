@@ -133,7 +133,18 @@ fn readable(label: &str, lang: &str) -> String {
     }
     let known = [("ja", "Japanese"), ("jp", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"), ("ar", "Arabic"), ("he", "Hebrew"), ("th", "Thai"), ("hi", "Hindi"), ("fa", "Persian")];
     let name = known.iter().find(|k| lang.to_ascii_lowercase().starts_with(k.0)).map_or("", |k| k.1);
-    let name = if !name.is_empty() { name } else if lang.is_ascii() && !lang.is_empty() { lang } else { "Subtitles" };
+    // Without a language code the letters say it.
+    let any = |from: char, to: char| label.chars().any(|c| (from..=to).contains(&c));
+    let letters = if any('\u{3040}', '\u{30ff}') || label.contains("日本") {
+        "Japanese"
+    } else if any('\u{ac00}', '\u{d7af}') {
+        "Korean"
+    } else if any('\u{4e00}', '\u{9fff}') {
+        "Chinese"
+    } else {
+        ""
+    };
+    let name = if !name.is_empty() { name } else if !letters.is_empty() { letters } else if lang.is_ascii() && !lang.is_empty() { lang } else { "Subtitles" };
     name.chars().take(60).collect()
 }
 #[derive(Default)]

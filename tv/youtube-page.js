@@ -150,12 +150,16 @@
     p.setOption('captions', 'track', t || {});
     if (t) last = t;
   }
+  var coming = 0;
   function subs(p) {
+    // Pressed again before the tracks were there: off.
+    if (coming) { clearTimeout(coming); coming = 0; return; }
     var now = current(p), on = typeof p.isSubtitlesOn === 'function' ? p.isSubtitlesOn() : !!now;
     if (on) { last = now || last; return caption(p, null); }
     try { p.loadModule('captions'); } catch (e) { /* it is there */ }
     // The list of tracks comes with the module, a moment later.
-    setTimeout(function () {
+    coming = setTimeout(function () {
+      coming = 0;
       var all = tracks(p);
       if (all.length) caption(p, all.filter(function (t) { return same(t, last); })[0] || all.filter(function (t) { return /^en/.test(t.languageCode); })[0] || all[0]);
     }, tracks(p).length ? 0 : 500);

@@ -116,10 +116,6 @@ pub(super) fn level(data: &Data) -> Option<(f32, String)> {
     let text = format!("{now}");
     Some((((now - min) / (max - min).max(1.)) as f32, text))
 }
-fn thumb_text(name: &str) -> String {
-    let share = name.split(" · ").last().unwrap_or("");
-    format!("{share} of YouTube’s own size. Also in YouTube itself: the blue button.")
-}
 impl Shell {
     pub(super) fn read_tv(&mut self) {
         if get(&self.data, "tvset")["failed"] == true {
@@ -136,8 +132,8 @@ impl Shell {
     pub(super) fn open_tv(&mut self, id: String) {
         let thumbs = id == THUMBS;
         if thumbs {
-            let (n, name) = crate::settings::thumbs(get(&self.data, "settings"));
-            self.data.insert("thumb-item".into(), json!({"id":THUMBS,"title":"YouTube thumbnails","min":1,"max":10,"step":1,"value":n,"about":thumb_text(&name)}));
+            let (n, _) = crate::settings::thumbs(get(&self.data, "settings"));
+            self.data.insert("thumb-item".into(), json!({"id":THUMBS,"title":"YouTube thumbnails","min":1,"max":10,"step":1,"value":n,"about":"Also in YouTube itself: the blue button."}));
         }
         let bar = thumbs || item(&self.data, &id)["kind"] == "range";
         self.data.insert("tv-item".into(), json!(id));
@@ -235,9 +231,6 @@ impl Shell {
         }
         i["value"] = json!(to);
         i["label"] = json!(to.to_string());
-        if id == THUMBS {
-            i["about"] = json!(thumb_text(&crate::settings::thumb_name(to as usize)))
-        }
         self.tv_due.get_or_insert(Instant::now() + Duration::from_millis(150));
     }
     pub(super) fn slide_tv_share(&mut self, share: f32) {

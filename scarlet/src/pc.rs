@@ -251,6 +251,12 @@ fn state(item: &Value) -> String {
         _ => String::new(),
     }
 }
+/// The one to watch next: specials only when nothing else is left.
+fn next_up(all: &[Value]) -> Option<&Value> {
+    let own = || all.iter().filter(|e| link(&number(&e["key"])));
+    let special = |e: &&Value| e["season"].as_u64() == Some(0);
+    own().find(|e| e["watched"] != true && !special(e)).or_else(|| own().find(|e| e["watched"] != true)).or_else(|| own().find(|e| !special(e))).or_else(|| own().next())
+}
 /// The seasons of the open series, and the one its page shows: the viewer's, else that of the next episode.
 pub(crate) fn seasons(d: &Data) -> (Vec<u64>, u64) {
     let all = list(get(d, "pc-episodes"));
@@ -258,7 +264,7 @@ pub(crate) fn seasons(d: &Data) -> (Vec<u64>, u64) {
     let mut n: Vec<u64> = all.iter().map(of).collect();
     n.sort_unstable();
     n.dedup();
-    let next = all.iter().find(|e| e["watched"] != true).or(all.first()).map_or(0, of);
+    let next = next_up(all).map_or(0, of);
     let now = get(d, "pc-season").as_u64().filter(|s| n.contains(s)).unwrap_or(next);
     (n, now)
 }
@@ -297,8 +303,7 @@ pub(crate) fn title_page(d: &Data) -> Row {
     if every.len() > 1 {
         out.insert(0, Tile::new("Season", Adjust("season")).note(&season.to_string()))
     }
-    let whole = |e: &&Value| link(&number(&e["key"]));
-    let next = all.iter().filter(whole).find(|e| e["watched"] != true).or(all.iter().find(whole)).and_then(make);
+    let next = next_up(all).and_then(make);
     if let Some(t) = next {
         let label = if t.progress > 0. { "Resume" } else { "Play" };
         let mut play = Tile::new(label, t.action.clone()).note(&t.about);

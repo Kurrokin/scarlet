@@ -144,7 +144,7 @@ pub(super) fn header(
         (88.32, 108.)
     };
     for (j, t) in row.items.iter().enumerate().skip(end) {
-        let w = g.measure(&t.title, 21) + 54.;
+        let w = (g.measure(&t.title, 21) + 54.).min(330.);
         let q = [x, y, w, 52.];
         let on = focused && row.at == j;
         let (fill, ink) = if on {
@@ -161,7 +161,7 @@ pub(super) fn header(
             g.rect(grow(q, 3.), 29., DARK)
         }
         g.rect(q, 26., fill);
-        g.text(&t.title, q, 21, ink, true);
+        g.text(&t.title, [x + 22., y, w - 44., 52.], 21, ink, true);
         hits.push((q, Focus::Body(0, j)));
         x += w + 14.
     }
@@ -585,11 +585,8 @@ pub(super) fn featured(
     if at <= 1 {
         hero.ahead(g, images, rows.get(1));
     }
-    let kicker = if row.key == "hero" && row.title != crate::model::LAST_WATCHED {
-        "Trending now"
-    } else {
-        &row.title
-    };
+    let short = crate::shell::shelves::short(&row.title);
+    let kicker = if row.key == "hero" && row.title != crate::model::LAST_WATCHED { "Trending now" } else { &short };
     g.bold(|g| {
         g.label(
             kicker,
