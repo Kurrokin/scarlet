@@ -14,7 +14,7 @@ Stop state: Scarlet 0.5.0 and `scarletd` 3.0.0 are installed and running on the 
 - [ ] 31h. NOT tested: captions (the film tested had none).
 - [ ] 31i. NOT tested: the hosted player's page guard.
 - [ ] 31j. NOT tested: a film paused in the PC player when going Home (`aurorad.js` `tidyPcPlayer`).
-- [ ] 31k. NOT tested: a long run over hours.
+- [x] 31k. Long run: `scarletd` ran 3.5 hours in real use on 2026-12-24 without a restart. A run over days is still to be seen.
 - [ ] 31l. NOT tested: playback in the relay by a real player.
 - [ ] 31m. Time to the dots after a cold start: not measured on the screen.
 - [ ] 31n. Recently opened growing out of the Stillwater plate (it also opens over HDMI, where there is no plate).

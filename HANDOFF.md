@@ -4,7 +4,7 @@ _Round of 2026-12-24 · service 3.0.0 (Rust, `scarletd`), Scarlet 0.5.0 (0.4.4, 
 
 ## Stop point 2026-12-24 · branch Crimson · Scarlet 0.5.0 (service 3.0.0)
 
-**On the TV:** Scarlet 0.5.0 and service 3.0.0 (Rust) installed and running since 2026-12-24 09:47 UTC; the service is `scarletd`. Scarlet 0.4.4 (the dots) went before it. Commits on Crimson: ab4ccfe (0.4.4), 53c0284, 135c602, de33d69, 243cc8b, 5d75ef2, 4e133ff. **Not pushed yet** (git-pusher follows). **main is not part of this**: the owner has not asked for it. The TV is free for tests until the owner takes it back.
+**On the TV:** Scarlet 0.5.0 and service 3.0.0 (Rust) installed and running since 2026-12-24 09:47 UTC; the service is `scarletd`. Scarlet 0.4.4 (the dots) went before it. Commits on Crimson: ab4ccfe (0.4.4), 53c0284, 135c602, de33d69, 243cc8b, 5d75ef2, 4e133ff, 2984d61. On Crimson and, on the owner's word ("Update main"), on main with this record. The TV was in use again in the afternoon of 2026-12-24: ask before a test that changes the screen.
 
 **What changed:**
 1. **Dots of the inputs on Home (0.4.4, ab4ccfe).** The green and red dots waited for the service (about 47 s after power-on), while Home was up about 11 s. Now Scarlet asks webOS itself (`scarlet/src/ports.rs`, `com.webos.service.eim/getAllInputStatus`; `ports_state.rs`, shared with `scarletd`). The answer takes 7 to 10 ms (`scarlet --ports`). Time to the dots after a cold start: not measured on the screen.
@@ -27,17 +27,16 @@ _Round of 2026-12-24 · service 3.0.0 (Rust, `scarletd`), Scarlet 0.5.0 (0.4.4, 
 - Captions (the film tested had none).
 - The hosted player's page guard (`com.aurora.tvplayer` closes itself when it is opened without a title; an episode was not started, because that changes Continue watching).
 - A film paused in the PC player when going Home (`aurorad.js` `tidyPcPlayer`).
-- A long run over hours.
+- A run over days (3.5 hours in real use, with an episode and YouTube, went without a restart of the service).
 - Playback in the relay by a real player.
 - The time to the dots after a cold start (not measured on the screen).
 - Recently opened growing out of the Stillwater plate.
 - The real remote with the Bluetooth switch off, and after standby; a real headphone while it is off (from 0.3.7).
 - Cold start time with 0.5.0 measured once (34 s to the service; the visible time is not in this record).
 
-**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3; the owner says the TV is free for tests until the owner takes it back):
-1. git-pusher pushes Crimson with these records. Main only when the owner asks.
-2. The NOT tested list above, on the TV.
-3. The older open items in TASKS.md "Now".
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. The NOT tested list above, on the TV.
+2. The older open items in TASKS.md "Now".
 
 ## Earlier stop point · 2026-12-24 · Scarlet 0.4.3 (superseded by the stop point above)
 
