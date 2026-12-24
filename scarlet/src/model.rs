@@ -74,6 +74,9 @@ pub enum Action {
     ReadPost(String, String),
     Provider(String, String),
     Channel(usize),
+    /// A season out of the list of them, and a title that is another season (Anime).
+    Season(Value),
+    Related(Value),
     /// The settings of PC, TV or Anime.
     Submenu(&'static str),
     /// A row of the Anime page and what is in it.
@@ -1534,6 +1537,8 @@ fn episode_menu(d: &Data) -> Vec<Row> {
     }
     if list(&details["seasons"]).len() > 1 {
         options.push(Tile::new("Season", Adjust("season")).note(&season.to_string()))
+    } else if anime_seasons(d).len() > 1 {
+        options.push(Tile::new("Seasons", Show(Options(crate::customize::Section::Seasons))))
     }
     let progress = list(&saved["recent"]).iter().find(|x| {
         (x["key"] == item["initialId"] || x["anime_id"] == item["initialId"])
@@ -1692,4 +1697,22 @@ fn episode_menu(d: &Data) -> Vec<Row> {
         list(&meta["relations"]),
     );
     rows
+}
+/// The seasons of an anime are titles of their own: the one before, this one and the one after, as its site names them.
+pub fn anime_seasons(d: &Data) -> Vec<(Value, bool)> {
+    let title = &get(d, "detail")["result"]["anime"];
+    if title.is_null() || get(d, "selection")["catalog"] != "anime" {
+        return vec![];
+    }
+    let of = |kind: &str| list(&title["relations"]).iter().filter(|r| r["relation_type"] == kind && r["anime_id"].is_string() && r["format"] != "MOVIE" && r["format"] != "MUSIC").map(|r| (r.clone(), false)).collect::<Vec<_>>();
+    let mut all = of("PREQUEL");
+    all.push((title.clone(), true));
+    all.extend(of("SEQUEL"));
+    all
+}
+/// A title's name in the language chosen for the Anime tab.
+pub fn anime_name(d: &Data, v: &Value) -> String {
+    let t = &v["title"];
+    let wanted = if catalog_prefs(d, Anime)["titles"] == "Romaji" { &t["romaji"] } else { &t["english"] };
+    [wanted, &t["english"], &t["romaji"], &t["native"], t].into_iter().map(strv).find(|s| !s.is_empty()).unwrap_or("Title").to_owned()
 }

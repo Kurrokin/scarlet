@@ -158,7 +158,7 @@ pub(super) fn tv(
         }
         let total = r.items.len() as f32 * pitch - (pitch - w - inset);
         // Whole cards: the first one lies under the title of its shelf.
-        r.target = (((r.at as f32 * pitch - 710.) / pitch).round() * pitch).clamp(0., (total - 1728.).max(0.));
+        r.target = aim(r, ((r.at as f32 * pitch - 710.) / pitch).round() * pitch, r.at as f32 * pitch + inset, w, 1824.).clamp(0., (total - 1728.).max(0.));
         moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
         r.prepare_zoom();
         let services = r.key == "services";
@@ -539,7 +539,7 @@ pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(R
         let y = 150. + 60. * i as f32 + dy;
         let q = [84., y, 344., 54.];
         let here = m.group == i;
-        let on = here && m.side;
+        let on = m.side && m.hover.map_or(here, |h| h == i);
         if on && m.reordering {
             g.rect(grow(q, 4.), 20., [0.5, 0.7, 1., 1.])
         }

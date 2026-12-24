@@ -66,7 +66,13 @@ impl TitlePage<'_> {
             } else {
                 f32::MAX
             };
-            (rest + line as f32 * step).min(end)
+            // Under the pointer the page stays while the whole row of episodes shows.
+            let top = 919. + line as f32 * step - *self.scroll;
+            if gentle() && top >= 130. && top + step <= 1100. {
+                *self.scroll
+            } else {
+                (rest + line as f32 * step).min(end)
+            }
         };
         let mut moving = glide(self.scroll, self.speed, target, self.motion.dt);
         let y = 40. * (1. - self.motion.progress) - *self.scroll;
@@ -199,7 +205,7 @@ impl TitlePage<'_> {
                     ToggleList if tile.title.starts_with("Remove") => "media-check",
                     ToggleList => "media-plus",
                     RemoveRecent => "media-close",
-                    Adjust("season") => "media-layers",
+                    Adjust("season") | Show(Options(crate::customize::Section::Seasons)) => "media-layers",
                     Show(_) => "media-star",
                     _ => "media-info",
                 };
@@ -266,7 +272,10 @@ impl TitlePage<'_> {
                 let q = [1820. - w, y + 833., w, 44.];
                 g.rect(q, 10., [1., 1., 1., 0.12]);
                 g.rect(grow(q, -1.), 9., [0.06, 0.065, 0.09, 0.9]);
-                g.text(&words.season, q, 20, WHITE, true)
+                g.text(&words.season, q, 20, WHITE, true);
+                if q[1] >= 160. && r.items.iter().any(|t| matches!(t.action, Adjust("season"))) {
+                    hits.push((q, Focus::Season))
+                }
             }
             g.alpha = alpha
         }
@@ -400,7 +409,7 @@ impl TitlePage<'_> {
                 g.title(&row.title, [100., top, 1420., 64.], 36, WHITE, false);
                 g.alpha = a;
                 let max = (row.items.len() as f32 * pitch - 1720.).max(0.);
-                row.target = (row.at as f32 * pitch - 1100.).clamp(0., max);
+                row.target = aim(row, row.at as f32 * pitch - 1100., row.at as f32 * pitch, pitch, 1820.).clamp(0., max);
                 moving |= glide(&mut row.scroll, &mut row.speed, row.target, self.motion.dt);
                 let edge = if cast { 180. } else { 222. };
                 row.prepare_zoom();

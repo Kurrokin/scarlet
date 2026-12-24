@@ -9,6 +9,8 @@ pub fn spec() -> &'static Value {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     PcEpisodes,
+    /// Every season of the series whose page is open.
+    Seasons,
     Providers,
     Rate(Option<u64>),
     Feed(&'static str),
@@ -234,6 +236,38 @@ pub fn options(data: &Data, section: Section) -> Row {
         Filters => return crate::filters::panel(data, None),
         FilterValues(k) => return crate::filters::panel(data, Some(k)),
         PcEpisodes => return crate::shell::pc::episodes(data),
+        Seasons => {
+            let mark = |mut t: Tile, on: bool| {
+                (t.checked, t.note) = (on, if on { "✓".into() } else { String::new() });
+                t
+            };
+            let name = |n: u64| if n == 0 { "Specials".to_owned() } else { format!("Season {n}") };
+            let detail = &get(data, "detail")["result"];
+            let anime = crate::model::anime_seasons(data);
+            if !anime.is_empty() {
+                for (a, here) in anime {
+                    let title = crate::model::anime_name(data, &a);
+                    let year = a["season_year"].as_u64().map_or(String::new(), |y| y.to_string());
+                    let action = if here { ClosePanel } else { Related(json!({"catalog":"anime","initialId":a["anime_id"],"title":title,"cover":a["cover_image"]})) };
+                    let mut t = mark(Tile::new(&title, action), here);
+                    if !here {
+                        t.note = year
+                    }
+                    v.push(t)
+                }
+            } else if !list(&detail["seasons"]).is_empty() {
+                let now = data.get("pending-season").unwrap_or(&detail["title"]["season"]);
+                for s in list(&detail["seasons"]) {
+                    v.push(mark(Tile::new(&name(s["n"].as_u64().unwrap_or(0)), Season(s["n"].clone())), s["n"] == *now))
+                }
+            } else {
+                let (all, now) = crate::shell::pc::seasons(data);
+                for n in all {
+                    v.push(mark(Tile::new(&name(n), Season(json!(n))), n == now))
+                }
+            }
+            "Seasons"
+        }
         Remote => return crate::shell::remote::buttons(data),
         Bind(id) => return crate::shell::remote::ways(data, id),
         BindTo(id, way) => return crate::shell::remote::choices(data, id, way),

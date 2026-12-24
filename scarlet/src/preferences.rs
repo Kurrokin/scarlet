@@ -238,7 +238,7 @@ pub(super) fn draw(
                     84.,
                 ]
             };
-            let active = m.group == i && m.side;
+            let active = m.side && m.hover.map_or(m.group == i, |h| h == i);
             let color = if active { INK } else { WHITE };
             if active && m.reordering {
                 g.rect(grow(q, 4.), 22., [0.5, 0.7, 1., 1.]);

@@ -96,6 +96,8 @@ enum Focus {
     RecentTile(usize, u8),
     Gallery(usize),
     Control(usize),
+    /// The season above the episodes.
+    Season,
     /// The surface of a popup, panel or dialog, between its controls.
     Card,
 }
@@ -110,6 +112,8 @@ struct Menu {
     /// How tall Quick Settings under it is: the page covers it.
     over: f32,
     side: bool,
+    /// The category under the pointer, which a press opens.
+    hover: Option<usize>,
     reordering: bool,
     scroll: f32,
     opened: Instant,
@@ -170,6 +174,7 @@ impl Menu {
             beside: None,
             over: 0.,
             side: matches!(kind, Launcher | Television),
+            hover: None,
             reordering: false,
             scroll: 0.,
             opened: Instant::now(),
@@ -228,6 +233,7 @@ impl Menu {
     }
     /// Another category: its own page from the top, and no page that was open in the one before.
     fn turn_to(&mut self, group: usize) {
+        self.hover = None;
         if group != self.group {
             self.group = group;
             self.sub.clear();
@@ -246,6 +252,7 @@ impl Menu {
         }
         self.wrapped.ready = false;
         self.words = None;
+        self.hover = None;
         let mut fresh = panels(d, self.kind);
         if matches!(self.kind, Launcher | Television) {
             // The focus stays on its row, also when others come or go.
@@ -308,16 +315,30 @@ fn ease(pos: &mut f32, target: f32, dt: f32) -> bool {
 }
 /// Aurora's scroll spring (app/catalog/motion.js): keeps its speed on repeated presses, drops it on a change of direction,
 /// and never overshoots.
+/// The pointer leads: pages follow it slowly and only as far as they must.
+static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn gentle() -> bool {
+    GENTLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Where a shelf goes. With the arrows the title under focus comes to the middle (`goal`). Under the pointer a title that shows whole stays
+/// where it is, and one at the edge comes in with a little of the next.
+fn aim(r: &Row, goal: f32, left: f32, w: f32, room: f32) -> f32 {
+    if !gentle() {
+        return goal
+    }
+    const EDGE: f32 = 60.;
+    r.target.max(left + w + EDGE - room).min((left - EDGE).max(0.))
+}
 fn glide(pos: &mut f32, speed: &mut f32, to: f32, dt: f32) -> bool {
     let d = *pos - to;
     if d * *speed > 0. {
         *speed = 0.
     }
-    const W: f32 = 40.;
-    let c = *speed + W * d;
-    let k = (-W * dt).exp();
+    let w: f32 = if gentle() { 13. } else { 40. };
+    let c = *speed + w * d;
+    let k = (-w * dt).exp();
     let next = to + (d + c * dt) * k;
-    *speed = (*speed - W * c * dt) * k;
+    *speed = (*speed - w * c * dt) * k;
     if (next - to).abs() < 0.55 || (next - to) * d <= 0. {
         *pos = to;
         *speed = 0.;
@@ -356,7 +377,7 @@ fn concerns(kind: Panel, key: &str) -> bool {
         Options(Sleep) => key == "sleep",
         Options(TvPick | TvBar) => key == "tvset",
         Options(Privacy(_)) => key == "privacy",
-        Options(PcEpisodes | Rate(_) | Feed(_) | Filters | FilterValues(_) | Profiles | PersonPicture(_) | PersonDelete(_) | Ask(_)) => false,
+        Options(PcEpisodes | Seasons | Rate(_) | Feed(_) | Filters | FilterValues(_) | Profiles | PersonPicture(_) | PersonDelete(_) | Ask(_)) => false,
         // The settings show a little of almost everything, but nothing of these.
         Launcher | Television | Options(Page(_) | Pick(_)) => !matches!(
             key,
@@ -1810,6 +1831,34 @@ impl Shell {
             _ => {}
         }
     }
+    /// A category the pointer has marked opens.
+    fn take_hover(&mut self) {
+        let before = self.settings_place();
+        if let Some(m) = self.menus.last_mut() {
+            if let Some(i) = m.hover.take().filter(|i| *i < m.groups.len()) {
+                m.turn_to(i);
+                m.turned = Instant::now();
+                m.side = true;
+                self.read_privacy(before)
+            }
+        }
+    }
+    /// A season out of the list: this one, instead of the next.
+    pub(super) fn pick_season(&mut self, n: Value) {
+        self.back();
+        self.episode_scroll = 0.;
+        if self.page == Pc {
+            self.data.insert("pc-season".into(), n);
+            return self.season_turned()
+        }
+        if get(&self.data, "detail")["result"]["title"]["season"] == n && !self.data.contains_key("pending-season") {
+            return;
+        }
+        self.data.insert("pending-season".into(), n.clone());
+        if !self.wait.contains(&format!("detail-{}", self.serial)) {
+            self.detail(Some(n))
+        }
+    }
     fn change(&mut self, k: &'static str, dir: i32) {
         let d = &self.data;
         let pic = get(d, "picture");
@@ -2091,6 +2140,11 @@ impl Shell {
                 self.catalog_changed(if kind == "tv" { Tv } else { Anime }, true)
             }
             Sub(id) => self.open_page(id),
+            Season(n) => self.pick_season(n),
+            Related(item) => {
+                self.back();
+                self.act(Detail(item))
+            }
             WifiPower(on) => self.wifi_power(on),
             ReadWifi => self.read_wifi(),
             ReadCast => self.read_cast(),
@@ -2371,6 +2425,10 @@ impl Shell {
     }
     fn home_target(&self) -> Option<(&str, bool)> {
         if !self.closing && self.context_menu.is_none() {
+            // Held, the season button lists them all.
+            if self.menus.last().is_some_and(|m| m.kind == Episodes && !m.side && matches!(m.current().selected().map(|t| &t.action), Some(Adjust("season")))) {
+                return Some(("season", false));
+            }
             if let Some((name, _)) = self.rating_target() {
                 return Some((name, false));
             }
@@ -2496,6 +2554,7 @@ impl Shell {
         if self.panel_locked() {
             return;
         }
+        self.take_hover();
         if self.video_front() {
             return self.video_key(Key::Ok);
         }
@@ -2564,6 +2623,9 @@ impl Shell {
         };
         if let Some((_, number)) = self.rating_target() {
             return self.show(Options(Section::Rate(Some(number))));
+        }
+        if id == "season" && self.menus.last().is_some_and(|m| m.kind == Episodes) {
+            return self.show(Options(Section::Seasons));
         }
         match self.menus.last_mut() {
             Some(m) if m.kind == Options(Section::Picture) => self.preset_menu(&id),
@@ -3081,6 +3143,8 @@ impl Shell {
             }
         }
         let before = self.settings_place();
+        // Where the categories stand beside their page, passing over one opens it only when the viewer wants that.
+        let free = get(&self.data, "settings")["pointerNav"] == "free" || !self.menus.last().is_some_and(|m| matches!(crate::settings::design(&self.data, m.kind), "sidebar" | "columns"));
         match f {
             Focus::Body(0, j) if self.menus.last().is_some_and(|m| m.kind == Episodes) => {
                 if j >= header_end(&self.rows[0]) {
@@ -3116,8 +3180,11 @@ impl Shell {
                             m.groups.insert(i, picked);
                             m.turn_to(i);
                         }
-                    } else {
+                    } else if free || i == m.group {
                         m.turn_to(i);
+                    } else {
+                        // Only marked: a press opens it.
+                        m.hover = Some(i)
                     }
                     m.side = true
                 }
@@ -3193,7 +3260,11 @@ impl Shell {
                 self.wall_control = Some(i);
                 self.at = 0;
             }
-            Focus::Card => {}
+            Focus::Season if click => {
+                self.show(Options(Section::Seasons));
+                return true;
+            }
+            Focus::Season | Focus::Card => {}
         }
         self.read_privacy(before);
         if self

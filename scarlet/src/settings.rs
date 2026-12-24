@@ -143,6 +143,7 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         ],
         "glassTintStrength" => vec![("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
         "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
+        "pointerNav" => vec![("", "Pressed"), ("free", "Free")],
         "hdmiButtons" => vec![("", "Dynamic"), ("small", "Always small"), ("open", "Always expanded")],
         "settingsGlass" => vec![("everywhere", "Everywhere"), ("apps", "Everywhere except HDMI"), ("hdmi", "HDMI and Home"), ("", "Home only")],
         "hdmiMark" => vec![("dot", "A dot"), ("button", "The whole button")],
@@ -263,7 +264,7 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "screenGlass" => "30",
         "hdmiMark" => "dot",
         "pcEpisodes" => "side",
-        "submenuSettings" | "hdmiButtons" | "settingsGlass" => "",
+        "submenuSettings" | "pointerNav" | "hdmiButtons" | "settingsGlass" => "",
         "hdmiOff" => "red",
         "tvTab" | "animeTab" => "integrated",
         "fwSpeed" => "slow",
@@ -600,6 +601,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             let service = get(data, "update")["current"].as_str();
             vec![
                 open("remote", Section::Remote),
+                pick("pointerNav"),
                 save("startOnLauncher", on("startOnLauncher", true)),
                 save("notifications", on("notifications", true)),
                 save("dnd", on("dnd", false)),

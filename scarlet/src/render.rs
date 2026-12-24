@@ -318,6 +318,7 @@ impl Shell {
         true
     }
     fn page_frame(&mut self, g: &mut Gpu, dt: f32, sky: bool) -> bool {
+        GENTLE.store(self.magic.pointer.is_some(), std::sync::atomic::Ordering::Relaxed);
         if self.panel.as_ref().is_some_and(|p| p.exit) {
             g.video();
             return false;
@@ -893,6 +894,7 @@ impl Shell {
                 };
                 let max = (content - clip_h).max(0.);
                 let top = offset(self.at);
+                let stood = self.scroll_goal;
                 if watched {
                     self.scroll_goal = if self.at <= 1 {
                         0.
@@ -926,6 +928,17 @@ impl Shell {
                     }
                 } else if self.wall_control.is_some() {
                     self.scroll_goal = 0.;
+                }
+                if gentle() && self.at > 0 && self.wall_control.is_none() {
+                    // A shelf that shows whole stays where it is; another one comes in just as far as it must.
+                    let (from, to) = (top + padding, offset(self.at + 1) + padding);
+                    self.scroll_goal = if from < stood {
+                        self.scroll_goal.min(from)
+                    } else if to > stood + clip_h {
+                        (to - clip_h).min(from).max(stood)
+                    } else {
+                        stood
+                    }
                 }
                 self.scroll_goal = self.scroll_goal.clamp(0., max);
                 moving |= glide(
@@ -1002,7 +1015,7 @@ impl Shell {
                     }
                     if r.key == "services" {
                         let max = (r.items.len() as f32 * 219. - 1740.).max(0.);
-                        r.target = (r.at as f32 * 219. - 715.).clamp(0., max);
+                        r.target = aim(r, r.at as f32 * 219. - 715., r.at as f32 * 219., 205., 1740.).clamp(0., max);
                         moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
                         for (j, t) in r.items.iter().enumerate() {
                             let x = (left + j as f32 * 219. - r.scroll).round();
@@ -1119,7 +1132,7 @@ impl Shell {
                     if rails {
                         g.title(&r.title, [left, y, 1460., 42.], 34, WHITE, false);
                         top += 55.;
-                        r.target = (r.at as f32 * pitch - 710.).clamp(
+                        r.target = aim(r, r.at as f32 * pitch - 710., r.at as f32 * pitch + inset, w, if side { 1482. } else { 1778. }).clamp(
                             0.,
                             (r.items.len() as f32 * pitch - if side { 1482. } else { 1778. })
                                 .max(0.),

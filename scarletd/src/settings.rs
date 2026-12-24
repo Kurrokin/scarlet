@@ -7,7 +7,7 @@ use std::{path::Path, sync::{Mutex, OnceLock}};
 type Table = Map<String, Value>;
 const TEXT: &[&str] = &["theme", "activeProfile", "fwSpeed", "plexPlayer", "pcTheme", "pcAppearance", "tvTab", "animeTab", "settingsDesign", "overallTheme",
     "inputPickerTheme", "inputPickerSize", "barSide", "clockZone", "ccClockZone", "glassTint", "glassTintStrength", "hdmiStyle", "glassClear",
-    "screenGlass", "youtubeThumbs", "clockWeather", "hdmiMark", "hdmiOff", "pcEpisodes", "submenuSettings", "hdmiButtons", "settingsGlass"];
+    "screenGlass", "youtubeThumbs", "clockWeather", "hdmiMark", "hdmiOff", "pcEpisodes", "submenuSettings", "hdmiButtons", "settingsGlass", "pointerNav"];
 const FLAG: &[&str] = &["intro", "notifications", "dnd", "blueHold", "profilesOff", "nativeTvSettings", "scarletHome", "ccFeatureButtonsManaged",
     "ccPixelButtonsManaged", "ccCastTilesManaged", "askLgSettings", "btOpen", "dynamicHeader", "clockMerged", "clockTemp", "ccTemp", "ccDimButtonManaged",
     "startOnLauncher", "pictureShowAll", "ccTime", "ccDate", "clockDate", "keepPlaces", "homeReturns", "headerArrow"];
@@ -48,6 +48,7 @@ const WORDS: &[(&str, &[&str])] = &[
     ("pcEpisodes", &["side", "page", "thumbs", "classic", "list", "grid"]),
     ("hdmiMark", &["dot", "button"]),
     ("hdmiButtons", &["small", "open"]),
+    ("pointerNav", &["free"]),
     ("settingsGlass", &["everywhere", "apps", "hdmi"]),
     ("hdmiOff", &["red", "grey"]),
     ("glassClear", GLASS),

@@ -598,6 +598,9 @@ impl Shell {
         let Some(next) = cycle(&all, &json!(now), dir) else { return };
         self.data.insert("pc-season".into(), next);
         self.episode_scroll = 0.;
+        self.season_turned()
+    }
+    pub(super) fn season_turned(&mut self) {
         for m in self.menus.iter_mut().filter(|m| m.kind == Episodes) {
             m.refresh(&self.data);
             m.words = None

@@ -1015,6 +1015,11 @@
    "Dynamic HDMI buttons",
    "Dynamic: only the icon, and the name of the one under focus.",
    "hdmi"
+  ],
+  "pointerNav": [
+   "Pointer navigation",
+   "In settings: Pressed opens a category with a press, Free by passing over it.",
+   "pointer"
   ]
  },
  "designs": {

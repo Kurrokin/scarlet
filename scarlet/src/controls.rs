@@ -507,6 +507,8 @@ impl Shell {
         }
     }
     fn settings_press(&mut self, k: Key) {
+        // The arrows go on from the category the pointer has marked.
+        self.take_hover();
         let look = crate::settings::design(&self.data, self.menus.last().unwrap().kind);
         let m = self.menus.last_mut().unwrap();
         let side = matches!(look, "sidebar" | "columns");

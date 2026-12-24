@@ -1802,6 +1802,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     // SCARLET_CHECK=submenus: only the settings of PC, TV and Anime.
     if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "submenus") {
         super::panel::check_glass(g, &data);
+        check_pointer_and_seasons(g);
         return check_submenu_settings(g);
     }
     let (svc, jobs, replies) = Service::isolated();
@@ -3850,6 +3851,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_last_list(g);
     super::panel::check_glass(g, &s.data);
     check_submenu_settings(g);
+    check_pointer_and_seasons(g);
     check_series(g);
     check_header_mode(g);
     check_clock_parts(g);
@@ -3862,6 +3864,88 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_unseen();
     let mut b = bench(json!({}));
     banners::check(&mut b.0, g);
+}
+/// Over the categories the pointer only marks one, a press opens it; "Free" opens as it passes. Seasons come as a list from a held season
+/// button and from the season above the episodes. Under the pointer a shelf moves only as far as it must.
+fn check_pointer_and_seasons(g: &mut Gpu) {
+    for (free, tv) in [(false, false), (false, true), (true, false)] {
+        let mut b = bench(json!({"settingsDesign":"sidebar","pointerNav":if free { "free" } else { "" }}));
+        b.0.show(if tv { Television } else { Launcher });
+        let draw = |b: &mut Bench, g: &mut Gpu| for _ in 0..30 { b.0.frame(g, 1. / 60.); g.flush() };
+        draw(&mut b, g);
+        let place = |b: &Bench, f: Focus| b.0.hits.iter().find(|h| h.1 == f).map(|(q, _)| (q[0] + q[2] / 2., q[1] + q[3] / 2.)).unwrap();
+        let (x, y) = place(&b, Focus::Category(3));
+        b.0.pointer(x, y, false);
+        let m = &b.0.menus[0];
+        assert_eq!((m.group, m.hover, m.side), if free { (3, None, true) } else { (0, Some(3), true) });
+        if free {
+            continue;
+        }
+        draw(&mut b, g);
+        b.0.pointer(x, y, true);
+        b.0.finish_ok(Some(true));
+        assert_eq!((b.0.menus[0].group, b.0.menus[0].hover), (3, None), "a press opens it");
+        // The arrows go on from the marked one.
+        let (x, y) = place(&b, Focus::Category(5));
+        b.0.pointer(x, y, false);
+        b.0.press(Key::Down);
+        assert_eq!(b.0.menus[0].group, 6);
+    }
+    // TV: the list of seasons.
+    let mut b = bench(json!({}));
+    b.0.go(Tv);
+    b.0.data.insert("selection".into(), json!({"catalog":"tv","initialId":"tv-5","title":"Northbound","format":"Series"}));
+    let detail = |n: u32| json!({"result":{"title":{"season":n,"format":"Series"},"seasons":[{"n":0},{"n":1},{"n":2},{"n":3}],"episodes":(1..9).map(|i| json!({"n":i,"t":"Episode","play":true})).collect::<Vec<_>>()}});
+    b.0.data.insert("detail".into(), detail(1));
+    b.0.show(Episodes);
+    let at = b.0.menus[0].groups[0].items.iter().position(|t| matches!(t.action, Adjust("season"))).unwrap();
+    b.0.menus[0].groups[0].at = at;
+    b.0.begin_ok(false);
+    assert!(b.0.held.is_some(), "a press waits whether it is held");
+    b.0.cancel_press();
+    b.0.hold_action();
+    assert_eq!(b.0.menus.last().unwrap().kind, Options(Section::Seasons));
+    let names: Vec<_> = b.0.menus[1].groups[0].items.iter().map(|t| t.title.clone()).collect();
+    assert_eq!(names, ["Specials", "Season 1", "Season 2", "Season 3"]);
+    quiet(&mut b);
+    b.0.menus[1].groups[0].at = 3;
+    b.0.press(Key::Ok);
+    assert_eq!((b.0.menus.len(), get(&b.0.data, "pending-season").clone()), (1, json!(3)));
+    assert!(b.1.try_iter().any(|j| j.body.is_some_and(|q| q["season"] == 3)));
+    // Above the episodes the season itself can be pressed.
+    b.0.data.remove("pending-season");
+    b.0.data.insert("detail".into(), detail(2));
+    b.0.rebuild();
+    let data = b.0.data.clone();
+    b.0.menus[0].refresh(&data);
+    b.0.menus[0].groups[0].at = at + 2;
+    for _ in 0..60 {
+        b.0.frame(g, 1. / 60.);
+        g.flush()
+    }
+    if let Some((q, _)) = b.0.hits.iter().find(|h| h.1 == Focus::Season).copied() {
+        b.0.pointer(q[0] + 9., q[1] + 9., true);
+        assert_eq!(b.0.menus.last().unwrap().kind, Options(Section::Seasons))
+    } else {
+        panic!("the season above the episodes cannot be pressed")
+    }
+    // Anime: the title before and the one after.
+    let mut b = bench(json!({}));
+    b.0.go(Anime);
+    b.0.data.insert("selection".into(), json!({"catalog":"anime","initialId":"b","title":"B","format":"TV"}));
+    let rel = |id: &str, kind: &str| json!({"anime_id":id,"relation_type":kind,"format":"TV","season_year":2020,"title":{"english":id.to_uppercase()}});
+    b.0.data.insert("detail".into(), json!({"result":{"anime":{"title":{"english":"B"},"relations":[rel("c", "SEQUEL"), rel("x", "SPIN_OFF"), rel("a", "PREQUEL")]},"episodes":[{"n":1,"play":true}]}}));
+    let row = crate::customize::options(&b.0.data, Section::Seasons);
+    assert_eq!(row.items.iter().map(|t| (t.title.as_str(), t.checked)).collect::<Vec<_>>(), [("A", false), ("B", true), ("C", false)]);
+    // A shelf under the pointer.
+    GENTLE.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut r = Row::new("x", (0..20).map(|_| Tile::new("t", Say("".into()))).collect());
+    r.target = 1000.;
+    assert_eq!(aim(&r, 0., 1400., 200., 1778.), 1000., "a title that shows whole moves nothing");
+    assert_eq!(aim(&r, 0., 2700., 200., 1778.), 1182., "one at the edge comes in");
+    assert_eq!(aim(&r, 0., 900., 200., 1778.), 840.);
+    GENTLE.store(false, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(aim(&r, 77., 900., 200., 1778.), 77.);
 }
 /// The settings of PC, TV and Anime: pages of their own from the gear of each, in Dynamic Default or the layout chosen for them.
 fn check_submenu_settings(g: &mut Gpu) {
