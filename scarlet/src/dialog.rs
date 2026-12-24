@@ -86,14 +86,14 @@ pub(super) fn detail(data: &Data, kind: Panel) -> String {
         .into(),
         Options(Section::Picture) => "Hold OK on a preset to rename, hide or remove it.".into(),
         Options(Section::AddQuick) => "Hold OK on a tile or button in Quick Settings to move or remove it.".into(),
-        Options(Section::Bind(i)) => remote::help(i).into(),
+        Options(Section::Bind(i)) => remote::help(i, 0).into(),
+        Options(Section::BindTo(i, way)) => remote::help(i, way).into(),
         Options(Section::Pick(key)) => match key {
             "glassTint" => "None keeps the plain glass. Classic is the first look of the dock.",
             "glassClear" => "Higher shows more of the wallpaper, or of the picture over HDMI.",
             "screenGlass" => "Higher shows more of the picture. Off opens the panels a little sooner.",
             "layouts.settings" => "Sidebar and Blue Crimson keep the categories beside the settings.",
             "layouts.all" => "Tempest has Home, Quick Settings, the input picker and Recently opened.",
-            "youtubeThumbs" => "Also inside YouTube: press GREEN, then Thumbnail size.",
             "tvTab" | "animeTab" => "The apps have a library and settings of their own and must be installed.",
             _ => "",
         }

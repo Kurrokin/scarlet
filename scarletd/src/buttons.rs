@@ -1,0 +1,94 @@
+//! What the coloured buttons do in the players (the owner, 2026-12-24): the playback bar with the pointer, subtitles, their list and size,
+//! the playback settings and the soundtrack. Scarlet's own player gets the button, the pages of the web player, of the hosted TV player and
+//! of YouTube are asked in their own window, the PC player gets keys of its own. Any other app has only the pointer, and gets its own coloured button.
+use crate::{base::{lock, now}, core::{self, core}, devtools::{pages, Page}, log, luna, places::{PC_PLAYER, PLAYER, SCARLET}, tube, tvguard};
+use serde_json::{json, Value};
+use std::sync::Mutex;
+
+/// One key for whatever is on screen, from an input device of its own that the hook does not see.
+pub fn send(key: &str) -> Value {
+    let r = luna::call_for("luna://com.webos.service.networkinput/sendSpecialKey", json!({"key":key}), 2000);
+    if r["returnValue"] == false {
+        log!("could not send {key}: {}", luna::why(&r))
+    }
+    r
+}
+/// What the pointer did last: moved (it shows), or was put away, and when.
+static POINTER: Mutex<(bool, f64)> = Mutex::new((false, 0.));
+/// The TV takes a resting pointer away by itself.
+const RESTS: f64 = 5000.;
+pub fn pointer_moved() {
+    *lock(&POINTER) = (true, now())
+}
+/// An arrow key: the TV hides the pointer.
+pub fn keys_lead() {
+    lock(&POINTER).0 = false
+}
+fn pointer(on: bool) {
+    *lock(&POINTER) = (on, now());
+    send(if on { "LGE_CURSOR_SHOW" } else { "LGE_CURSOR_HIDE" });
+}
+/// A page answers what it did: true and false for a bar that shows now or not, null when it has nothing of the kind.
+fn web(name: &str) -> Result<Value, String> {
+    let page = pages().into_iter().find(|p| p["url"].as_str().is_some_and(|u| u.starts_with("file:///") && u.split(['?', '#']).next().is_some_and(|u| u.ends_with("/com.aurora.scarlet.player/index.html")))).ok_or("the player's page was not found")?;
+    let page = Page::open(page["webSocketDebuggerUrl"].as_str().unwrap_or(""), |_| {}, || {})?;
+    page.run(&format!("scarletPlayer.key({})", json!(name)), 3000)
+}
+/// The PC player has a key for each: the four colours, and two the remote does not have.
+fn pc_key(name: &str) -> &'static str {
+    match name {
+        "bar" => "RED",
+        "subs" => "GREEN",
+        "list" => "YELLOW",
+        "settings" => "BLUE",
+        "size" => "TELETEXT",
+        _ => "TEXTOPTION",
+    }
+}
+/// The coloured button an app without any of this gets.
+fn colour(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "subs" => "GREEN",
+        "list" => "YELLOW",
+        "settings" => "BLUE",
+        _ => return None,
+    })
+}
+/// One button at a time: a second press waits until the page has answered the first.
+static ONE: Mutex<()> = Mutex::new(());
+pub fn player(name: &str) -> Value {
+    let _one = lock(&ONE);
+    let (front, overlay) = { let c = core(); (c.front.clone(), c.overlay) };
+    if overlay || front.is_empty() {
+        return json!({"ok":false});
+    }
+    let shown = match front.as_str() {
+        SCARLET => return json!({"ok":core::scarlet_press(&format!("player-{name}"))}),
+        PLAYER => web(name),
+        tube::APP => tube::key(name),
+        tvguard::APP => tvguard::key(name),
+        PC_PLAYER => {
+            send(pc_key(name));
+            Ok(Value::Null)
+        }
+        _ => {
+            if let Some(key) = colour(name) {
+                send(key);
+            }
+            Ok(Value::Null)
+        }
+    };
+    match shown {
+        Ok(v) => {
+            if name == "bar" {
+                let (on, at) = *lock(&POINTER);
+                pointer(v.as_bool().unwrap_or(!(on && now() - at < RESTS)))
+            }
+            json!({"ok":true,"shown":v})
+        }
+        Err(e) => {
+            log!("button {name}: {e}");
+            json!({"ok":false})
+        }
+    }
+}

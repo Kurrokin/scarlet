@@ -1,7 +1,8 @@
 //! The anime catalog (tv/catalog-anime.js, adapted from Kurrokin/ReAnime): the site's own public pages, read as data. No script of a page ever
 //! runs here.
-use crate::{catalog::{between, hosts, page, word}, http::encode, net::{self, Ask, Url}, settings::re, store::list};
+use crate::{base::{lock, spawn, unix_ms}, catalog::{between, hosts, page, word}, http::encode, net::{self, Ask, Url}, settings::re, store::{self, list}};
 use serde_json::{json, Map, Value};
+use std::{collections::{HashMap, HashSet}, sync::Mutex};
 
 const SITES: [&str; 4] = ["reanime.cz", "reanime.bz", "reanime.wtf", "reanime.to"];
 
@@ -111,7 +112,7 @@ fn route(q: &Value) -> Result<String, String> {
     match kind {
         "home" | "schedule" | "news" | "community" => return Ok(format!("/{kind}")),
         "search" => {
-            let p: Vec<String> = ["q", "genre", "season", "year", "audio", "sort", "format", "status", "country", "offset", "playable"].iter().filter_map(|k| {
+            let p: Vec<String> = ["q", "genre", "studio", "season", "year", "audio", "sort", "format", "status", "country", "offset", "playable"].iter().filter_map(|k| {
                 let v = match &q[*k] {
                     Value::Bool(true) => "true".into(),
                     Value::Number(n) if n.as_f64() == Some(0.) => String::new(),
@@ -215,6 +216,161 @@ fn stills(q: &Value) -> Value {
     }
     json!({"stills":out.into_iter().map(|(n, u)| (n.to_string(), json!(u))).collect::<Map<_, _>>()})
 }
+/* ---- a row of the viewer's own: one to five genres, or studios ---- */
+fn shelf(q: &Value) -> Result<Value, String> {
+    let by = q["by"].as_str().filter(|b| matches!(*b, "genre" | "studio")).ok_or("Invalid selection")?;
+    let of: Vec<&str> = list(&q["of"]).iter().filter_map(Value::as_str).filter(|w| !w.is_empty() && w.len() <= 60 && w.chars().all(|c| c.is_alphanumeric() || " .,'&!:+-".contains(c))).take(5).collect();
+    if of.is_empty() {
+        return Err("Invalid selection".into());
+    }
+    // The rows of a page are asked for again with every visit; the site changes slowly.
+    static KEPT: Mutex<Vec<(String, i64, Value)>> = Mutex::new(vec![]);
+    let key = format!("{by}|{}|{}", of.join("|"), q["host"].as_str().unwrap_or(""));
+    if q["headers"] != true {
+        if let Some(k) = lock(&KEPT).iter().find(|k| k.0 == key && unix_ms() - k.1 < 1_800_000) {
+            return Ok(k.2.clone());
+        }
+    }
+    let mut parts: Vec<Vec<Value>> = vec![];
+    let mut why = String::new();
+    // Three at a time: each is a page of 300 KB.
+    for some in of.chunks(3) {
+        let read: Vec<Result<Value, String>> = std::thread::scope(|s| {
+            let all: Vec<_> = some.iter().map(|w| s.spawn(move || site(&json!({"kind":"search",by:w,"host":q["host"]})))).collect();
+            all.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("Search failed".into()))).collect()
+        });
+        for r in read {
+            match r {
+                Ok(v) => parts.push(list(&v["results"]).to_vec()),
+                Err(e) => why = e,
+            }
+        }
+    }
+    let items = mixed(parts, 40);
+    if items.is_empty() {
+        return Err(if why.is_empty() { "Nothing found".into() } else { why });
+    }
+    let out = json!({"items":items,"by":by,"of":of});
+    // Only a whole answer is kept.
+    if why.is_empty() {
+        let mut k = lock(&KEPT);
+        k.retain(|k| k.0 != key);
+        if k.len() >= 10 {
+            k.remove(0);
+        }
+        k.push((key, unix_ms(), out.clone()))
+    }
+    Ok(out)
+}
+/// One title of each in turn, none twice.
+fn mixed(parts: Vec<Vec<Value>>, most: usize) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    let longest = parts.iter().map(Vec::len).max().unwrap_or(0);
+    let mut out = vec![];
+    for i in 0..longest {
+        for p in &parts {
+            if let Some(v) = p.get(i) {
+                if out.len() < most && v["anime_id"].as_str().is_some_and(|id| seen.insert(id.to_owned())) {
+                    out.push(v.clone())
+                }
+            }
+        }
+    }
+    out
+}
+/* ---- header pictures: the site has them for a few titles only. AniList has one for most, Kitsu for some of the others. Both are public
+   services without an account; they get the numbers of the titles, nothing else. What was found is kept, a miss is asked again after a week
+   or with Refresh. ---- */
+const HEADERS: &str = "anime-headers.json";
+type Known = HashMap<i64, (String, i64)>;
+static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+fn known<T>(f: impl FnOnce(&mut Known) -> T) -> T {
+    let mut k = lock(&KNOWN);
+    f(k.get_or_insert_with(|| store::object(HEADERS).into_iter().filter_map(|(id, v)| Some((id.parse().ok()?, (v[0].as_str()?.to_owned(), v[1].as_i64()?)))).collect()))
+}
+/// AniList's number of a title: the site says it, or the name of its cover has it ("bx180136-gtMT.jpg").
+fn anilist(v: &Value) -> Option<i64> {
+    v["anilist_id"].as_i64().or(v["anilist"].as_i64()).or_else(|| ["extra_large", "large", "medium"].iter().find_map(|k| {
+        re!(r"anilistcdn/media/anime/cover/\w+/(?:bx|nx|b|n)?(\d{1,9})[-.]").captures(v["cover_image"][*k].as_str()?)?[1].parse().ok()
+    }))
+}
+fn titles<'a>(v: &'a mut Value, out: &mut Vec<&'a mut Value>) {
+    match v {
+        Value::Array(a) => for x in a { titles(x, out) },
+        Value::Object(o) if o.contains_key("anime_id") => out.push(v),
+        Value::Object(o) => for (_, x) in o.iter_mut() { titles(x, out) },
+        _ => {}
+    }
+}
+fn bare(v: &Value) -> bool {
+    v["banner_image"].as_str().unwrap_or("").is_empty()
+}
+/// Gives every title without a header picture one. Waits `ms` for those nobody asked for yet; later ones are there the next time.
+pub fn headers(v: &mut Value, again: bool, ms: u64) {
+    let mut all = vec![];
+    titles(v, &mut all);
+    let ids: Vec<i64> = all.iter().filter(|t| bare(t)).filter_map(|t| anilist(t)).collect::<HashSet<_>>().into_iter().collect();
+    let new: Vec<i64> = known(|k| ids.into_iter().filter(|id| k.get(id).is_none_or(|h| h.0.is_empty() && (again || unix_ms() - h.1 > 7 * 86_400_000))).collect());
+    if !new.is_empty() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asked = unix_ms();
+        spawn(move || {
+            look(&new, asked);
+            let _ = tx.send(());
+        });
+        if ms > 0 {
+            let _ = rx.recv_timeout(std::time::Duration::from_millis(ms));
+        }
+    }
+    known(|k| for t in all.into_iter().filter(|t| bare(t)) {
+        if let Some(h) = anilist(t).and_then(|id| k.get(&id)).filter(|h| !h.0.is_empty()) {
+            t["banner_image"] = json!(h.0)
+        }
+    })
+}
+fn look(ids: &[i64], asked: i64) {
+    // One at a time: AniList answers some 30 questions a minute.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = lock(&ONE);
+    // Another question had some of them in the meantime.
+    let ids: Vec<i64> = known(|k| ids.iter().copied().filter(|id| k.get(id).is_none_or(|h| h.1 < asked && h.0.is_empty())).collect());
+    let mut left = vec![];
+    for some in ids.chunks(50).take(8) {
+        let ask = json!({"query":"query($i:[Int]){Page(perPage:50){media(id_in:$i,type:ANIME){id bannerImage}}}","variables":{"i":some}});
+        let Ok(d) = json_from("graphql.anilist.co", "/", Some(ask)) else { return };
+        let found = list(&d["data"]["Page"]["media"]);
+        known(|k| for id in some {
+            let url = found.iter().find(|m| m["id"] == *id).and_then(|m| still(&m["bannerImage"])).unwrap_or("");
+            if url.is_empty() {
+                left.push(*id)
+            }
+            k.insert(*id, (url.to_owned(), unix_ms()));
+        });
+        keep()
+    }
+    for id in left.iter().take(20) {
+        let path = format!("/api/edge/mappings?filter%5BexternalSite%5D=anilist/anime&filter%5BexternalId%5D={id}&include=item&fields%5Banime%5D=coverImage");
+        let Ok(d) = json_from("kitsu.io", &path, None) else { continue };
+        if let Some(u) = list(&d["included"]).iter().find_map(|i| still(&i["attributes"]["coverImage"]["large"]).or(still(&i["attributes"]["coverImage"]["original"]))) {
+            known(|k| k.insert(*id, (u.to_owned(), unix_ms())));
+        }
+    }
+    if !left.is_empty() {
+        keep()
+    }
+}
+fn keep() {
+    let text = known(|k| {
+        if k.len() > 6000 {
+            let mut at: Vec<i64> = k.values().map(|v| v.1).collect();
+            at.sort_unstable();
+            let from = at[at.len() - 5000];
+            k.retain(|_, v| v.1 >= from)
+        }
+        Value::Object(k.iter().map(|(id, v)| (id.to_string(), json!([v.0, v.1]))).collect()).to_string()
+    });
+    store::save_at(&store::base().join(HEADERS), &text);
+}
 pub fn read(q: &Value) -> Result<Value, String> {
     let kind = q["kind"].as_str().unwrap_or("");
     if kind == "markers" {
@@ -230,6 +386,19 @@ pub fn read(q: &Value) -> Result<Value, String> {
     if kind == "stills" {
         return Ok(stills(q));
     }
+    let mut out = if kind == "shelf" { shelf(q)? } else { site(q)? };
+    if matches!(kind, "home" | "search" | "shelf" | "schedule" | "detail") {
+        let again = q["headers"] == true;
+        headers(&mut out, again, 2500);
+        if again && kind == "home" {
+            // Refresh looks at the viewer's own titles too.
+            spawn(|| if let Ok(mut own) = crate::lists::update("anime", None) { headers(&mut own, true, 0) })
+        }
+    }
+    Ok(out)
+}
+fn site(q: &Value) -> Result<Value, String> {
+    let kind = q["kind"].as_str().unwrap_or("");
     let path = route(q)?;
     let mut why = String::from("No site available");
     for host in hosts(q, &SITES) {
@@ -263,6 +432,27 @@ mod tests {
         let html = r#"x data: [null,{type:"data",data:{homeData:{trending:[{id:1}]}}},null] y"#;
         assert_eq!(parse("home", html).unwrap(), json!({"trending":[{"id":1}]}));
         assert!(parse("counts", html).is_err());
+    }
+    #[test]
+    fn rows_of_the_viewer() {
+        let of = |ids: &[&str]| ids.iter().map(|i| json!({"anime_id":i})).collect::<Vec<_>>();
+        let v = mixed(vec![of(&["a", "b", "c"]), of(&["b", "d"]), of(&[])], 4);
+        assert_eq!(v.iter().map(|v| v["anime_id"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "b", "d", "c"]);
+        for bad in [json!({"by":"year","of":["2020"]}), json!({"by":"genre","of":[]}), json!({"by":"genre","of":["<x>", "a/b"]})] {
+            assert!(shelf(&bad).is_err())
+        }
+    }
+    #[test]
+    fn titles_get_their_headers() {
+        let cover = |n: &str| json!({"large":format!("https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/{n}")});
+        assert_eq!([cover("bx180136-gtMT.jpg"), cover("b42-x.png"), cover("7.jpg"), json!({"large":"https://i.example/bx5-a.jpg"})].map(|c| anilist(&json!({"cover_image":c}))), [Some(180136), Some(42), Some(7), None]);
+        known(|k| {
+            k.insert(180136, ("https://a.example/b.jpg".into(), unix_ms()));
+            k.insert(42, (String::new(), unix_ms()))
+        });
+        let mut v = json!({"trending":[{"anime_id":"a","cover_image":cover("bx180136-x.jpg")},{"anime_id":"b","banner_image":"https://own.example/x.jpg","cover_image":cover("bx180136-x.jpg")}],"x":{"y":[{"anime_id":"c","cover_image":cover("b42-x.png")}]}});
+        headers(&mut v, false, 0);
+        assert_eq!((&v["trending"][0]["banner_image"], &v["trending"][1]["banner_image"], &v["x"]["y"][0]["banner_image"]), (&json!("https://a.example/b.jpg"), &json!("https://own.example/x.jpg"), &Value::Null));
     }
     #[test]
     fn a_days_releases() {

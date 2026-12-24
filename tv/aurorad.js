@@ -177,7 +177,7 @@ let youtube = null;
 try {
   youtube = require('./youtube')({
     log, inFront: () => actualForeground === YOUTUBE,
-    want: () => ({ size: settings.youtubeThumbs || 'normal', light: uiLight() / 100 }),
+    want: () => ({ size: settings.youtubeThumbs || '9', light: uiLight() / 100 }),
     save: size => saveSettings({ youtubeThumbs: size })
   });
 } catch (err) { log('YouTube options unavailable:', err.message); }
@@ -434,7 +434,8 @@ function saveSettings(change) {
   if (!['0', '10', '30', '50', '100'].includes(settings.screenGlass)) delete settings.screenGlass;
   if (settings.uiLight === 50) settings.uiLight = 30;   // an open page of 2.7.0 can still send it
   if (!UI_LIGHTS.includes(settings.uiLight)) delete settings.uiLight;
-  if (!['tiny', 'small', 'normal', 'large'].includes(settings.youtubeThumbs)) delete settings.youtubeThumbs;
+  settings.youtubeThumbs = { tiny: '2', small: '6', normal: '9', large: '10' }[settings.youtubeThumbs] || settings.youtubeThumbs;
+  if (!/^(?:[1-9]|10)$/.test(settings.youtubeThumbs)) delete settings.youtubeThumbs;
   ['clockZone', 'ccClockZone'].forEach(function (key) {
     if (typeof settings[key] === 'string' && (settings[key].length > 40 || !TIME_ZONE.test(settings[key]))) delete settings[key];
   });

@@ -544,6 +544,10 @@ fn item(m: &Value) -> Value {
     let mut v = json!({"key":m["ratingKey"],"type":m["type"],"title":m["title"],"year":m["year"],"summary":m["summary"].as_str().unwrap_or(""),"duration":n("duration"),"offset":n("viewOffset"),
         "watched":if show { n("leafCount") > 0 && n("viewedLeafCount") >= n("leafCount") } else { n("viewCount") > 0 },
         "poster":picture(&poster, W, H),"art":picture(&first(&["art", "grandparentArt"]), 1280, 720)});
+    if !show {
+        // The frame of an episode, for the lists with pictures.
+        v["still"] = json!(picture(&m["thumb"], 480, 270))
+    }
     if episode {
         (v["show"], v["season"], v["episode"]) = (m["grandparentTitle"].clone(), m["parentIndex"].clone(), m["index"].clone())
     }

@@ -46,7 +46,56 @@ pub(crate) fn buttons(data: &Data) -> Row {
         .unwrap_or_default();
     row
 }
-pub(crate) fn choices(data: &Data, id: usize) -> Row {
+/// A press, a long press and a very long one, as the service names them.
+const WAYS: [(&str, &str); 3] = [("", "Press"), ("long", "Long press, 1 s"), ("very", "Very long, 1.5 s")];
+fn action_name(state: &Value, action: &str) -> String {
+    if action.is_empty() { "Nothing".into() } else { state["actions"][action].as_str().unwrap_or(action).replace("Aurora", "Scarlet") }
+}
+/// What a button does pressed and held. One that cannot be held shows its choices at once.
+pub(crate) fn ways(data: &Data, id: usize) -> Row {
+    let state = get(data, "remote");
+    let b = binding(data, strv(&keys()[id]["code"]));
+    if list(&b["holds"]).is_empty() {
+        return choices(data, id, 0);
+    }
+    let items = WAYS
+        .iter()
+        .enumerate()
+        .map(|(i, (how, title))| {
+            let now = if i == 0 { strv(&b["action"]) } else { strv(&b["hold"][*how]) };
+            let mut t = Tile::new(title, Show(Options(Section::BindTo(id, i))));
+            t.note = if now == "other" { strv(&b["does"]).into() } else { action_name(state, now) };
+            t.about = t.note.clone();
+            t
+        })
+        .collect();
+    Row::new(strv(&b["button"]), items)
+}
+fn held(data: &Data, id: usize, way: usize) -> Row {
+    let state = get(data, "remote");
+    let code = strv(&keys()[id]["code"]);
+    let b = binding(data, code);
+    let (how, title) = WAYS[way];
+    let now = strv(&b["hold"][how]);
+    let items = std::iter::once("")
+        .chain(list(&b["holds"]).iter().filter_map(Value::as_str))
+        .map(|action| {
+            let mut t = Tile::new(&action_name(state, action), Remap(json!({"code":code,"hold":how,"action":if action.is_empty() { "none" } else { action }})));
+            if b["presetHold"][how].as_str().unwrap_or("") == action {
+                t.note = "Preset".into()
+            }
+            t.checked = now == action;
+            t
+        })
+        .collect();
+    let mut row = Row::new(&format!("{} · {title}", strv(&b["button"])), items);
+    row.at = row.items.iter().position(|v| v.checked).unwrap_or_default();
+    row
+}
+pub(crate) fn choices(data: &Data, id: usize, way: usize) -> Row {
+    if way > 0 {
+        return held(data, id, way);
+    }
     let state = get(data, "remote");
     let code = strv(&keys()[id]["code"]);
     let b = binding(data, code);
@@ -67,8 +116,11 @@ pub(crate) fn choices(data: &Data, id: usize) -> Row {
     row.at = row.items.iter().position(|v| v.checked).unwrap_or_default();
     row
 }
-/// What to know before two of the buttons change.
-pub(crate) fn help(id: usize) -> &'static str {
+/// What to know before a button changes.
+pub(crate) fn help(id: usize, way: usize) -> &'static str {
+    if way > 0 {
+        return "A button has a long or a very long press, not both: the new one replaces the other.";
+    }
     match strv(&keys()[id]["code"]) {
         "773" => "LG’s own Home is blocked on this TV: with “The TV’s own”, Home does nothing.",
         "412" => "BACK is Scarlet’s (held: Recently opened) or the TV’s own.",
@@ -87,8 +139,10 @@ impl Shell {
         }
         if let Some(code) = body["code"].as_str() {
             let b = binding(&self.data, code);
-            let allowed =
-                list(&b["choices"]).contains(&body["action"]) && b["action"] != body["action"];
+            let allowed = match body["hold"].as_str() {
+                Some(how) => b["hold"][how].as_str().unwrap_or("none") != body["action"],
+                None => list(&b["choices"]).contains(&body["action"]) && b["action"] != body["action"],
+            };
             self.back();
             if !allowed {
                 return;
@@ -199,7 +253,7 @@ pub(super) fn draw(g: &mut Gpu, r: &Row, data: &Data, hits: &mut Vec<(Rect, Focu
             "398" => [0.88, 0.27, 0.31, 1.],
             "399" => [0.23, 0.72, 0.64, 1.],
             "400" => [0.95, 0.84, 0.36, 1.],
-            "blue-hold" => [0.36, 0.56, 0.94, 1.],
+            "401" => [0.36, 0.56, 0.94, 1.],
             _ if style.contains("appKey") => [0.12, 0.12, 0.13, 1.],
             _ => [0.235, 0.235, 0.25, 1.],
         };
@@ -256,14 +310,18 @@ pub(super) fn draw(g: &mut Gpu, r: &Row, data: &Data, hits: &mut Vec<(Rect, Focu
         format!("Now: {}", strv(&b["does"]).replace("Aurora", "Scarlet"))
     };
     g.text(&current.title, [796., 138., 668., 52.], 40, WHITE, false);
-    g.text(&status, [796., 208., 668., 42.], 25, WHITE, false);
+    g.text(&status, [796., 196., 668., 42.], 25, WHITE, false);
     if !b.is_null() {
+        if let Some((how, title)) = WAYS[1..].iter().find(|w| b["hold"][w.0].is_string()) {
+            let line = format!("{title}: {}", action_name(state, strv(&b["hold"][*how])));
+            g.text(&line, [796., 236., 668., 34.], 21, WHITE, false)
+        }
         let note = format!(
             "Scarlet’s preset: {}{}",
             strv(&b["preset"]).replace("Aurora", "Scarlet"),
             if b["on"] == true { " (as now)" } else { "" }
         );
-        g.text(&note, [796., 262., 668., 36.], 21, SUB, false);
+        g.text(&note, [796., 274., 668., 34.], 19, SUB, false);
     }
     g.text(
         "Point at a button, or move to it with the arrows.",

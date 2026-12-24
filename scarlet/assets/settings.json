@@ -154,6 +154,23 @@
   "anime-look": "Look",
   "anime-play": "Playback",
   "anime-list": "News & community",
+  "anime-rows": "Rows of the page",
+  "anime-hidden": "Hidden anime",
+  "row-releases": "New since your last visit",
+  "genres-releases": "Genres, up to five",
+  "studios-releases": "Studios, up to five",
+  "row-latest": "Latest episodes",
+  "genres-latest": "Genres, up to five",
+  "studios-latest": "Studios, up to five",
+  "row-trending": "Trending",
+  "genres-trending": "Genres, up to five",
+  "studios-trending": "Studios, up to five",
+  "row-new": "New arrivals",
+  "genres-new": "Genres, up to five",
+  "studios-new": "Studios, up to five",
+  "row-upcoming": "Coming soon",
+  "genres-upcoming": "Genres, up to five",
+  "studios-upcoming": "Studios, up to five",
   "anime-net": "Connection",
   "colour": "Colour",
   "light": "Light & HDR",
@@ -552,6 +569,11 @@
    "PC, TV and Anime keep this header: Home stays, the rest changes.",
    "move"
   ],
+  "headerArrow": [
+   "Arrow back to Home",
+   "Off: Home, pressed on the page’s own Home, leads back.",
+   "up"
+  ],
   "clockMerged": [
    "Clock and button in one",
    "The time stands inside the Quick Settings button.",
@@ -581,6 +603,11 @@
    "Anime tab settings",
    "Look, playback, news and connection.",
    "settings"
+  ],
+  "pcEpisodes": [
+   "Episodes of a series",
+   "How the list of its episodes looks.",
+   "apps"
   ],
   "pcSettings": [
    "PC player settings",
@@ -881,6 +908,36 @@
    "Catalogue",
    "Services and what is listed.",
    "apps"
+  ],
+  "shelves": [
+   "Rows of the page",
+   "New episodes, trending and the others: change them or leave them out.",
+   "apps"
+  ],
+  "hidden": [
+   "Hidden anime",
+   "What you do not want to see, and how it comes back.",
+   "hidden"
+  ],
+  "shelf.own": [
+   "As it is",
+   "As the site has it.",
+   "recent"
+  ],
+  "shelf.genres": [
+   "Genres",
+   "Up to five in one row.",
+   "spark"
+  ],
+  "shelf.studios": [
+   "Studios",
+   "Up to five in one row.",
+   "picture"
+  ],
+  "shelf.off": [
+   "Nothing",
+   "The page is without this row.",
+   "remove"
   ],
   "feeds": [
    "News & community",
@@ -1336,14 +1393,14 @@
    "icon": ""
   },
   {
-   "code": "blue-hold",
+   "code": "401",
    "text": "••••",
    "x": 212,
    "y": 668,
    "w": 44,
    "h": 18,
    "style": "colour blue",
-   "title": "blue-hold",
+   "title": "Blue",
    "icon": ""
   },
   {

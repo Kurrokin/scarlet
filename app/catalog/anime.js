@@ -713,6 +713,51 @@ function hideControls(){
   clearTimeout(controlsTimer);
   bar.classList.add('hide');player.classList.add('quiet');clearPreview();focusTimeline();
 }
+/* A coloured button of the remote, by way of Scarlet's service (scarletd/src/buttons.rs). "bar" answers whether it shows now: the
+ * pointer goes with it. */
+function playerKey(name){
+  const bar=player.querySelector('.controls');
+  if(!watch||watch.closing||!bar||player.querySelector('.transitionView:not(.leaving)'))return null;
+  if(name==='bar'){
+    closeSheet();
+    if(bar.classList.contains('hide')){remotePointer.resume();showControls();return true}
+    remotePointer.hide(watch);hideControls();return false;
+  }
+  if(watch.reloading)return null;
+  const listed=overlay.querySelector('[data-action^="pick:"]');
+  if(name==='settings'){if(listed||watch.editRows&&overlay.innerHTML)playerWheel();else togglePlayerMenu()}
+  else if(name==='list'){if(listed)closeSheet();else captionList()}
+  else if(name==='subs')toggleCaptions();
+  else if(name==='size')smallCaptions();
+  else if(name==='audio')swapSoundtrack();
+  return null;
+}
+/* The player's own menu is read first when nobody opened it yet. */
+async function withMenu(find){
+  const w=watch;
+  if(!w.menu?.length)await refreshWheel(-1,-1,true);
+  if(w!==watch||w.closing)return -1;
+  const i=w.menu?.findIndex(find)??-1;
+  if(i<0)notify(w.menu?.length?'This server has no such setting':'The player is still starting. Try again in a moment.');
+  return i;
+}
+async function captionList(){
+  const i=await withMenu(r=>r.title==='Subtitles');
+  if(i<0)return;
+  remotePointer.resume();clearTimeout(controlsTimer);wheelGroup(i);
+}
+async function smallCaptions(){
+  const i=await withMenu(r=>/size/i.test(r.title)&&r.options.some(o=>/\d/.test(o)));
+  if(i<0)return;
+  const row=watch.menu[i],size=o=>parseFloat(String(o).replace(/[^0-9.]/g,''));
+  const small=row.options.map((o,j)=>[size(o),j]).filter(x=>x[0]>0).sort((a,b)=>a[0]-b[0]).slice(0,2);
+  const to=small.find(x=>x[1]!==row.selected);
+  if(!to)return;
+  const j=small[0][1]===row.selected?to[1]:small[0][1];
+  row.selected=j;row.value=row.options[j];
+  notify('Subtitle size · '+row.options[j]);
+  refreshWheel(i,j,false,[row.title,row.options[j]]);
+}
 function togglePlayerMenu(){
   if(!watch||watch.closing||watch.reloading)return;
   if(overlay.innerHTML){closeSheet();return}
@@ -932,6 +977,9 @@ window.addEventListener('blur',()=>wdTrack()?.classList.remove('held'));
 window.addEventListener('blur',cancelGreen);
 document.addEventListener('visibilitychange',cancelGreen);
 function remoteColor(ev){
+  // In Scarlet the four buttons are what its service makes of them; a button that comes from the TV itself does the same.
+  const own=watch&&window.frameElement?.catalog?.fromScarlet===true&&({403:'bar',404:'subs',405:'list',406:'settings'})[ev.keyCode];
+  if(own){ev.preventDefault();if(!ev.repeat)playerKey(own);return true}
   const key=ev.keyCode||({ColorF1Green:404,ColorF2Yellow:405,ColorF3Blue:406})[ev.key];
   if(key===404){
     if(!ev.repeat)remotePointer.sleep();
@@ -1596,7 +1644,7 @@ document.addEventListener('wheel',e=>{
 },{passive:false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){send('pause');storeProgress()}}else {onForeground();pendingEnd()}});
 window.addEventListener('pagehide',storeProgress);
-frameElement.catalog.ready({back,playing:()=>!!watch?.playing,now:nowShown});
+frameElement.catalog.ready({back,playing:()=>!!watch?.playing,now:nowShown,key:playerKey});
 const entry=frameElement.catalog.fromScarlet===true;
 if(frameElement.catalog.initial)navigate('Detail',{...frameElement.catalog.initial,entry},'root');
 else if(frameElement.catalog.section==='Search')navigate('Discover',{search:true,entry},'root');

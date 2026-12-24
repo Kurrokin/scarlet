@@ -12,6 +12,11 @@ const ANIME: &[(&str, &str)] = &[
     ("status", "Status"),
 ];
 
+/// The genres the site of the Anime page knows.
+pub const ANIME_GENRES: &[&str] = &[
+    "Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Horror", "Mahou Shoujo", "Mecha", "Music", "Mystery", "Psychological", "Romance", "Sci-Fi",
+    "Slice of Life", "Sports", "Supernatural", "Thriller",
+];
 pub fn panel(data: &Data, field: Option<&'static str>) -> Row {
     let browse = get(data, "browse");
     let anime = browse["section"] == "Discover"
@@ -64,21 +69,7 @@ pub fn panel(data: &Data, field: Option<&'static str>) -> Row {
     };
     option("");
     let values: &[&str] = match key {
-        "genre" if anime => &[
-            "Action",
-            "Adventure",
-            "Comedy",
-            "Drama",
-            "Fantasy",
-            "Horror",
-            "Mystery",
-            "Romance",
-            "Sci-Fi",
-            "Slice of Life",
-            "Sports",
-            "Supernatural",
-            "Thriller",
-        ],
+        "genre" if anime => ANIME_GENRES,
         "genre" => &[
             "Action",
             "Adventure",

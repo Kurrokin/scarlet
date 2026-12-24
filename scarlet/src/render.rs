@@ -406,6 +406,8 @@ impl Shell {
             } else {
                 ""
             }
+        } else if self.page == Pc && self.menus.iter().any(|m| m.kind == Episodes) {
+            "DM Sans"
         } else {
             ""
         };
@@ -508,7 +510,7 @@ impl Shell {
         };
         let dress = |g: &mut Gpu, cfg: &Value, kind: Glass| dress_as(g, cfg, kind, over(cfg));
         let layer = |kind: Panel| if kind == Quick { Glass::Drawer } else { Glass::Sheet };
-        let title_page = catalog && self.menus.last().is_some_and(|m| m.kind == Episodes);
+        let title_page = (catalog || self.page == Pc) && self.menus.last().is_some_and(|m| m.kind == Episodes);
         // Progress in the catalog's own accent.
         let site = self.page == Tv && matches!(layout, "Watched" | "");
         let accent = match layout {
@@ -1367,14 +1369,14 @@ impl Shell {
                                 layout: episode_layout(&self.data, self.page),
                                 accent,
                                 hero: &mut self.title_hero,
-                                loading: self.wait.contains(&format!("detail-{}", self.serial)),
+                                loading: self.wait.contains(&format!("detail-{}", self.serial)) || self.page == Pc && !self.data.contains_key("pc-episodes"),
                                 scroll: &mut self.episode_scroll,
                                 speed: &mut self.episode_speed,
                                 motion: Motion {
                                     progress: slide,
                                     dt,
                                 },
-                                header: (!side).then_some((&self.rows[0], title_theme)),
+                                header: (!side && (catalog || bar_used)).then_some((&self.rows[0], title_theme)),
                             }
                             .draw(g, &mut images, &mut self.idle_hits);
                         }
@@ -1512,11 +1514,11 @@ impl Shell {
                     layout: episode_layout(&self.data, self.page),
                     accent,
                     hero: &mut self.title_hero,
-                    loading: self.wait.contains(&format!("detail-{}", self.serial)),
+                    loading: self.wait.contains(&format!("detail-{}", self.serial)) || self.page == Pc && !self.data.contains_key("pc-episodes"),
                     scroll: &mut self.episode_scroll,
                     speed: &mut self.episode_speed,
                     motion: Motion { progress, dt },
-                    header: (!side).then_some((&self.rows[0], title_theme)),
+                    header: (!side && (catalog || bar_used)).then_some((&self.rows[0], title_theme)),
                 }
                 .draw(g, &mut images, &mut self.hits);
             } else if m.kind == Options(Section::Remote) {

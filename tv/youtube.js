@@ -2,14 +2,14 @@
 /* Options for YouTube (owner, 2026-12-22): the size of its thumbnails, and its menus at 30 % brightness (Quick Settings > Dim
  * the menus). YouTube's own page draws both, so while it is in front aurorad installs tv/youtube-page.js in it over WebAppMgr's
  * DevTools port, as the TV player guard does. The size can also be changed inside YouTube, in the options its app opens with
- * GREEN; the page reports that through one binding, and only the four known sizes are accepted. */
+ * BLUE; the page reports that through one binding, and only the ten known sizes are accepted. */
 const fs = require('fs');
 const path = require('path');
 const { connect, targets } = require('./tvplayer-guard');
 
 const BINDING = 'scarletYouTubeSaved';
 const PAGE_URL = /^https:\/\/www\.youtube\.com\/tv(?:[?#/]|$)/;
-const SIZES = ['tiny', 'small', 'normal', 'large'];
+const SIZES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'];
 
 module.exports = function youtube({ log, inFront, want, save, link = connect, pages = targets, wait = setTimeout }) {
   const source = fs.readFileSync(path.join(__dirname, 'youtube-page.js'), 'utf8');

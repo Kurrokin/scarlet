@@ -4,7 +4,6 @@ use super::*;
 use crate::ums::{Control, Event, Session};
 
 const HIDE: Duration = Duration::from_secs(4);
-const HOLD_GREEN: Duration = Duration::from_millis(650);
 /// aurorad and its relay are back three to four seconds after a restart.
 const RELAY_BACK: Duration = Duration::from_secs(5);
 const SEEK_SETTLE: Duration = Duration::from_millis(180);
@@ -56,7 +55,8 @@ pub(super) struct Player {
     next_opened: Option<Instant>,
     wheel: bool,
     option: usize,
-    green: Option<Instant>,
+    /// The list of subtitles in place of the settings: the row under focus, 0 is Off.
+    list: Option<usize>,
     hide_at: Option<Instant>,
     checkpoint: u64,
     last_save: Option<Instant>,
@@ -77,6 +77,8 @@ pub(super) struct Unsaved {
     sent: bool,
     refused: bool,
 }
+/// Rows of the list of subtitles on screen.
+const LISTED: usize = 10;
 fn adjacent(detail: &Value, route: &Value) -> (Option<Value>, Option<Value>) {
     let Some(current) = route["episode"].as_u64() else {
         return (None, None);
@@ -170,7 +172,7 @@ fn relay(source: &Value) -> Option<&str> {
 impl Player {
     pub(super) fn lock_pointer(&self) -> bool {
         // Up next stays on screen when the bar fades by itself, and its buttons need the pointer.
-        self.active() && (self.green.is_some() || (self.hidden && self.countdown().is_none()))
+        self.active() && self.hidden && self.countdown().is_none()
     }
     pub(super) fn active(&self) -> bool {
         self.switching.is_some()
@@ -190,7 +192,7 @@ impl Player {
             && self.duration > 30000
             && self.clock.saturating_add(15000) >= self.duration
     }
-    // A manual Green press suppresses the entire HUD until deliberate input.
+    // Putting the bar away by hand suppresses the entire HUD until deliberate input.
     // The idle timeout hides the bar but leaves the countdown available.
     fn countdown(&self) -> Option<u64> {
         (self.up_next()
@@ -317,7 +319,8 @@ impl Player {
         self.hidden = true;
         self.controls = None;
         self.hover = None;
-        self.wheel = false
+        self.wheel = false;
+        self.list = None
     }
     fn reveal(&mut self) {
         if self.hidden {
@@ -424,8 +427,13 @@ impl Player {
             self.draft = index
         }
     }
+    /// The first row of the list on screen: the one under focus stays in the middle while there are more.
+    fn list_from(at: usize, all: usize) -> usize {
+        at.saturating_sub(LISTED / 2).min(all.saturating_sub(LISTED))
+    }
     fn toggle_wheel(&mut self) {
         self.draft = self.selected;
+        self.list = None;
         self.wheel = !self.wheel;
         if !self.wheel {
             self.controls = Some(1);
@@ -445,9 +453,6 @@ impl Player {
             .saturating_add(at.elapsed().as_millis().min(1500) as u64)
     }
     pub(super) fn wait_ms(&self, mut max: i32) -> i32 {
-        if let Some(pressed) = self.green {
-            max = max.min(HOLD_GREEN.saturating_sub(pressed.elapsed()).as_millis() as i32 + 1);
-        }
         if let Some((_, at)) = self.seek_due {
             max = max.min(at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1);
         }
@@ -468,14 +473,6 @@ impl Player {
         let display = self.caption_position();
         let changed = self.captions.changed(self.subtitle_ms, display);
         self.subtitle_ms = display;
-        if self
-            .green
-            .is_some_and(|start| start.elapsed() >= HOLD_GREEN)
-        {
-            self.green = None;
-            self.toggle_wheel();
-            return true;
-        }
         if self.playing
             && !self.wheel
             && self.confirm.is_none()
@@ -669,7 +666,25 @@ impl Player {
                 g.text(&summary, [1236., 959., 524., 58.], 22, SUB, true);
             }
         }
-        if wheel > 0. {
+        if let Some(at) = self.list.filter(|_| wheel > 0.) {
+            g.alpha = wheel;
+            g.rect([1344., 254., 499., 742.], 25., [0.063, 0.071, 0.106, 0.96]);
+            g.text("Subtitles", [1394., 274., 393., 54.], 29, WHITE, false);
+            let names = self.captions.names();
+            let first = Self::list_from(at, names.len());
+            for (i, name) in names.iter().enumerate().skip(first).take(LISTED) {
+                let q = [1376., 333. + (i - first) as f32 * 63., 435., 61.];
+                let on = i == at;
+                if on {
+                    g.rect(q, 13., hot)
+                }
+                let ink = if on { INK } else { WHITE };
+                g.text(name, [q[0] + 16., q[1], 350., q[3]], 22, ink, false);
+                if i == self.captions.at() {
+                    g.icon("media-check", [q[0] + 386., q[1] + 18., 25., 25.], ink)
+                }
+            }
+        } else if wheel > 0. {
             g.alpha = wheel;
             let source = self.sources.get(self.draft).unwrap_or(&Value::Null);
             let label = |field: &str| {
@@ -803,7 +818,6 @@ impl Shell {
         self.menus.truncate(1);
         self.closing = false;
         self.hits.clear();
-        self.player.green = None;
         self.player.hide();
         if !same {
             self.slide = 0.;
@@ -1367,10 +1381,19 @@ impl Shell {
         }
         dirty
     }
-    pub fn green(&mut self, down: bool) {
+    /// A coloured button (scarletd/src/buttons.rs has the same for the other players). Outside a film red puts the pointer away or shows it,
+    /// and the others are what they are in the menus.
+    pub fn player_button(&mut self, name: &str) {
         if !self.video_front() {
-            if down {
-                self.press(Key::Green)
+            match name {
+                "bar" => {
+                    let shown = self.magic.pointer.is_some() && self.magic.moved.is_some_and(|at| at.elapsed() < Duration::from_secs(5));
+                    self.turn_pointer(!shown)
+                }
+                "subs" => self.press(Key::Green),
+                "list" => self.press(Key::Settings),
+                "settings" => self.press(Key::Full),
+                _ => {}
             }
             return;
         }
@@ -1378,17 +1401,48 @@ impl Shell {
         if !p.started || p.confirm.is_some() {
             return;
         }
-        if down {
-            p.green = Some(Instant::now());
-            self.pointer_rest = Some((Instant::now(), None))
-        } else if let Some(at) = p.green.take() {
-            if at.elapsed() >= HOLD_GREEN || p.wheel {
-                p.toggle_wheel()
-            } else if p.hidden {
-                p.reveal()
-            } else {
-                p.hide()
+        match name {
+            "bar" => {
+                let show = p.hidden;
+                if show {
+                    p.reveal()
+                } else {
+                    p.hide()
+                }
+                self.turn_pointer(show)
             }
+            "subs" => self.change_caption(None),
+            "size" => {
+                let next = if p.captions.size == 50 { 75 } else { 50 };
+                p.captions.size = next;
+                self.save_pref(Tv, "size", json!(next))
+            }
+            "list" => {
+                if p.wheel && p.list.is_some() {
+                    return p.toggle_wheel();
+                }
+                p.wheel = true;
+                p.list = Some(p.captions.at());
+                p.reveal()
+            }
+            "settings" => {
+                if p.wheel && p.list.is_some() {
+                    p.wheel = false
+                }
+                p.toggle_wheel()
+            }
+            "audio" => self.other_soundtrack(),
+            _ => {}
+        }
+    }
+    /// The event loop does it (lib.rs): the pointer belongs to the TV.
+    fn turn_pointer(&mut self, show: bool) {
+        self.pointer_turn = Some(show);
+        if show {
+            self.pointer_rest = None
+        } else {
+            self.magic.pointer = None;
+            self.pointer_rest = Some((Instant::now(), None))
         }
     }
     fn switch_source(&mut self) {
@@ -1409,15 +1463,22 @@ impl Shell {
         p.hide();
     }
 
+    /// The track of a row of the list, 0 is Off.
+    fn choose_caption(&mut self, row: usize) {
+        self.with_caption(|c, key| c.choose(row, key))
+    }
     fn change_caption(&mut self, reverse: Option<bool>) {
+        self.with_caption(|c, key| match reverse {
+            Some(back) => c.cycle(back, key),
+            None => c.toggle(key),
+        })
+    }
+    fn with_caption(&mut self, turn: impl FnOnce(&mut crate::captions::Captions, String) -> Option<String>) {
         let p = &mut self.player;
         p.seq += 1;
         let key = format!("captions-{}", p.seq);
         self.svc.cancel_stream();
-        let url = match reverse {
-            Some(back) => p.captions.cycle(back, key.clone()),
-            None => p.captions.toggle(key.clone()),
-        };
+        let url = turn(&mut p.captions, key.clone());
         if let Some(url) = url {
             self.request(&key, &url, None);
             if !self.wait.contains(&key) {
@@ -1425,20 +1486,9 @@ impl Shell {
             }
         }
     }
-    // SDL reports Yellow and Blue as Settings and Full outside the player.
-    pub fn remote_color(&mut self, key: Key) {
-        if !self.video_front() {
-            self.press(key);
-            return;
-        }
+    /// From English to the original soundtrack, and back, where the servers have both.
+    fn other_soundtrack(&mut self) {
         let p = &mut self.player;
-        if !p.started || p.wheel || p.confirm.is_some() {
-            return;
-        }
-        if matches!(key, Key::Full) {
-            self.change_caption(None);
-            return;
-        }
         let Some(current) = p.sources.get(p.selected) else {
             return;
         };
@@ -1457,14 +1507,15 @@ impl Shell {
                 _ => 0,
             }
         };
-        let wanted = if language(current) == 1 { 2 } else { 1 };
+        let english = language(current) != 1;
         if let Some((index, _)) = p
             .sources
             .iter()
             .enumerate()
-            .filter(|(_, v)| language(v) == wanted)
+            .filter(|(_, v)| (language(v) == 1) == english && !strv(&v["language"]).is_empty())
             .min_by_key(|(_, v)| {
                 (
+                    !english && language(v) != 2,
                     v["quality"] != current["quality"],
                     v["name"] != current["name"],
                 )
@@ -1504,7 +1555,7 @@ impl Shell {
             Key::Forward => p.seek(p.seek_base().saturating_add(30000)),
             Key::Digit(n) if p.duration > 0 => p.seek(p.duration / 10 * n as u64),
             Key::Captions => self.change_caption(None),
-            Key::Audio => self.remote_color(Key::Settings),
+            Key::Audio => self.other_soundtrack(),
             _ => p.reveal(),
         }
     }
@@ -1524,7 +1575,6 @@ impl Shell {
     fn ask_leave(&mut self) {
         let p = &mut self.player;
         p.confirm = Some(false);
-        p.green = None;
         p.resume_after = p.playing;
         p.reveal();
         p.send(Control::Pause);
@@ -1548,6 +1598,20 @@ impl Shell {
                 Key::Left | Key::Up => p.confirm = Some(false),
                 Key::Ok if leave => self.stop_video(),
                 Key::Ok => p.stay(),
+                _ => {}
+            }
+            return;
+        }
+        if let Some(at) = p.list.filter(|_| p.wheel) {
+            let last = p.captions.names().len() - 1;
+            match key {
+                Key::Up => p.list = Some(at.saturating_sub(1)),
+                Key::Down => p.list = Some((at + 1).min(last)),
+                Key::Ok => {
+                    p.toggle_wheel();
+                    self.choose_caption(at)
+                }
+                Key::Back | Key::Quick | Key::Settings => p.toggle_wheel(),
                 _ => {}
             }
             return;
@@ -1597,7 +1661,7 @@ impl Shell {
                         _ => 10000,
                     }
                 }
-                Key::Ok | Key::Back | Key::Green | Key::Quick | Key::Settings => p.toggle_wheel(),
+                Key::Ok | Key::Back | Key::Quick | Key::Settings => p.toggle_wheel(),
                 _ => {}
             }
             return;
@@ -1675,14 +1739,6 @@ impl Shell {
             }
             Key::Back if p.countdown().is_some() => p.cancelled_next = true,
             Key::Back => self.ask_leave(),
-            Key::Green => {
-                if p.hidden {
-                    p.reveal()
-                } else {
-                    p.hide()
-                }
-                self.pointer_rest = Some((Instant::now(), None))
-            }
             Key::Quick | Key::Settings if p.started => p.toggle_wheel(),
             Key::Left => p.seek(p.seek_base().saturating_sub(p.seek_step)),
             Key::Right => p.seek(p.seek_base().saturating_add(p.seek_step)),
@@ -1738,7 +1794,23 @@ impl Shell {
         }
         if p.wheel {
             if (1376.0..1811.0).contains(&x) && (333.0..963.0).contains(&y) {
-                p.option = ((y - 333.) / 63.) as usize;
+                let row = ((y - 333.) / 63.) as usize;
+                match p.list {
+                    None => p.option = row,
+                    Some(at) => {
+                        let all = p.captions.names().len();
+                        if row >= all.min(LISTED) {
+                            return true;
+                        }
+                        // Pointing moves the focus only, not the list under the hand.
+                        let to = Player::list_from(at, all) + row;
+                        if click {
+                            p.list = Some(to)
+                        } else if Player::list_from(to, all) == Player::list_from(at, all) {
+                            p.list = Some(to);
+                        }
+                    }
+                }
                 if click {
                     self.video_key(Key::Ok)
                 }
@@ -1787,6 +1859,16 @@ impl Shell {
         }
         true
     }
+}
+
+/// A title that plays, for the pictures.
+#[cfg(feature = "diagnostics")]
+pub(super) fn sample() -> Player {
+    let tracks: Vec<_> = ["English", "English (SDH)", "Deutsch", "Español", "Français", "Italiano", "日本語", "Norsk", "Português", "Svenska", "Türkçe", "Polski"].iter().enumerate()
+        .map(|(i, l)| json!({"caption":format!("/scarlet/caption/{i:036x}"),"label":l})).collect();
+    let mut captions = crate::captions::Captions::plan(&json!({"result":{"tracks":tracks}}), 50).unwrap();
+    captions.choose(1, "x".into());
+    Player { pending: Some("sample".into()), started: true, playing: false, ready: true, clock: 93000, duration: 3600000, title: "Northbound".into(), episode_label: "S1 E3 · Chapter 3".into(), captions, sources: vec![json!({"name":"HD-1","language":"English","quality":"1080"})], ..Default::default() }
 }
 
 /// The last position reaches the service whatever is under way, with the whole card of its title.
@@ -1929,8 +2011,8 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     )
     .is_none());
     assert!(s.player.pending.is_some());
-    s.green(true);
-    assert!(s.player.green.is_none());
+    s.player_button("bar");
+    assert!(!s.player.hidden, "nothing plays yet");
     s.player.started = true;
     s.player.ready = true;
     s.player.playing = true;
@@ -2002,20 +2084,37 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     s.press(Key::Down);
     s.press(Key::Right);
     assert_eq!(s.player.controls, Some(2));
-    s.green(true);
-    s.green(false);
-    assert!(s.player.hidden && s.player.controls.is_none());
+    s.player_button("bar");
+    assert!(s.player.hidden && s.player.controls.is_none() && s.pointer_turn.take() == Some(false));
     assert!(!s.pointer_awake(700., 890., false));
     assert!(!s.video_pointer(700., 890., false));
     assert!(s.player.hidden);
+    s.player_button("bar");
+    assert!(!s.player.hidden && s.pointer_turn.take() == Some(true));
     for open in [true, false] {
-        s.green(true);
-        *s.player.green.as_mut().unwrap() -= HOLD_GREEN;
-        assert!(s.player.tick());
-        s.green(false);
-        assert_eq!(s.player.wheel, open);
+        s.player_button("settings");
+        assert!(s.player.wheel == open && s.player.list.is_none());
         s.player.draw(g);
     }
+    // The list of subtitles, from the settings and back; the two smallest sizes.
+    for (name, list) in [("settings", false), ("list", true), ("settings", false), ("list", true)] {
+        s.player_button(name);
+        assert!(s.player.wheel && s.player.list.is_some() == list, "{name}");
+        s.player.draw(g);
+    }
+    s.press(Key::Down);
+    s.press(Key::Back);
+    assert!(!s.player.wheel && s.player.list.is_none());
+    let before = s.player.captions.size;
+    let sizes: Vec<u64> = (0..3).map(|_| { s.player_button("size"); s.player.captions.size }).collect();
+    assert!(sizes == [50, 75, 50] || sizes == [75, 50, 75]);
+    s.player.captions.size = before;
+    // Saved like any setting; here nobody answers.
+    s.queued_settings = None;
+    for list in [&mut s.wait, &mut s.writes] {
+        list.remove("settings");
+    }
+    assert_eq!([(0, 3), (4, 21), (12, 21), (20, 21)].map(|(at, n)| Player::list_from(at, n)), [0, 0, 7, 11]);
     s.press(Key::Settings);
     s.press(Key::Down);
     s.press(Key::Down);
@@ -2102,9 +2201,9 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     assert!(!s.recover(), "once a minute");
     s.broken = None;
     s.player.sources[0]["language"] = json!("ja");
-    s.remote_color(Key::Full);
+    s.player_button("subs");
     assert!(s.player.started && s.player.captions.label() == "Unavailable");
-    s.remote_color(Key::Settings);
+    s.player_button("audio");
     assert!(s.player.switching.is_some() && !s.player.start_paused);
     assert_eq!(s.player.selected, 0);
     s.press(Key::Back);
@@ -2113,9 +2212,6 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     s.press(Key::Quick);
     assert_eq!(s.menus.last().unwrap().kind, Quick);
     assert!(!s.video_front());
-    s.green(true);
-    assert!(s.player.green.is_none());
-    s.green(false);
     s.frame(g, 0.016);
     s.press(Key::Quick);
     assert!(s.video_front());

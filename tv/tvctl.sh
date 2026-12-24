@@ -1,9 +1,11 @@
 #!/bin/sh
-# tvctl.sh <command>  - called by lginputhook "Execute" keybinds
+# tvctl.sh <command> [hold]  - called by lginputhook "Execute" keybinds
 # commands: bright-up bright-down bright-zero screen-off eco game dashboard screensaver launcher inputs control-center recents
-#           back soundbar wallpaper-next ui-light tv-settings (any of these can be put on a remote button: Launcher settings > Remote buttons)
+#           back soundbar wallpaper-next ui-light tv-settings player-* own-* (any of these can be put on a remote button: Launcher settings > Remote buttons)
 CMD="$1"
 URL="http://127.0.0.1:7777/cmd/$CMD"
+# "hold": this button also has a long press. The service sees the release and decides; here it only says that it is there.
+[ "$2" = hold ] && URL="$URL?hold=1"
 # BACK is kept from the TV by the hook (see "back" in tv/aurorad.js): aurorad gets 1 s to answer, otherwise BACK is sent
 # from here at once, so the button keeps working even while aurorad is restarting or not running
 T=5; [ "$CMD" = back ] && T=1
@@ -59,6 +61,13 @@ if [ "$UP" -lt 60 ] && [ "$C" = 7 ] && [ "$HOME_APP" = com.aurora.scarlet ]; the
   esac
 fi
 case "$CMD" in
+  # Without the service a coloured button is the app's own again.
+  own-red|player-bar)       $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"RED"}' ;;
+  own-green|player-subs)    $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"GREEN"}' ;;
+  own-yellow|player-list)   $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"YELLOW"}' ;;
+  own-blue|player-settings) $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"BLUE"}' ;;
+  own-channel-up)   $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"CHANNELUP"}' ;;
+  own-channel-down) $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"CHANNELDOWN"}' ;;
   screen-off)  $L luna://com.webos.service.tvpower/power/turnOffScreen '{}' ;;
   eco)         $L luna://com.webos.settingsservice/setSystemSettings '{"category":"picture","settings":{"pictureMode":"eco"}}' ;;
   bright-zero) $L luna://com.webos.settingsservice/setSystemSettings '{"category":"picture","settings":{"backlight":0}}' ;;

@@ -2,20 +2,20 @@
 //! idle time (parts of tv/aurorad.js).
 use crate::{base::{after, cancel, lock, now, sleep, spawn}, core::{self, core, OVERLAY}, home, log, panel, picture, places::{PC_PLAYER, PLAYER}, remote, saver, settings, store, tvguard};
 use serde_json::{json, Value};
-use std::{collections::HashSet, ffi::CString, io::{Read, Seek, SeekFrom}, os::{fd::{AsRawFd, FromRawFd, OwnedFd}, unix::fs::MetadataExt}, sync::Mutex};
+use std::{collections::{HashMap, HashSet}, ffi::CString, io::{Read, Seek, SeekFrom}, os::{fd::{AsRawFd, FromRawFd, OwnedFd}, unix::fs::MetadataExt}, sync::Mutex};
 
 const HOOK_LOG: &str = "/tmp/lginput-hook-lginput2.log";
 const BACK: u32 = 412;
-const BLUE: u32 = 401;
 
 /// What the buttons are bound to, read again when the file changes.
 #[derive(Default, Clone)]
 struct Bound {
     stamp: (i64, i64, u64),
     back: bool,
-    ours: bool,
     saver: HashSet<u32>,
     panels: HashSet<u32>,
+    /// Buttons whose press waits for the release, and what it does then.
+    press: HashMap<u32, String>,
 }
 fn bound() -> Bound {
     static KEPT: Mutex<Option<Bound>> = Mutex::new(None);
@@ -33,9 +33,9 @@ fn bound() -> Bound {
     let b = Bound {
         stamp,
         back: all.get("412").and_then(|b| b["action"].as_str()).is_some_and(|a| !a.is_empty() && a != "passthrough"),
-        ours: all.values().any(|b| b["command"].as_str().is_some_and(|c| c.contains("aurora/tvctl.sh"))),
         saver: with(&["screensaver"]),
         panels: with(&["control-center", "inputs", "recents", "tv-settings"]),
+        press: all.iter().filter(|(_, b)| remote::waits(b)).filter_map(|(c, b)| Some((c.parse().ok()?, remote::command(b).to_owned()))).collect(),
     };
     *kept = Some(b.clone());
     b
@@ -55,11 +55,7 @@ fn dismisses(code: u32) -> bool {
 }
 /// One ordinary BACK for whatever is on screen, from an input device of its own that the hook does not see.
 pub fn send_back() -> Value {
-    let r = crate::luna::call_for("luna://com.webos.service.networkinput/sendSpecialKey", json!({"key":"BACK"}), 2000);
-    if r["returnValue"] == false {
-        log!("could not send BACK: {}", crate::luna::why(&r))
-    }
-    r
+    crate::buttons::send("BACK")
 }
 #[derive(Default)]
 struct Hold {
@@ -69,9 +65,8 @@ struct Hold {
     /// When this hold opened Recently opened, and whether something took the screen away since.
     opened: f64,
     lost: bool,
-    blue: u64,
 }
-static HOLD: Mutex<Hold> = Mutex::new(Hold { down: false, since: 0., timer: 0, opened: 0., lost: false, blue: 0 });
+static HOLD: Mutex<Hold> = Mutex::new(Hold { down: false, since: 0., timer: 0, opened: 0., lost: false });
 fn back_down() {
     let mut h = lock(&HOLD);
     // A lost release must not block BACK for long.
@@ -79,8 +74,8 @@ fn back_down() {
         return;
     }
     cancel(h.timer);
-    let ms = store::config()["recentsHoldMs"].as_u64().unwrap_or(450);
-    *h = Hold { down: true, since: now(), blue: h.blue, ..Hold::default() };
+    let ms = store::config()["recentsHoldMs"].as_u64().unwrap_or(remote::HOLDS[0].1);
+    *h = Hold { down: true, since: now(), ..Hold::default() };
     h.timer = after(ms, || {
         {
             let mut h = lock(&HOLD);
@@ -140,14 +135,51 @@ pub fn held_through(before: &str, now_front: &str) {
         h.lost = true
     }
 }
-fn blue(state: u32) {
-    let mut h = lock(&HOLD);
-    cancel(std::mem::take(&mut h.blue));
-    if state == 1 && settings::unless_off("blueHold") && bound().ours {
-        h.blue = after(600, || {
-            log!("blue held -> Game Optimizer");
-            picture::game();
-        })
+/* ---- every other button: a press, a long press (1 s) or a very long one (1.5 s), of which a button has one. While it is down nothing
+   is done yet; a release before that time is a press. ---- */
+#[derive(Default)]
+struct Held {
+    down: bool,
+    since: f64,
+    timer: u64,
+    /// The long press was done: the release is not a press any more.
+    done: bool,
+}
+static HELD: Mutex<Option<HashMap<u32, Held>>> = Mutex::new(None);
+fn held(code: u32, state: u32) {
+    let hold = remote::hold(&code.to_string());
+    let mut all = lock(&HELD);
+    let h = all.get_or_insert_default().entry(code).or_default();
+    match state {
+        1 if !(h.down && now() - h.since < 4000.) => {
+            cancel(h.timer);
+            *h = Held { down: true, since: now(), ..Held::default() };
+            if let Some((ms, action)) = hold {
+                h.timer = after(ms, move || {
+                    {
+                        let mut all = lock(&HELD);
+                        let h = all.get_or_insert_default().entry(code).or_default();
+                        h.timer = 0;
+                        if !h.down {
+                            return;
+                        }
+                        h.done = true
+                    }
+                    log!("button {code} held {ms} ms");
+                    crate::routes::press(&action);
+                })
+            }
+        }
+        0 if h.down => {
+            cancel(std::mem::take(&mut h.timer));
+            h.down = false;
+            if !h.done {
+                if let Some(action) = bound().press.get(&code).cloned() {
+                    spawn(move || drop(crate::routes::press(&action)))
+                }
+            }
+        }
+        _ => {}
     }
 }
 /// "... state=1 uinput_code=412 ..."
@@ -163,13 +195,13 @@ fn on_line(line: &str) {
         core::activity(dismisses(code), false)
     }
     match code {
-        BLUE => blue(state),
         BACK if back_taken() => match state {
             1 => back_down(),
             0 => back_up(),
             _ => {}
         },
-        _ => {}
+        BACK => {}
+        _ => held(code, state),
     }
 }
 /// Reads the hook's log as it grows. The kernel tells of each new line; once a second it is looked whether the file is another one.
@@ -297,11 +329,19 @@ fn read_devices() {
                         match kind {
                             1 if value == 1 => {
                                 press = true;
+                                if (103..=108).contains(&code) {
+                                    crate::buttons::keys_lead()
+                                }
                                 wake |= dismisses(u32::from(code))
                             }
                             // The wheel, or a mouse.
                             2 => pointer = true,
-                            3 if code < 2 => pointer |= d.spot.moved(code, value, now()),
+                            3 if code < 2 => {
+                                if d.spot.moved(code, value, now()) {
+                                    pointer = true;
+                                    crate::buttons::pointer_moved()
+                                }
+                            }
                             _ => {}
                         }
                     }

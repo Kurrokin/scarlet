@@ -1,8 +1,14 @@
 //! The TV's own settings in Scarlet's look. The backend (tv/tv-settings.js) says which there are, their values and choices.
 use super::*;
 
+/// The size of YouTube's thumbnails.
+const THUMBS: &str = "youtubeThumbs";
 /// The setting whose list or bar is open.
 pub(crate) fn open_item(data: &Data) -> &Value {
+    // Not of the TV, but a bar like its own.
+    if get(data, "tv-item") == THUMBS {
+        return get(data, "thumb-item");
+    }
     item(data, strv(get(data, "tv-item")))
 }
 fn item<'a>(data: &'a Data, id: &str) -> &'a Value {
@@ -104,7 +110,11 @@ pub(crate) fn choices(data: &Data) -> Row {
 pub(super) fn level(data: &Data) -> Option<(f32, String)> {
     let i = open_item(data);
     let (min, max, now) = (i["min"].as_f64()?, i["max"].as_f64()?, i["value"].as_f64()?);
-    Some((((now - min) / (max - min).max(1.)) as f32, format!("{now}")))
+    let text = if i["id"] == THUMBS { format!("{}%", crate::settings::THUMBS[(now as usize).clamp(1, 10) - 1].1) } else { format!("{now}") };
+    Some((((now - min) / (max - min).max(1.)) as f32, text))
+}
+fn thumb_text(name: &str) -> String {
+    format!("{name} of YouTube’s own size. Also in YouTube itself: the blue button.")
 }
 impl Shell {
     pub(super) fn read_tv(&mut self) {
@@ -120,11 +130,19 @@ impl Shell {
         }
     }
     pub(super) fn open_tv(&mut self, id: String) {
-        let bar = item(&self.data, &id)["kind"] == "range";
+        let thumbs = id == THUMBS;
+        if thumbs {
+            let (n, name) = crate::settings::thumbs(get(&self.data, "settings"));
+            self.data.insert("thumb-item".into(), json!({"id":THUMBS,"title":"YouTube thumbnails","min":1,"max":10,"step":1,"value":n,"about":thumb_text(&name)}));
+        }
+        let bar = thumbs || item(&self.data, &id)["kind"] == "range";
         self.data.insert("tv-item".into(), json!(id));
         self.show(Options(if bar { Section::TvBar } else { Section::TvPick }))
     }
     fn tv_item(&mut self, id: &str) -> Option<&mut Value> {
+        if id == THUMBS {
+            return self.data.get_mut("thumb-item");
+        }
         self.data
             .get_mut("tvset")?
             .get_mut("pages")?
@@ -152,6 +170,9 @@ impl Shell {
         self.send_tv(id, value)
     }
     fn send_tv(&mut self, id: String, value: Value) {
+        if id == THUMBS {
+            return self.save_settings(json!({THUMBS:value.to_string()}));
+        }
         if self.wait.contains("tvset-write") {
             // One change at a time; the last value of each setting waits.
             self.tv_waiting.retain(|(k, _)| *k != id);
@@ -210,6 +231,9 @@ impl Shell {
         }
         i["value"] = json!(to);
         i["label"] = json!(to.to_string());
+        if id == THUMBS {
+            i["about"] = json!(thumb_text(&crate::settings::thumb_name(to as usize)))
+        }
         self.tv_due.get_or_insert(Instant::now() + Duration::from_millis(150));
     }
     pub(super) fn slide_tv_share(&mut self, share: f32) {

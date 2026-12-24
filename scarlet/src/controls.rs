@@ -117,6 +117,10 @@ impl Shell {
                 if has("recent") {
                     items.push(choice("Remove from Continue watching/Recently watched", "remove", ForgetTitle(id.into())))
                 }
+                if self.page == Anime {
+                    let gone = shelves::hidden(&self.data, id);
+                    items.push(choice(if gone { "Show this anime again" } else { "Hide this anime" }, if gone { "add" } else { "hidden" }, HideAnime(id.into(), title.clone(), !gone)))
+                }
             }
             HiddenApps => {
                 let apps = list(&get(&self.data, "apps")["apps"]);

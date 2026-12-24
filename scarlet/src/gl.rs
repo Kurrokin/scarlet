@@ -1439,9 +1439,10 @@ impl Gpu {
             let alpha = self.alpha;
             self.alpha *= shown;
             if key == "@youtube" {
-                // The logo is 344 of the picture's 1860 px: Aurora's zoom of 2.4, less where the tile is narrow or round.
+                // The logo is 344 of the picture's 1860 px: Aurora's zoom of 2.4, less where the tile is narrow or round; and 15 % smaller
+                // than that since 2026-12-24.
                 let shape = q[2] / q[3].max(1.);
-                let w = (1047. / 2.4 * shape).max(555.);
+                let w = (1047. / 2.4 * shape).max(555.) / 0.85;
                 let (w, h) = (w / 1860., w / shape / 1047.);
                 self.quad(
                     q,

@@ -40,6 +40,12 @@ Order of the end: everything built and tested, rules checked, layouter-2.0, code
 - [ ] 35v. Glass over HDMI works for Quick Settings, the input picker and Recently opened, with a switch in Launcher settings under HDMI.
 - [ ] 35w. "Input picker size" changes the size.
 
+PC submenu (added by the owner on 2026-12-24):
+
+- [ ] 36a. Episode lists: the time left and the watched mark stand under the episode name and do not overlap it.
+- [ ] 36b. All episode list layouts of the TV and Anime submenus are there for PC too.
+- [ ] 36c. layouter-2.0 looks at the present episode list layout.
+
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 
 Stop state: branch main (the only one). Push to main with these records. Checks: native exit 0 on the C4; scarletd 65 of 65 unit tests; 383 JavaScript tests on the PC; three restarts. Details in HANDOFF.md.

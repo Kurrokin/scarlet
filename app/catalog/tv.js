@@ -804,6 +804,40 @@ function hideControls(){
   clearTimeout(controlsTimer);
   bar.classList.add('hide');player.classList.add('quiet');clearPreview();focusTimeline();
 }
+/* A coloured button of the remote, by way of Scarlet's service (scarletd/src/buttons.rs). "bar" answers whether it shows now: the
+ * pointer goes with it. */
+function playerKey(name){
+  const bar=player.querySelector('.controls');
+  if(!watch||watch.closing||!bar||player.querySelector('.transitionView:not(.leaving)'))return null;
+  const listed=player.querySelector('.qualityPanel [data-action^="caption:"]');
+  if(name==='bar'){
+    if(watch.quality)finishQuality();
+    if(bar.classList.contains('hide')){remotePointer.resume();showControls();return true}
+    remotePointer.hide(watch);hideControls();return false;
+  }
+  if(watch.reloading)return null;
+  if(name==='settings'){if(listed)openPlayerSettings();else{remotePointer.resume();togglePlayerMenu()}}
+  else if(name==='list'){if(listed)finishQuality();else captionList()}
+  else if(name==='subs')toggleCaptions();
+  else if(name==='audio')swapSoundtrack();
+  else if(name==='size'){
+    const [a,b]=choices.size.slice().sort((x,y)=>x-y);
+    cfg.size=cfg.size===a?b:a;save('preferences',cfg);
+    player.querySelector('video')?.style.setProperty('--captions',cfg.size/50+'rem');
+    notify('Subtitle size · '+cfg.size+'%');
+  }
+  return null;
+}
+function captionList(){
+  const v=player.querySelector('video'),tracks=v?subtitleTracks(v):[];
+  if(!tracks.length)return notify('No subtitles for this stream');
+  remotePointer.resume();openPlayerSettings();
+  const on=tracks.findIndex(t=>t.mode==='showing');
+  const row=(name,i)=>btn('caption:'+i,'<span>'+esc(name)+'</span>'+(i===on?icon('check'):''),'playOption');
+  player.querySelector('.qualityPanel').innerHTML='<div class="qualityCopy"><h2>Subtitles</h2>'+row('Off',-1)+
+    tracks.map((t,i)=>row(t.label||t.language||'Track '+(i+1),i)).join('')+'</div>';
+  focus(player.querySelector('.qualityPanel [data-action="caption:'+on+'"]'),false);
+}
 function togglePlayerMenu(){ if(watch.quality)finishQuality();else openPlayerSettings(); }
 let greenPress;
 function cancelGreen(){
@@ -825,6 +859,9 @@ window.addEventListener('blur',()=>wdTrack()?.classList.remove('held'));
 window.addEventListener('blur',cancelGreen);
 document.addEventListener('visibilitychange',cancelGreen);
 function remoteColor(ev){
+  // In Scarlet the four buttons are what its service makes of them; a button that comes from the TV itself does the same.
+  const own=watch&&window.frameElement?.catalog?.fromScarlet===true&&({403:'bar',404:'subs',405:'list',406:'settings'})[ev.keyCode];
+  if(own){ev.preventDefault();if(!ev.repeat)playerKey(own);return true}
   const key=ev.keyCode||({ColorF1Green:404,ColorF2Yellow:405,ColorF3Blue:406})[ev.key];
   if(key===404){
     if(!ev.repeat)remotePointer.sleep();
@@ -1071,15 +1108,20 @@ function swapSoundtrack(){
   const tracks=Array.from(v.audioTracks||[]);
   const language=t=>languageOf(t?.language)||languageOf(t?.label);
   const active=language(tracks.find(t=>t.enabled))||languageOf(w.source.language);
-  const target=active==='en'?'ja':'en',label=target==='ja'?'Japanese':'English';
-  const track=tracks.find(t=>language(t)===target);
+  // From English to the original, whatever language that is; Japanese first, as before.
+  const original=active==='en',fits=x=>original?x==='ja':x==='en',other=x=>original&&x!=='en';
+  const track=tracks.find(t=>fits(language(t)))||tracks.find(t=>other(language(t)));
+  let label=original?'Original':'English';
   if(track){
     for(const t of tracks)t.enabled=t===track;
+    if(language(track)==='ja')label='Japanese';
     w.activeAudio=label;
     const button=$('.controls [data-action="playerLang"]');
     if(button)button.textContent=label;
   }else{
-    const sources=w.sources.filter(s=>languageOf(s.language)===target);
+    let sources=w.sources.filter(s=>fits(languageOf(s.language)));
+    if(!sources.length)sources=w.sources.filter(s=>s.language&&other(languageOf(s.language)));
+    if(sources[0]&&languageOf(sources[0].language)==='ja')label='Japanese';
     const next=sources.find(s=>s.name===w.source.name&&s.quality===w.source.quality)||
       sources.find(s=>s.quality===w.source.quality)||sources[0];
     if(!next)return notify(label+' audio unavailable');
@@ -1288,6 +1330,7 @@ function action(key){
     if(a==='hosted')return hosted(watch.a,watch.n);
     if(watch.quality){
       if(a==='applyQuality')return finishQuality();
+      if(a==='caption'){const box=player.querySelector('video'),tracks=box?subtitleTracks(box):[];if(tracks.length)setCaption(tracks,tracks[+key.split(':')[1]]);return finishQuality()}
       return changeOption(a);
     }
     if(watch.closing){if(a==='stay')stay();if(a==='leave')endPlayer();return}
@@ -1555,7 +1598,7 @@ document.addEventListener('wheel',e=>{
 },{passive:false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){send('pause');storeProgress()}}else {onForeground();pendingEnd()}});
 window.addEventListener('pagehide',storeProgress);
-frameElement.catalog.ready({back,playing:()=>!!watch?.playing,now:nowShown});
+frameElement.catalog.ready({back,playing:()=>!!watch?.playing,now:nowShown,key:playerKey});
 const entry=frameElement.catalog.fromScarlet===true;
 if(frameElement.catalog.initial)navigate('Detail',{...frameElement.catalog.initial,entry},'root');
 else if(frameElement.catalog.section==='Live TV'){navigate('Home',{},'root');action('page:Live TV')}

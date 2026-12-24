@@ -17,7 +17,7 @@ struct State {
 }
 static STATE: Mutex<State> = Mutex::new(State { turn: 0, session: None });
 fn want() -> Value {
-    json!({"size":Some(settings::text("youtubeThumbs")).filter(|s| !s.is_empty()).unwrap_or_else(|| "normal".into()),"light":settings::ui_light() as f64 / 100.})
+    json!({"size":Some(settings::text("youtubeThumbs")).filter(|s| !s.is_empty()).unwrap_or_else(|| "9".into()),"light":settings::ui_light() as f64 / 100.})
 }
 fn apply(want: &Value) -> String {
     format!("window.__scarletYouTube && window.__scarletYouTube.set({want})")
@@ -37,12 +37,12 @@ fn attach(turn: u64) -> Result<bool, String> {
     let me: Arc<Mutex<Weak<Page>>> = Arc::default();
     let mine = Arc::clone(&me);
     let page = Page::open(address["webSocketDebuggerUrl"].as_str().unwrap(), |m| {
-        // The size changed inside YouTube, in the options its app opens with GREEN.
+        // The size changed inside YouTube, in its app's extended settings.
         if m["method"] != "Runtime.bindingCalled" || m["params"]["name"] != "scarletYouTubeSaved" {
             return;
         }
         let said: Value = m["params"]["payload"].as_str().filter(|p| p.len() <= 200).and_then(|p| serde_json::from_str(p).ok()).unwrap_or_default();
-        if said["size"].as_str().is_some_and(|s| matches!(s, "tiny" | "small" | "normal" | "large")) && said["size"] != want()["size"] {
+        if said["size"].as_str().and_then(|s| s.parse::<u8>().ok()).is_some_and(|n| (1..=10).contains(&n)) && said["size"] != want()["size"] {
             // Not on the thread that reads the page's answers.
             spawn(move || settings::save(&json!({"youtubeThumbs":said["size"]})))
         }
@@ -100,10 +100,11 @@ pub fn start() {
                 Ok(true) => return,
                 Ok(false) => {
                     looked += 1;
-                    if looked >= 40 {
+                    // Often at first: the page must have its size before its first rows are drawn.
+                    if looked >= 180 {
                         return;
                     }
-                    sleep(500)
+                    sleep(if looked < 150 { 60 } else { 500 })
                 }
                 Err(e) => {
                     failed += 1;
@@ -116,11 +117,19 @@ pub fn start() {
         }
     })
 }
+/// A coloured button, in YouTube's page. Answers whether the bar shows now.
+pub fn key(name: &str) -> Result<Value, String> {
+    let page = lock(&STATE).session.as_ref().map(|s| Arc::clone(&s.page)).ok_or("YouTube's page is not reached yet")?;
+    page.run(&format!("window.__scarletYouTube && window.__scarletYouTube.key({})", json!(name)), 3000)
+}
 /// A setting changed. A change made in the page itself changes nothing here.
 pub fn update() {
     let (page, script, wish) = {
         let mut s = lock(&STATE);
-        let Some(x) = s.session.as_mut() else { return };
+        let Some(x) = s.session.as_mut() else {
+            drop(s);
+            return behind();
+        };
         let wish = want();
         if x.sent == wish {
             return;
@@ -135,6 +144,16 @@ pub fn update() {
             }
         }
         Err(e) => log!("YouTube options: {e}"),
+    }
+}
+/// YouTube waits behind something else: it gets the change now, so that it does not turn from the old size to the new one when it comes back.
+fn behind() {
+    if !core::runs(APP) {
+        return;
+    }
+    let Some(address) = pages().into_iter().find(|p| p["url"].as_str().is_some_and(ours)) else { return };
+    if let Ok(page) = Page::open(address["webSocketDebuggerUrl"].as_str().unwrap(), |_| {}, || {}) {
+        let _ = page.run(&apply(&want()), 3000);
     }
 }
 pub fn stop() {

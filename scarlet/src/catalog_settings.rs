@@ -93,15 +93,24 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
     };
     let named = crate::settings::named;
     let open = |id: &'static str, sub: &'static str, note: String| crate::settings::row(id, Sub(sub)).note(&note);
+    if let Some(v) = shelves::pages(d, id) {
+        return v;
+    }
     match id {
         "tv-tab" | "anime-tab" => {
             let tv = p == Tv;
-            vec![
+            let mut v = vec![
                 open("look", if tv { "tv-look" } else { "anime-look" }, "›".into()),
                 open("play", if tv { "tv-play" } else { "anime-play" }, value(d, p, "lang").1),
                 if tv { open("list", "tv-list", "›".into()) } else { open("feeds", "anime-list", "›".into()) },
                 open("net", if tv { "tv-net" } else { "anime-net" }, value(d, p, "host").1),
-            ]
+            ];
+            if !tv {
+                let n = list(&get(d, "settings")["animeHidden"]).len();
+                v.insert(1, open("shelves", "anime-rows", "›".into()));
+                v.insert(4, open("hidden", "anime-hidden", if n == 0 { "None".into() } else { n.to_string() }))
+            }
+            v
         }
         "tv-look" | "anime-look" => {
             let (layout, theme) = if p == Tv { ("layouts.tv", "themes.tv") } else { ("layouts.anime", "themes.anime") };

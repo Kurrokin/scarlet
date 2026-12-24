@@ -125,7 +125,12 @@ pub fn library(kind: &'static str, body: Option<&Value>, short: bool) -> (u16, V
     match lists::update(kind, body) {
         Err(e) => (409, json!({ "error": e })),
         Ok(s) if short => (200, json!({"revision":s["revision"],"ready":s["ready"],"edits":s["edits"],"shelvesReady":s["recent"].is_array()})),
-        Ok(s) => (200, s),
+        Ok(mut s) => {
+            if kind == "anime" {
+                cat_anime::headers(&mut s, false, 0)
+            }
+            (200, s)
+        }
     }
 }
 /// The search's titles, and titles a page adds.

@@ -81,6 +81,10 @@
       "dim"
     ],
     [
+      "thumbs",
+      "apps"
+    ],
+    [
       "airplay",
       "airplay"
     ],
@@ -172,7 +176,8 @@
     "miracastBig": "Miracast",
     "discoveryBig": "Devices",
     "voiceBig": "Voice listener",
-    "webosBig": "webOS services"
+    "webosBig": "webOS services",
+    "thumbs": "YouTube thumbnails"
   },
   "hints": {
     "cinema": "Help picking something",
@@ -210,7 +215,8 @@
     "miracastBig": "Miracast on and off, and its page",
     "discoveryBig": "Devices on the network",
     "voiceBig": "OK switches it on or off",
-    "webosBig": "OK switches them on or off"
+    "webosBig": "OK switches them on or off",
+    "thumbs": "The size of YouTube’s thumbnails"
   },
   "modes": {
     "standard": "Standard",

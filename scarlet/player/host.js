@@ -195,7 +195,9 @@
     // "PC, TV and Anime keep their place" is off: nothing waits in the background.
     if (settings.keepPlaces === false) dropping = setTimeout(function () { if (document.hidden) drop(); }, 4000);
   });
-  window.scarletPlayer = { show: show, state: function () { return { open: open, ready: !!controller }; } };
+  // The remote's coloured buttons, from the service: they answer whether the playback bar shows now.
+  function key(name) { return controller && controller.key ? controller.key(name) : null; }
+  window.scarletPlayer = { show: show, key: key, state: function () { return { open: open, ready: !!controller }; } };
   if (!window.PalmSystem) show(Object.fromEntries(Array.from(new URLSearchParams(location.search), function (p) { return [p[0], /^\d+$/.test(p[1]) ? +p[1] : p[1]]; })));
   else if (Object.keys(params()).length) show(params());
 })();

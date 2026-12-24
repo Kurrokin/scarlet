@@ -1,5 +1,5 @@
 //! Who answers what on 127.0.0.1:7777: the addresses Scarlet, its panel, its web player and the remote's buttons use.
-use crate::{apps, base::{after, same_secret, spawn}, bluetooth, boot, catalog, connect, core::{self, core, LAUNCHER, OVERLAY}, home, http::{mime, refuse, Answer, Request}, keys, lists, log, panel, picture, places::SCARLET, plex, privacy, relay, remote, report, saver, settings::{self, re}, small, store, tvset, wallpapers, wifi};
+use crate::{apps, base::{after, same_secret, spawn}, bluetooth, boot, buttons, catalog, connect, core::{self, core, LAUNCHER, OVERLAY}, home, http::{mime, refuse, Answer, Request}, keys, lists, log, panel, picture, places::SCARLET, plex, privacy, relay, remote, report, saver, settings::{self, re}, small, store, tvset, wallpapers, wifi};
 use serde_json::{json, Value};
 use std::{net::TcpStream, path::Path, sync::atomic::Ordering};
 
@@ -71,8 +71,16 @@ fn command(name: &str) -> Option<Value> {
         // Only says that this service is there: the press and its release come from the hook's log.
         "back" => json!({"ok":true,"taken":keys::back_taken()}),
         "wallpaper-next" => wallpapers::pick(&json!({"direction":1})),
-        _ => return None,
+        "player-bar" | "player-subs" | "player-list" | "player-size" | "player-settings" | "player-audio" => buttons::player(&name[7..]),
+        _ => match crate::remote::OWN.iter().find(|o| o.1 == name) {
+            Some(own) => buttons::send(own.2),
+            None => return None,
+        },
     })
+}
+/// A button whose press or long press this service saw itself.
+pub fn press(name: &str) -> Answer {
+    run(name)
 }
 fn run(name: &str) -> Answer {
     let quiet = matches!(name, "activity" | "back" | "media-active");
@@ -108,6 +116,10 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
     let post = r.post();
     let Some(b) = r.body.as_ref().or((!post).then_some(&Value::Null)) else { return refuse(400, "expected JSON") };
     if let Some(name) = path.strip_prefix("/cmd/") {
+        // It may become a long press: the button's release decides (keys.rs).
+        if r.param("hold") == "1" {
+            return json!({"ok":true}).into();
+        }
         return run(name);
     }
     if let Some(name) = path.strip_prefix("/plex/") {

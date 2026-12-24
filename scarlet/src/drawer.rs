@@ -184,6 +184,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
         ("grid", "voiceBig" | "webosBig") => "OK switches it · hold OK to edit".into(),
         ("grid", _) => "OK opens it · hold OK to edit".into(),
         (_, "volume") => get(data, "volume")["volume"].as_u64().map_or(title.clone(), |v| format!("{title} · {v}")),
+        (_, "thumbs") => format!("{title} · {}", crate::settings::thumbs(cfg).1),
         (_, "dnd" | "uiDim" | "eco" | "game") => format!("{title} · {}", if on { "On" } else { "Off" }),
         _ if contains(&spec["features"], id) => hint.clone(),
         (_, "screenOff") => "Screen off".into(),
@@ -807,6 +808,12 @@ impl Shell {
                 }
             }
             "dnd" => self.act(Save("dnd", json!(get(&self.data, "settings")["dnd"] != true))),
+            // Through the four sizes there were first.
+            "thumbs" => {
+                let now = crate::settings::thumbs(get(&self.data, "settings")).0;
+                let next = [2, 6, 9, 10].into_iter().find(|n| *n > now).unwrap_or(2);
+                self.act(Save("youtubeThumbs", json!(next.to_string())))
+            }
             "uiDim" => {
                 let dimmed = crate::model::ui_light(get(&self.data, "settings")) < 100;
                 self.act(Save("uiLight", json!(if dimmed { 100 } else { 30 })))

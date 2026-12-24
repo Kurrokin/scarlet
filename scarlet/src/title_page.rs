@@ -120,7 +120,7 @@ impl TitlePage<'_> {
                 g.page_fade(hero, [0.02, 0.02, 0.032, 1.])
             }
             if self.header.is_none() {
-                let kind = if d["catalog"] == "anime" { "Anime" } else { "TV" };
+                let kind = match strv(&d["catalog"]) { "anime" => "Anime", "pc" => "PC", _ => "TV" };
                 g.text(kind, [100., y + 70., 800., 44.], 27, SUB, false)
             }
             let logo = words.logo.as_str();
@@ -180,7 +180,7 @@ impl TitlePage<'_> {
             let mut left = 100.;
             let named = r.items[..start]
                 .first()
-                .is_some_and(|t| matches!(t.action, PlayTitle(_))) as usize;
+                .is_some_and(crate::model::plays) as usize;
             if named == 0 {
                 left += 6.
             }
@@ -192,7 +192,8 @@ impl TitlePage<'_> {
             }
             for (index, tile) in r.items.iter().take(start).enumerate() {
                 let glyph = match &tile.action {
-                    PlayTitle(_) => "media-play",
+                    ClosePanel => "media-back",
+                    _ if crate::model::plays(tile) => "media-play",
                     ToggleList if tile.title.starts_with("Remove") => "media-check",
                     ToggleList => "media-plus",
                     RemoveRecent => "media-close",
@@ -270,8 +271,11 @@ impl TitlePage<'_> {
         r.prepare_zoom();
         // Classic and List: every title starts after the widest number.
         let digits = r.items.last().map_or(1, |t| t.title.split(' ').next().unwrap_or("").len());
+        let widest = if d["catalog"] == "pc" { r.items.iter().skip(start).map(|t| t.about.as_str()).max_by_key(|t| t.len()).unwrap_or("") } else { &"0000"[..digits.min(4)] };
         let numbers = g
-            .measure(&"0000"[..digits.min(4)], 23)
+            .measure(widest, 23)
+            + if d["catalog"] == "pc" { 8. } else { 0. };
+        let numbers = numbers
             .max(if cols == 1 { 61. } else { 0. });
         for (j, t) in r
             .items

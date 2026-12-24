@@ -697,15 +697,21 @@ pub(super) fn options(
             let c = if on { INK } else { g.accent() };
             g.icon("media-check", [x + pw - 44. - w, y + (tall - 24.) / 2., 24., 24.], c)
         }
+        // PC's episodes have the time left, or that they were watched, under the name.
+        // So has a button of the remote what it does.
+        let two = (pc || matches!(section, Section::Bind(_)) && !t.about.is_empty()) && !t.note.is_empty();
+        if two {
+            g.text(&t.note, [x + 43., y + 32., 354., 22.], 16, [color[0], color[1], color[2], 0.7 * color[3]], false)
+        }
         g.text(
             &t.title,
-            [x + 43., y, if pc { 354. } else { pw - 102. - w }, tall],
+            [x + 43., if two { y + 6. } else { y }, if pc || two { 354. } else { pw - 102. - w }, if two { 28. } else { tall }],
             20,
             color,
             false,
         );
         g.text(
-            if tick || t.toggle { "" } else { &t.note },
+            if tick || t.toggle || pc || two { "" } else { &t.note },
             [x + pw - 44. - w, y, w + 1., tall],
             18,
             [color[0], color[1], color[2], 0.7 * color[3]],

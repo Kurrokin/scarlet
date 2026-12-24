@@ -16,8 +16,8 @@ pub(super) struct State {
     pub stage: Option<Tile>,
     pub poster: render::catalog::Hero,
 
-    next: Vec<String>,
-    chosen: String,
+    pub(super) next: Vec<String>,
+    pub(super) chosen: String,
     /// The posters on screen read again, page by page, until there are as many.
     fresh: Vec<Value>,
     /// The PC is looking for new files: when the titles are read again, and how often that is still done.
@@ -77,7 +77,7 @@ fn tools() -> [Tile; 3] {
 }
 /// The dynamic header of the PC page: the libraries are its words, and the first of them (Torrents) is its Home.
 pub(crate) fn header(d: &Data) -> Row {
-    let mut items = vec![icon("Back to Home", "media-back", Go(Home))];
+    let mut items = if crate::model::arrow_on(get(d, "settings")) { vec![icon("Back to Home", "media-back", Go(Home))] } else { vec![] };
     let mut words = libraries(d);
     match words.first_mut() {
         Some(home) => {
@@ -231,6 +231,70 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
         out.push(Row::new("", iter.by_ref().take(cols).collect()))
     }
 }
+/// How a series shows its episodes: the list at the side, or one of the title pages of TV and Anime.
+pub(crate) fn episode_view(d: &Data) -> &'static str {
+    match strv(&get(d, "settings")["pcEpisodes"]) {
+        "page" => "Title page",
+        "thumbs" => "Thumbnails",
+        "classic" => "Classic",
+        "list" => "List",
+        "grid" => "Grid",
+        _ => "",
+    }
+}
+/// "Watched", "12 min left" or nothing.
+fn state(item: &Value) -> String {
+    match (item["watched"] == true, item["offset"].as_u64().unwrap_or(0), item["duration"].as_u64().unwrap_or(0)) {
+        (true, ..) => "Watched".into(),
+        (_, at @ 1.., all) if all > at => format!("{} min left", (all - at).div_ceil(60_000)),
+        _ => String::new(),
+    }
+}
+/// The page of a series: Play, then its episodes.
+pub(crate) fn title_page(d: &Data) -> Row {
+    let item = get(d, "selection");
+    let stills = matches!(episode_view(d), "Title page" | "Thumbnails");
+    let place = |e: &Value| format!("S{} E{}", number(&e["season"]), number(&e["episode"]));
+    let all = list(get(d, "pc-episodes"));
+    let mut out: Vec<Tile> = all
+        .iter()
+        .filter_map(|e| {
+            let key = number(&e["key"]);
+            if !link(&key) {
+                return None;
+            }
+            let title = e["title"].as_str().filter(|s| !s.is_empty()).unwrap_or(strv(&item["title"]));
+            let mut t = Tile::new(&format!("{}    {title}", place(e)), PcTitle(key)).art(strv(&e["still"]));
+            t.about = place(e);
+            t.checked = e["watched"] == true;
+            let minutes = e["duration"].as_u64().unwrap_or(0) / 60_000;
+            let length = if minutes > 0 { format!("{minutes} min") } else { String::new() };
+            t.note = state(e);
+            // A watched still has its check: the line says how long it is.
+            if t.note.is_empty() || t.checked && stills {
+                t.note = length
+            }
+            if let (false, Some(at), Some(all)) = (t.checked, e["offset"].as_f64(), e["duration"].as_f64().filter(|n| *n > 0.)) {
+                t.progress = (at / all).clamp(0., 1.) as f32
+            }
+            Some(t)
+        })
+        .collect();
+    let next = all.iter().filter(|e| link(&number(&e["key"]))).position(|e| e["watched"] != true).unwrap_or(0);
+    if let Some(t) = out.get(next) {
+        let label = if t.progress > 0. { "Resume" } else { "Play" };
+        let mut play = Tile::new(label, t.action.clone()).note(&t.about);
+        play.about = format!("{label} {}", t.about);
+        play.id = "play";
+        out.insert(0, play)
+    }
+    if out.is_empty() {
+        let mut back = Tile::new("Back", ClosePanel);
+        back.id = "play";
+        out.push(back)
+    }
+    Row::new(strv(&item["title"]), out)
+}
 pub(crate) fn episodes(d: &Data) -> Row {
     let mut v: Vec<_> = list(get(d, "pc-episodes"))
         .iter()
@@ -250,11 +314,7 @@ pub(crate) fn episodes(d: &Data) -> Row {
                         .unwrap_or_else(|| strv(get(d, "pc-title")))
                 ),
                 PcTitle(key),
-            ).note(&match (item["watched"] == true, item["offset"].as_u64().unwrap_or(0), item["duration"].as_u64().unwrap_or(0)) {
-                (true, ..) => "Watched".into(),
-                (_, at @ 1.., all) if all > at => format!("{} min left", (all - at).div_ceil(60_000)),
-                _ => String::new(),
-            }))
+            ).note(&state(item)))
         })
         .collect();
     if v.is_empty() {
@@ -446,6 +506,8 @@ impl Shell {
                 self.pc.cancel();
                 self.pc_note(UNLINKED, "link")
             }
+            // Without the arrow the page's own Home leads back to the launcher's.
+            Library(k) if self.leads_home() && get(&self.data, "pc-library") == k.as_str() && matches!(&self.rows[0].items[0].action, Library(first) if *first == k) => self.go(Home),
             Library(k) => self.select_library(k, false),
             MorePc if self.pc.idle() => {
                 self.select_library(strv(get(&self.data, "pc-library")).into(), true)
@@ -453,19 +515,27 @@ impl Shell {
             PcSeries(k, title) => {
                 self.data.insert("pc-title".into(), json!(title));
                 self.data.remove("pc-episodes");
-                self.show(Options(Section::PcEpisodes));
-                // A series Plex knows, and one put together from file names.
-                if let Some(key) = k.strip_prefix("show/") {
-                    return self.pc_get("episodes", &format!("/plex/episodes?show={key}"));
+                if episode_view(&self.data).is_empty() {
+                    self.data.insert("pc-series".into(), json!(k));
+                    self.show(Options(Section::PcEpisodes))
+                } else {
+                    let card = self.rows[self.at].selected().filter(|t| matches!(t.action, PcSeries(..)));
+                    let cover = card.map_or(String::new(), |t| t.icon.clone());
+                    // What the library says about it: the large picture, the text and the year.
+                    let own = k.rsplit('/').next().unwrap_or("");
+                    let known = list(get(&self.data, "pc-items")).iter().find(|v| number(&v["key"]) == own).cloned().unwrap_or_default();
+                    self.data.insert("selection".into(), json!({"catalog":"pc","initialId":k,"title":self.data["pc-title"],"cover":cover,"banner":known["art"],
+                        "description":known["summary"],"year":known["year"],"format":"Series"}));
+                    self.data.insert("pc-series".into(), json!(k));
+                    for old in ["detail", "pending-season", "still-page"] {
+                        self.data.remove(old);
+                    }
+                    self.title_history.clear();
+                    self.title_hero = Default::default();
+                    self.episode_scroll = 0.;
+                    self.show(Episodes)
                 }
-                let (lib, k) = match k.split_once('/').filter(|(lib, _)| link(lib)) {
-                    Some((lib, k)) => (encode(lib), k.to_owned()),
-                    None => (encode(strv(get(&self.data, "pc-library"))), k),
-                };
-                self.pc_get(
-                    "episodes",
-                    &format!("/plex/episodes?section={lib}&group={}", encode(&k)),
-                );
+                self.ask_episodes()
             }
             PcTitle(key) if link(&key) && self.pc.idle() => {
                 self.say("Opening…");
@@ -474,13 +544,15 @@ impl Shell {
                 if let Some(m) = self
                     .menus
                     .last()
-                    .filter(|m| m.kind == Options(Section::PcEpisodes))
+                    .filter(|m| matches!(m.kind, Options(Section::PcEpisodes) | Episodes))
                 {
                     let r = m.current();
+                    // Play stands for the episode it names: the ones after that follow.
+                    let at = r.items.iter().rposition(|t| matches!(&t.action, PcTitle(k) if *k == self.pc.chosen)).unwrap_or(r.at);
                     self.pc.next = r
                         .items
                         .iter()
-                        .skip(r.at + 1)
+                        .skip(at + 1)
                         .take(200)
                         .filter_map(|v| match &v.action {
                             PcTitle(k) => Some(k.clone()),
@@ -492,11 +564,29 @@ impl Shell {
             _ => {}
         }
     }
+    /// The episodes of the open series: one Plex knows, or one put together from file names.
+    pub(super) fn ask_episodes(&mut self) {
+        let k = strv(get(&self.data, "pc-series")).to_owned();
+        if let Some(key) = k.strip_prefix("show/") {
+            return self.pc_get("episodes", &format!("/plex/episodes?show={key}"));
+        }
+        let (lib, k) = match k.split_once('/').filter(|(lib, _)| link(lib)) {
+            Some((lib, k)) => (encode(lib), k.to_owned()),
+            None => (encode(strv(get(&self.data, "pc-library"))), k),
+        };
+        self.pc_get("episodes", &format!("/plex/episodes?section={lib}&group={}", encode(&k)));
+    }
+    /// A film can have ended meanwhile: what was watched is read once more, under the list that stays.
+    pub(super) fn renew_episodes(&mut self) {
+        if self.page == Pc && self.pc.idle() && self.data.contains_key("pc-episodes") && self.menus.iter().any(|m| matches!(m.kind, Options(Section::PcEpisodes) | Episodes)) {
+            self.ask_episodes()
+        }
+    }
     /// Closes an episode panel that will not get its list.
     pub(super) fn drop_episodes(&mut self) {
         if !self.data.contains_key("pc-episodes") {
             self.menus
-                .retain(|m| m.kind != Options(Section::PcEpisodes));
+                .retain(|m| !matches!(m.kind, Options(Section::PcEpisodes) | Episodes));
             self.hits.clear()
         }
     }
@@ -639,12 +729,21 @@ impl Shell {
             if self
                 .menus
                 .iter()
-                .any(|m| m.kind == Options(Section::PcEpisodes))
+                .any(|m| matches!(m.kind, Options(Section::PcEpisodes) | Episodes))
             {
+                // The title page takes its large picture from the first episode.
+                let first = &v["items"][0];
+                self.data.insert("detail".into(), json!({"result":{"title":{"banner":first["art"]}}}));
                 self.data.insert("pc-episodes".into(), v["items"].take());
                 let next = v["next"].as_u64().unwrap_or(0) as usize;
                 for m in &mut self.menus {
+                    let old = m.current().selected().map(|t| (t.action.clone(), t.id));
                     m.refresh(&self.data);
+                    m.words = None;
+                    if m.kind == Episodes {
+                        let r = m.page_mut();
+                        r.at = r.items.iter().position(|t| old == Some((t.action.clone(), t.id))).unwrap_or(0)
+                    }
                     // On the first episode that was not watched, unless the viewer moved already.
                     if m.kind == Options(Section::PcEpisodes) && m.current().at == 0 {
                         let r = m.page_mut();

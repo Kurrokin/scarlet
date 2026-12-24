@@ -1017,6 +1017,96 @@ fn first_minute(s: &mut Shell, g: &mut Gpu, cam: &Camera) {
         }
     }
 }
+/// What the owner's last list brought (2026-12-24): PC's episode lists, the rows of the Anime page, the header without its arrow, the remote.
+fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
+    let look = |more: Value| settings("glass", "aurora", more);
+    let put = |s: &mut Shell, more: Value| {
+        s.data.insert("settings".into(), look(more));
+        crate::model::dress(&mut s.data)
+    };
+    let mut films: Vec<_> = (0..24).map(|i| json!({"key":format!("{}", 100 + i),"type":if i == 0 { "show" } else { "movie" },"title":title(i, "")["title"]["english"],"year":2012 + i % 14,"poster":format!("https://art/c{}", i % 8)})).collect();
+    films[0]["art"] = json!("https://art/b1");
+    films[0]["summary"] = title(0, "")["description"].clone();
+    s.data.insert("pc-sections".into(), json!([{"key":"1","title":"Series"},{"key":"2","title":"Films"}]));
+    s.data.insert("pc-library".into(), json!("1"));
+    s.data.insert("pc-items".into(), json!(films));
+    let episodes: Vec<_> = (0..23).map(|i| json!({"key":format!("{}", 900 + i),"season":1 + i / 12,"episode":1 + i % 12,"title":if i == 3 { "The Very Long Name of an Episode That Goes On and On".into() } else { format!("Chapter {}", i + 1) },
+        "watched":i < 2,"offset":if i == 2 || i == 3 { 1_200_000 } else { 0 },"duration":2_520_000,"still":format!("https://art/b{}", i % 4),"art":"https://art/b1"})).collect();
+    for (view, dynamic) in [("side", true), ("page", true), ("thumbs", true), ("classic", true), ("list", true), ("grid", true), ("page", false)] {
+        put(s, json!({"dynamicHeader":dynamic,"pcEpisodes":view}));
+        s.go(Home);
+        s.go(Pc);
+        s.data.insert("pc-items".into(), json!(films));
+        s.data.insert("pc-library".into(), json!("1"));
+        s.rebuild();
+        s.at = 1;
+        s.rows[1].at = 0;
+        s.act(PcSeries("show/100".into(), "Northbound".into()));
+        let k = s.pc.pending.clone();
+        s.pc_reply(&k, Ok(json!({"items":episodes,"next":2})));
+        cam.shot(s, g, &format!("pc-{view}-{dynamic}"));
+        if view != "side" {
+            s.press(Key::Down);
+            s.press(Key::Down);
+            cam.shot(s, g, &format!("pc-{view}-{dynamic}-down"))
+        }
+        s.menus.clear();
+    }
+    // Two rows of the Anime page by genre and by studio, one off; no arrow in the header.
+    let some = |n: usize| (n..n + 14).map(|i| title(i, "TV")).collect::<Vec<_>>();
+    s.data.insert("shelf-latest_aired".into(), json!({"result":{"by":"genre","of":["Action","Drama"],"items":some(3)}}));
+    s.data.insert("shelf-upcoming".into(), json!({"result":{"by":"studio","of":["MAPPA"],"items":some(6)}}));
+    let rows = json!({"latest_aired":{"by":"genre","of":["Action","Drama"]},"upcoming":{"by":"studio","of":["MAPPA"]},"new_on_site":{"by":"off"}});
+    for layout in ["Cinema", "Gallery"] {
+        for arrow in [true, false] {
+            put(s, json!({"dynamicHeader":true,"headerArrow":arrow,"animeShelves":rows,"scarletAnimePrefs":{"layout":layout}}));
+            s.go(Home);
+            s.go(Anime);
+            s.press(Key::Down);
+            cam.shot(s, g, &format!("anime-rows-{layout}-{arrow}"))
+        }
+    }
+    put(s, json!({"animeShelves":rows,"animeHidden":[{"id":"title-4","title":"Paper Moons"},{"id":"title-5","title":"Northbound"}],"scarletAnimePrefs":{"layout":"Cinema"}}));
+    s.go(Home);
+    s.go(Anime);
+    s.press(Key::Down);
+    s.press(Key::Down);
+    s.context();
+    cam.shot(s, g, "anime-hold");
+    s.context_menu = None;
+    s.go(Home);
+    s.show(Launcher);
+    s.menus[0].side = false;
+    for id in ["anime-tab", "anime-rows", "row-latest", "genres-latest", "studios-upcoming", "anime-hidden", "pc-tab", "header"] {
+        s.open_page(id);
+        cam.shot(s, g, &format!("set-{id}"))
+    }
+    s.menus.clear();
+    // The remote's page.
+    let b = |code: &str, button: &str, action: &str, hold: Value| json!({"code":code,"button":button,"action":action,"does":"Playback settings on / off","on":true,"preset":"The playback settings on or off. Very long press: English or original soundtrack.",
+        "presetAction":action,"presetHold":hold,"hold":hold,"choices":["tv","none","player-bar","player-subs","player-list","player-settings"],"holds":["player-size","player-audio","game"]});
+    s.data.insert("remote".into(), json!({"available":true,"on":3,"total":19,"buttons":[b("398","Red","player-bar",json!({})),b("399","Green","player-subs",json!({"long":"player-size"})),b("400","Yellow","player-list",json!({})),b("401","Blue","player-settings",json!({"very":"player-audio"}))],
+        "actions":{"tv":"The TV's own (LG)","none":"Nothing","player-bar":"Pointer and playback bar on / off","player-subs":"Subtitles on / off","player-list":"Subtitle list on / off","player-settings":"Playback settings on / off","player-size":"Subtitle size: the two smallest","player-audio":"Soundtrack: English / original","game":"Game Optimizer on / off"}}));
+    s.show(Options(Section::Remote));
+    let row = &mut s.menus.last_mut().unwrap().groups[0];
+    let blue = row.items.iter().position(|t| t.title == "Blue").unwrap();
+    row.at = blue;
+    cam.shot(s, g, "remote-blue");
+    s.press(Key::Ok);
+    cam.shot(s, g, "remote-ways");
+    s.press(Key::Down);
+    s.press(Key::Down);
+    s.press(Key::Ok);
+    cam.shot(s, g, "remote-hold");
+    s.menus.clear();
+    // The list of subtitles in Scarlet's own player.
+    s.player = player::sample();
+    s.player_button("list");
+    cam.shot(s, g, "player-list");
+    s.player_button("settings");
+    cam.shot(s, g, "player-settings");
+    s.player = Default::default();
+}
 /// The large title of TV and Anime: a turn step by step with its frame times, and the title watched last.
 fn heroes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
     for (page, layout, crimson, name) in [(Tv, "Watched", false, "watched"), (Tv, "Cinema", false, "cinema"), (Tv, "Watched", true, "crimson"), (Anime, "Cinema", false, "anime")] {
@@ -1172,6 +1262,10 @@ pub fn shots(g: &mut Gpu, dir: String) {
     }
     if std::env::var("SCARLET_HOMES").is_ok() {
         return homes(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_LAST").is_ok() {
+        pictures(g);
+        return last_list(&mut s, g, &cam, &settings);
     }
     if std::env::var("SCARLET_MINUTE").is_ok() {
         return first_minute(&mut s, g, &cam);

@@ -105,8 +105,8 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         ],
         "glassTintStrength" => vec![("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
         "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
-        "youtubeThumbs" => vec![("tiny", "Very small"), ("small", "Small"), ("normal", "Normal"), ("large", "Large")],
         "hdmiMark" => vec![("dot", "A dot"), ("button", "The whole button")],
+        "pcEpisodes" => vec![("side", "List at the side"), ("page", "Title page"), ("thumbs", "Thumbnails"), ("classic", "Classic"), ("list", "List"), ("grid", "Grid")],
         "hdmiOff" => vec![("red", "Red"), ("grey", "Grey")],
         "inputPickerSize" => vec![("small", "Small"), ("medium", "Medium"), ("large", "Large")],
         "tvTab" => vec![
@@ -143,6 +143,17 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         "rotate.category" => crate::model::FILTERS.map(|(id, name)| (id, if id == "favorites" { "Favourites" } else { name })).to_vec(),
         _ => vec![],
     }
+}
+/// The ten sizes of YouTube's thumbnails (tv/youtube-page.js): a word and per cent of YouTube's own.
+pub const THUMBS: [(&str, u8); 10] = [("Tiny", 50), ("Very small", 60), ("Very small", 65), ("Small", 70), ("Small", 75), ("Small", 80), ("Medium", 85), ("Medium", 90), ("Normal", 100), ("Large", 125)];
+/// The one in use, 1 to 10, and its name.
+pub fn thumbs(cfg: &Value) -> (usize, String) {
+    let n = strv(&cfg["youtubeThumbs"]).parse().ok().filter(|n| (1..=10).contains(n)).unwrap_or(9);
+    (n, thumb_name(n))
+}
+pub fn thumb_name(n: usize) -> String {
+    let (word, share) = THUMBS[n - 1];
+    format!("{word} · {share}%")
 }
 /// The value in use, as `choices` has it.
 pub fn current(data: &Data, key: &str) -> String {
@@ -185,8 +196,8 @@ pub fn current(data: &Data, key: &str) -> String {
         "glassClear" => or(&cfg[key], "10"),
         "screenGlass" => or(&cfg[key], "30"),
         "hdmiMark" => or(&cfg[key], "dot"),
+        "pcEpisodes" => or(&cfg[key], "side"),
         "hdmiOff" => or(&cfg[key], "red"),
-        "youtubeThumbs" => or(&cfg[key], "normal"),
         "tvTab" | "animeTab" => or(&cfg[key], "integrated"),
         "fwSpeed" => or(&cfg[key], "slow"),
         "idleSeconds" | "pausedIdleSeconds" => or(&cfg[key], "15"),
@@ -202,8 +213,8 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "glassClear" => "10",
         "screenGlass" => "30",
         "hdmiMark" => "dot",
+        "pcEpisodes" => "side",
         "hdmiOff" => "red",
-        "youtubeThumbs" => "normal",
         "tvTab" | "animeTab" => "integrated",
         "fwSpeed" => "slow",
         "idleSeconds" | "pausedIdleSeconds" => "15",
@@ -286,7 +297,7 @@ const BUTTONS: [(&str, &[&str]); 4] = [
     ("quick-picture", &["picture", "eco", "game", "uiDim", "screenOff", "pixelCleaning", "volume", "soundbar", "screensaver"]),
     ("quick-pages", &["input", "recent", "apps", "search", "wallpaper", "walls", "settings", "aurora", "dnd"]),
     ("quick-connect", &["airplay", "chromecast", "miracast", "discovery", "voice", "webos"]),
-    ("quick-apps", &["plex", "plexSync"]),
+    ("quick-apps", &["plex", "plexSync", "thumbs"]),
 ];
 fn buttons(data: &Data, ids: &[&'static str], grid: bool) -> Vec<Tile> {
     let table = crate::customize::spec();
@@ -371,6 +382,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             let now = on("dynamicHeader", true);
             let mut v = vec![save("dynamicHeader", now)];
             v.extend(["header.home", "header.pc", "header.tv", "header.anime"].map(|id| header_mode(data, id)));
+            v.push(save("headerArrow", on("headerArrow", true)));
             v
         }
         "tabs" => {
@@ -484,12 +496,13 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             page("tv-tab", "tv-tab"),
             page("anime-tab", "anime-tab"),
             page("pc-tab", "pc-tab"),
-            pick("youtubeThumbs"),
+            row("youtubeThumbs", TvOpen("youtubeThumbs".into())).note(&thumbs(cfg).1),
         ],
         "pc-tab" => vec![
             named(pick("layouts.pc"), "Layout"),
             named(pick("themes.pc"), "Theme"),
             named(header_mode(data, "header.pc"), "Header mode"),
+            pick("pcEpisodes"),
             row("pcSync", PcSync),
             row("pcSettings", PcSettings).note("›"),
         ],
@@ -706,7 +719,9 @@ pub fn check() {
             continue;
         }
         let page = sub(&data, id);
-        assert!(id == "privacy" || page.items.len() <= 9, "{id} has {} rows", page.items.len());
+        // Genres, studios and hidden titles are lists to choose from.
+        let list = id == "privacy" || id == "anime-hidden" || id.starts_with("genres-") || id.starts_with("studios-");
+        assert!(list || page.items.len() <= 9, "{id} has {} rows", page.items.len());
         let mut ids = std::collections::HashSet::new();
         for t in &page.items {
             if !t.id.is_empty() {

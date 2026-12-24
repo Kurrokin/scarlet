@@ -14,8 +14,8 @@ pub(super) struct Place {
     pc: (f32, f32),
 }
 /// What a catalog page is made of, beside what its service sent.
-const KEPT: [&str; 10] = [
-    "browse", "filter-draft", "query", "gallery-tab", "featured-index", "featured-paused", "provider", "selection", "detail", "still-page",
+const KEPT: [&str; 12] = [
+    "browse", "filter-draft", "query", "gallery-tab", "featured-index", "featured-paused", "provider", "selection", "detail", "still-page", "pc-episodes", "pc-series",
 ];
 impl Place {
     pub(super) fn is(&self, p: Page) -> bool {

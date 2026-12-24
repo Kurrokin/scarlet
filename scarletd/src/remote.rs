@@ -24,13 +24,19 @@ const ACTIONS: &[(&str, &str)] = &[
     ("soundbar", "Soundbar power"),
     ("ui-light", "Menu brightness 30 % / 100 %"),
     ("wallpaper-next", "Next wallpaper"),
+    ("player-bar", "Pointer and playback bar on / off"),
+    ("player-subs", "Subtitles on / off"),
+    ("player-list", "Subtitle list on / off"),
+    ("player-size", "Subtitle size: the two smallest"),
+    ("player-settings", "Playback settings on / off"),
+    ("player-audio", "Soundtrack: English / original"),
     ("back", "BACK (held: Recently opened)"),
 ];
 const BUTTONS: &[(&str, &str, &str)] = &[
     ("773", "Home", "Opens Home (instead of LG's Home)."),
     ("139", "Settings (gear)", "Opens Quick Settings over whatever is on screen; pressed again it closes."),
     ("241", "Input", "Opens the HDMI picker over whatever is on screen; pressed again it closes."),
-    ("412", "BACK", "A short press is passed on as BACK; held for half a second it opens Recently opened."),
+    ("412", "BACK", "A press is passed on as BACK; a long press opens Recently opened."),
     ("402", "Channel ▲", "Brightness +5."),
     ("403", "Channel ▼", "Brightness −5."),
     ("1086", "Alexa", "Brightness 0; pressed again, the brightness it had."),
@@ -39,21 +45,46 @@ const BUTTONS: &[(&str, &str, &str)] = &[
     ("1083", "VIVO go", "Starts or stops the screensaver."),
     ("1038", "Apps", "The TV's own."),
     ("994", "AD/SAP (•••)", "Opens TV settings over whatever is on screen; pressed again it closes."),
-    ("398", "Red", "Sends Power to the soundbar set up in LG Universal Control."),
-    ("399", "Green", "The TV's own (players use it to hide their controls)."),
-    ("400", "Yellow", "The TV's own."),
+    ("398", "Red", "Pointer and playback bar."),
+    ("399", "Green", "Subtitles. Long press: the two smallest sizes."),
+    ("400", "Yellow", "The list of subtitles."),
+    ("401", "Blue", "Playback settings. Very long press: soundtrack."),
     ("362", "Guide (LIST)", "The menus, YouTube's too, at 30 % brightness; pressed again, 100 %."),
     ("787", "Channel List", "Does nothing (switched off)."),
     ("428", "Microphone", "Does nothing (switched off)."),
 ];
-const BLUE: (&str, &str, &str) = ("blue-hold", "Blue (held 0.6 s)", "Game Optimizer on or off. A short press stays the Blue button.");
 type Table = Map<String, Value>;
+/// A long press is one second, a very long one a second and a half. A button has one of the two, so that they cannot be mixed up.
+pub const HOLDS: [(&str, u64); 2] = [("long", 1000), ("very", 1500)];
+/// The TV's own function of a button whose press waits for its release (it may become a long one): the service sends the button then.
+pub const OWN: [(&str, &str, &str); 6] = [("398", "own-red", "RED"), ("399", "own-green", "GREEN"), ("400", "own-yellow", "YELLOW"), ("401", "own-blue", "BLUE"),
+    ("402", "own-channel-up", "CHANNELUP"), ("403", "own-channel-down", "CHANNELDOWN")];
+fn preset_holds() -> Value {
+    json!({"399":{"long":"player-size"},"401":{"very":"player-audio"}})
+}
+/// What is done when a button is held: {code: {long: action}} or {code: {very: action}}.
+fn holds() -> Table {
+    let own = settings::get("buttonHolds");
+    if own.is_object() { own } else { preset_holds() }.as_object().cloned().unwrap_or_default()
+}
+/// How long this button has to be held, and for what.
+pub fn hold(code: &str) -> Option<(u64, String)> {
+    let all = holds();
+    HOLDS.iter().find_map(|(k, ms)| Some((*ms, all.get(code)?[*k].as_str()?.to_owned())))
+}
+pub fn can_hold(action: &str) -> bool {
+    !matches!(action, "tv" | "none" | "back" | "other") && ACTIONS.iter().any(|a| a.0 == action)
+}
 
 /// The command of a button that asks this service, or "".
 pub fn command(b: &Value) -> &str {
     let c = b["command"].as_str().unwrap_or("");
     if b["action"] != "exec" { return "" }
-    re!(r"^/media/developer/aurora/tvctl\.sh\s+([a-z-]+)\s*$").captures(c).map_or("", |m| m.get(1).unwrap().as_str())
+    re!(r"^/media/developer/aurora/tvctl\.sh\s+([a-z-]+)(?:\s+hold)?\s*$").captures(c).map_or("", |m| m.get(1).unwrap().as_str())
+}
+/// Whether the service waits for the release of this button before it does what a press does.
+pub fn waits(b: &Value) -> bool {
+    !command(b).is_empty() && b["command"].as_str().is_some_and(|c| c.trim_end().ends_with(" hold"))
 }
 fn ours(b: &Value) -> bool {
     b["command"].as_str().is_some_and(|c| c.contains(TVCTL))
@@ -64,6 +95,9 @@ fn action(b: Option<&Value>) -> &str {
         return "none";
     }
     let c = command(b);
+    if c.starts_with("own-") {
+        return "tv";
+    }
     if !matches!(c, "" | "tv" | "none") && ACTIONS.iter().any(|a| a.0 == c) { c } else { "other" }
 }
 fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
@@ -92,8 +126,29 @@ impl Files {
             None => self.now.remove(code),
         };
     }
-    fn blue(&self) -> bool {
-        settings::unless_off("blueHold") && self.now.values().any(ours)
+    /// Writes a button's binding for what it does now when it is held: with that, a press waits for the release.
+    fn fit(&mut self, code: &str, all: &Table) {
+        if code == "412" {
+            return;
+        }
+        let held = all.get(code).is_some_and(|h| h.as_object().is_some_and(|h| !h.is_empty()));
+        let now = self.now.get(code).cloned();
+        let a = action(now.as_ref());
+        let own = OWN.iter().find(|o| o.0 == code);
+        let word = match a {
+            "tv" => match own {
+                Some(o) if held => o.1,
+                _ => return if now.as_ref().is_some_and(ours) { self.give_back(code) },
+            },
+            "none" | "other" => return,
+            a => a,
+        };
+        self.now.insert(code.into(), json!({"action":"exec","command":format!("{TVCTL} {word}{}", if held { " hold" } else { "" })}));
+    }
+    /// The preset's press of a button, with nothing about how it is held.
+    fn as_preset(&self, code: &str) -> Option<bool> {
+        let (now, preset) = (self.now.get(code), self.preset.get(code)?);
+        Some(action(now) == action(Some(preset)) && (action(now) != "other" || same(now, Some(preset))))
     }
     fn write(&self) -> Result<(), String> {
         let file = Path::new(HOOK_FILE);
@@ -107,11 +162,16 @@ impl Files {
     fn status(&self) -> Value {
         let common: Vec<&str> = ACTIONS.iter().map(|a| a.0).filter(|a| *a != "back").collect();
         let mut on = 0;
-        let mut total = 1;
-        let mut buttons: Vec<Value> = BUTTONS.iter().map(|(code, button, does)| {
+        let mut total = 0;
+        let all = holds();
+        let first = preset_holds();
+        let holding: Vec<&str> = ACTIONS.iter().map(|a| a.0).filter(|a| can_hold(a)).collect();
+        let buttons: Vec<Value> = BUTTONS.iter().map(|(code, button, does)| {
             let (now, preset) = (self.now.get(*code), self.preset.get(*code));
             let a = action(now);
-            let as_preset = preset.is_some().then(|| same(now, preset));
+            let hold = all.get(*code).cloned().unwrap_or(json!({}));
+            let usual = first[*code].is_object().then(|| first[*code].clone()).unwrap_or(json!({}));
+            let as_preset = self.as_preset(code).map(|same| same && hold == usual);
             on += i32::from(as_preset == Some(true));
             total += i32::from(as_preset.is_some());
             let text = if a == "other" {
@@ -121,12 +181,10 @@ impl Files {
                 ACTIONS.iter().find(|x| x.0 == a).unwrap().1.into()
             };
             json!({"code":code,"button":button,"preset":does,"presetAction":action(preset),"action":a,"does":text,"on":as_preset,
-                "choices":if *code == "412" { json!(["back", "tv"]) } else { json!(common) }})
+                "choices":if *code == "412" { json!(["back", "tv"]) } else { json!(common) },
+                "hold":if *code == "412" { json!({"long":"recents"}) } else { hold },"presetHold":if *code == "412" { json!({"long":"recents"}) } else { usual },
+                "holds":if *code == "412" { json!([]) } else { json!(holding) }})
         }).collect();
-        let blue = self.blue();
-        on += i32::from(blue);
-        buttons.push(json!({"code":BLUE.0,"button":BLUE.1,"does":if blue { "Held: Game Optimizer on / off" } else { "The TV's own" },"on":blue,
-            "action":if blue { "game" } else { "tv" },"presetAction":"game","preset":BLUE.2,"choices":["game", "tv"]}));
         let actions: Table = ACTIONS.iter().map(|(id, name)| ((*id).to_owned(), json!(name))).collect();
         json!({"available":!self.preset.is_empty(),"buttons":buttons,"actions":actions,"on":on,"total":total})
     }
@@ -143,11 +201,8 @@ fn set(codes: &[&str], on: bool) -> Result<Value, String> {
     if f.preset.is_empty() {
         return Err(MISSING.into());
     }
+    let (mut all, first) = (holds(), preset_holds());
     for code in codes {
-        if *code == BLUE.0 {
-            settings::save(&json!({"blueHold":on}));
-            continue;
-        }
         if !BUTTONS.iter().any(|b| b.0 == *code) {
             continue;
         }
@@ -157,19 +212,19 @@ fn set(codes: &[&str], on: bool) -> Result<Value, String> {
         } else if now.is_some_and(|b| ours(b) || b["action"] == "ignore") || same(now, f.preset.get(*code)) {
             f.give_back(code)
         }
+        if on && first[*code].is_object() {
+            all.insert((*code).into(), first[*code].clone());
+        } else {
+            all.remove(*code);
+        }
+        f.fit(code, &all)
     }
+    settings::save(&json!({"buttonHolds":all}));
     f.write()?;
     log!("remote buttons: {} {}", codes.join(", "), if on { "on" } else { "off" });
     Ok(f.status())
 }
 fn map(code: &str, to: &str) -> Result<Value, String> {
-    if code == BLUE.0 {
-        if !matches!(to, "game" | "tv") {
-            return Err("The Blue hold is Game Optimizer or nothing".into());
-        }
-        settings::save(&json!({"blueHold":to == "game"}));
-        return Ok(status());
-    }
     let button = BUTTONS.iter().find(|b| b.0 == code).ok_or("Not a button that can be changed")?;
     let fits = if code == "412" { matches!(to, "back" | "tv") } else { to != "back" && ACTIONS.iter().any(|a| a.0 == to) };
     if !fits {
@@ -185,20 +240,56 @@ fn map(code: &str, to: &str) -> Result<Value, String> {
         "none" => drop(f.now.insert(code.into(), json!({"action":"ignore"}))),
         to => drop(f.now.insert(code.into(), json!({"action":"exec","command":format!("{TVCTL} {to}")}))),
     }
+    let mut all = holds();
+    // Its press would reach the TV at once, and the long one come on top of it.
+    if to == "tv" && !OWN.iter().any(|o| o.0 == code) && all.remove(code).is_some() {
+        settings::save(&json!({"buttonHolds":all}))
+    }
+    f.fit(code, &all);
     f.write()?;
     log!("remote button {} -> {to}", button.1);
     Ok(f.status())
 }
-/// POST /remote: {all}, {code, on} or {code, action}.
+/// What a button does when it is held; "none" for nothing. The other of the two lengths goes: a button has one.
+fn map_hold(code: &str, how: &str, to: &str) -> Result<Value, String> {
+    let button = BUTTONS.iter().find(|b| b.0 == code && code != "412").ok_or("Not a button that can be changed")?;
+    if !HOLDS.iter().any(|h| h.0 == how) || to != "none" && !can_hold(to) {
+        return Err("That button cannot do this".into());
+    }
+    let _one = lock(&ONE);
+    let mut f = files();
+    if f.preset.is_empty() {
+        return Err(MISSING.into());
+    }
+    let mut all = holds();
+    if to == "none" {
+        if all.get(code).is_some_and(|h| h[how].is_string()) {
+            all.remove(code);
+        }
+    } else {
+        if action(f.now.get(code)) == "tv" && !OWN.iter().any(|o| o.0 == code) {
+            return Err("Choose first what a press does".into());
+        }
+        all.insert(code.into(), json!({how:to}));
+    }
+    settings::save(&json!({"buttonHolds":all}));
+    f.fit(code, &all);
+    f.write()?;
+    log!("remote button {} held ({how}) -> {to}", button.1);
+    Ok(f.status())
+}
+/// POST /remote: {all}, {code, on}, {code, action} or {code, hold: "long" | "very", action}.
 pub fn post(b: &Value) -> Option<Result<Value, String>> {
     if let Some(on) = b["all"].as_bool() {
-        let mut all: Vec<&str> = BUTTONS.iter().map(|b| b.0).collect();
-        all.push(BLUE.0);
+        let all: Vec<&str> = BUTTONS.iter().map(|b| b.0).collect();
         return Some(set(&all, on));
     }
     let code = b["code"].as_str()?;
     if let Some(on) = b["on"].as_bool() {
         return Some(set(&[code], on));
+    }
+    if let Some(how) = b["hold"].as_str() {
+        return Some(map_hold(code, how, b["action"].as_str()?));
     }
     Some(map(code, b["action"].as_str()?))
 }
@@ -215,10 +306,31 @@ mod tests {
             before: t(json!({"773":{"action":"launch","command":"y"},"787":{"action":"ignore"}})),
         };
         let s = f.status();
-        assert_eq!((&s["on"], &s["buttons"][0]["action"], &s["buttons"][13]["action"]), (&json!(3), &json!("launcher"), &json!("other")));
+        assert_eq!((&s["buttons"][0]["action"], &s["buttons"][13]["action"]), (&json!("launcher"), &json!("other")));
+        assert_eq!((&s["buttons"][3]["holds"], &s["buttons"][3]["hold"]), (&json!([]), &json!({"long":"recents"})));
         f.give_back("773");
         f.give_back("787");
         assert_eq!(Value::Object(f.now), json!({"399":{"action":"exec","command":"/bin/x"},"773":{"action":"launch","command":"y"}}));
         assert_eq!(command(&json!({"action":"exec","command":format!("{TVCTL} back; rm x")})), "");
+    }
+    #[test]
+    fn a_button_that_is_held_waits_with_its_press() {
+        let exec = |c: &str| json!({"action":"exec","command":format!("{TVCTL} {c}")});
+        let t = |v: Value| v.as_object().unwrap().clone();
+        let mut f = Files { preset: t(json!({"399":exec("player-subs hold"),"402":exec("bright-up")})), now: t(json!({"399":exec("player-subs"),"402":exec("bright-up"),"787":{"action":"ignore"}})), before: Table::new() };
+        let held = t(json!({"399":{"long":"player-size"},"400":{"very":"game"},"402":{"long":"eco"},"787":{"long":"eco"}}));
+        for code in ["399", "400", "402", "787", "1038"] {
+            f.fit(code, &held)
+        }
+        assert_eq!(["399", "400", "402", "787"].map(|c| f.now[c]["command"].as_str().unwrap_or("").rsplit('/').next().unwrap().to_owned()),
+            ["tvctl.sh player-subs hold", "tvctl.sh own-yellow hold", "tvctl.sh bright-up hold", ""]);
+        assert!(waits(&f.now["400"]) && command(&f.now["400"]) == "own-yellow" && action(f.now.get("400")) == "tv" && !f.now.contains_key("1038"));
+        assert_eq!((f.as_preset("399"), f.as_preset("402"), f.as_preset("787")), (Some(true), Some(true), None));
+        // Without the long press the button is the TV's again, or acts at once.
+        for code in ["399", "400", "402"] {
+            f.fit(code, &Table::new())
+        }
+        assert!(f.now["399"] == exec("player-subs") && !f.now.contains_key("400") && !waits(&f.now["402"]));
+        assert!(can_hold("player-audio") && !["tv", "none", "back", "own-red", "x"].iter().any(|a| can_hold(a)));
     }
 }

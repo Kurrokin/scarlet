@@ -193,6 +193,11 @@ pub fn back() {
         _ => leave("BACK"),
     }
 }
+/// A coloured button, in the page. Answers whether its bar shows now.
+pub fn key(name: &str) -> Result<Value, String> {
+    let page = lock(&STATE).page.clone().ok_or("the player's page is not reached yet")?;
+    page.run(&format!("window.__auroraTv && window.__auroraTv.key ? window.__auroraTv.key({}) : null", json!(name)), 3000)
+}
 /// A title from Scarlet's web player.
 pub fn open(params: &Value) -> (u16, Value) {
     let path = params["path"].as_str().unwrap_or("");

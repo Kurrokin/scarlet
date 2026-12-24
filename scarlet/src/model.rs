@@ -1,4 +1,5 @@
 //! Views are rebuilt on service replies and navigation, never per animation frame.
+use crate::shell::shelves::{self, Slot};
 use serde_json::{json, Value};
 pub fn strv(v: &Value) -> &str {
     v.as_str().unwrap_or("")
@@ -73,6 +74,10 @@ pub enum Action {
     ReadPost(String, String),
     Provider(String, String),
     Channel(usize),
+    /// A row of the Anime page and what is in it.
+    Shelf(&'static str, Value),
+    /// A title of the Anime page: hidden, or shown again.
+    HideAnime(String, String, bool),
     ToggleList,
     /// My list and Continue watching, for a title that is not open.
     ListTitle(Value),
@@ -590,7 +595,18 @@ fn inputs(data: &Data, home: bool) -> Vec<Tile> {
         })
         .collect()
 }
-fn catalog_header(prefs: &Value, layout: &str, page: Page, section: &str, tab: usize, providers: bool) -> Row {
+/// The arrow back to Home in the header of the pages (Launcher settings > Header). Without it Home, pressed on the page's own Home, leads there.
+pub fn arrow_on(cfg: &Value) -> bool {
+    cfg["headerArrow"] != false
+}
+/// Whether this header starts with it.
+pub fn arrow(row: &Row) -> bool {
+    row.items.first().is_some_and(|t| t.glyph == "media-back")
+}
+fn catalog_header(data: &Data, page: Page, tab: Option<usize>) -> Row {
+    let (prefs, layout) = (catalog_prefs(data, page), catalog_layout(data, page));
+    let section = strv(&get(data, "browse")["section"]);
+    let providers = page == Tv && !list(&get(data, "tv")["result"]["providers"]).is_empty();
     let icon = |name: &str, glyph: &'static str, a| {
         let mut t = Tile::new(name, a);
         t.glyph = glyph;
@@ -600,6 +616,9 @@ fn catalog_header(prefs: &Value, layout: &str, page: Page, section: &str, tab: u
         icon("Back to Home", "media-back", Go(Home)),
         Tile::new("Home", Go(page)),
     ];
+    if !arrow_on(get(data, "settings")) {
+        items.remove(0);
+    }
     for name in if page == Tv {
         ["Movies", "Shows", "Library"]
     } else {
@@ -660,8 +679,11 @@ fn catalog_header(prefs: &Value, layout: &str, page: Page, section: &str, tab: u
             _ => &[],
         };
         for (i, label) in labels.iter().enumerate() {
-            let mut t = Tile::new(label, Channel(i));
-            t.checked = i == if layout == "Gallery" { tab } else { 0 };
+            let gallery = layout == "Gallery";
+            let own = if gallery && page == Anime { shelves::label(data, GALLERY[i], label) } else { Some((*label).into()) };
+            let Some(label) = own else { continue };
+            let mut t = Tile::new(&label, Channel(i));
+            t.checked = if gallery { tab == Some(i) } else { i == 0 };
             items.push(t)
         }
     }
@@ -670,7 +692,7 @@ fn catalog_header(prefs: &Value, layout: &str, page: Page, section: &str, tab: u
         .items
         .iter()
         .position(|t| t.title == section)
-        .unwrap_or(1);
+        .unwrap_or(usize::from(arrow(&header)));
     header.items[header.at].checked = true;
     header
 }
@@ -718,6 +740,13 @@ pub fn synopsis(text: &str) -> String {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&")
+}
+/// What the four words of Gallery show.
+const GALLERY: [&str; 4] = ["trending", "latest_aired", "new_on_site", "upcoming"];
+/// The word that is on. One whose row is off leaves it to the first that is there.
+fn gallery_tab(data: &Data, page: Page) -> Option<usize> {
+    let there = |i: &usize| page != Anime || shelves::label(data, GALLERY[*i], "").is_some();
+    Some(get(data, "gallery-tab").as_u64().unwrap_or(0) as usize).filter(|i| *i < 4 && there(i)).or_else(|| (0..4).find(there))
 }
 fn catalog_slice(prefs: &Value, rows: &mut Vec<Row>, page: Page, title: &str, values: &[Value]) {
     let wide = matches!(
@@ -821,7 +850,7 @@ fn last_watched(data: &Data, page: Page) -> Option<Tile> {
     let own = get(data, if page == Anime { "hero-anime" } else { "hero-tv" });
     let id = |v: &Value| first(&[&v["key"], &v["anime_id"]]).to_owned();
     let recent = list(&get(data, &format!("list-{}", page.kind()))["recent"]);
-    recent.iter().find_map(|v| {
+    shelves::seen(data, page, recent).iter().find_map(|v| {
         let key = id(v);
         let mut all = v.clone();
         let known = [own].into_iter().chain(list(&home["trending"])).chain(list(&home["rows"]).iter().flat_map(|r| list(&r["items"])));
@@ -850,7 +879,7 @@ fn last_watched(data: &Data, page: Page) -> Option<Tile> {
 pub fn featured(data: &Data, page: Page) -> Option<Row> {
     let prefs = catalog_prefs(data, page);
     let watched = page == Tv && matches!(catalog_layout(data, page), "Watched" | "");
-    let trending = list(&get(data, page.kind())["result"]["trending"]);
+    let trending = shelves::seen(data, page, list(&get(data, page.kind())["result"]["trending"]));
     if prefs["hero"] == "Last watched" {
         if let Some(play) = last_watched(data, page) {
             let mut row = Row::new(LAST_WATCHED, vec![play, Tile::new("My list", Featured(1)), Tile::new("Details", Featured(2))]);
@@ -859,7 +888,7 @@ pub fn featured(data: &Data, page: Page) -> Option<Row> {
         }
     }
     let mut found = Vec::new();
-    catalog_slice(prefs, &mut found, page, "Featured", trending);
+    catalog_slice(prefs, &mut found, page, "Featured", &trending);
     let mut picks = found.pop()?;
     // As many pictures as stay loaded: with more, every turn would fetch one again.
     picks.items.truncate(if watched { 6 } else { 5 });
@@ -908,14 +937,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
         })
     };
     let mut out = vec![if page.catalog() {
-        catalog_header(
-            catalog_prefs(data, page),
-            catalog_layout(data, page),
-            page,
-            strv(&get(data, "browse")["section"]),
-            get(data, "gallery-tab").as_u64().unwrap_or(0) as usize,
-            page == Tv && !list(&get(data, "tv")["result"]["providers"]).is_empty(),
-        )
+        catalog_header(data, page, gallery_tab(data, page))
     } else if page == Pc && dynamic(cfg) {
         crate::shell::pc::header(data)
     } else {
@@ -1023,6 +1045,9 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                 } else {
                     list(&browse["result"][key])
                 };
+                // Search still finds what is hidden.
+                let kept;
+                let cards = if section == "Search" { cards } else { kept = shelves::seen(data, page, cards); &kept[..] };
                 let crimson = prefs["layout"] == "Blue Crimson";
                 let across = if crimson && page == Tv { 8 } else { 7 };
                 for group in cards.chunks(across) {
@@ -1122,12 +1147,12 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                     out.push(row);
                 }
             }
-            let mut up_next = false;
+            let (mut up_next, mut released) = (false, false);
             if !matches!(layout, "Gallery" | "Spotlight") {
                 if !(tv && matches!(layout, "Watched" | "")) && (tv || layout != "Blue Crimson") {
                     out.extend(featured(data, page))
                 }
-                let continuing = list(&saved["recent"])
+                let continuing = shelves::seen(data, page, list(&saved["recent"]))
                     .iter()
                     .filter(|x| x["hideContinue"] != true)
                     .cloned()
@@ -1145,17 +1170,23 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                     &continuing,
                 );
                 up_next = layout == "Apple TV" && out.len() > before;
-                catalog_slice(
-                    prefs,
-                    &mut out,
-                    page,
-                    if matches!(layout, "Netflix" | "Apple TV" | "Prime Video") {
-                        "New releases"
-                    } else {
-                        "New since your last visit"
-                    },
-                    list(&saved["releases"]),
-                );
+                let before = out.len();
+                match if page == Anime { shelves::slot(data, "releases") } else { Slot::Own } {
+                    Slot::Own => catalog_slice(
+                        prefs,
+                        &mut out,
+                        page,
+                        if matches!(layout, "Netflix" | "Apple TV" | "Prime Video") {
+                            "New releases"
+                        } else {
+                            "New since your last visit"
+                        },
+                        &shelves::seen(data, page, list(&saved["releases"])),
+                    ),
+                    Slot::Other(name, items) => catalog_slice(prefs, &mut out, page, &name, &shelves::seen(data, page, &items)),
+                    Slot::Off => {}
+                }
+                released = out.len() > before;
             }
             if tv && matches!(layout, "Watched" | "" | "Blue Crimson") {
                 for row in list(&d["rows"]).iter().take(32) {
@@ -1226,7 +1257,7 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                 ],
             };
             let releases = if (layout == "Netflix" || (layout == "Apple TV" && !up_next))
-                && out.last().is_some_and(|r| r.title == "New releases")
+                && released
             {
                 out.pop()
             } else {
@@ -1239,15 +1270,25 @@ pub fn rows(data: &Data, page: Page) -> Vec<Row> {
                         out.push(r)
                     }
                 }
-                if up_next && index == 0 {
+                if layout == "Gallery" && Some(index) != gallery_tab(data, page) {
                     continue;
                 }
-                if layout == "Gallery"
-                    && index as u64 != get(data, "gallery-tab").as_u64().unwrap_or(0)
-                {
+                let slot = if page == Anime { shelves::slot(data, field) } else { Slot::Own };
+                // Up next stands for the first row, unless the viewer put something else there.
+                if up_next && index == 0 && !matches!(slot, Slot::Other(..)) {
                     continue;
                 }
-                let mut values = list(&d[field]);
+                let (name, items);
+                let (own, label) = match slot {
+                    Slot::Off => continue,
+                    Slot::Own => (list(&d[field]), label),
+                    Slot::Other(n, v) => {
+                        (name, items) = (n, v);
+                        (&items[..], &name[..])
+                    }
+                };
+                let kept = shelves::seen(data, page, own);
+                let mut values = &kept[..];
                 let fallback;
                 if tv && field != "trending" && values.is_empty() {
                     let (label, format) = match field {
@@ -1389,6 +1430,9 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
 }
 
 pub fn episode_layout(d: &Data, p: Page) -> &str {
+    if p == Pc {
+        return crate::shell::pc::episode_view(d);
+    }
     match strv(&catalog_prefs(d, p)["episodeLayout"]) {
         "" if p == Anime => "Title page",
         "" => "Watched",
@@ -1403,12 +1447,16 @@ pub fn episode_columns(layout: &str) -> usize {
         _ => 1,
     }
 }
+/// Play on a title page.
+pub fn plays(t: &Tile) -> bool {
+    matches!(t.action, PlayTitle(_)) || t.id == "play"
+}
 /// The buttons under the title come first, then the episodes.
 pub fn episode_start(r: &Row) -> usize {
     r.items
         .iter()
         .position(|t| {
-            matches!(&t.action, Open(v) if v["episode"].is_u64() && v["detailsOnly"] != true)
+            matches!(&t.action, Open(v) if v["episode"].is_u64() && v["detailsOnly"] != true) || matches!(t.action, PcTitle(_)) && !plays(t)
         })
         .unwrap_or(r.items.len())
 }
@@ -1424,6 +1472,9 @@ pub fn rating_key(d: &Data, n: Option<u64>) -> String {
 }
 fn episode_menu(d: &Data) -> Vec<Row> {
     let item = get(d, "selection");
+    if item["catalog"] == "pc" {
+        return vec![crate::shell::pc::title_page(d)];
+    }
     let details = &get(d, "detail")["result"];
     let mut route = json!({"catalog":item["catalog"],"initialId":item["initialId"]});
     let season = &details["title"]["season"];

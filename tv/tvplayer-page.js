@@ -306,11 +306,75 @@
   }
   api.back = function () {
     if (dialog) return stay();
+    if (picker) { closePicker(); return 'stay'; }
     if (!onPlayer()) return leave();
     openDialog();
     return 'dialog';
   };
   api.progress = progress;
+  /* The remote's coloured buttons, by way of Scarlet's service (scarletd/src/buttons.rs). The site owns its bar and its settings: it gets
+   * the button it knows for them. Subtitles and soundtracks are the video's own where it has them. "bar" answers whether the bar shows. */
+  var lastTrack = null, picker = null;
+  function siteKey(code, hold) {
+    var fire = function (type) {
+      var e = new KeyboardEvent(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'keyCode', { value: code }); Object.defineProperty(e, 'which', { value: code });
+      (document.activeElement || document.body).dispatchEvent(e);
+    };
+    fire('keydown'); setTimeout(function () { fire('keyup'); }, hold || 60);
+  }
+  function captions(v) { return Array.from(v.textTracks || []).filter(function (t) { return t.kind === 'subtitles' || t.kind === 'captions'; }); }
+  function showTrack(v, one) { captions(v).forEach(function (t) { t.mode = t === one ? 'showing' : 'disabled'; }); if (one) lastTrack = one; }
+  function closePicker() { if (picker) { picker.host.remove(); picker = null; } }
+  function drawPicker() {
+    picker.box.innerHTML = '';
+    picker.rows.forEach(function (r, i) {
+      var d = document.createElement('div'); d.textContent = r.name; d.className = i === picker.at ? 'on' : '';
+      d.addEventListener('click', function () { picker.at = i; choose(); });
+      picker.box.appendChild(d);
+    });
+  }
+  function choose() { var r = picker.rows[picker.at], v = video(); closePicker(); if (v) showTrack(v, r.track); }
+  function openPicker(v) {
+    var host = document.createElement('div'), root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<style>section{position:fixed;right:64px;bottom:150px;width:440px;max-height:700px;overflow:auto;box-sizing:border-box;padding:22px;border-radius:25px;background:rgba(16,18,27,.96);color:#fff;z-index:2147483647;font:22px/1 "DM Sans",sans-serif}h2{font-size:29px;font-weight:500;margin:10px 16px 18px}.on{background:#fff;color:#111}section div div{padding:19px 16px;border-radius:13px}</style><section><h2>Subtitles</h2><div></div></section>';
+    var all = captions(v), on = all.findIndex(function (t) { return t.mode === 'showing'; });
+    picker = { host: host, box: root.querySelector('section div'), at: on + 1, rows: [{ name: 'Off', track: null }].concat(all.map(function (t, i) { return { name: t.label || t.language || 'Track ' + (i + 1), track: t }; })) };
+    (document.fullscreenElement && document.fullscreenElement.tagName !== 'VIDEO' ? document.fullscreenElement : document.documentElement).appendChild(host);
+    drawPicker();
+  }
+  var cueStyle = null, small = 0;
+  api.key = function (name) {
+    var v = video();
+    if (!onPlayer() || dialog || !v) return null;
+    if (name === 'bar') {
+      var asleep = pointerAsleep();
+      closePicker(); siteKey(404);
+      if (asleep) setTimeout(wakePointer, 80);
+      return asleep;
+    }
+    if (name === 'settings') { closePicker(); wakePointer(); siteKey(404, 900); return null; }
+    var all = captions(v), now = all.filter(function (t) { return t.mode === 'showing'; })[0];
+    if (name === 'subs') {
+      if (!all.length) siteKey(406);
+      else if (now) { lastTrack = now; showTrack(v, null); }
+      else showTrack(v, all.indexOf(lastTrack) >= 0 ? lastTrack : all.filter(function (t) { return /^en/i.test(t.language || t.label); })[0] || all[0]);
+    } else if (name === 'list') {
+      if (picker) closePicker(); else if (all.length) { wakePointer(); openPicker(v); } else siteKey(406);
+    } else if (name === 'size') {
+      small = small === 50 ? 75 : 50;
+      if (!cueStyle) { cueStyle = document.createElement('style'); document.head.appendChild(cueStyle); }
+      cueStyle.textContent = 'video::cue{font-size:' + small + '%}';
+    } else if (name === 'audio') {
+      var tracks = Array.from(v.audioTracks || []), en = function (t) { return /^en/i.test(t.language || t.label || ''); };
+      if (tracks.length < 2) siteKey(405);
+      else {
+        var playing = tracks.filter(function (t) { return t.enabled; })[0], to = tracks.filter(function (t) { return playing && en(playing) ? !en(t) : en(t); })[0];
+        if (to) tracks.forEach(function (t) { t.enabled = t === to; });
+      }
+    }
+    return null;
+  };
   // The hosted fallback owns its controls. Pass Green through unchanged,
   // but keep incidental Magic Remote movement from revealing them again.
   var pointerVideo, pointerPath, cursorStyle;
@@ -350,6 +414,13 @@
       if (k === 37 || k === 39) select(k === 37 ? 0 : 1);
       else if (k === 13) dialog.index ? leave() : stay();
       else if (k === 461 || k === 27 || k === 8) stay();
+      return;
+    }
+    if (picker && e.isTrusted) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (k === 38 || k === 40) { picker.at = Math.max(0, Math.min(picker.rows.length - 1, picker.at + (k === 38 ? -1 : 1))); drawPicker(); }
+      else if (k === 13 && !e.repeat) choose();
+      else if (k === 461 || k === 27 || k === 8) closePicker();
       return;
     }
     if (k === 404 || e.key === 'ColorF1Green') {

@@ -126,6 +126,16 @@ impl Track {
         found
     }
 }
+/// The fonts have no Asian or Arabic letters: such a name is told in English.
+fn readable(label: &str, lang: &str) -> String {
+    if !label.chars().any(|c| c >= '\u{590}' && !('\u{2000}'..'\u{2c00}').contains(&c)) {
+        return label.chars().take(60).collect();
+    }
+    let known = [("ja", "Japanese"), ("jp", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"), ("ar", "Arabic"), ("he", "Hebrew"), ("th", "Thai"), ("hi", "Hindi"), ("fa", "Persian")];
+    let name = known.iter().find(|k| lang.to_ascii_lowercase().starts_with(k.0)).map_or("", |k| k.1);
+    let name = if !name.is_empty() { name } else if lang.is_ascii() && !lang.is_empty() { lang } else { "Subtitles" };
+    name.chars().take(60).collect()
+}
 #[derive(Default)]
 pub struct Captions {
     choices: Vec<(String, String)>,
@@ -169,7 +179,7 @@ impl Captions {
             {
                 preferred = choices.len() + 1
             }
-            choices.push((label.chars().take(60).collect(), url.to_owned()));
+            choices.push((readable(label, strv(&item["lang"])), url.to_owned()));
         }
         Some(Self {
             preferred: if choices.is_empty() {
@@ -197,6 +207,18 @@ impl Captions {
     }
     pub fn chosen(&self) -> Option<String> {
         Some(self.choices.get(self.choice.checked_sub(1)?)?.0.clone())
+    }
+    /// Off, then every track.
+    pub fn names(&self) -> Vec<&str> {
+        std::iter::once("Off").chain(self.choices.iter().map(|c| c.0.as_str())).collect()
+    }
+    /// The row of names() that is on.
+    pub fn at(&self) -> usize {
+        self.choice
+    }
+    pub fn choose(&mut self, row: usize, key: String) -> Option<String> {
+        self.choice = row.min(self.choices.len());
+        self.select(key)
     }
     pub fn pick(&mut self, label: &str, key: String) -> Option<String> {
         self.choice = self.choices.iter().position(|c| c.0 == label)? + 1;

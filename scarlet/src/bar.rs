@@ -42,6 +42,8 @@ struct Shape {
     words: Vec<Word>,
     /// One of the pages behind the launcher.
     sub: bool,
+    /// It starts with the arrow.
+    arrow: bool,
     /// Header mode Blend: without glass.
     plain: bool,
     line: bool,
@@ -165,7 +167,9 @@ impl Bar {
         let first = wide(g, "Home");
         self.home = (x + s.inset, first);
         self.size = s;
-        let words = if sub { 2..tools(row).max(2) } else { 1..words(row) };
+        let arrow = sub && crate::model::arrow(row);
+        let skip = usize::from(arrow) + 1;
+        let words = if sub { skip..tools(row).max(skip) } else { 1..words(row) };
         let on = |t: &Tile| if sub { t.checked } else { matches!(t.action, Go(p) if p == page) };
         let chosen = row.items[words.start - 1..words.end].iter().position(on);
         let mut at = first + 4.;
@@ -177,7 +181,7 @@ impl Bar {
                 word
             })
             .collect();
-        let next = Shape { words, sub, plain, line: if sub { line } else { s.line }, home: page == Page::Home, extra: !sub && extra(row), chosen };
+        let next = Shape { words, sub, arrow, plain, line: if sub { line } else { s.line }, home: page == Page::Home, extra: !sub && extra(row), chosen };
         if !self.started {
             (self.started, self.t) = (true, 1.);
             self.old = next.clone();
@@ -201,7 +205,6 @@ impl Bar {
             moving |= ease(&mut row.zoom[j], if focused && j == row.at { 100. } else { 0. }, dt)
         }
         // More words than fit pass under the tools; the one under focus shows whole.
-        let skip = if sub { 2 } else { 1 };
         let over = (self.now.end(first) - self.room()).max(0.);
         let goal = match row.at.checked_sub(skip).and_then(|i| self.now.words.get(i)) {
             Some(w) if over > 0. && focused => self.shift.max(w.1 + w.2 + 40. - self.room()).min(w.1 - first - 40.).clamp(0., over),
@@ -223,6 +226,10 @@ impl Bar {
     /// How much of a page behind the launcher the header is by now.
     fn sub(&self) -> f32 {
         mix(f32::from(self.old.sub), f32::from(self.now.sub), smooth(self.t))
+    }
+    /// How much of the arrow back to the launcher shows.
+    fn arrow(&self) -> f32 {
+        mix(f32::from(self.old.arrow), f32::from(self.now.arrow), smooth(self.t))
     }
     /// How much of the clock still shows, and how far it has moved towards its edge of the screen.
     fn time(&self) -> (f32, f32) {
@@ -297,7 +304,8 @@ impl Dress<'_> {
         let (home, first) = bar.home;
         g.select_font("");
         // The words' own glass: it opens to the left for the arrow and to the right for the words.
-        let left = home - s.inset - sub * (BUTTON + 4.);
+        let arrow = bar.arrow();
+        let left = home - s.inset - arrow * (BUTTON + 4.);
         let room = bar.room();
         let end = mix(bar.old.end(first), bar.now.end(first), e).min(room);
         if glass > 0. {
@@ -344,19 +352,19 @@ impl Dress<'_> {
             let on = |s: &Shape, i: Option<usize>| f32::from(i.is_some() && s.chosen == i);
             mix(on(&bar.old, was), on(&bar.now, is), e)
         };
-        let base = usize::from(bar.now.sub);
+        let base = usize::from(bar.now.arrow);
         // The arrow slides out from behind Home.
-        let shown = part(sub, 0.25, 1.);
+        let shown = part(arrow, 0.25, 1.);
         if shown > 0. {
             let q = [home - 4. - BUTTON + 16. * (1. - shown), top, BUTTON, BUTTON];
-            let on = focused && bar.now.sub && row.at == 0;
+            let on = focused && bar.now.arrow && row.at == 0;
             g.alpha = whole * shown;
             if on {
                 g.lit(q, BUTTON * 0.5)
             }
             // It points up: the launcher lies above its pages.
             g.icon("up", [q[0] + 8., q[1] + 7. + 8. * (1. - shown), 30., 30.], if on { INK } else { WHITE });
-            if bar.now.sub {
+            if bar.now.arrow {
                 hits.push((q, Focus::Body(0, 0)))
             }
         }

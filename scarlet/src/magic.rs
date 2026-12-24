@@ -19,11 +19,12 @@ pub(super) enum Bar {
 pub(super) struct Magic {
     wheel: Option<Instant>,
     typed: Option<(u64, Instant)>,
-    blue: Option<Instant>,
     /// The bar under a pressed OK.
     drag: Option<Bar>,
     /// Where the pointer is; none after an arrow key took over.
     pub pointer: Option<(f32, f32)>,
+    /// When it moved last: the TV takes a resting one away.
+    pub moved: Option<Instant>,
 }
 impl Key {
     /// Keys that keep acting while held.
@@ -49,10 +50,10 @@ pub(super) fn help(code: &str) -> &'static str {
         "402" => "The TV’s own: a page up · player: next episode",
         "403" => "The TV’s own: a page down · player: previous episode",
         "412" => "One step back. Hold it for Recently opened.",
-        "398" => "The TV’s own: the inputs",
-        "399" => "Hides the pointer · Home: adds to or leaves the dock",
-        "400" => "Launcher settings · player: the other soundtrack",
-        "blue-hold" => "Pressed: options, or search in TV and Anime · player: subtitles",
+        "398" => "Player: the bar · menus: only the pointer",
+        "399" => "Player: subtitles · Home: adds to or leaves the dock",
+        "400" => "Player: the subtitle list · menus: Launcher settings",
+        "401" => "Player: its settings · menus: options, or search",
         "773" => "Back to Home from any screen",
         "139" => "Quick Settings; again closes it",
         "241" => "The inputs; again closes them",
@@ -62,18 +63,6 @@ pub(super) fn help(code: &str) -> &'static str {
 impl Shell {
     pub(super) fn is_magic(k: Key) -> bool {
         k.magic()
-    }
-    /// Blue acts when it is let go: held, it is the TV's Game Optimizer (aurorad).
-    pub fn blue(&mut self, down: bool) -> bool {
-        if down {
-            self.magic.blue = Some(Instant::now());
-            return false;
-        }
-        let short = self.magic.blue.take().is_some_and(|t| t.elapsed() < HOLD);
-        if short {
-            self.remote_color(Key::Full)
-        }
-        short
     }
     /// An arrow key took over: the hand that pressed it moves the remote a little, which must not bring the pointer back.
     pub fn keys_lead(&mut self) {
@@ -159,7 +148,7 @@ impl Shell {
                         m.groups[0]
                             .items
                             .iter()
-                            .position(|t| matches!(&t.action, Open(r) if r["episode"].as_u64() == Some(v)))
+                            .position(|t| matches!(&t.action, Open(r) if r["episode"].as_u64() == Some(v)) || matches!(t.action, PcTitle(_)) && t.id.is_empty() && t.about.ends_with(&format!("E{v}")))
                     };
                     let long = before % 10000 * 10 + n as u64;
                     // 1 then 2 is episode 12; without one, 2 starts a new number.
@@ -239,8 +228,8 @@ impl Shell {
             let row = &m.groups[0];
             let episode = (m.group == 0 && !m.side).then(|| row.selected()).flatten();
             let target = episode
-                .filter(|t| matches!(t.action, Open(_)))
-                .or_else(|| row.items.iter().find(|t| matches!(t.action, PlayTitle(_))))
+                .filter(|t| matches!(t.action, Open(_) | PcTitle(_)))
+                .or_else(|| row.items.iter().find(|t| crate::model::plays(t)))
                 .map(|t| t.action.clone());
             if let Some(a) = target {
                 self.act(a)
@@ -472,10 +461,9 @@ pub(super) fn check(s: &mut Shell, g: &mut Gpu) {
         assert!(!s.pointer_awake(x + drift, y, false));
     }
     s.pointer_rest = None;
-    // Blue is the menu of held OK; held itself it stays the TV's Game Optimizer.
-    s.blue(true);
-    assert!(s.context_menu.is_none());
-    assert!(s.blue(false) && s.context_menu.is_some());
+    // Blue is the menu of held OK; red puts the pointer away and shows it.
+    s.player_button("settings");
+    assert!(s.context_menu.is_some());
     draw(s, g);
     s.press(Key::Digit(2));
     assert_eq!(s.context_menu.as_ref().unwrap().at, 1);
@@ -485,9 +473,11 @@ pub(super) fn check(s: &mut Shell, g: &mut Gpu) {
     draw(s, g);
     s.press(Key::Full);
     assert!(s.context_menu.is_none());
-    s.blue(true);
-    s.magic.blue = Some(Instant::now() - HOLD);
-    assert!(!s.blue(false) && s.context_menu.is_none());
+    s.pointer(x, y, false);
+    for show in [false, true] {
+        s.player_button("bar");
+        assert_eq!(s.pointer_turn.take(), Some(show));
+    }
     // Quick Settings: a click on the bar, a drag, the wheel over it, a click beside the drawer.
     s.press(Key::Quick);
     draw(s, g);

@@ -34,6 +34,8 @@ pub(crate) use system::last_cleaned;
 use crate::customize::{self, Section};
 #[path = "catalog_settings.rs"]
 pub(crate) mod catalog_settings;
+#[path = "shelves.rs"]
+pub(crate) mod shelves;
 #[path = "clock.rs"]
 mod clock;
 #[path = "controls.rs"]
@@ -153,7 +155,7 @@ fn header_end(row: &Row) -> usize {
 }
 /// The tab of the page that is open.
 fn tab_on(row: &Row) -> usize {
-    row.items.iter().position(|t| t.checked).unwrap_or(1)
+    row.items.iter().position(|t| t.checked).unwrap_or(usize::from(crate::model::arrow(row)))
 }
 impl Menu {
     fn new(data: &Data, kind: Panel) -> Self {
@@ -339,7 +341,7 @@ fn concerns(kind: Panel, key: &str) -> bool {
         // Quick Settings has refresh_drawer; what is typed or read here comes from nowhere else.
         Quick | Keyboard | Article => false,
         Options(Providers) => key == "tv",
-        Options(Remote | Bind(_)) => key == "remote",
+        Options(Remote | Bind(_) | BindTo(..)) => key == "remote",
         Options(Bluetooth) => matches!(key, "bluetooth" | "settings"),
         Options(Wifi) => matches!(key, "wifi" | "networks"),
         Options(Cast(_)) => matches!(key, "features" | "connection"),
@@ -409,6 +411,10 @@ pub struct Shell {
     turned: Option<(Instant, u64)>,
     /// The last watched title whose text was asked for.
     hero_asked: (String, Instant),
+    /// The next answer of the Anime page looks for header pictures again.
+    headers_again: bool,
+    /// The pointer is to be shown, or put away.
+    pub pointer_turn: Option<bool>,
     play_featured: Option<u64>,
     browse_id: u64,
     next_grid: Option<Value>,
@@ -578,6 +584,8 @@ impl Shell {
             featured_at: now,
             turned: None,
             hero_asked: (String::new(), now),
+            headers_again: false,
+            pointer_turn: None,
             play_featured: None,
             browse_id: 0,
             next_grid: None,
@@ -731,6 +739,7 @@ impl Shell {
             self.sync_list(None);
         }
         self.renew_catalog();
+        self.renew_episodes();
         for (k, u) in [
             ("settings", "/settings"),
             ("home", "/home"),
@@ -935,6 +944,9 @@ impl Shell {
             query["provider"] = p["key"].clone();
             state["label"] = p["name"].clone();
         }
+        if self.page == Anime && std::mem::take(&mut self.headers_again) {
+            query["headers"] = json!(true)
+        }
         query["kind"] = json!(kind);
         query["offset"] = json!(offset);
         query["host"] = catalog_prefs(&self.data, self.page)["host"].clone();
@@ -972,6 +984,10 @@ impl Shell {
         self.at = usize::from(self.rows.len() > 1);
         self.vertical = 0.;
         self.scroll_goal = 0.;
+    }
+    /// The header of PC, TV and Anime has no arrow: their own Home, pressed while it is on, goes back to the launcher.
+    fn leads_home(&self) -> bool {
+        !crate::model::arrow_on(get(&self.data, "settings")) && !self.panel_mode() && (self.page.catalog() || crate::model::subpage(get(&self.data, "settings"), self.page))
     }
     /// The first row of the page, for its own tab pressed again.
     fn to_top(&mut self) {
@@ -1042,8 +1058,15 @@ impl Shell {
     fn read_catalog(&mut self, key: &str) {
         if !self.wait.contains(key) {
             let (k, prefs) = (self.page.kind(), catalog_prefs(&self.data, self.page));
-            let body = json!({"kind":"home","host":prefs["host"],"api":prefs["api"]!=false});
-            self.request(key, &format!("/catalog/{k}"), Some(body))
+            let headers = std::mem::take(&mut self.headers_again);
+            let mut body = json!({"kind":"home","host":prefs["host"],"api":prefs["api"]!=false});
+            if headers && k == "anime" {
+                body["headers"] = json!(true)
+            }
+            self.request(key, &format!("/catalog/{k}"), Some(body));
+            if self.page == Anime {
+                self.read_shelves(true, headers)
+            }
         }
     }
     /// The page opens again after hours: what it has stays on screen until the new titles are there.
@@ -1288,7 +1311,10 @@ impl Shell {
                 continue;
             }
             if self.page.catalog() && index > 0 {
-                if let Some(old) = self.rows.get(index).filter(|old| old.title == r.title) {
+                // A row that came or went above it moves the others.
+                let browse = self.data.contains_key("browse");
+                let same = |old: &&Row| old.title == r.title;
+                if let Some(old) = self.rows.get(index).filter(same).or_else(|| self.rows.iter().find(same).filter(|_| !browse)) {
                     r.restore(old)
                 }
                 continue;
@@ -1415,6 +1441,7 @@ impl Shell {
             "inputs" => self.press(Key::Inputs),
             "recents" => self.show_recents(),
             "tvsettings" => self.show_television(),
+            _ if key.starts_with("player-") => self.player_button(&key[7..]),
             _ => return false,
         }
         true
@@ -1701,7 +1728,7 @@ impl Shell {
     }
     /// Title pages keep the catalog's header, except in the layout with a side bar.
     fn has_title_tabs(&self) -> bool {
-        self.page.catalog()
+        self.page == Pc && crate::model::dynamic(get(&self.data, "settings")) || self.page.catalog()
             && (self.data.contains_key("browse")
                 || crate::model::dynamic(get(&self.data, "settings"))
                 || crate::model::catalog_layout(&self.data, self.page) != "Apple TV")
@@ -1814,6 +1841,9 @@ impl Shell {
         }
     }
     fn detail(&mut self, season: Option<Value>) {
+        if self.page == Pc {
+            return self.ask_episodes();
+        }
         let item = get(&self.data, "selection");
         let k = strv(&item["catalog"]);
         let id = strv(&item["initialId"]);
@@ -1879,7 +1909,7 @@ impl Shell {
                 menu.refresh(&self.data)
             }
             // PC has other rows with the dynamic header: they change with the switch, not with the service's answer.
-            if self.page == Pc && changes.contains_key("dynamicHeader") {
+            if self.page == Pc && (changes.contains_key("dynamicHeader") || changes.contains_key("headerArrow")) {
                 self.rebuild()
             }
         }
@@ -2020,6 +2050,7 @@ impl Shell {
             CatalogChange(p, k) => self.adjust_catalog(p, k, 1),
             Refresh(kind) => {
                 self.say("Reading the catalog again…");
+                self.headers_again = true;
                 self.catalog_changed(if kind == "tv" { Tv } else { Anime }, true)
             }
             Sub(id) => self.open_page(id),
@@ -2142,6 +2173,7 @@ impl Shell {
                 self.show(Episodes);
                 self.detail(None);
             }
+            Go(p) if p == self.page && p != Home && self.leads_home() && !self.data.contains_key("browse") => self.go(Home),
             Go(p)
                 if p.catalog()
                     && self.page == p
@@ -2267,7 +2299,13 @@ impl Shell {
             }
             // Nobody answers yet: the note stays, and the page opens by itself.
             Retry if self.page == Pc && self.starting() => self.say(STARTING),
-            Retry => self.load(),
+            Retry => {
+                // Refresh also looks for header pictures again.
+                self.headers_again = true;
+                self.load()
+            }
+            Shelf(slot, v) => self.set_shelf(slot, v),
+            HideAnime(id, title, hide) => self.hide_anime(id, title, hide),
         }
     }
     fn rating_target(&self) -> Option<(&str, u64)> {
@@ -2513,7 +2551,7 @@ impl Shell {
         let episodes = self
             .menus
             .last()
-            .is_some_and(|m| m.kind == Options(Section::PcEpisodes));
+            .is_some_and(|m| matches!(m.kind, Options(Section::PcEpisodes) | Episodes));
         if self.page == Pc && !matches!(k, Key::Ok) && !(episodes && !matches!(k, Key::Back)) {
             self.pc.cancel_choice();
         }
@@ -2947,6 +2985,7 @@ impl Shell {
             return false;
         }
         self.magic.pointer = Some((x, y));
+        self.magic.moved = Some(Instant::now());
         if self.video_front() {
             return self.video_pointer(x, y, click);
         }
@@ -3869,6 +3908,10 @@ impl Shell {
                             }
                             v
                         }
+                        Err(_) if k.starts_with("shelf-") => {
+                            self.shelf_failed(&k);
+                            continue;
+                        }
                         Err(e) => {
                             let waiting = !changed && !self.answered && !self.panel_mode() && crate::first::KEPT.contains(&k.as_str());
                             if k == "home"
@@ -4007,7 +4050,9 @@ impl Shell {
                             if k == "recent" && v["failed"].as_u64().unwrap_or(0) > 0 {
                                 self.say("Some apps could not close");
                             }
+                            let shelf = k.starts_with("shelf-");
                             let rebuild = k == "settings"
+                                || shelf && self.page == Anime && !self.data.contains_key("browse")
                                 || self.page != Pc && k == self.page.kind()
                                 || (!self.page.catalog()
                                     && self.page != Pc
@@ -4057,6 +4102,10 @@ impl Shell {
                             }
                             if rebuild {
                                 self.rebuild()
+                            }
+                            // Chosen while the old answer was on its way, or by the profile that is on now.
+                            if self.page == Anime && (shelf || settings) {
+                                self.read_shelves(false, false)
                             }
                             if matches!(
                                 k.as_str(),

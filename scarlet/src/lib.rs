@@ -114,17 +114,17 @@ fn key(v: &[i32; 16]) -> Option<Key> {
         },
     })
 }
-/// Puts the pointer away; the next shake of the remote brings it back. Not SDL_ShowCursor(0): on webOS that takes the
+/// Puts the pointer away or shows it; the next shake of the remote brings it back too. Not SDL_ShowCursor(0): on webOS that takes the
 /// pointer's picture away for good, and every later shake shows it for 60 ms only (seen on the C4). The TV hides the pointer
 /// by itself when an arrow is pressed, so keys need nothing here.
-unsafe fn hide_pointer() {
+unsafe fn turn_pointer(show: bool) {
     static HIDE: std::sync::OnceLock<Option<unsafe extern "C" fn(i32)>> = std::sync::OnceLock::new();
     let hide = HIDE.get_or_init(|| {
         let f = libc::dlsym(libc::RTLD_DEFAULT, c"SDL_webOSCursorVisibility".as_ptr().cast());
         (!f.is_null()).then(|| std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn(i32)>(f))
     });
     if let Some(hide) = hide {
-        hide(0)
+        hide(show.into())
     }
 }
 unsafe fn error() -> String {
@@ -239,12 +239,16 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                     if let Some(k) = key(v) {
                         if v[4] & 0xff00 == 0 || k.repeats() {
                             app.keys_lead();
-                            if matches!(k, Key::Green) {
-                                app.green(true)
-                            } else if matches!(k, Key::Full) {
-                                app.blue(true);
-                            } else if matches!(k, Key::Settings) {
-                                app.remote_color(k)
+                            // The coloured buttons, when they come from the TV itself instead of the service.
+                            let colour = match v[5] {
+                                486 => "bar",
+                                487 => "subs",
+                                488 => "list",
+                                489 => "settings",
+                                _ => "",
+                            };
+                            if !colour.is_empty() {
+                                app.player_button(colour)
                             } else if matches!(k, Key::Ok) {
                                 app.begin_ok(false)
                             } else {
@@ -254,11 +258,6 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                         }
                     }
                 }
-                0x301 if visible && matches!(key(v), Some(Key::Green)) => {
-                    app.green(false);
-                    draw = true
-                }
-                0x301 if visible && matches!(key(v), Some(Key::Full)) => draw |= app.blue(false),
                 0x301 if visible && matches!(key(v), Some(Key::Ok)) => {
                     draw |= app.finish_ok(Some(false))
                 }
@@ -275,7 +274,7 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                     } else if app.pointer_locked() && put_away.is_none_or(|at| at.elapsed().as_millis() > 250) {
                         // The player's controls are away (GREEN, or nobody moved): the pointer does not stay over the film either.
                         put_away = Some(Instant::now());
-                        hide_pointer()
+                        turn_pointer(false)
                     }
                 }
                 0x403 if visible => draw |= app.wheel(v[4], v[5]),
@@ -346,7 +345,10 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
             opening.begin()
         }
         if !sleeping && app.sleeping() {
-            hide_pointer()
+            turn_pointer(false)
+        }
+        if let Some(show) = app.pointer_turn.take() {
+            turn_pointer(show)
         }
         draw |= app.finish_ok(None);
         if draw || motion {

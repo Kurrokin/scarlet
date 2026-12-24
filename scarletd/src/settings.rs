@@ -7,14 +7,14 @@ use std::{path::Path, sync::{Mutex, OnceLock}};
 type Table = Map<String, Value>;
 const TEXT: &[&str] = &["theme", "activeProfile", "fwSpeed", "plexPlayer", "pcTheme", "pcAppearance", "tvTab", "animeTab", "settingsDesign", "overallTheme",
     "inputPickerTheme", "inputPickerSize", "barSide", "clockZone", "ccClockZone", "glassTint", "glassTintStrength", "hdmiStyle", "glassClear",
-    "screenGlass", "youtubeThumbs", "clockWeather", "hdmiMark", "hdmiOff"];
+    "screenGlass", "youtubeThumbs", "clockWeather", "hdmiMark", "hdmiOff", "pcEpisodes"];
 const FLAG: &[&str] = &["intro", "notifications", "dnd", "blueHold", "profilesOff", "nativeTvSettings", "scarletHome", "ccFeatureButtonsManaged",
     "ccPixelButtonsManaged", "ccCastTilesManaged", "askLgSettings", "btOpen", "dynamicHeader", "clockMerged", "clockTemp", "ccTemp", "ccDimButtonManaged",
-    "startOnLauncher", "pictureShowAll", "ccTime", "ccDate", "clockDate", "keepPlaces", "homeReturns"];
+    "startOnLauncher", "pictureShowAll", "ccTime", "ccDate", "clockDate", "keepPlaces", "homeReturns", "headerArrow"];
 const NUMBER: &[&str] = &["idleSeconds", "pausedIdleSeconds", "uiLight"];
 const OBJECT: &[&str] = &["profiles", "ccOrder", "weather", "ccShown", "ccApps", "plexLibs", "headerHidden", "ccGridShown", "ccGridWidths",
     "hiddenLauncherApps", "settingsOrder", "tvSettingsOrder", "scarletTvPrefs", "scarletAnimePrefs", "picturePresets", "pictureHidden", "headerModes",
-    "themes", "layouts", "recentMenus", "homeInputs", "settingsRows", "wheel"];
+    "themes", "layouts", "recentMenus", "homeInputs", "settingsRows", "wheel", "animeShelves", "animeHidden", "buttonHolds"];
 const RETIRED: &[&str] = &["tvLaunchMode", "tvAppId", "streamingTheme", "glassTvSettings", "ccGlassButtonManaged", "tvSettingsLayout", "greenHold",
     "scarletTvGrid", "scarletAnimeGrid", "nativePanels", "crimson"];
 const THEMES: &[&str] = &["aurora", "glass", "midnight", "crimson", "mylook", "dynamic"];
@@ -44,11 +44,12 @@ const WORDS: &[(&str, &[&str])] = &[
     ("glassTintStrength", &["light", "medium", "strong"]),
     ("settingsDesign", &["split", "tiles", "sidebar", "classic"]),
     ("hdmiStyle", &["dark", "glass"]),
+    ("pcEpisodes", &["side", "page", "thumbs", "classic", "list", "grid"]),
     ("hdmiMark", &["dot", "button"]),
     ("hdmiOff", &["red", "grey"]),
     ("glassClear", GLASS),
     ("screenGlass", GLASS),
-    ("youtubeThumbs", &["tiny", "small", "normal", "large"]),
+    ("youtubeThumbs", &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]),
     ("barSide", &["left", "right"]),
     ("clockWeather", &["off", "temp", "both"]),
 ];
@@ -109,6 +110,10 @@ fn clean(s: &mut Table, mylook: bool) {
     if !s.get("uiLight").and_then(Value::as_f64).is_some_and(|v| v == 15. || v == 30. || v == 100.) {
         s.remove("uiLight");
     }
+    // Four sizes until 2026-12-24, ten since.
+    if let Some(new) = s.get("youtubeThumbs").and_then(Value::as_str).and_then(|v| [("tiny", "2"), ("small", "6"), ("normal", "9"), ("large", "10")].iter().find(|o| o.0 == v)) {
+        s.insert("youtubeThumbs".into(), json!(new.1));
+    }
     for (key, words) in WORDS {
         let ok = s.get(*key).and_then(Value::as_str).is_some_and(|v| words.contains(&v) && (*key != "overallTheme" || v != "mylook" || mylook));
         if !ok {
@@ -155,6 +160,23 @@ fn clean(s: &mut Table, mylook: bool) {
     part("headerModes", &|v| table(v).then(|| pick(v, &["home", "pc", "tv", "anime"], |x, _| word(x, &["glass", "blend"]))));
     part("recentMenus", &|v| table(v).then(|| pick(v, &["plex", "tv", "anime"], |x, _| x.is_boolean())));
     part("homeInputs", &|v| table(v).then(|| pick(v, &["com.webos.app.hdmi1", "com.webos.app.hdmi2", "com.webos.app.hdmi3", "com.webos.app.hdmi4"], |x, _| x.is_boolean())));
+    // The rows of the anime page that show something else: nothing, up to five genres or studios.
+    part("animeShelves", &|v| table(v).then(|| Value::Object(["releases", "latest_aired", "trending", "new_on_site", "upcoming"].iter().filter_map(|k| {
+        let by = v[*k]["by"].as_str().filter(|b| matches!(*b, "off" | "genre" | "studio"))?;
+        let of = distinct(&v[*k]["of"], 5, |s| !s.is_empty() && s.len() <= 60);
+        Some(((*k).to_owned(), if by == "off" { json!({"by":by}) } else { json!({"by":by,"of":of}) }))
+    }).collect())));
+    part("buttonHolds", &|v| table(v).then(|| Value::Object(v.as_object().unwrap().iter().filter(|(k, _)| re!("^[0-9]{3,4}$").is_match(k)).filter_map(|(k, h)| {
+        let (how, _) = crate::remote::HOLDS.iter().find(|(how, _)| h[*how].as_str().is_some_and(crate::remote::can_hold))?;
+        Some((k.clone(), json!({*how:h[*how]})))
+    }).collect())));
+    part("animeHidden", &|v| {
+        let mut ids = std::collections::HashSet::new();
+        Some(v.as_array()?.iter().filter_map(|h| {
+            let (id, title) = (h["id"].as_str()?, h["title"].as_str()?);
+            (re!("^[a-z0-9-]{2,260}$").is_match(id) && ids.insert(id.to_owned())).then(|| json!({"id":id,"title":title.chars().take(120).collect::<String>()}))
+        }).take(500).collect())
+    });
     part("settingsRows", &|v| Some(Value::Object(v.as_object()?.iter().take(60).filter(|(k, rows)| re!(r"^[a-z][\w-]{0,40}$").is_match(k) && rows.is_array())
         .map(|(k, rows)| (k.clone(), distinct(rows, 40, |r| !r.is_empty() && r.encode_utf16().count() <= 80))).collect())));
     part("wheel", &|v| table(v).then(|| Value::Object(["anime", "tv"].iter().filter(|k| v[**k].is_object()).map(|k| {
@@ -419,6 +441,15 @@ mod tests {
         let mut t = v.as_object().unwrap().clone();
         clean(&mut t, false);
         Value::Object(t)
+    }
+    #[test]
+    fn the_last_list() {
+        assert_eq!(["tiny", "small", "normal", "large", "7", "11"].map(|v| cleaned(json!({"youtubeThumbs":v}))["youtubeThumbs"].clone()), [json!("2"), json!("6"), json!("9"), json!("10"), json!("7"), Value::Null]);
+        assert_eq!(cleaned(json!({"animeShelves":{"trending":{"by":"off","of":["x"]},"upcoming":{"by":"genre","of":["Action","Action","A","B","C","D","E"]},"other":{"by":"off"},"releases":{"by":"year"}},
+            "animeHidden":[{"id":"a-1","title":"A"},{"id":"a-1","title":"B"},{"id":"A b","title":"C"},{"id":"x-2"}],
+            "buttonHolds":{"399":{"long":"player-size","very":"eco"},"400":{"long":"tv"},"x":{"long":"eco"},"401":{"very":"player-audio"}}})),
+            json!({"animeShelves":{"trending":{"by":"off"},"upcoming":{"by":"genre","of":["Action","A","B","C","D"]}},"animeHidden":[{"id":"a-1","title":"A"}],
+                "buttonHolds":{"399":{"long":"player-size"},"401":{"very":"player-audio"}}}));
     }
     #[test]
     fn unknown_values_go() {

@@ -1116,7 +1116,7 @@ fn check_header_mode(g: &mut Gpu) {
     }
     // Without the dynamic header they rest and say why.
     let b = bench(json!({"dynamicHeader":false}));
-    assert!(crate::settings::sub(&b.0.data, "header").items[1..].iter().all(|t| t.dim && matches!(t.action, Say(_))));
+    assert!(crate::settings::sub(&b.0.data, "header").items[1..5].iter().all(|t| t.dim && matches!(t.action, Say(_))));
     // A mode chosen before rests too where the launcher still has this header.
     let mut b = bench(json!({"dynamicHeader":false,"clockMerged":true,"headerModes":{"home":"blend"}}));
     for page in [Home, Apps] {
@@ -3702,6 +3702,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             assert_eq!(job.url, "/catalog/tv");
             continue;
         }
+        // The subtitle size was changed with a coloured button.
+        if job.key == "settings" {
+            continue;
+        }
         assert!(matches!(
             job.key.as_str(),
             "recent"
@@ -3733,7 +3737,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     assert_eq!(fallback.url, "/launch");
     assert_eq!(fallback.body.unwrap()["params"]["episode"], 2);
     reply(&mut s, g, "launch", json!({"returnValue":true}));
-    println!("Native player HUD, seek bar sleep, Green hold, cancellation, progress and hosted fallback OK");
+    println!("Native player HUD, seek bar sleep, coloured buttons, cancellation, progress and hosted fallback OK");
     s.press(Key::Green);
     assert!(!s.pointer_awake(50., 50., false));
     s.menus.clear();
@@ -3837,6 +3841,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_still(g);
     check_hero(g);
     check_first_minute(g);
+    check_last_list(g);
     check_series(g);
     check_header_mode(g);
     check_clock_parts(g);
@@ -3852,6 +3857,149 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
 }
 /// Quick Settings as a new installation has them fit the screen whole in every look, also with a second city; with more, a row is whole
 /// or a hint. An input that is off has a red dot. The buttons of the remote work while the service is not there yet.
+/// The owner's last list: the rows of the Anime page, hidden titles, the header without its arrow, PC's title pages, the remote's holds,
+/// the bar for YouTube's thumbnails.
+fn check_last_list(g: &mut Gpu) {
+    let show = |i: usize| json!({"anime_id":format!("a-{i}"),"title":{"english":format!("Show {i}")}});
+    let some = |from: usize| (from..from + 6).map(show).collect::<Vec<_>>();
+    let page = json!({"result":{"trending":some(1),"latest_aired":some(10),"new_on_site":some(20),"upcoming":some(30)}});
+    let titles = |b: &Bench| b.0.rows[1..].iter().map(|r| r.title.clone()).collect::<Vec<_>>();
+    let mut b = bench(json!({"dynamicHeader":true,"scarletAnimePrefs":{"layout":"Cinema"},"animeShelves":{"releases":{"by":"off"},"trending":{"by":"genre","of":["Action","Drama"]},"new_on_site":{"by":"off"}}}));
+    b.0.data.insert("list-anime".into(), json!({"ready":true,"items":[],"recent":[],"releases":some(40)}));
+    b.0.go(Anime);
+    let asked: Vec<_> = b.1.try_iter().filter(|j| j.url == "/catalog/anime").map(|j| (j.key, j.body.unwrap())).collect();
+    assert!(asked.iter().any(|(k, q)| k == "shelf-trending" && q["kind"] == "shelf" && q["by"] == "genre" && q["of"] == json!(["Action", "Drama"]) && q["headers"] == false), "{asked:?}");
+    answer(&mut b, g, "anime", Ok(page.clone()));
+    assert_eq!(titles(&b)[1..], ["Latest episodes", "Coming soon"], "the row by genre is not there yet");
+    // The answer to an older choice does not count, and the right one is asked for.
+    answer(&mut b, g, "shelf-trending", Ok(json!({"result":{"by":"studio","of":["MAPPA"],"items":some(60)}})));
+    assert_eq!(titles(&b)[1..], ["Latest episodes", "Coming soon"]);
+    assert!(b.1.try_iter().any(|j| j.key == "shelf-trending"));
+    answer(&mut b, g, "shelf-trending", Ok(json!({"result":{"by":"genre","of":["Action","Drama"],"items":some(50)}})));
+    assert_eq!(titles(&b)[1..], ["Latest episodes", "Action · Drama", "Coming soon"]);
+    // Hidden by a long press, everywhere; the settings show it again.
+    let hold = |b: &mut Bench, row: &str| {
+        b.0.at = b.0.rows.iter().position(|r| r.title == row).unwrap();
+        b.0.rows[b.0.at].at = 0;
+        b.0.context();
+        let menu = b.0.context_menu.take().unwrap();
+        menu.items.into_iter().find(|t| matches!(t.action, HideAnime(..))).unwrap()
+    };
+    let hide = hold(&mut b, "Latest episodes");
+    assert_eq!(hide.title, "Hide this anime");
+    b.0.act(hide.action);
+    assert!(b.0.rows.iter().find(|r| r.title == "Latest episodes").unwrap().items.len() == 5);
+    assert_eq!(get(&b.0.data, "settings")["animeHidden"], json!([{"id":"a-10","title":"Show 10"}]));
+    let row = crate::settings::sub(&b.0.data, "anime-hidden");
+    assert_eq!(row.items[0].title, "Show 10");
+    b.0.act(row.items[0].action.clone());
+    assert!(b.0.rows.iter().find(|r| r.title == "Latest episodes").unwrap().items.len() == 6);
+    // Five genres at most; the last one switched off is the row as it was.
+    for name in ["Comedy", "Horror", "Music", "Mecha"] {
+        let t = crate::settings::sub(&b.0.data, "genres-trending").items.into_iter().find(|t| t.title == name).unwrap();
+        assert_eq!(t.dim, name == "Mecha");
+        b.0.act(t.action)
+    }
+    assert_eq!(list(&get(&b.0.data, "settings")["animeShelves"]["trending"]["of"]).len(), 5);
+    b.0.act(Shelf("trending", Value::Null));
+    assert_eq!(titles(&b)[1..], ["Latest episodes", "Trending now", "Coming soon"]);
+    // Refresh looks for header pictures again.
+    quiet(&mut b);
+    b.0.act(Retry);
+    assert!(b.1.try_iter().any(|j| j.key == "anime" && j.body.is_some_and(|q| q["headers"] == true)));
+    // Without the arrow the page's own Home leads back.
+    for (arrow, first) in [(true, "Back to Home"), (false, "Home")] {
+        let mut b = bench(json!({"dynamicHeader":true,"headerArrow":arrow}));
+        b.0.go(Tv);
+        frame_of(&mut b, g);
+        assert_eq!(b.0.rows[0].items[0].title, first);
+        let own = b.0.rows[0].items.iter().position(|t| t.title == "Home").unwrap();
+        assert!(b.0.rows[0].items[own].checked);
+        b.0.at = 0;
+        b.0.rows[0].at = own;
+        b.0.press(Key::Ok);
+        assert_eq!(b.0.page == Home, !arrow);
+        b.0.go(Tv);
+        b.0.browse("Movies");
+        b.0.act(Go(Tv));
+        assert_eq!(b.0.page, Tv, "from a list it is the page's Home first");
+        b.0.go(Pc);
+        b.0.data.insert("pc-sections".into(), json!([{"key":"1","title":"A"},{"key":"2","title":"B"}]));
+        b.0.data.insert("pc-library".into(), json!("1"));
+        b.0.rebuild();
+        frame_of(&mut b, g);
+        b.0.act(Library("1".into()));
+        assert_eq!(b.0.page == Home, !arrow)
+    }
+    // PC: a series as a title page. Play stands for the first episode not watched; what follows it plays after it.
+    let mut b = bench(json!({"dynamicHeader":true,"pcEpisodes":"list"}));
+    b.0.go(Pc);
+    quiet(&mut b);
+    b.0.pc.pending.clear();
+    let items = |done: u64| (1..5).map(|n| json!({"key":n.to_string(),"season":1,"episode":n,"title":format!("E{n}"),"watched":n <= done,"offset":if n == done + 1 { 600_000 } else { 0 },"duration":1_200_000})).collect::<Vec<_>>();
+    b.0.act(PcSeries("show/7".into(), "Series".into()));
+    assert_eq!(b.0.menus.last().unwrap().kind, Episodes);
+    frame_of(&mut b, g);
+    let key = b.0.pc.pending.clone();
+    answer(&mut b, g, &key, Ok(json!({"items":items(1),"next":1})));
+    let r = b.0.menus[0].current();
+    assert_eq!((r.items.len(), r.items[0].about.as_str(), episode_start(r), r.at), (5, "Resume S1 E2", 1, 0));
+    assert_eq!((r.items[1].note.as_str(), r.items[2].note.as_str(), r.items[3].note.as_str()), ("Watched", "10 min left", "20 min"));
+    frame_of(&mut b, g);
+    b.0.press(Key::Ok);
+    assert_eq!((b.0.pc.chosen.as_str(), &b.0.pc.next[..]), ("2", &["3".to_owned(), "4".to_owned()][..]));
+    let key = b.0.pc.pending.clone();
+    answer(&mut b, g, &key, Ok(json!({"plex":{"ratingKey":"2"},"aurora":{}})));
+    let play = b.1.try_iter().find(|j| j.key == "launch").unwrap().body.unwrap();
+    assert_eq!(play["params"]["aurora"]["next"], json!(["3", "4"]));
+    // Back from the film: read again under the page, which stays where it is.
+    b.0.press(Key::Down);
+    b.0.press(Key::Down);
+    let at = b.0.menus[0].current().at;
+    b.0.resume();
+    let key = b.0.pc.pending.clone();
+    assert!(key.starts_with("pc-episodes-"));
+    answer(&mut b, g, &key, Ok(json!({"items":items(2),"next":2})));
+    assert_eq!((b.0.menus[0].current().at, b.0.menus[0].current().items[0].about.as_str()), (at, "Resume S1 E3"));
+    b.0.press(Key::Back);
+    assert!(b.0.closing && b.0.page == Pc);
+    // YouTube's thumbnails: a bar of ten, sent when the hand rests.
+    let mut b = bench(json!({"youtubeThumbs":"2"}));
+    b.0.show(Launcher);
+    quiet(&mut b);
+    b.0.act(TvOpen("youtubeThumbs".into()));
+    assert_eq!(b.0.menus.last().unwrap().kind, Options(Section::TvBar));
+    for _ in 0..3 {
+        b.0.press(Key::Right)
+    }
+    frame_of(&mut b, g);
+    b.0.press(Key::Ok);
+    let saved = b.1.try_iter().find(|j| j.url == "/settings").unwrap().body.unwrap();
+    assert_eq!(saved, json!({"youtubeThumbs":"5"}));
+    assert_eq!([2, 9, 10].map(crate::settings::thumb_name), ["Very small · 60%", "Normal · 100%", "Large · 125%"]);
+    // A button of the remote: what a press does, or a hold.
+    let mut b = bench(json!({}));
+    b.0.show(Launcher);
+    b.0.show(Options(Section::Remote));
+    quiet(&mut b);
+    let blue = json!({"code":"401","button":"Blue","action":"tv","choices":["tv","eco"],"presetAction":"tv","hold":{"very":"eco"},"presetHold":{},"holds":["eco","game"]});
+    answer(&mut b, g, "remote", Ok(json!({"available":true,"on":0,"total":1,"actions":{"eco":"Eco","game":"Game","tv":"TV"},"buttons":[blue]})));
+    let row = &mut b.0.menus.last_mut().unwrap().groups[0];
+    row.at = row.items.iter().position(|t| t.title == "Blue").unwrap();
+    b.0.press(Key::Ok);
+    b.0.press(Key::Down);
+    b.0.press(Key::Ok);
+    let titles: Vec<_> = b.0.menus.last().unwrap().current().items.iter().map(|t| t.title.clone()).collect();
+    assert_eq!(titles, ["Nothing", "Eco", "Game"]);
+    b.0.press(Key::Down);
+    b.0.press(Key::Ok);
+    let sent = b.1.try_iter().find(|j| j.url == "/remote").unwrap().body.unwrap();
+    assert_eq!(sent, json!({"code":"401","hold":"long","action":"eco"}));
+    println!("Anime rows and hidden titles, header without arrow, PC title pages, YouTube bar, holds of the remote OK");
+}
+fn frame_of(b: &mut Bench, g: &mut Gpu) {
+    b.0.frame(g, 1. / 60.);
+}
 fn check_first_minute(g: &mut Gpu) {
     for look in [json!({}), json!({"layouts":{"quick":"crimson"}}), json!({"layouts":{"quick":"square"}}), json!({"layouts":{"quick":"tempest"}}), json!({"ccClockZone":"Asia/Tokyo"}), json!({"profilesOff":true})] {
         let mut b = bench(look.clone());

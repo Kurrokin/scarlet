@@ -15,7 +15,9 @@ pub enum Section {
     Filters,
     FilterValues(&'static str),
     Remote,
+    /// A button of the remote; then what a press (0), a long (1) or a very long press (2) does.
     Bind(usize),
+    BindTo(usize, usize),
     Bluetooth,
     Wifi,
     /// A page of Launcher settings, beside the page it was opened on.
@@ -233,7 +235,8 @@ pub fn options(data: &Data, section: Section) -> Row {
         FilterValues(k) => return crate::filters::panel(data, Some(k)),
         PcEpisodes => return crate::shell::pc::episodes(data),
         Remote => return crate::shell::remote::buttons(data),
-        Bind(id) => return crate::shell::remote::choices(data, id),
+        Bind(id) => return crate::shell::remote::ways(data, id),
+        BindTo(id, way) => return crate::shell::remote::choices(data, id, way),
         Bluetooth => {
             let state = get(data, "bluetooth");
             let open = cfg["btOpen"] != false;
