@@ -47,12 +47,22 @@ pub(crate) fn slot(d: &Data, id: &str) -> Slot {
     let same = got["by"] == v["by"] && got["of"] == v["of"];
     Slot::Other(names(v), if same { list(&got["items"]).to_vec() } else { vec![] })
 }
+/// Two names at most, the others as a number: where there is little room.
+pub(crate) fn short(name: &str) -> String {
+    let all: Vec<_> = name.split(" · ").collect();
+    if all.len() < 3 { name.into() } else { format!("{} +{}", all[..2].join(" · "), all.len() - 2) }
+}
+/// Lists whose rows cannot be moved.
+pub(crate) fn fixed(key: &str) -> bool {
+    matches!(key, "anime-rows" | "anime-hidden") || key.starts_with("genres-") || key.starts_with("studios-")
+}
 /// The title of a row in the bar of Gallery, or none when it is off.
 pub(crate) fn label(d: &Data, id: &str, own: &str) -> Option<String> {
-    match slot(d, id) {
-        Slot::Own => Some(own.into()),
-        Slot::Off => None,
-        Slot::Other(name, _) => Some(name),
+    let v = chosen(d, id);
+    match () {
+        _ if v["by"] == "off" => None,
+        _ if wanted(v) => Some(short(&names(v))),
+        _ => Some(own.into()),
     }
 }
 /// Without the titles the viewer hid. Borrowed as long as there are none.
@@ -93,8 +103,15 @@ pub(crate) fn pages(d: &Data, id: &str) -> Option<Vec<Tile>> {
                     let v = chosen(d, k);
                     let mut t = Tile::new(title, Sub(page));
                     (t.id, t.glyph) = (page, "apps");
-                    t.note = if v["by"] == "off" { "Off".into() } else if wanted(v) { names(v) } else { "As it is".into() };
-                    t.about = "Something else in its place, or nothing.".into();
+                    t.note = if v["by"] == "off" { "Off".into() } else if wanted(v) { short(&names(v)) } else { "As it is".into() };
+                    t.about = match *k {
+                        "releases" => "New episodes of what you watch.",
+                        "latest_aired" => "Just out on the site.",
+                        "trending" => "What many watch now.",
+                        "new_on_site" => "New on the site.",
+                        _ => "Not out yet.",
+                    }
+                    .into();
                     t
                 })
                 .collect(),
@@ -121,7 +138,7 @@ pub(crate) fn pages(d: &Data, id: &str) -> Option<Vec<Tile>> {
         );
     }
     let mark = |on: bool| if on { "✓" } else { "" };
-    let many = |by: &str| if v["by"] == by && wanted(v) { names(v) } else { "›".into() };
+    let many = |by: &str| if v["by"] == by && wanted(v) { short(&names(v)) } else { "›".into() };
     let own = !wanted(v) && v["by"] != "off";
     let mut first = row("shelf.own", Shelf(slot, Value::Null)).note(mark(own));
     first.title = (*title).into();
@@ -143,17 +160,32 @@ impl Shell {
                 continue;
             }
             let body = json!({"kind":"shelf","by":want["by"],"of":want["of"],"host":host,"headers":headers});
+            let sent = want.clone();
             if self.svc.request(&key, "/catalog/anime", Some(body)) {
+                self.data.insert(format!("sent-{key}"), sent);
                 self.wait.insert(key);
             }
         }
     }
     /// One of those rows did not come: without a word, and not asked for in a circle.
     pub(super) fn shelf_failed(&mut self, key: &str) {
-        let want = chosen(&self.data, &key[6..]).clone();
-        let old = get(&self.data, key);
-        if old["result"]["by"] != want["by"] || old["result"]["of"] != want["of"] {
-            self.data.insert(key.into(), json!({"result":{"by":want["by"],"of":want["of"],"items":[]}}));
+        // What was asked for, which need not be what is chosen by now.
+        let sent = get(&self.data, &format!("sent-{key}")).clone();
+        let old = &get(&self.data, key)["result"];
+        if old["by"] != sent["by"] || old["of"] != sent["of"] {
+            self.data.insert(key.into(), json!({"failed":true,"result":{"by":sent["by"],"of":sent["of"],"items":[]}}));
+        }
+        if self.page == Anime {
+            self.read_shelves(false, false)
+        }
+    }
+    /// The page opens again: a row that did not come is asked for once more.
+    pub(super) fn forget_failed_shelves(&mut self) {
+        for (id, ..) in SLOTS {
+            let key = format!("shelf-{id}");
+            if get(&self.data, &key)["failed"] == true {
+                self.data.remove(&key);
+            }
         }
     }
     pub(super) fn set_shelf(&mut self, slot: &str, v: Value) {

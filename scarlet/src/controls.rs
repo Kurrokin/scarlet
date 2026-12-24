@@ -147,6 +147,9 @@ impl Shell {
     pub(super) fn setting_menu(&mut self) {
         let anchor = self.option_anchor([1200., 128., 600., 70.]);
         let Some(m) = self.menus.last_mut() else { return };
+        if shelves::fixed(m.current().key) {
+            return;
+        }
         let row = m.current().selected().filter(|_| !m.side);
         let Some((title, key)) = row.and_then(|t| if let Choice(key) = t.action { Some((t.title.clone(), key)) } else { None }) else {
             m.reordering = true;

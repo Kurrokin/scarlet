@@ -81,7 +81,6 @@
         'body.WEB_PAGE_TYPE_WATCH ytlr-watch-page,body.WEB_PAGE_TYPE_WATCH yt-unified-overlay-stage,body.WEB_PAGE_TYPE_WATCH .ytaf-ui-container{filter:brightness(' + state.light + ')}';
     }
     t += '.scarletList{position:fixed;right:3rem;bottom:8rem;width:26rem;padding:1.4rem;border-radius:1.4rem;background:rgba(16,18,27,.96);color:#fff;z-index:2147483646;font:1.5rem/1 sans-serif}.scarletList b{display:block;padding:.4rem .9rem 1rem;font-size:1.7rem}.scarletList div{padding:.95rem;border-radius:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.scarletList .on{background:#fff;color:#111}' +
-      '.scarletSay{position:fixed;left:50%;bottom:6rem;transform:translateX(-50%);padding:.9rem 1.6rem;border-radius:3rem;background:rgba(16,18,27,.92);color:#fff;font:1.4rem/1 sans-serif;z-index:2147483646;transition:opacity .2s;pointer-events:none}' +
       '.scarletSize{display:block;margin:0 0 .4em;padding:.25em .6em;border:0;border-radius:.3em;background:rgba(255,255,255,.14);color:inherit;font:inherit}' +
       '.scarletSize:focus{outline:0;background:#fff;color:#111}';
     if (!style || !style.isConnected) {
@@ -125,12 +124,13 @@
   var film = { id: '', at: 0, played: false, tries: 0, held: false };
   function place() { var m = /[?&]v=([\w-]+)/.exec(location.hash); return m ? m[1] : ''; }
   function wake() {
-    var id = watching() && !document.hidden ? place() : '';
+    if (document.hidden) return;      // behind another app: what was left paused stays paused
+    var id = watching() ? place() : '';
     if (id !== film.id) film = { id: id, at: Date.now(), played: false, tries: 0, held: false };
     var v = id && video(), p = id && player();
     if (!v || !p || film.played || film.held) return;
     if (!v.paused && v.currentTime > 0) { film.played = true; return; }
-    if (film.tries >= 3 || Date.now() - film.at < 2000 + film.tries * 2500) return;
+    if (film.tries >= 3 || Date.now() - film.at > 20000 || Date.now() - film.at < 2000 + film.tries * 2500) return;
     var s = typeof p.getPlayerState === 'function' ? p.getPlayerState() : 0;
     if (s === 1 || s === 3 || s === 0) return;      // it plays, it loads, it ended
     film.tries++;
@@ -138,24 +138,17 @@
   }
 
   /* ---- the coloured buttons ---- */
-  var list = null, said = 0, sayer = null;
-  function say(text) {
-    if (!sayer || !sayer.isConnected) {
-      sayer = document.createElement('div'); sayer.className = 'scarletSay';
-      document.body.appendChild(sayer);
-    }
-    sayer.textContent = text; sayer.style.opacity = 1;
-    clearTimeout(said); said = setTimeout(function () { sayer.style.opacity = 0; }, 1800);
-  }
+  // Without a word on the screen: remote shortcuts show no pop-ups (rule 6).
+  var list = null, opening = false;
   function tracks(p) { try { return p.getOption('captions', 'tracklist', { includeAsr: true }) || []; } catch (e) { return []; } }
   function trackName(t) { return t.displayName || t.languageName || t.languageCode || 'Subtitles'; }
   function current(p) { try { var t = p.getOption('captions', 'track'); return t && t.languageCode ? t : null; } catch (e) { return null; } }
+  function same(a, b) { return !!a && !!b && a.languageCode === b.languageCode && (a.vssId || a.vss_id || a.kind || '') === (b.vssId || b.vss_id || b.kind || ''); }
   var last = null;
   function caption(p, t) {
     try { p.loadModule('captions'); } catch (e) { /* it is there */ }
     p.setOption('captions', 'track', t || {});
     if (t) last = t;
-    say(t ? 'Subtitles · ' + trackName(t) : 'Subtitles off');
   }
   function subs(p) {
     var now = current(p), on = typeof p.isSubtitlesOn === 'function' ? p.isSubtitlesOn() : !!now;
@@ -164,13 +157,12 @@
     // The list of tracks comes with the module, a moment later.
     setTimeout(function () {
       var all = tracks(p);
-      if (!all.length) return say('This video has no subtitles');
-      caption(p, last && all.filter(function (t) { return t.vssId === last.vssId; })[0] || all.filter(function (t) { return /^en/.test(t.languageCode); })[0] || all[0]);
+      if (all.length) caption(p, all.filter(function (t) { return same(t, last); })[0] || all.filter(function (t) { return /^en/.test(t.languageCode); })[0] || all[0]);
     }, tracks(p).length ? 0 : 500);
   }
   function close() { if (list) { list.el.remove(); list = null; } }
   function draw() {
-    list.el.innerHTML = '';
+    list.el.textContent = '';      // YouTube allows no HTML from a text
     var head = document.createElement('b'); head.textContent = 'Subtitles'; list.el.appendChild(head);
     var from = Math.max(0, Math.min(list.at - 4, list.rows.length - 9));
     list.rows.slice(from, from + 9).forEach(function (r, i) {
@@ -182,12 +174,14 @@
   }
   function pick() { var r = list.rows[list.at], p = player(); close(); if (p) caption(p, r.track); }
   function captionList(p) {
-    if (list) return close();
+    if (list || opening) { opening = false; return close(); }
+    opening = true;
     try { p.loadModule('captions'); } catch (e) { /* it is there */ }
     setTimeout(function () {
+      if (!opening || !watching()) { opening = false; return; }
+      opening = false;
       var all = tracks(p), now = current(p), on = typeof p.isSubtitlesOn === 'function' ? p.isSubtitlesOn() : !!now;
-      if (!all.length) return say('This video has no subtitles');
-      var rows = [{ name: 'Off', track: null, on: !on }].concat(all.map(function (t) { return { name: trackName(t), track: t, on: !!(on && now && (t.vssId ? t.vssId === now.vssId : t.languageCode === now.languageCode)) }; }));
+      var rows = [{ name: all.length ? 'Off' : 'This video has none', track: null, on: all.length > 0 && !on }].concat(all.map(function (t) { return { name: trackName(t), track: t, on: !!(on && now && same(t, now)) }; }));
       list = { el: document.createElement('div'), rows: rows, at: Math.max(0, rows.findIndex(function (r) { return r.on; })) };
       list.el.className = 'scarletList'; document.body.appendChild(list.el); draw();
     }, tracks(p).length ? 0 : 500);
@@ -197,24 +191,20 @@
     // YouTube's steps: -2 is 50 %, -1 is 75 %.
     var now = p.getSubtitlesUserSettings() || {}, to = now.fontSizeIncrement === -2 ? -1 : -2;
     p.updateSubtitlesUserSettings({ fontSizeIncrement: to });
-    say('Subtitle size · ' + (to === -2 ? 50 : 75) + '%');
   }
   function soundtrack(p) {
     var all = typeof p.getAvailableAudioTracks === 'function' ? p.getAvailableAudioTracks() : [], info = function (t) { return t && t.getLanguageInfo ? t.getLanguageInfo() : {}; };
     var now = info(p.getAudioTrack && p.getAudioTrack()), english = function (i) { return /^en/i.test(i.id || '') || /^english/i.test(i.name || ''); };
-    if (all.length < 2) return say('This video has one soundtrack');
-    var own = all.filter(function (t) { return info(t).isDefault || /original/i.test(info(t).name || ''); })[0];
+    if (all.length < 2) return;
+    var own = all.filter(function (t) { return /original/i.test(info(t).name || ''); })[0] || all.filter(function (t) { return info(t).isDefault; })[0];
     var en = all.filter(function (t) { return english(info(t)); })[0];
-    var to = english(now) ? own && !english(info(own)) ? own : all.filter(function (t) { return !english(info(t)); })[0] : en;
-    if (!to) return say(english(now) ? 'The original is English' : 'No English soundtrack');
-    p.setAudioTrack(to); say('Soundtrack · ' + (info(to).name || 'changed'));
+    var to = english(now) ? own && !english(info(own)) ? own : null : en;      // an English original has nothing to go to
+    if (to) p.setAudioTrack(to);
   }
   /* The bar under a playing video. YouTube shows it at any arrow key and takes it away with BACK. */
   function barShown() {
-    var c = document.querySelector('ytlr-watch-default, [idomkey="controls"]');
-    if (!c) return false;
-    for (var e = c; e && e !== document.body; e = e.parentElement) { var s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.05) return false; }
-    return c.getBoundingClientRect().height > 0;
+    var c = document.querySelector('ytlr-watch-page ytlr-progress-bar');
+    return !!c && !/zylon-hidden/.test(c.className) && +getComputedStyle(c).opacity > 0.05;
   }
   function press(code) {
     ['keydown', 'keyup'].forEach(function (type) {
@@ -275,7 +265,7 @@
   }
   /* A row YouTube laid out before this script came keeps its old places, and at the start YouTube puts them back once more: a row
    * whose first tile still stands at YouTube's own 6.5 rem is laid out again until it does not. */
-  function settle() {
+  function settle(often) {
     if (!proto || typeof proto.A !== 'function') return;
     var s = factor();
     each(function (list) {
@@ -284,9 +274,11 @@
       if (list.__laid !== s) list.__again = 0;
       // Only a row that is scaled, and 40 times at most: one YouTube means to stand there is left alone.
       var stale = s !== 1 && list.__raw.size === 80 && list.__again < 40 && list.el.querySelector('[style*="translateX(6.5rem)"]');
+      // Looked at with every change of the page: a row that never comes right is laid out ten times a second at most.
+      if (often && stale && list.__laid === s && Date.now() - (list.__when || 0) < 100 && list.__again > 2) return;
       if (!stale && (list.__laid === s || (s === 1 && !list.__laid))) return;
       if (list.__laid === s) list.__again++;
-      list.__laid = s; list.__fit = null;
+      list.__laid = s; list.__fit = null; list.__when = Date.now();
       try { list.A(); } catch (e) { /* a shelf that just left the page */ }
     });
   }
@@ -316,12 +308,12 @@
   /* The flicker at the start (the owner, 2026-12-24): YouTube drew its first rows in its own size, and up to a quarter of a second later
    * they got the chosen one. Each change of the page is looked at before it is drawn, for the first half minute. */
   if (window.MutationObserver) {
-    var watcher = new MutationObserver(function () { if (!proto) take(); if (proto) settle(); notice(); });
+    var watcher = new MutationObserver(function () { if (!proto) take(); if (proto) settle(true); notice(); });
     var begin = function () { watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] }); };
     if (document.documentElement) begin(); else document.addEventListener('readystatechange', begin, { once: true });
     setTimeout(function () { watcher.disconnect(); }, 30000);
   }
-  window.addEventListener('hashchange', function () { setTimeout(look, 0); });
+  window.addEventListener('hashchange', function () { close(); setTimeout(look, 0); });
   window.__scarletYouTube = { set: set, key: key, state: function () { return Object.assign({ patched: !!proto, broken: broken }, state); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', look); else look();
 })();

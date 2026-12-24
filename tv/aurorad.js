@@ -36,7 +36,7 @@ const DEFAULTS = {
   launchLauncherOnBoot: false,
   homeTakeover: true,                  // Aurora takes LG Home's place (tv/home.js); false gives LG Home back at the next start
   blockLiveTv: true,
-  recentsHoldMs: 450,                  // hold BACK this long, in any app, to open the recent apps (a normal press is ~150 ms)
+  recentsHoldMs: 1000,                 // hold BACK this long, in any app, to open the recent apps (a normal press is ~150 ms)
   lgScreensaver: false,                // LG's own clock screensaver: off (Aurora's fireworks instead); true gives it back
   brightnessStep: 5,
   toasts: true,
@@ -2071,12 +2071,15 @@ function swapHome(on) {
     const kit = on ? scarletKit() : null;
     const newer = !!kit && readJSON(SCARLET_MARK, {}).sha256 !== kitDigest(kit), stale = newer && actualForeground !== SCARLET;
     const present = on && await scarletInstalled();
+    // Scarlet is new here, also where Aurora was: scarletd does what belongs to a first install (scarletd/src/first.rs) once Scarlet runs.
+    const first = on && !present && !readJSON(SCARLET_MARK, {}).sha256 && !fs.existsSync('/media/developer/apps/usr/palm/applications/' + SCARLET + '/appinfo.json');
     if (on && (stale || !present)) {
       // An older copy still running in the background would come forward instead of the new one.
       if (present) await closeApp(SCARLET, 'a newer Scarlet is being installed').catch(() => {});
       const r = await installScarlet();
       if (!r.ok) return r;
       installed = true;
+      if (first) writeJSON(path.join(SCARLET_KITS, 'first.json'), { at: Date.now(), tries: 0 });
     }
     if (!on) scarletTrial = null;
     saveSettings({ scarletHome: !!on });

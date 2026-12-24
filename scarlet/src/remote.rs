@@ -19,7 +19,7 @@ fn rect(i: usize) -> Rect {
             v("h"),
         ]
     } else {
-        [796., 416., 668., 72.]
+        [796., 416., 632., 72.]
     }
 }
 pub(crate) fn buttons(data: &Data) -> Row {
@@ -64,8 +64,8 @@ pub(crate) fn ways(data: &Data, id: usize) -> Row {
         .map(|(i, (how, title))| {
             let now = if i == 0 { strv(&b["action"]) } else { strv(&b["hold"][*how]) };
             let mut t = Tile::new(title, Show(Options(Section::BindTo(id, i))));
-            t.note = if now == "other" { strv(&b["does"]).into() } else { action_name(state, now) };
-            t.about = t.note.clone();
+            t.about = if now == "other" { strv(&b["does"]).into() } else { action_name(state, now) };
+            t.note = "›".into();
             t
         })
         .collect();
@@ -82,9 +82,12 @@ fn held(data: &Data, id: usize, way: usize) -> Row {
         .map(|action| {
             let mut t = Tile::new(&action_name(state, action), Remap(json!({"code":code,"hold":how,"action":if action.is_empty() { "none" } else { action }})));
             if b["presetHold"][how].as_str().unwrap_or("") == action {
-                t.note = "Preset".into()
+                t.about = "Preset".into()
             }
             t.checked = now == action;
+            if t.checked {
+                t.note = "✓".into()
+            }
             t
         })
         .collect();
@@ -106,9 +109,12 @@ pub(crate) fn choices(data: &Data, id: usize, way: usize) -> Row {
             let label = state["actions"][action].as_str().unwrap_or(action);
             let mut t = Tile::new(&label.replace("Aurora", "Scarlet"), Remap(json!({"code":code,"action":action})));
             if b["presetAction"] == action {
-                t.note = "Preset".into();
+                t.about = "Preset".into();
             }
             t.checked = b["action"] == action;
+            if t.checked {
+                t.note = "✓".into()
+            }
             t
         })
         .collect();
@@ -321,18 +327,20 @@ pub(super) fn draw(g: &mut Gpu, r: &Row, data: &Data, hits: &mut Vec<(Rect, Focu
             strv(&b["preset"]).replace("Aurora", "Scarlet"),
             if b["on"] == true { " (as now)" } else { "" }
         );
-        g.text(&note, [796., 274., 668., 34.], 19, SUB, false);
+        for (i, line) in render::preferences::wrap(g, &note, 19, 632.).iter().take(2).enumerate() {
+            g.text(line, [796., 272. + 25. * i as f32, 660., 25.], 19, SUB, false)
+        }
     }
     g.text(
         "Point at a button, or move to it with the arrows.",
-        [796., 320., 668., 35.],
+        [796., 332., 632., 32.],
         22,
         SUB,
         false,
     );
     g.text(
         "OK changes what it does.",
-        [796., 355., 668., 35.],
+        [796., 362., 632., 32.],
         22,
         SUB,
         false,
@@ -353,6 +361,6 @@ pub(super) fn draw(g: &mut Gpu, r: &Row, data: &Data, hits: &mut Vec<(Rect, Focu
     };
     g.rect(q, 16., if on { WHITE } else { SOFT });
     g.text("All remote buttons", [820., 416., 385., 72.], 24, fg, false);
-    g.text(&label, [1260., 416., 180., 72.], 22, fg, true);
+    g.text(&label, [1224., 416., 180., 72.], 22, fg, true);
     hits.push((q, Focus::Option(0, len)));
 }

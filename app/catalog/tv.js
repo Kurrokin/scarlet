@@ -45,7 +45,9 @@ let updatesList=load('newTitles',[]),lastSync=load('lastSync',0);
 let host=cfg.host, saved=load('saved',[]), historyList=load('recent',[]);
 let state={page:'Home'},stack=[],homeData,serial=0,timer,sheetFocus,watch,controlsTimer,ticker;
 
-function notify(msg){clearTimeout(timer);$('#notice').textContent=msg;timer=setTimeout(()=>$('#notice').textContent='',3700)}
+/* Remote shortcuts show no pop-ups (rule 6): what a coloured button does in Scarlet is seen, not told. */
+var quietUntil;      // var: settings are read, and may speak, before this line
+function notify(msg){if(Date.now()<quietUntil)return;clearTimeout(timer);$('#notice').textContent=msg;timer=setTimeout(()=>$('#notice').textContent='',3700)}
 async function read(params){
   const result=await frameElement.catalog.read({host,api:cfg.api!==false,...params});
   if(result.host&&result.host!==host&&domains.includes(result.host)){
@@ -807,6 +809,7 @@ function hideControls(){
 /* A coloured button of the remote, by way of Scarlet's service (scarletd/src/buttons.rs). "bar" answers whether it shows now: the
  * pointer goes with it. */
 function playerKey(name){
+  quietUntil=Date.now()+5000;
   const bar=player.querySelector('.controls');
   if(!watch||watch.closing||!bar||player.querySelector('.transitionView:not(.leaving)'))return null;
   const listed=player.querySelector('.qualityPanel [data-action^="caption:"]');
@@ -824,7 +827,6 @@ function playerKey(name){
     const [a,b]=choices.size.slice().sort((x,y)=>x-y);
     cfg.size=cfg.size===a?b:a;save('preferences',cfg);
     player.querySelector('video')?.style.setProperty('--captions',cfg.size/50+'rem');
-    notify('Subtitle size · '+cfg.size+'%');
   }
   return null;
 }

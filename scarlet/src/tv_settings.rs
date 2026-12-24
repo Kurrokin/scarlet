@@ -110,11 +110,15 @@ pub(crate) fn choices(data: &Data) -> Row {
 pub(super) fn level(data: &Data) -> Option<(f32, String)> {
     let i = open_item(data);
     let (min, max, now) = (i["min"].as_f64()?, i["max"].as_f64()?, i["value"].as_f64()?);
-    let text = if i["id"] == THUMBS { format!("{}%", crate::settings::THUMBS[(now as usize).clamp(1, 10) - 1].1) } else { format!("{now}") };
+    if i["id"] == THUMBS {
+        return Some((now as f32 / 10., format!("{}%", crate::settings::THUMBS[(now as usize).clamp(1, 10) - 1].1)));
+    }
+    let text = format!("{now}");
     Some((((now - min) / (max - min).max(1.)) as f32, text))
 }
 fn thumb_text(name: &str) -> String {
-    format!("{name} of YouTube’s own size. Also in YouTube itself: the blue button.")
+    let share = name.split(" · ").last().unwrap_or("");
+    format!("{share} of YouTube’s own size. Also in YouTube itself: the blue button.")
 }
 impl Shell {
     pub(super) fn read_tv(&mut self) {
@@ -239,7 +243,8 @@ impl Shell {
     pub(super) fn slide_tv_share(&mut self, share: f32) {
         let i = open_item(&self.data);
         if let (Some(min), Some(max)) = (i["min"].as_f64(), i["max"].as_f64()) {
-            self.slide_tv(min + (max - min) * share as f64)
+            let to = if i["id"] == THUMBS { (share as f64 * 10.).ceil().max(1.) } else { min + (max - min) * share as f64 };
+            self.slide_tv(to)
         }
     }
     pub(super) fn send_slide(&mut self) {

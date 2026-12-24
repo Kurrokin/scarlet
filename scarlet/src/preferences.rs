@@ -63,7 +63,7 @@ pub(super) fn hint(m: &Menu, tiles: bool) -> &'static str {
         (true, false) if tiles => "◀ ▶ ▲ ▼ move it · OK saves · BACK cancels",
         (true, _) => "▲ ▼ move it · OK saves · BACK cancels",
         (_, true) if m.groups[m.group].key != "power" => "Hold OK on a category to move it",
-        (_, false) if row.items.len() > 1 && row.selected().is_some_and(|t| !t.id.is_empty()) => "Hold OK on a setting to move or reset it",
+        (_, false) if !crate::shell::shelves::fixed(row.key) && row.items.len() > 1 && row.selected().is_some_and(|t| !t.id.is_empty()) => "Hold OK on a setting to move or reset it",
         _ => "",
     }
 }
@@ -323,7 +323,7 @@ pub(super) fn draw(
             }
         }
         g.text(hint(m, tiles), [132., 968. + dy, 440., 28.], 18, SUB, false);
-        (658., 100. + dy, 1138., 880., 96., 1)
+        (658., 100. + dy, 1138., 864., 96., 1)
     };
     let row = m.current();
     let mut pos = 0f32;
@@ -404,9 +404,10 @@ pub(super) fn options(
     }
     // Privacy (Glasshouse) labels are long: those pages are 680 px wide and end with Aurora's help note.
     let privacy = matches!(section, Section::Privacy(_));
+    let pc = section == Section::PcEpisodes;
     // From the settings in columns it opens in the third one, 132 px lower, and does not slide.
     let inside = m.inside;
-    let pw = if inside { 604. } else if privacy { 680. } else { 440. };
+    let pw = if inside { 604. } else if privacy { 680. } else if pc { 560. } else { 440. };
     let edge = m.beside.map_or(1892., |b| b.0);
     let x = if inside { 1220. } else { edge - pw + 40. * (1. - progress) };
     let first_hit = hits.len();
@@ -419,15 +420,17 @@ pub(super) fn options(
     } else {
         14. + 24. * m.wrapped.help.len() as f32
     };
-    let pc = section == Section::PcEpisodes;
     let titles = m.wrapped.title.len().clamp(1, 2);
     let lower = 30. * (titles - 1) as f32;
     // As tall as its rows, to the pixel: 101 above the list, 1 below it, no gap after the last row.
     let fit = 92. + lower + reserve;
     let h = if inside {
         864.
-    } else if profiles || pc {
+    } else if profiles {
         780.
+    } else if pc {
+        // Whole rows, and the same height before the episodes are there.
+        1024.
     } else if privacy {
         // Ends above the toast line (y 957). Beside a settings page it is as tall as its rows.
         (fit + 70. * row.items.len() as f32).clamp(if m.beside.is_some() { 160. } else { 780. }, 900.)
@@ -464,6 +467,13 @@ pub(super) fn options(
         } else {
             tv_settings::level(data)
         };
+        let thumbs = !volume && tv_settings::open_item(data)["id"] == "youtubeThumbs";
+        if thumbs {
+            // The word and its share, across from the title.
+            let name = crate::settings::thumbs(&json!({"youtubeThumbs":tv_settings::open_item(data)["value"].to_string()})).1;
+            let w = g.measure(&name, 20);
+            g.text(&name, [x + pw - 23. - w, 55., w + 1., 30.], 20, WHITE, false)
+        }
         if let Some((share, text)) = level {
             // The bar, its track and the number; wider inside the settings in columns.
             let (q, left, long, number, tw) = if inside {
@@ -471,16 +481,25 @@ pub(super) fn options(
             } else {
                 ([x + 17., 112., 406., 72.], x + 36., 305., [x + 355., 112., 48., 72.], 394.)
             };
-            let small = if inside { 18 } else { 15 };
+            let small = if inside || thumbs { 18 } else { 15 };
             if inside {
                 g.focus(q, 23.)
             } else {
                 g.rect(q, 23., WHITE)
             }
-            g.rect([left, 142., long, 12.], 6., [0., 0., 0., 0.16]);
+            if !thumbs {
+                g.rect([left, 142., long, 12.], 6., [0., 0., 0., 0.16]);
+            }
             let fill = if g.look.skin.is_some() { g.accent() } else { [0.184, 0.486, 0.941, 1.] };
             let width = long * share;
-            if width > 0. {
+            if thumbs {
+                let part = (long - 9. * 4.) / 10.;
+                let n = (share * 10.).round() as usize;
+                for i in 0..10 {
+                    let q = [left + i as f32 * (part + 4.), 142., part, 12.];
+                    g.rect(q, 4., if i < n { fill } else { [0., 0., 0., 0.16] })
+                }
+            } else if width > 0. {
                 g.rect(
                     [left, 142., width, 12.],
                     6_f32.min(width / 2.),
@@ -498,7 +517,7 @@ pub(super) fn options(
                 }
                 let about = wrap(g, strv(&i["about"]), small, tw);
                 for (n, line) in about.iter().take(3).enumerate() {
-                    let at = if inside { 238. + 26. * n as f32 } else { 232. + 20. * n as f32 };
+                    let at = if inside || thumbs { 238. + 26. * n as f32 } else { 232. + 20. * n as f32 };
                     g.text(line, [x + 23., at, tw, if inside { 26. } else { 20. }], small, [1., 1., 1., 0.65], !inside)
                 }
             }
@@ -635,9 +654,7 @@ pub(super) fn options(
         return false;
     }
     let tall = if inside { 56. } else { 60. };
-    let (start, step, height) = if pc {
-        (113., 68., 634.)
-    } else if inside {
+    let (start, step, height) = if inside {
         (110. + lower, 64., h - 122. - reserve - lower)
     } else {
         // The ring of Wi-Fi's switch needs a little air above the list.
@@ -647,13 +664,13 @@ pub(super) fn options(
     // Whole rows only: none is cut by the help under it.
     let whole = ((height + step - tall) / step).floor() * step - (step - tall);
     let long = (row.items.len() - head) as f32 * step - (step - tall) > whole;
-    let height = if long && !pc { whole } else { height };
+    let height = if long { whole } else { height };
     let end = start + height;
     let goal = (row.at.saturating_sub(head) as f32 * step - height * 0.5 + 30.).clamp(
         0.,
         ((row.items.len() - head) as f32 * step - (step - tall) - height).max(0.),
     );
-    let goal = if pc { goal } else { (goal / step).round() * step };
+    let goal = (goal / step).round() * step;
     let moving = ease(&mut m.scroll, goal, dt);
     if head == 1 {
         // Aurora's switch, across from the title. OK or a click on it.
@@ -697,21 +714,22 @@ pub(super) fn options(
             let c = if on { INK } else { g.accent() };
             g.icon("media-check", [x + pw - 44. - w, y + (tall - 24.) / 2., 24., 24.], c)
         }
-        // PC's episodes have the time left, or that they were watched, under the name.
-        // So has a button of the remote what it does.
-        let two = (pc || matches!(section, Section::Bind(_)) && !t.about.is_empty()) && !t.note.is_empty();
+        // PC's episodes have the time left, or that they were watched, under the name; a button of the remote what it does.
+        let bind = matches!(section, Section::Bind(_) | Section::BindTo(..));
+        let under = if pc { &t.note } else if bind { &t.about } else { "" };
+        let two = !under.is_empty();
         if two {
-            g.text(&t.note, [x + 43., y + 32., 354., 22.], 16, [color[0], color[1], color[2], 0.7 * color[3]], false)
+            g.text(under, [x + 43., y + 31., if pc { pw - 86. } else { pw - 110. }, 24.], 18, [color[0], color[1], color[2], 0.7 * color[3]], false)
         }
         g.text(
             &t.title,
-            [x + 43., if two { y + 6. } else { y }, if pc || two { 354. } else { pw - 102. - w }, if two { 28. } else { tall }],
+            [x + 43., if two { y + 5. } else { y }, if pc { pw - 86. } else { pw - 102. - w }, if two { 28. } else { tall }],
             20,
             color,
             false,
         );
         g.text(
-            if tick || t.toggle || pc || two { "" } else { &t.note },
+            if tick || t.toggle || pc { "" } else { &t.note },
             [x + pw - 44. - w, y, w + 1., tall],
             18,
             [color[0], color[1], color[2], 0.7 * color[3]],
@@ -741,7 +759,7 @@ pub(super) fn options(
     if goal + height + 1. < (row.items.len() - head) as f32 * step - (step - tall) {
         g.text("▼", [x + 23., end + 4., pw - 46., 14.], 14, SUB, true)
     }
-    if long && !pc {
+    if long {
         ty += 14.
     }
     for line in &m.wrapped.help {

@@ -2,7 +2,7 @@
 //! runs here.
 use crate::{base::{lock, spawn, unix_ms}, catalog::{between, hosts, page, word}, http::encode, net::{self, Ask, Url}, settings::re, store::{self, list}};
 use serde_json::{json, Map, Value};
-use std::{collections::{HashMap, HashSet}, sync::Mutex};
+use std::{collections::{HashMap, HashSet}, sync::{atomic::{AtomicI64, Ordering}, Mutex}};
 
 const SITES: [&str; 4] = ["reanime.cz", "reanime.bz", "reanime.wtf", "reanime.to"];
 
@@ -314,10 +314,7 @@ pub fn headers(v: &mut Value, again: bool, ms: u64) {
     if !new.is_empty() {
         let (tx, rx) = std::sync::mpsc::channel();
         let asked = unix_ms();
-        spawn(move || {
-            look(&new, asked);
-            let _ = tx.send(());
-        });
+        spawn(move || look(&new, asked, tx));
         if ms > 0 {
             let _ = rx.recv_timeout(std::time::Duration::from_millis(ms));
         }
@@ -328,16 +325,28 @@ pub fn headers(v: &mut Value, again: bool, ms: u64) {
         }
     })
 }
-fn look(ids: &[i64], asked: i64) {
-    // One at a time: AniList answers some 30 questions a minute.
+fn look(ids: &[i64], asked: i64, page: std::sync::mpsc::Sender<()>) {
+    // One at a time: AniList answers some 30 questions a minute. When it does not answer it is left alone for two minutes.
     static ONE: Mutex<()> = Mutex::new(());
-    let _one = lock(&ONE);
+    static KITSU: Mutex<()> = Mutex::new(());
+    static QUIET: AtomicI64 = AtomicI64::new(0);
+    let quiet = || unix_ms() < QUIET.load(Ordering::Relaxed);
+    if quiet() {
+        return;
+    }
+    let one = lock(&ONE);
+    if quiet() {
+        return;
+    }
     // Another question had some of them in the meantime.
     let ids: Vec<i64> = known(|k| ids.iter().copied().filter(|id| k.get(id).is_none_or(|h| h.1 < asked && h.0.is_empty())).collect());
     let mut left = vec![];
     for some in ids.chunks(50).take(8) {
         let ask = json!({"query":"query($i:[Int]){Page(perPage:50){media(id_in:$i,type:ANIME){id bannerImage}}}","variables":{"i":some}});
-        let Ok(d) = json_from("graphql.anilist.co", "/", Some(ask)) else { return };
+        let Ok(d) = json_from("graphql.anilist.co", "/", Some(ask)) else {
+            QUIET.store(unix_ms() + 120_000, Ordering::Relaxed);
+            return;
+        };
         let found = list(&d["data"]["Page"]["media"]);
         known(|k| for id in some {
             let url = found.iter().find(|m| m["id"] == *id).and_then(|m| still(&m["bannerImage"])).unwrap_or("");
@@ -348,6 +357,10 @@ fn look(ids: &[i64], asked: i64) {
         });
         keep()
     }
+    drop(one);
+    // The page goes on: what Kitsu has is there the next time.
+    let _ = page.send(());
+    let _kitsu = lock(&KITSU);
     for id in left.iter().take(20) {
         let path = format!("/api/edge/mappings?filter%5BexternalSite%5D=anilist/anime&filter%5BexternalId%5D={id}&include=item&fields%5Banime%5D=coverImage");
         let Ok(d) = json_from("kitsu.io", &path, None) else { continue };

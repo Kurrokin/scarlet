@@ -118,32 +118,18 @@ test('a complete install over an input ends well and leaves the input alone', t 
   assert.match(tv.read('media/developer/aurora/apply-update.sh'), /update-verified/);
 });
 
-test('a TV without Scarlet gets YouTube with it, once, and never in place of LG\'s own', t => {
-  const YT = 'youtube.leanback.v4', first = 'media/developer/aurora/youtube-first', ipk = 'tmp/aurora-dl/dist/first/' + YT + '_0.5.3_all.ipk';
-  const fresh = env => { const tv = installer(t, env); tv.write(ipk, YT); return tv; };
-  let tv = fresh({ front: HDMI }), r = tv.install({ AURORA_OTHER_APPS: tv.at('none') });
-  assert.equal(r.status, 0, r.out);
-  assert.deepEqual(r.installed, [...PACKAGES, YT]);
-  assert.equal(tv.has(first), false);
-  // A TV that has Scarlet: an ordinary deploy.
-  tv = fresh({ front: HDMI }); tv.write(tv.app('com.aurora.scarlet', 'appinfo.json'), '{}');
-  assert.deepEqual(tv.install({ AURORA_OTHER_APPS: tv.at('none') }).installed, PACKAGES);
-  // YouTube is there already.
-  tv = fresh({ front: HDMI }); tv.write(tv.app(YT, 'appinfo.json'), '{}');
-  assert.deepEqual(tv.install({ AURORA_OTHER_APPS: tv.at('none') }).installed, PACKAGES);
-  assert.equal(tv.has(first), false);
-  // LG's own stays, and the installer says what to do; it is tried again although Scarlet is there by then.
-  tv = fresh({ front: HDMI }); tv.write('lg/' + YT + '/appinfo.json', '{}');
-  r = tv.install({ AURORA_OTHER_APPS: tv.at('lg') });
+test('YouTube is kept for a first Scarlet and never installed by a deploy; Aurora does not come back once Scarlet took its place', t => {
+  const YT = 'youtube.leanback.v4', ipk = 'tmp/aurora-dl/dist/first/' + YT + '_0.5.3_all.ipk';
+  let tv = installer(t, { front: HDMI }); tv.write(ipk, YT); tv.write('media/developer/aurora/kits/' + YT + '_0.5.1_all.ipk', 'old');
+  let r = tv.install();
   assert.equal(r.status, 0, r.out);
   assert.deepEqual(r.installed, PACKAGES);
-  assert.match(r.out, /LG's own YouTube is on this TV and stays/);
-  assert.equal(tv.has(first), true);
-  // One that fails does not spoil the install.
-  tv = fresh({ front: HDMI, fail: [YT] }); r = tv.install({ AURORA_OTHER_APPS: tv.at('none') });
+  assert.deepEqual(fs.readdirSync(tv.at('media/developer/aurora/kits')).filter(n => n.startsWith(YT)), [YT + '_0.5.3_all.ipk']);
+  tv = installer(t, { front: HDMI, scarlet: true });
+  fs.rmSync(path.dirname(tv.at(tv.app(LAUNCHER, 'appinfo.json'))), { recursive: true, force: true });
+  r = tv.install();
   assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /tried again with the next deploy/);
-  assert.match(tv.read('media/developer/aurora/release.json'), /9\.9\.9/);
+  assert.deepEqual(r.installed, PACKAGES.filter(id => id !== LAUNCHER));
 });
 
 test('an app in front is skipped and never closed, and everything else is finished', t => {
@@ -244,6 +230,7 @@ test('a TV that does not say what is in front gets nothing opened', t => {
 function control(t, command, options) {
   const tv = fakeTv(t, options);
   tv.write('fake/offline', '');
+  if (!options?.gone) tv.write(tv.app(LAUNCHER, 'appinfo.json'), '{}');
   tv.write('tvctl.sh', tv.moved('tv/tvctl.sh'));
   const r = tv.run('tvctl.sh', [command]);
   assert.equal(r.status, 0, r.out);
@@ -260,6 +247,8 @@ test('without the service Home opens Scarlet while it is Home and installed, els
   assert.equal(control(t, 'launcher', { settings: { scarletHome: true } }).id, LAUNCHER);
   assert.equal(control(t, 'launcher', { settings: { scarletHome: false }, scarlet: true }).id, LAUNCHER);
   assert.deepEqual(control(t, 'launcher'), { id: LAUNCHER, keepAlive: true, params: { home: true } });
+  // Aurora went with the first Scarlet: LG's Home is what is left when Scarlet is not there.
+  assert.equal(control(t, 'launcher', { settings: { scarletHome: true }, gone: true }).id, 'com.webos.app.home');
 });
 
 test('the boot script can restore every module the install keeps a recovery copy of', () => {
@@ -289,7 +278,7 @@ test('the update archive holds the packages, Scarlet\'s kit and its panel, and n
   const without = run();
   assert.notEqual(without.status, 0, 'a release without Scarlet would leave an old one beside the new service');
   assert.match(without.stderr, /no Scarlet kit or panel/);
-  write('dist/optional/com.aurora.scarlet_0.2.0_arm.ipk'); write('dist/optional/notes.txt');
+  write('dist/optional/com.aurora.scarlet_0.2.0_arm.ipk'); write('dist/optional/notes.txt'); write('dist/first/youtube.leanback.v4_0.5.3_all.ipk');
   for (const name of ['scarlet-panel', 'scarlet-images', 'OFL.txt']) write('dist/panel/' + name);
   const r = run();
   assert.equal(r.status, 0, r.stderr);
@@ -297,7 +286,7 @@ test('the update archive holds the packages, Scarlet\'s kit and its panel, and n
   assert.equal(sha256, sha('dist/' + file));
   const listed = cp.spawnSync('tar', ['-tzf', file], { cwd: path.join(root, 'dist'), encoding: 'utf8' }).stdout.split(/\r?\n/).filter(name => name && !name.endsWith('/'));
   assert.deepEqual(listed.sort(), ['app/appinfo.json', 'tv/install.sh', ...ipks.map(name => 'dist/' + name), 'dist/' + player,
-    'dist/optional/com.aurora.scarlet_0.2.0_arm.ipk', 'dist/panel/scarlet-panel', 'dist/panel/scarlet-images', 'dist/panel/OFL.txt'].sort());
+    'dist/optional/com.aurora.scarlet_0.2.0_arm.ipk', 'dist/first/youtube.leanback.v4_0.5.3_all.ipk', 'dist/panel/scarlet-panel', 'dist/panel/scarlet-images', 'dist/panel/OFL.txt'].sort());
 });
 test('right after power-on Scarlet takes the buttons itself; over anything else a panel waits for the service', t => {
   const press = (command, front, up = '20.31 60.00', online = false) => {

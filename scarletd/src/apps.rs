@@ -139,8 +139,39 @@ pub fn kit() -> Option<(std::path::PathBuf, String)> {
     let digest = crate::base::sha256(&std::fs::read(&file).ok()?);
     Some((file, digest))
 }
+/// Aurora is another program with another ID: it never counts as Scarlet.
 pub fn scarlet_there() -> bool {
-    luna::call_for("luna://com.webos.applicationManager/getAppInfo", json!({"id":SCARLET}), 4000)["appInfo"]["id"] == SCARLET
+    there(SCARLET)
+}
+/// From the disk first: a TV that is slow to answer is not one without the app.
+pub fn there(id: &str) -> bool {
+    Path::new("/media/developer/apps/usr/palm/applications").join(id).join("appinfo.json").exists() || luna::call_for("luna://com.webos.applicationManager/getAppInfo", json!({"id":id}), 4000)["appInfo"]["id"] == id
+}
+/// Installs a package as webOS's own installer does, and waits for its answer.
+pub fn install(id: &str, file: &Path) -> Result<(), String> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = lock(&ONE);
+    const COPY: &str = "/tmp/aurora-scarlet.ipk";
+    std::fs::copy(file, COPY).map_err(|_| "Could not prepare the package")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let end = tx.clone();
+    let ear = luna::listen("luna://com.webos.appInstallService/dev/install".into(), json!({"id":id,"ipkUrl":COPY,"subscribe":true}), move |m| {
+        let text = m.to_string();
+        if text.contains("\"installed\"") {
+            let _ = tx.send(Ok(()));
+        } else if let Some(e) = [&m["errorText"], &m["details"]["errorText"]].into_iter().find_map(Value::as_str) {
+            let _ = tx.send(Err(e.chars().take(160).collect::<String>()));
+        } else if text.contains("failed") {
+            let _ = tx.send(Err("The TV refused the package".into()));
+        }
+    }, move || drop(end.send(Err("The installer stopped before it was done".into()))));
+    let r = rx.recv_timeout(std::time::Duration::from_secs(150)).unwrap_or_else(|_| Err("It did not finish installing".into()));
+    drop(ear);
+    let _ = std::fs::remove_file(COPY);
+    if r.is_ok() {
+        forget()
+    }
+    r
 }
 /// Installs the package when it is another one than the one that is there. Never while Scarlet is on the screen: then the note says so.
 pub fn install_scarlet() -> Result<(bool, &'static str), String> {
@@ -148,6 +179,8 @@ pub fn install_scarlet() -> Result<(bool, &'static str), String> {
     let _one = lock(&ONE);
     const MARK: &str = "kits/installed.json";
     let there = scarlet_there();
+    // Neither there now nor ever installed by us.
+    let new = !there && store::json(MARK)["sha256"].is_null();
     let Some((file, digest)) = kit() else {
         return if there { Ok((false, "")) } else { Err("The Scarlet package is not on this TV. Deploy it first.".into()) };
     };
@@ -159,27 +192,15 @@ pub fn install_scarlet() -> Result<(bool, &'static str), String> {
         // An older one that still runs in the background would come forward instead of the new one.
         core::close(SCARLET, "a newer Scarlet is being installed");
     }
-    const COPY: &str = "/tmp/aurora-scarlet.ipk";
-    std::fs::copy(&file, COPY).map_err(|_| "Could not prepare the Scarlet package")?;
     log!("installing Scarlet from {}", file.file_name().unwrap_or_default().to_string_lossy());
-    let (tx, rx) = std::sync::mpsc::channel();
-    let end = tx.clone();
-    let ear = luna::listen("luna://com.webos.appInstallService/dev/install".into(), json!({"id":SCARLET,"ipkUrl":COPY,"subscribe":true}), move |m| {
-        let text = m.to_string();
-        if text.contains("\"installed\"") {
-            let _ = tx.send(Ok(()));
-        } else if let Some(e) = [&m["errorText"], &m["details"]["errorText"]].into_iter().find_map(Value::as_str) {
-            let _ = tx.send(Err(e.chars().take(160).collect::<String>()));
-        } else if text.contains("failed") {
-            let _ = tx.send(Err("The TV refused the Scarlet package".into()));
-        }
-    }, move || drop(end.send(Err("The installer stopped before Scarlet was installed".into()))));
-    let r = rx.recv_timeout(std::time::Duration::from_secs(150)).unwrap_or_else(|_| Err("Scarlet did not finish installing".into()));
-    drop(ear);
-    let _ = std::fs::remove_file(COPY);
+    let r = install(SCARLET, &file);
     log!("Scarlet install: {}", r.as_ref().map_or_else(String::as_str, |()| "installed"));
     r?;
-    forget();
+    if new {
+        // Aurora alone does not count: this TV was without Scarlet.
+        crate::first::note();
+        crate::first::start()
+    }
     store::save(MARK, &json!({"sha256":digest}));
     Ok((true, ""))
 }

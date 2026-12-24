@@ -561,7 +561,7 @@ impl Player {
             self.draw_next(g, seconds)
         }
         let auto = format!(
-            "{}   {}",
+            "{}    {}",
             if self.season_boundary {
                 "Auto next season"
             } else {
@@ -672,6 +672,12 @@ impl Player {
             g.text("Subtitles", [1394., 274., 393., 54.], 29, WHITE, false);
             let names = self.captions.names();
             let first = Self::list_from(at, names.len());
+            if first > 0 {
+                g.text("▲", [1376., 317., 435., 14.], 14, SUB, true)
+            }
+            if first + LISTED < names.len() {
+                g.text("▼", [1376., 967., 435., 16.], 14, SUB, true)
+            }
             for (i, name) in names.iter().enumerate().skip(first).take(LISTED) {
                 let q = [1376., 333. + (i - first) as f32 * 63., 435., 61.];
                 let on = i == at;

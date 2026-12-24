@@ -238,7 +238,10 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                 0x300 if visible => {
                     if let Some(k) = key(v) {
                         if v[4] & 0xff00 == 0 || k.repeats() {
-                            app.keys_lead();
+                            // A coloured button is no arrow: red has to know whether the pointer shows.
+                            if !matches!(v[5], 486..=489) {
+                                app.keys_lead()
+                            }
                             // The coloured buttons, when they come from the TV itself instead of the service.
                             let colour = match v[5] {
                                 486 => "bar",

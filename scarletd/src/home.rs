@@ -59,7 +59,12 @@ pub fn open(pressed: bool) -> Value {
         watch_start(false);
         return r;
     }
-    launch(LAUNCHER, json!({"home":true}), 1800)
+    spare(1800)
+}
+/// What stands in for a Scarlet that does not open: Aurora, or LG's Home on a TV where Aurora is gone (first.rs).
+fn spare(ms: u64) -> Value {
+    let id = if crate::apps::there(LAUNCHER) { LAUNCHER } else { core::LG_HOME };
+    launch(id, json!({"home":true}), ms)
 }
 /// The Home button. A second press while the first is on its way waits for that.
 pub fn pressed() -> Value {
@@ -108,16 +113,18 @@ pub fn watch_start(chosen: bool) {
             return;
         }
         let undo = chosen || { let mut c = core(); c.misses += 1; c.misses >= 2 };
-        log!("Scarlet did not start: Aurora {}", if undo { "is Home again" } else { "opens this time" });
+        // Without Aurora there is nothing to go back to: Scarlet stays Home and is tried again.
+        let undo = undo && crate::apps::there(LAUNCHER);
+        log!("Scarlet did not start: the other Home {}", if undo { "is Home again" } else { "opens this time" });
         let user = core().user;
         core::close(SCARLET, "it did not start");
         // Closing can take seconds: the viewer may have opened something else by now.
         let elsewhere = { let c = core(); c.user != user && !c.front.is_empty() && !core::is_home(&c.front) };
         if !elsewhere && core::front() != LAUNCHER {
-            launch(LAUNCHER, json!({"home":true}), 1800);
+            spare(1800);
         }
         if !elsewhere {
-            picture::toast(&format!("Scarlet did not start. Aurora {}", if undo { "is Home again" } else { "opened instead" }), true)
+            picture::toast(if undo { "Scarlet did not start. Aurora is Home again" } else { "Scarlet did not start. Press Home to try again" }, true)
         }
         if undo {
             settings::save(&json!({"scarletHome":false}))
@@ -552,7 +559,7 @@ pub fn watch_empty(c: &mut Core, before: &str) {
             core().film = None
         }
         // Never in a loop when Scarlet itself has just ended.
-        let r = if before == SCARLET { launch(LAUNCHER, json!({"home":true}), 5000) } else if after_film || before == PLAYER || before == tvguard::APP { launch(SCARLET, json!({}), 5000) } else { open(false) };
+        let r = if before == SCARLET { spare(5000) } else if after_film || before == PLAYER || before == tvguard::APP { launch(SCARLET, json!({}), 5000) } else { open(false) };
         if !luna::done(&r) {
             log!("nothing opened over the empty screen: {}", luna::why(&r))
         }

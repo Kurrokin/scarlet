@@ -1066,6 +1066,11 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
             cam.shot(s, g, &format!("anime-rows-{layout}-{arrow}"))
         }
     }
+    let five = json!({"latest_aired":{"by":"genre","of":["Slice of Life","Supernatural","Psychological","Mahou Shoujo","Adventure"]},"upcoming":{"by":"studio","of":["Kyoto Animation","Production I.G","TMS Entertainment"]}});
+    put(s, json!({"dynamicHeader":true,"animeShelves":five,"scarletAnimePrefs":{"layout":"Gallery"}}));
+    s.go(Home);
+    s.go(Anime);
+    cam.shot(s, g, "anime-five");
     put(s, json!({"animeShelves":rows,"animeHidden":[{"id":"title-4","title":"Paper Moons"},{"id":"title-5","title":"Northbound"}],"scarletAnimePrefs":{"layout":"Cinema"}}));
     s.go(Home);
     s.go(Anime);
@@ -1081,6 +1086,15 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
         s.open_page(id);
         cam.shot(s, g, &format!("set-{id}"))
     }
+    s.menus.clear();
+    s.show(Launcher);
+    s.menus[0].side = false;
+    s.act(TvOpen("youtubeThumbs".into()));
+    cam.shot(s, g, "thumbs-9");
+    for _ in 0..8 {
+        s.press(Key::Left)
+    }
+    cam.shot(s, g, "thumbs-1");
     s.menus.clear();
     // The remote's page.
     let b = |code: &str, button: &str, action: &str, hold: Value| json!({"code":code,"button":button,"action":action,"does":"Playback settings on / off","on":true,"preset":"The playback settings on or off. Very long press: English or original soundtrack.",

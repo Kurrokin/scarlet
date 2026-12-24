@@ -63,7 +63,9 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &
         let live = t.dot.is_some_and(|d| d[1] > d[0]);
         let strength = if on || live || t.waits || t.dot.is_none() { 1. } else { 0.55 };
         let lift = if t.dot.is_some() { s.lift * (1. - z) } else { 0. };
-        let icon = [left + (s.h - s.icon) * 0.5, l.y + (s.h - s.icon) * 0.5 - lift, s.icon, s.icon];
+        // Where the colour is the whole button there is no dot at its end: the icon and the name stand in the middle.
+        let slack = if t.dot.is_none() && z > 0. { ((l.open - s.name - g.measure(&t.title, s.text).min(l.open - s.name - s.tail + 2.) - (s.h - s.icon) * 0.5) * 0.5).max(0.) * z } else { 0. };
+        let icon = [left + slack + (s.h - s.icon) * 0.5, l.y + (s.h - s.icon) * 0.5 - lift, s.icon, s.icon];
         let whole = g.alpha;
         g.alpha = whole * strength;
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
@@ -76,7 +78,7 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &
         if shown > 0. {
             g.alpha = whole * shown;
             let room = l.open - s.name - s.tail + 2.;
-            g.text(&t.title, [left + s.name, l.y, room, s.h], s.text, c, false);
+            g.text(&t.title, [left + slack + s.name, l.y, room, s.h], s.text, c, false);
             g.alpha = whole
         }
         if let Some([r, gr, b, _]) = t.dot {

@@ -1,6 +1,7 @@
 //! What the coloured buttons do in the players (the owner, 2026-12-24): the playback bar with the pointer, subtitles, their list and size,
 //! the playback settings and the soundtrack. Scarlet's own player gets the button, the pages of the web player, of the hosted TV player and
-//! of YouTube are asked in their own window, the PC player gets keys of its own. Any other app has only the pointer, and gets its own coloured button.
+//! of YouTube are asked in their own window, the PC player gets keys of its own. In any other app red is the
+//! pointer only, and the other three are the app's own coloured buttons.
 use crate::{base::{lock, now}, core::{self, core}, devtools::{pages, Page}, log, luna, places::{PC_PLAYER, PLAYER, SCARLET}, tube, tvguard};
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -12,6 +13,13 @@ pub fn send(key: &str) -> Value {
         log!("could not send {key}: {}", luna::why(&r))
     }
     r
+}
+/// A key the TV has no name for.
+fn send_code(code: i64) {
+    let r = luna::call_for("luna://com.webos.service.networkinput/sendKeyCodes", json!({"keyCode1":code}), 2000);
+    if r["returnValue"] == false {
+        log!("could not send key {code}: {}", luna::why(&r))
+    }
 }
 /// What the pointer did last: moved (it shows), or was put away, and when.
 static POINTER: Mutex<(bool, f64)> = Mutex::new((false, 0.));
@@ -34,15 +42,15 @@ fn web(name: &str) -> Result<Value, String> {
     let page = Page::open(page["webSocketDebuggerUrl"].as_str().unwrap_or(""), |_| {}, || {})?;
     page.run(&format!("scarletPlayer.key({})", json!(name)), 3000)
 }
-/// The PC player has a key for each: the four colours, and two the remote does not have.
+/// The PC player has a key for each: the four colours, and two the remote does not have (KEY_SUBTITLE and KEY_AUDIO of Linux, by number).
 fn pc_key(name: &str) -> &'static str {
     match name {
         "bar" => "RED",
         "subs" => "GREEN",
         "list" => "YELLOW",
         "settings" => "BLUE",
-        "size" => "TELETEXT",
-        _ => "TEXTOPTION",
+        "size" => "370",
+        _ => "392",
     }
 }
 /// The coloured button an app without any of this gets.
@@ -59,7 +67,7 @@ static ONE: Mutex<()> = Mutex::new(());
 pub fn player(name: &str) -> Value {
     let _one = lock(&ONE);
     let (front, overlay) = { let c = core(); (c.front.clone(), c.overlay) };
-    if overlay || front.is_empty() {
+    if overlay || front.is_empty() || crate::panel::active() {
         return json!({"ok":false});
     }
     let shown = match front.as_str() {
@@ -68,7 +76,8 @@ pub fn player(name: &str) -> Value {
         tube::APP => tube::key(name),
         tvguard::APP => tvguard::key(name),
         PC_PLAYER => {
-            send(pc_key(name));
+            let key = pc_key(name);
+            if let Ok(code) = key.parse::<i64>() { send_code(code) } else { drop(send(key)) }
             Ok(Value::Null)
         }
         _ => {

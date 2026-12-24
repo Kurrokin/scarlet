@@ -98,7 +98,7 @@ pub fn config() -> &'static Value {
     static CONFIG: OnceLock<Value> = OnceLock::new();
     CONFIG.get_or_init(|| {
         let mut c = serde_json::json!({"port":7777,"idleSeconds":15,"pausedIdleSeconds":15,"launchLauncherOnBoot":false,"blockLiveTv":true,
-            "recentsHoldMs":450,"lgScreensaver":false,"brightnessStep":5,"toasts":true,"brightnessToasts":false,"bingMarket":"en-US",
+            "recentsHoldMs":1000,"lgScreensaver":false,"brightnessStep":5,"toasts":true,"brightnessToasts":false,"bingMarket":"en-US",
             "weather":{"city":"London","lat":51.5074,"lon":-0.1278},"tmdbRegion": "US","idleIgnoreApps":[],
             "hiddenApps":["com.webos.app.sportsteamsettings"],"blockLgSports":true,"blockLgPromotions":true});
         for (k, v) in object("config.json") {

@@ -877,7 +877,18 @@ impl Words {
             .join(" · ");
         let rating = score.map(|n| format!("{n} / 10")).unwrap_or_default();
         // Aurora's own facts, in its order.
-        let facts = if anime {
+        let pc = d["catalog"] == "pc";
+        let facts = if pc {
+            // The year stands under the title already.
+            let all = list(get(data, "pc-episodes"));
+            let count = |n: usize| if all.is_empty() { "…".to_owned() } else { n.to_string() };
+            let seen = all.iter().filter(|e| e["watched"] == true).count();
+            vec![
+                ("Seasons", count(crate::shell::pc::seasons(data).0.len())),
+                ("Episodes", count(all.len())),
+                ("Watched", if all.is_empty() { "…".into() } else { format!("{seen} of {}", all.len()) }),
+            ]
+        } else if anime {
             vec![
                 ("Type", kind.to_owned()),
                 ("Status", strv(&meta["status"]).to_owned()),
@@ -930,7 +941,7 @@ impl Words {
             height: facts.iter().map(|f| f.2).sum(),
             facts,
             about: cut(g, strv(about), 1000., 25, 4),
-            season: match meta["season"].as_u64() {
+            season: match if pc { Some(crate::shell::pc::seasons(data)).filter(|s| s.0.len() > 1).map(|s| s.1) } else { meta["season"].as_u64() } {
                 Some(0) => "Specials".into(),
                 Some(n) => format!("Season {n}"),
                 None => String::new(),

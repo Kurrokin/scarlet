@@ -5,10 +5,6 @@ SRC=${AURORA_INSTALL_SOURCE:-/tmp/aurora-dl}
 case "$SRC" in /tmp/aurora-dl|/media/developer/aurora/update-stage.*) ;; *) exit 1 ;; esac
 BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
-# A TV without Scarlet gets YouTube with it (the owner, 2026-12-24): only when installed from the repository, not by an update. Noted until
-# it is there, because Scarlet itself is on the TV by the next run.
-APPS=${AURORA_APPS:-/media/developer/apps/usr/palm/applications}
-[ "$SRC" = /tmp/aurora-dl ] && [ ! -f "$APPS/com.aurora.scarlet/appinfo.json" ] && touch "$BASE/youtube-first"
 INDEPENDENT=0 SKIPPED=
 if [ "${AURORA_BLOCK_STOCK_HOME:-0}" = 1 ] || [ -f "$BASE/home-independent" ]; then INDEPENDENT=1; fi
 
@@ -163,7 +159,7 @@ elif [ "${AURORA_SOUNDBAR_BUTTON:-0}" = 1 ]; then
 const fs = require('fs');
 const file = '/home/root/.config/lginputhook/keybinds.json';
 const backup = process.argv[3] + '/keybinds-before-soundbar.json';
-const red = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))['398'];
+const red = { action: 'exec', command: '/media/developer/aurora/tvctl.sh soundbar' };
 const bindings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
 if (fs.existsSync(file) && !fs.existsSync(backup)) fs.copyFileSync(file, backup);
 bindings['398'] = red;
@@ -234,6 +230,24 @@ if (Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b && b.command ||
 }
 NODE
 fi
+# The coloured buttons (the owner, 2026-12-24): the bar, subtitles, their list and the playback settings in every player. Once, where they were
+# the TV's own or the earlier preset.
+if [ -f /home/root/.config/lginputhook/keybinds.json ] && [ ! -f "$BASE/keybinds-before-colours.json" ]; then
+  node - "$SRC/tv/keybinds.json" "$BASE" <<'NODE'
+const fs = require('fs');
+const file = '/home/root/.config/lginputhook/keybinds.json';
+let bindings;
+try { bindings = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { console.log('Remote buttons not readable: coloured buttons unchanged'); process.exit(0); }
+if (Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b && b.command || ''))) {
+  fs.copyFileSync(file, process.argv[3] + '/keybinds-before-colours.json');
+  const preset = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+  for (const code of ['398', '399', '400', '401'])
+    if (!bindings[code] || code === '398' && /tvctl\.sh soundbar\s*$/.test(bindings[code].command || '')) bindings[code] = preset[code];
+  fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(file + '.tmp', file);
+}
+NODE
+fi
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
 # The TV submenu's backend was removed in 2.5.5 (its watchlist, watched-library.json, is kept for the new TV submenu).
@@ -269,6 +283,12 @@ for KIT in "$SRC"/dist/optional/com.aurora.scarlet_*_arm.ipk; do
   rm -f "$BASE"/kits/com.aurora.scarlet_*_arm.ipk
   cp "$KIT" "$BASE/kits/" && echo "Kept $(basename "$KIT") for the Home launcher switch."
 done
+# YouTube comes with a first Scarlet (extras/youtube/README.md): scarletd/src/first.rs installs it, not this deploy.
+for KIT in "$SRC"/dist/first/youtube.leanback.v4_*_all.ipk; do
+  [ -f "$KIT" ] || continue
+  rm -f "$BASE"/kits/youtube.leanback.v4_*_all.ipk
+  cp "$KIT" "$BASE/kits/"
+done
 # A package that cannot be installed now is skipped and the rest goes on (2026-12-23): the service's files are replaced already, so
 # the local key and the restart below must always follow. The install then ends with an error, at the very end.
 CLOSED_AURORA=0 UNCOVERED=''
@@ -295,8 +315,11 @@ put_ipk() {
   rm -f /tmp/aurora-install.log
   return $DONE
 }
+APPS=/media/developer/apps/usr/palm/applications
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
+  # Aurora went when Scarlet came to this TV for the first time: a deploy does not bring it back.
+  if [ "$APPID" = com.aurora.launcher ] && [ -f "$APPS/com.aurora.scarlet/appinfo.json" ] && [ ! -f "$APPS/com.aurora.launcher/appinfo.json" ]; then continue; fi
   FRONT=$(foreground_app)
   if ! (background_guard "$FRONT"); then skip "a background update never touches it now"; continue; fi
   # Aurora's own launcher and overlay are installed even while they are on screen (the owner, 2026-12-12: "deploy even if
@@ -356,24 +379,6 @@ for IPK in "$SRC"/dist/*.ipk; do
     com.aurora.launcher|com.aurora.cc) close_background_aurora "$APPID" ;;
   esac
 done
-
-# YouTube for a TV that was without Scarlet (extras/youtube/README.md). That it could not be installed is said, and is no failure of the rest.
-APPID=youtube.leanback.v4
-if [ -f "$BASE/youtube-first" ] && [ "$SRC" = /tmp/aurora-dl ]; then
-  OTHERS=$(for ROOT in ${AURORA_OTHER_APPS:-/media/cryptofs/apps/usr/palm/applications /usr/palm/applications /mnt/otncabi/usr/palm/applications /mnt/otycabi/usr/palm/applications}; do
-    [ -d "$ROOT/$APPID" ] && echo "$ROOT/$APPID"; done || true)
-  if [ -f "$APPS/$APPID/appinfo.json" ]; then rm -f "$BASE/youtube-first"
-  elif [ -n "$OTHERS" ]; then echo "LG's own YouTube is on this TV and stays. For Scarlet's, delete it in the TV's Apps and deploy again."
-  else
-    for IPK in "$SRC"/dist/first/"$APPID"_*_all.ipk; do
-      [ -f "$IPK" ] || continue
-      echo "Installing YouTube with Scarlet ..."
-      BEFORE=$SKIPPED
-      if put_ipk "$IPK"; then rm -f "$BASE/youtube-first"; else echo "YouTube is tried again with the next deploy."; fi
-      SKIPPED=$BEFORE
-    done
-  fi
-fi
 
 # The updater offers what is newer than release.json. With a package missing the old version stays there, so it offers this one again.
 if [ -n "$SKIPPED" ] && [ -n "$OLD_RELEASE" ]; then

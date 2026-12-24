@@ -420,7 +420,9 @@ pub fn scarlet_left(page: &str) {
 pub fn settings_changed(change: &Value) {
     let change = change.clone();
     spawn(move || {
-        tube::update();
+        if ["youtubeThumbs", "uiLight"].iter().any(|k| !change[*k].is_null()) {
+            tube::update()
+        }
         if change["btOpen"].is_boolean() {
             crate::bluetooth::open(settings::unless_off("btOpen"), false)
         }

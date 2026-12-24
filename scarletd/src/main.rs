@@ -15,6 +15,7 @@ mod catalog;
 mod connect;
 mod core;
 mod devtools;
+mod first;
 mod home;
 mod http;
 mod idle;
@@ -152,6 +153,8 @@ fn service(cold: bool) -> i32 {
     keys::start();
     saver::begin();
     boot::start(cold);
+    first::start();
+    remote::start();
     base::spawn(|| {
         connect::start();
         services::start();

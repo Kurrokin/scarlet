@@ -298,7 +298,7 @@ impl Service {
                 events: tx.clone(),
                 controls: tx.clone(),
                 background: tx.clone(),
-                slow: RefCell::new(SLOW.into_iter().chain(["libraries"]).map(|k| (k, tx.clone())).collect()),
+                slow: RefCell::new(SLOW.into_iter().chain(["libraries", "shelves"]).map(|k| (k, tx.clone())).collect()),
                 replies: replies.clone(),
                 launch: tx,
                 remote: images.clone(),
@@ -535,6 +535,9 @@ impl Service {
             cancel = Some(Arc::new(AtomicBool::new(false)));
             self.browse_cancel.replace(cancel.clone());
             &self.browse
+        } else if key.starts_with("shelf-") {
+            // Rows by genre or studio take seconds: PC and TV must not wait behind them.
+            slow.entry("shelves").or_insert_with(|| requests(self.replies.clone(), 5))
         } else if key.starts_with("pc-") || url.starts_with("/catalog/") {
             &self.catalog
         } else {

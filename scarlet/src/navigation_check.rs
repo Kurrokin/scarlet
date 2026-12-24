@@ -3926,6 +3926,7 @@ fn check_last_list(g: &mut Gpu) {
         b.0.go(Pc);
         b.0.data.insert("pc-sections".into(), json!([{"key":"1","title":"A"},{"key":"2","title":"B"}]));
         b.0.data.insert("pc-library".into(), json!("1"));
+        b.0.data.insert("pc-items".into(), json!([]));
         b.0.rebuild();
         frame_of(&mut b, g);
         b.0.act(Library("1".into()));
@@ -3958,7 +3959,7 @@ fn check_last_list(g: &mut Gpu) {
     let at = b.0.menus[0].current().at;
     b.0.resume();
     let key = b.0.pc.pending.clone();
-    assert!(key.starts_with("pc-episodes-"));
+    assert!(key.starts_with("pc-renew-"));
     answer(&mut b, g, &key, Ok(json!({"items":items(2),"next":2})));
     assert_eq!((b.0.menus[0].current().at, b.0.menus[0].current().items[0].about.as_str()), (at, "Resume S1 E3"));
     b.0.press(Key::Back);

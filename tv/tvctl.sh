@@ -29,6 +29,8 @@ HOME_APP=com.aurora.launcher
 if [ -f /media/developer/aurora/home-standalone ] && [ ! -f /media/developer/aurora/home-independent ]; then
   HOME_APP=com.webos.app.home
 fi
+# Aurora is gone where Scarlet came to a TV for the first time.
+[ -f "/media/developer/apps/usr/palm/applications/$HOME_APP/appinfo.json" ] || HOME_APP=com.webos.app.home
 # Scarlet, when it is Home (tools/home-launcher.ps1 on the PC) and still installed
 if grep -q '"scarletHome": *true' /media/developer/aurora/settings.json 2>/dev/null &&
    [ -f /media/developer/apps/usr/palm/applications/com.aurora.scarlet/appinfo.json ]; then
@@ -52,7 +54,7 @@ if [ "$UP" -lt 60 ] && [ "$C" = 7 ] && [ "$HOME_APP" = com.aurora.scarlet ]; the
         while [ "$N" -lt 30 ]; do
           sleep 1; N=$((N + 1))
           # Sent once: a panel can take longer to open than curl waits, and the same button again closes it.
-          curl -sf -m 2 http://127.0.0.1:7777/settings >/dev/null && { curl -s -m 15 "$URL" >/dev/null; break; }
+          curl -sf -m 2 http://127.0.0.1:7777/settings >/dev/null && { curl -s -m 15 "${URL%\?*}" >/dev/null; break; }
         done
         rmdir "$EARLY.wait"
       ) </dev/null >/dev/null 2>&1 &

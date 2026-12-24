@@ -4,4 +4,8 @@
 
 SHA-256: `9c4f1dd0b04fd712adb6a9a1c5838da49b1003cd96de8354c10467b52d73259d`
 
-`build.sh` puts it in `dist/first/`, and `deploy.ps1` takes it to the TV. `tv/install.sh` installs it only from this repository, only on a TV where Scarlet was not installed before, and only when no YouTube with this ID is there. LG's own YouTube has the same ID: it is never removed; the installer says so, and the next deploy tries again. Updates of Scarlet leave YouTube alone.
+`build.sh` puts it in `dist/first/`; a deploy and an update both keep it on the TV, in `kits/`. It is installed when Scarlet itself comes to a TV for the first time, wherever Scarlet came from (`scarletd/src/first.rs`), once Scarlet runs:
+
+- Any other YouTube app is removed first, LG's own and homebrew ones. Exactly this version stays as it is. YouTube Kids, Music and TV are other apps and stay. A YouTube that is part of the TV cannot be removed.
+- Aurora's launcher is removed too. A TV with Aurora but without Scarlet counts as a TV without Scarlet.
+- A TV that already has Scarlet is left as it is.

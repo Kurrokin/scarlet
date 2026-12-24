@@ -23,6 +23,7 @@ for (const id of ['launcher', 'cc', 'tvplayer', 'scarlet.player']) if (!packages
 // an update would leave an older Scarlet beside a newer service. Nothing else in dist/ belongs in a release (dist/private).
 const files = dir => fs.existsSync(path.join('dist', dir)) ? fs.readdirSync(path.join('dist', dir)) : [];
 const extras = files('optional').filter(name => /^com\.aurora\.scarlet_[\d.]+_arm\.ipk$/.test(name)).map(name => 'optional/' + name)
+  .concat(files('first').filter(name => /^youtube\.leanback\.v4_[\d.]+_all\.ipk$/.test(name)).map(name => 'first/' + name))
   .concat(files('panel').map(name => 'panel/' + name));
 if (!extras.some(name => name.startsWith('optional/')) || !extras.includes('panel/scarlet-panel') || !extras.includes('panel/scarlet-images'))
   throw Error('dist has no Scarlet kit or panel: run node scarlet/build.cjs, then sh build.sh');

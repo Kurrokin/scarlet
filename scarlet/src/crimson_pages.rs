@@ -104,7 +104,7 @@ pub(super) fn tv(
         let last = rows[1].title == crate::model::LAST_WATCHED;
         let kicker = match row.key {
             "hero" | "services" => if last && own == 1 { crate::model::LAST_WATCHED } else { "Trending now" },
-            _ => &row.title,
+            _ => &crate::shell::shelves::short(&row.title),
         };
         let c = g.look.skin.map_or(theme.accent, |s| s.kicker);
         if list.is_none() {

@@ -257,7 +257,7 @@ impl TitlePage<'_> {
             g.alpha = alpha * ((y + 824. - 100.) / 60.).clamp(0., 1.);
             g.title(title, [100., y + 824., 1250., 62.], 36, WHITE, false);
             // Which season these are (Aurora .wdSeason).
-            if !words.season.is_empty() && rows > 0 && d["catalog"] == "tv" {
+            if !words.season.is_empty() && rows > 0 && d["catalog"] != "anime" {
                 let w = g.measure(&words.season, 20) + 40.;
                 let q = [1820. - w, y + 833., w, 44.];
                 g.rect(q, 10., [1., 1., 1., 0.12]);

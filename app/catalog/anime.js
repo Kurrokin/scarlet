@@ -34,7 +34,9 @@ let state={page:'Home'},stack=[],homeData,serial=0,timer,sheetFocus,watch,contro
 // 2.6.5: the title page (like the TV menu's) becomes the episode layout once; Settings → Episode layout changes it.
 if(cfg.pageVersion!==2){cfg.episodeLayout='Title page';cfg.pageVersion=2;save('preferences',cfg)}
 
-function notify(msg){clearTimeout(timer);$('#notice').textContent=msg;timer=setTimeout(()=>$('#notice').textContent='',3700)}
+/* Remote shortcuts show no pop-ups (rule 6): what a coloured button does in Scarlet is seen, not told. */
+var quietUntil;      // var: settings are read, and may speak, before this line
+function notify(msg){if(Date.now()<quietUntil)return;clearTimeout(timer);$('#notice').textContent=msg;timer=setTimeout(()=>$('#notice').textContent='',3700)}
 async function read(params){
   const result=await frameElement.catalog.read({host,...params});
   if(result.host&&result.host!==host&&domains.includes(result.host)){
@@ -716,6 +718,7 @@ function hideControls(){
 /* A coloured button of the remote, by way of Scarlet's service (scarletd/src/buttons.rs). "bar" answers whether it shows now: the
  * pointer goes with it. */
 function playerKey(name){
+  quietUntil=Date.now()+5000;
   const bar=player.querySelector('.controls');
   if(!watch||watch.closing||!bar||player.querySelector('.transitionView:not(.leaving)'))return null;
   if(name==='bar'){
@@ -755,7 +758,6 @@ async function smallCaptions(){
   if(!to)return;
   const j=small[0][1]===row.selected?to[1]:small[0][1];
   row.selected=j;row.value=row.options[j];
-  notify('Subtitle size · '+row.options[j]);
   refreshWheel(i,j,false,[row.title,row.options[j]]);
 }
 function togglePlayerMenu(){

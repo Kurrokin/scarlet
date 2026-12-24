@@ -128,7 +128,7 @@ impl Track {
 }
 /// The fonts have no Asian or Arabic letters: such a name is told in English.
 fn readable(label: &str, lang: &str) -> String {
-    if !label.chars().any(|c| c >= '\u{590}' && !('\u{2000}'..'\u{2c00}').contains(&c)) {
+    if !label.chars().any(|c| c >= '\u{590}' && !('\u{1e00}'..'\u{2c00}').contains(&c)) {
         return label.chars().take(60).collect();
     }
     let known = [("ja", "Japanese"), ("jp", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"), ("ar", "Arabic"), ("he", "Hebrew"), ("th", "Thai"), ("hi", "Hindi"), ("fa", "Persian")];

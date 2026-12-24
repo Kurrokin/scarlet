@@ -48,7 +48,9 @@ PC submenu (added by the owner on 2026-12-24):
 
 New installs (added by the owner on 2026-12-24):
 
-- [ ] 37. A TV without Scarlet gets the YouTube app that is on the owner's TV (youtube-webos 0.5.3) with it, only when installed from the repository; its installer is in `extras/youtube`.
+- [ ] 37. The first time Scarlet comes to a TV, the YouTube app of the owner's TV (youtube-webos 0.5.3) comes with it, from wherever Scarlet is installed. The installer is in `extras/youtube`.
+- [ ] 37a. The owner, 2026-12-24: it then deletes the old YouTube app, "officials and unofficials, unless its the same exactly version of my youtube app".
+- [ ] 37b. The owner, 2026-12-24: Aurora does not count as Scarlet. "if i install scarlet on aurora it should delete aurora, and its still considered a new install."
 
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 

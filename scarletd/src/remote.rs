@@ -169,7 +169,8 @@ impl Files {
         let buttons: Vec<Value> = BUTTONS.iter().map(|(code, button, does)| {
             let (now, preset) = (self.now.get(*code), self.preset.get(*code));
             let a = action(now);
-            let hold = all.get(*code).cloned().unwrap_or(json!({}));
+            // Told only where it works: a binding of somebody else acts at the press.
+            let hold = all.get(*code).filter(|_| a == "none" || now.is_some_and(waits)).cloned().unwrap_or(json!({}));
             let usual = first[*code].is_object().then(|| first[*code].clone()).unwrap_or(json!({}));
             let as_preset = self.as_preset(code).map(|same| same && hold == usual);
             on += i32::from(as_preset == Some(true));
@@ -191,6 +192,21 @@ impl Files {
 }
 pub fn status() -> Value {
     files().status()
+}
+/// At the start: bindings that were written anew (deploy.ps1 -RemoteButtons) wait again where the viewer chose a hold.
+pub fn start() {
+    let chosen = settings::get("buttonHolds");
+    let (Some(all), _one) = (chosen.as_object(), lock(&ONE)) else { return };
+    let mut f = files();
+    let before = f.now.clone();
+    for code in all.keys() {
+        if action(f.now.get(code)) != "tv" {
+            f.fit(code, all)
+        }
+    }
+    if f.now != before {
+        let _ = f.write();
+    }
 }
 static ONE: Mutex<()> = Mutex::new(());
 const MISSING: &str = "The button preset is not installed";
@@ -267,7 +283,7 @@ fn map_hold(code: &str, how: &str, to: &str) -> Result<Value, String> {
             all.remove(code);
         }
     } else {
-        if action(f.now.get(code)) == "tv" && !OWN.iter().any(|o| o.0 == code) {
+        if matches!(action(f.now.get(code)), "other") || action(f.now.get(code)) == "tv" && !OWN.iter().any(|o| o.0 == code) {
             return Err("Choose first what a press does".into());
         }
         all.insert(code.into(), json!({how:to}));

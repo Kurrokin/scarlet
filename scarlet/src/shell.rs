@@ -202,6 +202,8 @@ impl Menu {
             572.
         } else if matches!(self.kind, Options(Section::Privacy(_))) {
             634.
+        } else if self.kind == Options(Section::PcEpisodes) {
+            514.
         } else {
             394.
         };
@@ -1058,9 +1060,9 @@ impl Shell {
     fn read_catalog(&mut self, key: &str) {
         if !self.wait.contains(key) {
             let (k, prefs) = (self.page.kind(), catalog_prefs(&self.data, self.page));
-            let headers = std::mem::take(&mut self.headers_again);
+            let headers = std::mem::take(&mut self.headers_again) && k == "anime";
             let mut body = json!({"kind":"home","host":prefs["host"],"api":prefs["api"]!=false});
-            if headers && k == "anime" {
+            if headers {
                 body["headers"] = json!(true)
             }
             self.request(key, &format!("/catalog/{k}"), Some(body));
@@ -1237,6 +1239,11 @@ impl Shell {
         if p.catalog() && get(&self.data, "settings")["scarlet"] == true {
             self.read_saved()
         }
+        if p == Anime && self.data.contains_key("anime") {
+            // Chosen in the settings since the page was here, or not come the last time.
+            self.forget_failed_shelves();
+            self.read_shelves(false, false)
+        }
         self.wall_control = (p == Walls).then(|| {
             FILTERS
                 .iter()
@@ -1278,7 +1285,12 @@ impl Shell {
         self.renew_catalog();
         if self.take_place() {
             if p == Pc {
-                self.renew_pc()
+                // An open series is read again first; the library behind it can wait.
+                if self.menus.iter().any(|m| m.kind == Episodes) {
+                    if self.data.contains_key("pc-episodes") { self.renew_episodes() } else { self.ask_episodes() }
+                } else {
+                    self.renew_pc()
+                }
             }
             return;
         }
@@ -1778,6 +1790,7 @@ impl Shell {
         let d = &self.data;
         let pic = get(d, "picture");
         let value = match k {
+            "season" if self.page == Pc => return self.turn_season(dir),
             "season" => {
                 let detail = &get(d, "detail")["result"];
                 let options: Vec<_> = list(&detail["seasons"])
@@ -2704,12 +2717,15 @@ impl Shell {
                     match k {
                         Key::Left => r.at = r.at.saturating_sub(1),
                         Key::Right => r.at = (r.at + 1).min(start - 1),
-                        // To the episode in progress, else the first.
+                        // To the episode Play names on PC, the one in progress, else the first.
                         Key::Down if start < len => {
+                            let play = r.items[0].action.clone();
+                            let list = &r.items[start..];
                             r.at = start
-                                + r.items[start..]
+                                + list
                                     .iter()
-                                    .position(|t| t.progress > 0.)
+                                    .position(|t| matches!(t.action, PcTitle(_)) && t.action == play)
+                                    .or_else(|| list.iter().position(|t| t.progress > 0.))
                                     .unwrap_or(0)
                         }
                         Key::Down if groups > 1 => m.group = 1,
@@ -2873,7 +2889,7 @@ impl Shell {
                         return;
                     }
                     (0, Key::Up) if h.at >= start => {
-                        h.at = 1;
+                        h.at = usize::from(crate::model::arrow(h));
                         return;
                     }
                     (0, Key::Left) if h.at == start => return,
@@ -3024,7 +3040,7 @@ impl Shell {
             return false;
         }
         self.pointer_rest = None;
-        if self.page == Pc && !self.pc.pending.is_empty() {
+        if self.page == Pc && !self.pc.pending.is_empty() && !self.pc.pending.starts_with("pc-episodes-") {
             let focus = self.menus.last().map_or_else(
                 || Focus::Body(self.at, self.rows[self.at].at),
                 |m| Focus::Option(m.group, m.current().at),
@@ -4051,6 +4067,8 @@ impl Shell {
                                 self.say("Some apps could not close");
                             }
                             let shelf = k.starts_with("shelf-");
+                            // Refresh was pressed while this answer was on its way.
+                            let once_more = k == "anime" && self.page == Anime && self.headers_again && !self.data.contains_key("browse");
                             let rebuild = k == "settings"
                                 || shelf && self.page == Anime && !self.data.contains_key("browse")
                                 || self.page != Pc && k == self.page.kind()
@@ -4102,6 +4120,9 @@ impl Shell {
                             }
                             if rebuild {
                                 self.rebuild()
+                            }
+                            if once_more {
+                                self.read_catalog("anime")
                             }
                             // Chosen while the old answer was on its way, or by the profile that is on now.
                             if self.page == Anime && (shelf || settings) {

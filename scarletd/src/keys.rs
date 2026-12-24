@@ -16,6 +16,8 @@ struct Bound {
     panels: HashSet<u32>,
     /// Buttons whose press waits for the release, and what it does then.
     press: HashMap<u32, String>,
+    /// Buttons that do nothing when pressed.
+    none: HashSet<u32>,
 }
 fn bound() -> Bound {
     static KEPT: Mutex<Option<Bound>> = Mutex::new(None);
@@ -35,6 +37,7 @@ fn bound() -> Bound {
         back: all.get("412").and_then(|b| b["action"].as_str()).is_some_and(|a| !a.is_empty() && a != "passthrough"),
         saver: with(&["screensaver"]),
         panels: with(&["control-center", "inputs", "recents", "tv-settings"]),
+        none: all.iter().filter(|(_, b)| b["action"] == "ignore").filter_map(|(c, _)| c.parse().ok()).collect(),
         press: all.iter().filter(|(_, b)| remote::waits(b)).filter_map(|(c, b)| Some((c.parse().ok()?, remote::command(b).to_owned()))).collect(),
     };
     *kept = Some(b.clone());
@@ -147,7 +150,9 @@ struct Held {
 }
 static HELD: Mutex<Option<HashMap<u32, Held>>> = Mutex::new(None);
 fn held(code: u32, state: u32) {
-    let hold = remote::hold(&code.to_string());
+    let b = bound();
+    // Only where the press waits, or does nothing: anywhere else it has acted already.
+    let hold = remote::hold(&code.to_string()).filter(|_| b.press.contains_key(&code) || b.none.contains(&code));
     let mut all = lock(&HELD);
     let h = all.get_or_insert_default().entry(code).or_default();
     match state {
@@ -174,7 +179,7 @@ fn held(code: u32, state: u32) {
             cancel(std::mem::take(&mut h.timer));
             h.down = false;
             if !h.done {
-                if let Some(action) = bound().press.get(&code).cloned() {
+                if let Some(action) = b.press.get(&code).cloned() {
                     spawn(move || drop(crate::routes::press(&action)))
                 }
             }

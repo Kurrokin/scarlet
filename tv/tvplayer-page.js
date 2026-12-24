@@ -315,11 +315,13 @@
   /* The remote's coloured buttons, by way of Scarlet's service (scarletd/src/buttons.rs). The site owns its bar and its settings: it gets
    * the button it knows for them. Subtitles and soundtracks are the video's own where it has them. "bar" answers whether the bar shows. */
   var lastTrack = null, picker = null;
+  var ours = false;      // a button sent from here does not put the pointer to sleep
   function siteKey(code, hold) {
     var fire = function (type) {
       var e = new KeyboardEvent(type, { bubbles: true, cancelable: true });
       Object.defineProperty(e, 'keyCode', { value: code }); Object.defineProperty(e, 'which', { value: code });
-      (document.activeElement || document.body).dispatchEvent(e);
+      ours = true;
+      try { (document.activeElement || document.body).dispatchEvent(e); } finally { ours = false; }
     };
     fire('keydown'); setTimeout(function () { fire('keyup'); }, hold || 60);
   }
@@ -350,7 +352,7 @@
     if (name === 'bar') {
       var asleep = pointerAsleep();
       closePicker(); siteKey(404);
-      if (asleep) setTimeout(wakePointer, 80);
+      if (asleep) wakePointer(); else sleepPointer();
       return asleep;
     }
     if (name === 'settings') { closePicker(); wakePointer(); siteKey(404, 900); return null; }
@@ -424,7 +426,7 @@
       return;
     }
     if (k === 404 || e.key === 'ColorF1Green') {
-      if (!e.repeat) sleepPointer();
+      if (!e.repeat && !ours) sleepPointer();
       return;
     }
     if (pointerAsleep()) {
