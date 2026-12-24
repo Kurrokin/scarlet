@@ -400,7 +400,16 @@ fn slept() -> f64 {
     let own = now() / 1000.;
     lock(&LAST).replace((up, own)).map_or(0., |l| up - l.0 - (own - l.1))
 }
+/// Scarlet notes that it asked for the remote's hook right after power-on (scarlet/src/early.rs), in case the TV restarts because of it. A TV
+/// that has been up for a minute did not. Scarlet itself may be gone by then: webOS ends it when an input opens so early. A start that was
+/// missed stays noted, or the next failure would count as the first one again.
+fn hook_went_well(note: &Path) {
+    if fs::read_to_string(note).is_ok_and(|t| t.starts_with("asked")) {
+        let _ = fs::remove_file(note);
+    }
+}
 pub fn start(cold: bool) {
+    after(((60. - uptime()).max(0.) * 1000.) as u64 + 1000, || hook_went_well(Path::new("/media/developer/apps/usr/palm/applications/com.aurora.scarlet/hook-tried")));
     lock(&POWER).cold = cold;
     luna::subscribe(POWER_URI, json!({}), || lock(&POWER).heard = false, |r| {
         if r["state"].is_string() {
@@ -455,6 +464,17 @@ pub fn restart() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_start_that_went_well() {
+        let file = std::env::temp_dir().join("scarletd-test-hook-tried");
+        for (note, stays) in [("asked 1", false), ("asked 2", false), ("missed 1", true), ("missed 2", true)] {
+            fs::write(&file, note).unwrap();
+            hook_went_well(&file);
+            assert_eq!(file.exists(), stays, "{note}")
+        }
+        let _ = fs::remove_file(&file);
+        hook_went_well(&file)
+    }
     use std::sync::Arc;
     #[test]
     fn who_gives_way_at_power_on() {

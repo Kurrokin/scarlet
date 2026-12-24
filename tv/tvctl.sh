@@ -19,6 +19,8 @@ elif command -v wget >/dev/null 2>&1; then
 fi
 # Fallback if aurorad is not running
 L="luna-send -n 1"
+# luna-send says nothing while its input is open and not a terminal: none of the calls below gets one.
+exec </dev/null
 # First and by the shortest way: while the TV starts this is the only BACK there is.
 [ "$CMD" = back ] && exec $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"BACK"}'
 HOME_APP=com.aurora.launcher
@@ -37,7 +39,7 @@ EARLY=${AURORA_EARLY:-/tmp/aurora-key}
 # Only when nobody listens: a service that is slow has the button already.
 if [ "$UP" -lt 60 ] && [ "$C" = 7 ] && [ "$HOME_APP" = com.aurora.scarlet ]; then
   case "$CMD" in control-center|inputs|recents|tv-settings|launcher)
-    FRONT=$($L -w 2000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' 2>/dev/null | sed -n 's/.*"appId": *"\([^"]*\)".*/\1/p')
+    FRONT=$($L -w 2000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' </dev/null 2>/dev/null | sed -n 's/.*"appId": *"\([^"]*\)".*/\1/p')
     if [ "$FRONT" = com.aurora.scarlet ]; then
       # A new file moved into place: /tmp belongs to everybody, and what lies there under this name is not written to.
       F=$(mktemp "$EARLY.XXXXXX") && echo "$CMD $(cut -d' ' -f1 "${AURORA_UPTIME:-/proc/uptime}")" > "$F" && chmod 644 "$F" && mv -f "$F" "$EARLY" && exit 0

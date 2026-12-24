@@ -5,7 +5,7 @@ use crate::ums::{checked, g_main_context_iteration, g_main_context_new, LSCall, 
 use std::{ffi::CStr, fs, io::Write, os::unix::fs::MetadataExt, path::Path, ptr, time::Duration};
 
 const BUTTONS: &str = "/tmp/aurora-key";
-/// "asked 1": the hook was asked for, and Scarlet did not live another 40 s. The next start leaves it to Homebrew ("missed 1"), whose own
+/// "asked 1": the hook was asked for, and neither Scarlet lived another 40 s nor did its service take the note away after a minute (boot.rs). The next start leaves it to Homebrew ("missed 1"), whose own
 /// safety stop would not notice a TV that restarts so early. After the second time it is never asked for again, until Scarlet is installed
 /// anew: a TV that restarts because of it must not do so at every other start.
 const TRIED: &str = "hook-tried";

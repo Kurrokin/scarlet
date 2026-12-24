@@ -1,6 +1,60 @@
 # Tasks
 
-## Scarlet finished 2026-12-24 (Scarlet 0.6.0, service 3.1.0, `scarletd`; branch main, Crimson deleted)
+## The owner's last list, 2026-12-24 evening ("this is the last message from me, about scarlet")
+
+Order of the end: everything built and tested, rules checked, layouter-2.0, coder-2.0 and debugger over all of it, then ONE deploy, then main.
+
+**HDMI on Home**
+- [ ] 35a. Launcher settings: the dot of an input that is off is red or grey, as chosen.
+- [ ] 35b. Until the TV has told the state, the dot has the other colour: grey while red/green is chosen, red while grey/green is chosen.
+- [ ] 35c. Option: instead of a dot the whole HDMI button has the colour of its state.
+- [ ] 35d. Stillwater and Icon inputs: every input is closed unless it is highlighted.
+- [ ] 35e. Stillwater and Icon inputs: closed, the dot stands below the icon.
+- [ ] 35f. Stillwater: the dock in its usual place, its apps in line with the docks of the other layouts, the inputs left of them.
+
+**Anime submenu**
+- [ ] 35g. Option not to see "New since your last visit".
+- [ ] 35i. Rows such as Coming soon, New since your last visit and Trending can be swapped for others: by studio or by genres (up to 5 genres for each row, chosen in the settings).
+- [ ] 35j. Header pictures for every show without one, when it is added; Refresh checks the header pictures of all shows too.
+- [ ] 35k. Settings: a list of the hidden anime.
+- [ ] 35l. Hide an anime from the list of a long press.
+
+**Remote** (press; long press = 1 s; very long press = 1.5 s; the long ones never disturb the press; long and very long never on the same button; in every player and app)
+- [ ] 35n. The rules above.
+- [ ] 35o. Red: a press shows and hides the pointer and the playback bar.
+- [ ] 35p. Green: a press shows and hides the subtitles; a long press goes between the two smallest subtitle sizes.
+- [ ] 35q. Yellow: a press shows and hides the list of subtitles.
+- [ ] 35r. Blue: a press shows the playback settings (the list behind the wheel); a very long press goes between English and the original soundtrack.
+- [ ] 35s. All of these can be chosen under Remote buttons.
+
+**YouTube**
+- [ ] 35h. A video sometimes opens black until Play is pressed.
+- [ ] 35t. The thumbnail size flickers from the old to the new one when YouTube opens.
+- [ ] 35u. A Quick Settings button that goes through the sizes.
+- [ ] 35x. The size is a slider with 10 levels: Normal is 9, the smallest so far is 2; with the word and the percentage.
+- [ ] 35y. YouTube's own coloured buttons do nothing, except the one that opens its extended settings: from green to blue.
+- [ ] 35z. The logo in the YouTube icon 15 % smaller.
+
+**Scarlet**
+- [ ] 35m. Option: no arrow in the header; Home in the header of a submenu, pressed on the submenu's own Home page, goes to Scarlet's Home.
+- [ ] 35v. Glass over HDMI works for Quick Settings, the input picker and Recently opened, with a switch in Launcher settings under HDMI.
+- [ ] 35w. "Input picker size" changes the size.
+
+## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
+
+Stop state: branch main (the only one). Push to main with these records. Checks: native exit 0 on the C4; scarletd 65 of 65 unit tests; 383 JavaScript tests on the PC; three restarts. Details in HANDOFF.md.
+
+- [x] 34a. Red dot for an input that is off (no signal, nothing plugged in) on Home, the picker, Stillwater and Icon inputs (`model.rs`, `still.rs`). It was grey since 0.4.3. Reviewed: layouter 9.6, coder 9.8.
+- [x] 34b. Quick Settings: buttons of a new installation fit whole (1012 of 1024 px) in every look; with more buttons, a cut row is a faint hint until scrolled to (`drawer.rs` `lay`, `cut`). Reviewed: layouter 9.4 HOLD, then 9.6; hint 9.6; coder 9.7.
+- [x] 34c. Settings and ••• buttons: Scarlet asks lginputhook for the hook itself once the TV's input program has run 3 s (`scarlet/src/early.rs`); hook in at about 16 s (15.7 and 16.0 s in two restarts). Over an input the panel waits for the service and opens once. Safety note `hook-tried`, `hook_went_well` after a minute up (`boot.rs`), `tv/init.d/aurora` repair. Reviewed: coder 8.9 HOLD, then 9.6 with its patch.
+- [ ] 34d. `hook_went_well` and the `tvctl.sh` input (`tv/tvctl.sh` writes `/tmp/aurora-key`): in review with coder-2.0, not yet reviewed.
+- [ ] 33j. Settings and ••• buttons in the first 16 s after power-on still open LG's panels (open); from about 16 s Scarlet's hook is in. Before the service is there (27 to 34 s) Scarlet in front takes the button itself.
+- [ ] 33a. Time to the HDMI dots after a cold start: not measured on the screen.
+- [ ] 35a. NOT tested: a real remote press between 16 and 30 s after power-on (the presses in tests were made by the script the hook runs).
+- [ ] 35b. NOT tested: the start after the last change (no fourth restart; the owner was at the TV).
+- [ ] 35c. NOT tested: the repair in `tv/init.d/aurora` on the real TV.
+
+## Earlier: Scarlet finished 2026-12-24 (Scarlet 0.6.0, service 3.1.0; superseded by the block above)
 
 **Final state.** Scarlet is finished in the owner's words ("That it we are finishing scarlet, No new task will be added."). Commits after 6bb04c9: b7239e3, 9cda6c2, 8094482, the coder-2.0 commit after it, 8d7dc12 and the last one with coder-2.0's patch for it. Details in HANDOFF.md.
 

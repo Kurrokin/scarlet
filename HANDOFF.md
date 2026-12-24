@@ -1,8 +1,30 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-24 · service 3.1.0 (Rust, `scarletd`), Scarlet 0.6.0 (0.5.0, 0.4.4 and earlier) · branch main (Crimson deleted) · Scarlet finished, Aurora finished_
+_Round of 2026-12-24 · service 3.1.1 (Rust, `scarletd`), Scarlet 0.6.1 (0.6.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
 
-## Stop point 2026-12-24 · branch main · Scarlet 0.6.0 (service 3.1.0) · FINISHED
+## Stop point 2026-12-24, evening · branch main · Scarlet 0.6.1 (service 3.1.1)
+
+**Branch:** main, the only one. **Push to main:** with these records (the coordinator confirms the commit).
+
+**Owner's fixes after "finished", done:**
+1. **Red dot.** An input that is off, with no signal or nothing plugged in, has a red dot. It was grey since 0.4.3. Applies on Home, the input picker, Stillwater and Icon inputs (`scarlet/src/model.rs`, `still.rs`).
+2. **Settings and ••• buttons after power-on.** The buttons are redirected by lginputhook, which Homebrew starts about 42 s after power-on, while Scarlet is there at about 10 s. Now Scarlet asks for it itself (`scarlet/src/early.rs`, `luna://org.webosbrew.inputhook.service/start`) once the TV's input program has run for 3 s: the hook is in at about 16 s, measured in two restarts (15.7 and 16.0 s). Before that, LG's own panels still open. Until the service is there (27 to 34 s), Scarlet in front takes the button itself: `tv/tvctl.sh` writes it to `/tmp/aurora-key` (owned by root); over an input the panel waits for the service and opens once. BACK goes the shortest way.
+   - **Safety:** a note `hook-tried` in Scarlet's folder is written to the disk before the hook is asked. A TV that restarts because of it leaves the hook to Homebrew at the next start; after the second time, for good until Scarlet is installed again. The service removes the note once the TV has been up for a minute (`boot.rs` `hook_went_well`), because webOS ends Scarlet when an input opens that early (found in the third restart: the hook was skipped once). `tv/init.d/aurora` repairs a hook that was loaded too early.
+3. **Quick Settings.** Tighter sizes when needed: the buttons of a new installation fit whole (1012 of 1024 px) in every look. With more buttons, a cut row is only a faint hint until it is scrolled to (`drawer.rs` `lay`, `cut`).
+
+**Reviews.** layouter-2.0: Quick Settings 9.4 HOLD, then 9.6 with its one change (in); the hint 9.6; the red dot 9.6. coder-2.0: buttons 8.9 HOLD, then 9.6 with its patch (in); Quick Settings 9.7; red dot 9.8. **In review:** the change after that, `hook_went_well` and the `tvctl.sh` input. Not yet reviewed.
+
+**Checks.** Native checks exit 0 on the C4; scarletd 65 of 65 unit tests; 383 JavaScript tests on the PC; three restarts.
+
+**NOT tested:**
+- A real press on the remote between 16 and 30 s after power-on (the presses were made by the script the hook runs).
+- The start after the last change: `hook_went_well` is tested as a unit; no fourth restart (the owner was at the TV).
+- The repair in `tv/init.d/aurora` on the real TV.
+- The first 16 s after power-on: LG's panels still open there (open).
+
+**Where to continue:** review of `hook_went_well` and the `tvctl.sh` input (coder-2.0); one restart to test the last change with the owner at the TV; the NOT TESTED list.
+
+## Earlier stop point · 2026-12-24 · Scarlet 0.6.0 (superseded by the stop point above)
 
 **Scarlet is finished** (owner, 2026-12-24: "That it we are finishing scarlet, No new task will be added."). Only main is used from now on, and Crimson is deleted (owner's word; RULES.md, git-pusher.md, doco.md). Commits after 6bb04c9: b7239e3, 9cda6c2, 8094482, the coder-2.0 commit after it, 8d7dc12 and the last one with coder-2.0's patch for it.
 
