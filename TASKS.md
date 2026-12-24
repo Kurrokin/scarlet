@@ -1,6 +1,27 @@
 # Tasks
 
-## Now (Scarlet 0.4.0, service 2.9.0, 2026-12-23; branch `Crimson`; Scarlet only, Aurora finished; on Crimson and main with this record; details in HANDOFF.md)
+## Now (Scarlet 0.4.1, service 2.9.1, 2026-12-24; branch `Crimson`; installed on the TV, on Crimson and main with this record; 0.4.0 is on Crimson and main as 5c5477d; details in HANDOFF.md)
+
+Stop state: Scarlet 0.4.1 and service 2.9.1 are installed. Checks: native exit 0 on the C4; 369 JavaScript tests on the PC; 48 test files on the TV's Node.
+
+- [x] 28a. Clock in Quick Settings: switches for time, date, temperature and the alternate clock (`ccTime`, `ccDate`, `ccTemp`, `ccClockZone`); all off shows the panel's name. Home's large clock stays while Quick Settings is open if the time is off there. "Date with the large clock" (`clockDate`). Layouter 9.6. Not looked at on the TV with the remote.
+- [x] 28b. The Quick Settings clock follows its switch at once, also over an app or input (before: up to a minute).
+- [x] 28c. PC tab settings: "All layouts" and "All themes" removed; Layout, Theme and Header mode on the first page with their names; dimmed with the reason while the PC tab opens the player app; choice lists titled "PC layout", "PC theme" and so on. Not looked at on the TV (YouTube was in front).
+- [x] 28d. Labels: "Clock and button in one"; "Weather on Home"; dimmed rows in side panels have dimmed words.
+- [x] 28e. Checks: coder-2.0 9.4 (its patch and one further fix are in); native exit 0 on the C4.
+- [ ] 28f. Look at the new clock switches and the PC settings page with the remote (not done; YouTube was in front).
+- [ ] 26d. Real remote with the Bluetooth switch off, and after standby (from 0.3.7).
+- [ ] 26e. A real headphone or gamepad while the switch is off (from 0.3.7).
+- [ ] 26f. The 0.3.7 pages not yet seen on the TV's screen.
+- [ ] 26g. Default drawer taller than the screen: last row of round buttons cut (older). The owner decides on the Wallpaper tile.
+- [ ] 27m. Cold start with 0.4.0 and 0.4.1 not measured.
+- [ ] 27n. A really new installation (Dynamic Default) not tried.
+- [ ] 27o. Going into HDMI 3 passes "eco" for about 0.6 s.
+- [ ] 27p. Header mode Blend over the owner's own photographs, and moving between a glass page and a Blend page: not looked at on the TV.
+- [ ] 27q. TV and Anime frames 18 to 21 ms in the hidden test; not on the screen.
+- [ ] 26i. Older open items: the remote ••• press in a normal session; Settings and ••• open LG's panels until the service is up (about 32 to 49 s); AirPlay page asks for the name again after another page lies over it; a reopened panel shows old switch states briefly; Bluetooth connect and disconnect with the owner's headphones; a phone playing over AirPlay, Cast or Miracast; strong-wind and new-app banners; Privacy page reads (measure first); a TV firmware update (run `node /media/developer/aurora/first-app.js off` first); GitHub release workflow; the PC-focus idea (not built).
+
+## Earlier: round of 2026-12-23, Scarlet 0.4.0 (superseded by the block above; on Crimson and main as 5c5477d)
 
 Stop state: Scarlet 0.4.0 and service 2.9.0 are installed on the TV. Checks: native exit 0 on the C4; 368 JavaScript tests on the PC; 48 test files on the TV's Node (before the last Rust-only header fixes).
 

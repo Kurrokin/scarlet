@@ -242,6 +242,11 @@ fn switch(id: &'static str, on: bool, action: Action) -> Tile {
 fn pick(data: &Data, id: &'static str) -> Tile {
     row(id, Choice(id)).note(label(data, id))
 }
+/// On a tab's own page a row says what it sets; the lists of all layouts and themes name the tab instead.
+pub fn named(mut t: Tile, title: &str) -> Tile {
+    t.title = title.into();
+    t
+}
 fn page(id: &'static str, sub: &'static str) -> Tile {
     row(id, Sub(sub)).note("›")
 }
@@ -380,17 +385,27 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             ]
         }
         "clock" => {
+            let merged = on("clockMerged", false);
+            let why = if merged { "The clock inside the button has no date." } else { "Only Blue Crimson and Tempest show the date on Home." };
+            let large = crate::model::tempest(cfg, "home") || crate::model::crimson(cfg, "home");
             let place = cfg["weather"]["city"].as_str().or(get(data, "config")["weather"]["city"].as_str()).unwrap_or("");
             vec![
-                save("clockMerged", on("clockMerged", false)),
+                save("clockMerged", merged),
                 pick("barSide"),
                 row("place", Type(json!({"for":"weather"}))).note(place),
                 pick("clockWeather"),
                 pick("clockZone"),
-                save("ccTemp", on("ccTemp", true)),
-                pick("ccClockZone"),
+                faint(save("clockDate", on("clockDate", true)), merged || !large, why),
+                page("clock-quick", "clock-quick"),
             ]
         }
+        // What Quick Settings repeats of a clock that Home may show anyway.
+        "clock-quick" => vec![
+            save("ccTime", on("ccTime", true)),
+            save("ccDate", on("ccDate", true)),
+            save("ccTemp", on("ccTemp", true)),
+            pick("ccClockZone"),
+        ],
         "quick" => vec![
             page("quick-tiles", "quick-tiles"),
             page("quick-cast", "quick-cast"),
@@ -461,15 +476,18 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             row("pcOpen", Launch("com.aurora.pcplayer".into())).note("›"),
             pick("youtubeThumbs"),
         ],
-        "pc-tab" => vec![
-            page("look", "pc-look").note(label(data, "layouts.pc")),
-            row("pcSync", PcSync),
-            pick("pcAppearance"),
-            page("pcLayouts", "layouts"),
-            page("pcThemes", "themes"),
-            row("pcSettings", PcSettings).note("›"),
-        ],
-        "pc-look" => vec![pick("layouts.pc"), pick("themes.pc"), header_mode(data, "header.pc")],
+        "pc-tab" => {
+            let app = cfg["pcAppearance"] != "previous";
+            let own = |t: Tile, title: &str| faint(named(t, title), app, "The PC tab opens the PC player app now.");
+            vec![
+                own(pick("layouts.pc"), "Layout"),
+                own(pick("themes.pc"), "Theme"),
+                own(header_mode(data, "header.pc"), "Header mode"),
+                row("pcSync", PcSync),
+                pick("pcAppearance"),
+                row("pcSettings", PcSettings).note("›"),
+            ]
+        }
         "recents" => {
             let lists = |id: &'static str| {
                 let k = &id[7..];

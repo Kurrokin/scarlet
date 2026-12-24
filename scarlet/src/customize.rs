@@ -127,7 +127,15 @@ pub fn options(data: &Data, section: Section) -> Row {
             }
             let rows = &crate::settings::spec()["rows"];
             let id = if key.starts_with("port.") { "port.kind" } else { key };
-            let mut list = Row::new(strv(&rows[id][0]), v);
+            // The name of a part alone does not say what of it is chosen here.
+            let name = strv(&rows[id][0]);
+            let title = match key.split_once('.') {
+                Some(("layouts", "all")) => "Layout everywhere".into(),
+                Some(("layouts", _)) => format!("{name} layout"),
+                Some(("themes", _)) => format!("{name} theme"),
+                _ => name.to_owned(),
+            };
+            let mut list = Row::new(&title, v);
             list.at = list.items.iter().position(|t| t.checked).unwrap_or(0);
             return list;
         }

@@ -143,7 +143,11 @@ pub(super) fn clock(g: &mut Gpu, clock: &clock::Clock, bar::Large { alpha, line:
         g.text(&clock.temp, [x + w + if icon { 56. } else { 22. }, 44., 120., 60.], 28, [1., 1., 1., 0.92], false)
     }
     g.alpha = whole * alpha * small;
-    let line = if clock.home.is_empty() { clock.date.clone() } else { format!("{}  ·  {}", clock.date, clock.home) };
+    let line = [clock.date.as_str(), &clock.home].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("  ·  ");
+    if line.is_empty() {
+        g.alpha = whole;
+        return;
+    }
     let w = g.measure(&line, 22);
     let x = aside + if right { 1824. - w } else { 96. };
     g.shadow_of([x, 118., w, 14.], 7., 0., 24., [0., 0., 0., 0.35]);
@@ -441,17 +445,24 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
     g.clip(Some([x, from + 1., width, height - 2. - pinned]));
     let y = from - d.offset;
     let faint = sub(g);
-    let w = g.measure(&clock.time, 48);
-    g.text(&clock.time, [x + 20., y + 18., w + 2., 52.], 48, WHITE, false);
-    if !clock.quick_temp.is_empty() {
+    let (date, city) = (!clock.quick_date.is_empty(), !clock.quick.is_empty());
+    // Alone it stands in one line with the buttons.
+    let line = y + if date || city { 18. } else { 28. };
+    let w = g.measure(&clock.quick_time, 48);
+    g.text(&clock.quick_time, [x + 20., line, w + 2., 52.], 48, WHITE, false);
+    if clock.quick_time.is_empty() {
+        quick::untimed(g, clock, x + 20., y + 54., d.buttons.first().map_or(256., |b| b.q[0]) - 32.)
+    } else if !clock.quick_temp.is_empty() {
         let icon = !clock.icon.is_empty();
         if icon {
-            g.icon(clock.icon, [x + 34. + w, y + 31., 26., 26.], WHITE)
+            g.icon(clock.icon, [x + 34. + w, line + 13., 26., 26.], WHITE)
         }
-        g.text(&clock.quick_temp, [x + if icon { 66. } else { 36. } + w, y + 18., 90., 52.], 24, WHITE, false)
+        g.text(&clock.quick_temp, [x + if icon { 66. } else { 36. } + w, line, 90., 52.], 24, WHITE, false)
     }
-    g.text(&clock.date, [x + 20., y + 72., 224., 26.], 20, WHITE, false);
-    g.text(&clock.quick, [x + 20., y + 98., 296., 24.], 18, faint, false);
+    if !clock.quick_time.is_empty() {
+        g.text(&clock.quick_date, [x + 20., y + 72., 224., 26.], 20, WHITE, false);
+        g.text(&clock.quick, [x + 20., y + if date { 98. } else { 73. }, if date { 296. } else { 224. }, 24.], 18, faint, false)
+    }
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;
         let q = [x + l, y + t, w, h];

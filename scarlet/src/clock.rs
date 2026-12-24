@@ -10,6 +10,10 @@ pub(super) struct Clock {
     pub temp: String,
     pub quick: String,
     pub quick_temp: String,
+    /// The time and the date in Quick Settings; empty where they are switched off.
+    pub quick_time: String,
+    pub quick_date: String,
+    /// The date with Home's large clock.
     pub date: String,
 }
 fn sunday(year: i32, month: i32, nth: i32, hour: i32) -> i64 {
@@ -61,10 +65,14 @@ impl Clock {
         if unsafe { libc::localtime_r(&(now as _), &mut tm) }.is_null() {
             return Self::default();
         }
+        let time = format!("{:02}:{:02}", tm.tm_hour, tm.tm_min);
+        let date = drawer::date(None);
+        let on = |key: &str, text: &String| if cfg[key] == false { String::new() } else { text.clone() };
         Self {
             icon: "",
             bare: true,
-            time: format!("{:02}:{:02}", tm.tm_hour, tm.tm_min),
+            quick_time: on("ccTime", &time),
+            quick_date: on("ccDate", &date),
             home: city(strv(&cfg["clockZone"]), now, false),
             quick: city(strv(&cfg["ccClockZone"]), now, false),
             temp: temp
@@ -76,7 +84,8 @@ impl Clock {
             } else {
                 temp.map(|t| format!("{t}°")).unwrap_or_default()
             },
-            date: drawer::date(None),
+            date: on("clockDate", &date),
+            time,
         }
     }
 }
@@ -101,6 +110,16 @@ fn symbol(cur: &Value) -> &'static str {
     }
 }
 impl Shell {
+    /// Home's large clock steps aside: the deck and the card have the time themselves, unless it is switched off there, and seven
+    /// recent apps or more reach up to the date. At the right the card or the panel would lie on it.
+    pub(super) fn clock_taken(&self) -> bool {
+        let cfg = get(&self.data, "settings");
+        self.menus.iter().any(|m| match m.kind {
+            Quick => (self.drawer.deck || self.drawer.card) && !self.clock.quick_time.is_empty() || !self.drawer.deck && crate::model::bar_left(cfg),
+            Recent => crate::model::tempest(cfg, "recents") && m.groups[0].items.len() > 6,
+            _ => false,
+        })
+    }
     pub(super) fn update_clock(&mut self, force: bool) -> bool {
         let now = unsafe { libc::time(std::ptr::null_mut()) } as i64;
         if !force && self.last_minute == Some(now / 60) {

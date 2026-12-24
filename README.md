@@ -1,4 +1,11 @@
-# Scarlet 0.4.0 for webOS
+# Scarlet 0.4.1 for webOS
+
+## Scarlet 0.4.1 (2026-12-24)
+
+- **Clock in Quick Settings.** Launcher settings > Clock & weather > "Clock in Quick Settings": switches for time, date and temperature, and the alternate clock. With all off the panel shows its name. "Date with the large clock" switches the date on Home.
+- **The Quick Settings clock** follows its switch at once, also over an app or input.
+- **PC settings** no longer have "All layouts" and "All themes"; Layout, Theme and Header mode are on the first page with their names.
+- **Labels:** "Clock and button in one"; "Weather on Home".
 
 ## Scarlet 0.4.0 (2026-12-23)
 

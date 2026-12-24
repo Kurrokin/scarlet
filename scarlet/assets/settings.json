@@ -143,8 +143,8 @@
   "hdmi3": "HDMI 3",
   "hdmi4": "HDMI 4",
   "header": "Dynamic header",
+  "clock-quick": "Clock in Quick Settings",
   "pc-tab": "PC tab settings",
-  "pc-look": "Look",
   "tv-tab": "TV tab settings",
   "tv-look": "Look",
   "tv-play": "Playback",
@@ -373,8 +373,8 @@
    "spark"
   ],
   "clockWeather": [
-   "Weather beside the clock",
-   "On Home, next to the time.",
+   "Weather on Home",
+   "Next to the time.",
    "sun"
   ],
   "clockZone": [
@@ -382,13 +382,33 @@
    "The time in another city, on Home.",
    "recent"
   ],
+  "clockDate": [
+   "Date with the large clock",
+   "On Home in Blue Crimson and Tempest.",
+   "recent"
+  ],
+  "clock-quick": [
+   "Clock in Quick Settings",
+   "The time, date, temperature and other city at its top.",
+   "sliders"
+  ],
+  "ccTime": [
+   "Time",
+   "Off, if the clock on Home is enough.",
+   "recent"
+  ],
+  "ccDate": [
+   "Date",
+   "The day and date, also without the time.",
+   "recent"
+  ],
   "ccTemp": [
-   "Temperature in Quick Settings",
-   "With the time and date.",
+   "Temperature",
+   "With the weather icon, also without the time.",
    "sun"
   ],
   "ccClockZone": [
-   "Alternate clock in Quick Settings",
+   "Alternate clock",
    "The time in another city.",
    "recent"
   ],
@@ -523,7 +543,7 @@
    "move"
   ],
   "clockMerged": [
-   "Clock in one piece with Quick Settings",
+   "Clock and button in one",
    "The time stands inside the Quick Settings button.",
    "recent"
   ],
@@ -534,23 +554,13 @@
   ],
   "pc-tab": [
    "PC tab settings",
-   "Look, new files and the player.",
+   "Layout, theme, new files and the player.",
    "pc"
   ],
   "pcSync": [
    "Check the PC for new files",
    "Plex goes through its folders again.",
    "sync"
-  ],
-  "pcLayouts": [
-   "All layouts",
-   "The layout of every part.",
-   "apps"
-  ],
-  "pcThemes": [
-   "All themes",
-   "The theme of every part.",
-   "image"
   ],
   "tv-tab": [
    "TV tab settings",

@@ -1,5 +1,13 @@
 # Architecture
 
+## Scarlet 0.4.1 and service 2.9.1 (2026-12-24)
+
+**Clock in Quick Settings.** Launcher settings > Clock & weather > "Clock in Quick Settings" holds the switches `ccTime`, `ccDate`, `ccTemp` and `ccClockZone` (the alternate clock). With all off, the panel shows its name. Home's large clock (Blue Crimson, Tempest) stays while Quick Settings is open if the time is off there. "Date with the large clock" is `clockDate`. The Quick Settings clock follows its switch at once, also over an app or input.
+
+**PC tab settings.** "All layouts" and "All themes" are gone. Layout, Theme and Header mode stand on the first page with their names. While the PC tab opens the player app they rest dimmed, with the reason. Choice lists are titled for their part ("PC layout", "PC theme").
+
+**Labels.** "Clock and button in one" and "Weather on Home"; dimmed rows in side panels have dimmed words.
+
 ## Scarlet 0.4.0 and service 2.9.0 (2026-12-23)
 
 **Scope.** Only Scarlet is built; Aurora is finished (RULES.md, "Scope").

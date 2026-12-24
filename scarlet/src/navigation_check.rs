@@ -991,7 +991,7 @@ fn check_header_mode(g: &mut Gpu) {
     crate::model::dress(&mut b.0.data);
     let mode = |b: &Bench, p| crate::model::header_mode(&b.0.data, p);
     assert_eq!([Home, Pc, Tv, Anime].map(|p| mode(&b, p)), ["glass", "glass", "glass", "blend"], "as each had it before");
-    for (page, sub, id) in [(Pc, "pc-look", "header.pc"), (Tv, "tv-look", "header.tv"), (Anime, "anime-look", "header.anime"), (Home, "header", "header.home")] {
+    for (page, sub, id) in [(Pc, "pc-tab", "header.pc"), (Tv, "tv-look", "header.tv"), (Anime, "anime-look", "header.anime"), (Home, "header", "header.home")] {
         let at = [Home, Pc, Tv, Anime].iter().position(|p| *p == page).unwrap();
         let row = crate::settings::sub(&b.0.data, sub);
         assert!(row.items.iter().any(|t| t.action == Choice(id)), "{sub}");
@@ -1023,6 +1023,50 @@ fn check_header_mode(g: &mut Gpu) {
         assert!(b.0.bar.on_glass())
     }
     println!("Header mode: Glass header and Blend, each page by itself OK")
+}
+/// The clock's parts in Quick Settings and Home's large clock can each be switched off, in every design.
+fn check_clock_parts(g: &mut Gpu) {
+    for quick in ["glass", "crimson", "tempest"] {
+        for off in 0..8 {
+            for city in ["", "Asia/Tokyo"] {
+                let has = |bit: i32| off & bit == 0;
+                let mut b = bench(json!({"layouts":{"quick":quick,"home":"tempest"},"ccTime":has(1),"ccDate":has(2),"clockDate":has(4),"ccClockZone":city}));
+                b.0.update_clock(true);
+                b.0.go(Home);
+                b.0.frame(g, 1. / 60.);
+                b.0.show(Quick);
+                quiet(&mut b);
+                b.0.frame(g, 1. / 60.);
+                let c = &b.0.clock;
+                assert_eq!([!c.quick_time.is_empty(), !c.quick_date.is_empty(), !c.date.is_empty(), !c.quick.is_empty()], [has(1), has(2), has(4), !city.is_empty()]);
+                assert!(!c.time.is_empty(), "Home keeps the time");
+                assert_eq!(b.0.clock_taken(), quick != "glass" && has(1), "one clock stays");
+                // The first row of tiles stays clear of what stands above it.
+                let first = b.0.drawer.buttons.iter().filter(|b| b.group == "grid").map(|b| b.q[1]).fold(f32::MAX, f32::min);
+                let lines = f32::from(u8::from(has(2))) + f32::from(u8::from(!city.is_empty()));
+                if quick == "crimson" {
+                    assert!(first >= if has(1) && lines == 2. { 136. } else { 112. })
+                }
+            }
+        }
+    }
+    // Over another application too, with the switch and not a minute later.
+    let mut b = bench(json!({"layouts":{"quick":"crimson"},"ccClockZone":"Asia/Tokyo"}));
+    b.0.open_panel();
+    b.0.keep_panel(true);
+    answer(&mut b, g, "panel-idle", Ok(json!({"key":"quick","session":"12-3","version":1,"glass":false})));
+    assert!(!b.0.clock.quick_time.is_empty());
+    b.0.act(Save("ccTime", json!(false)));
+    assert!(b.0.clock.quick_time.is_empty());
+    let cfg = b.0.data["settings"].clone();
+    answer(&mut b, g, "settings", Ok(cfg));
+    assert!(b.0.clock.quick_time.is_empty());
+    let row = |cfg, id| crate::settings::sub(&bench(cfg).0.data, id).items;
+    assert!(row(json!({}), "clock").iter().any(|t| t.dim), "no large clock, no date to switch");
+    assert!(row(json!({"layouts":{"home":"crimson"}}), "clock").iter().all(|t| !t.dim));
+    assert!(row(json!({"layouts":{"home":"crimson"},"clockMerged":true}), "clock").iter().any(|t| t.dim));
+    assert_eq!(row(json!({}), "clock-quick").len(), 4);
+    println!("Quick Settings without time, date, temperature or city, and Home's date OK")
 }
 /// The PC page with the dynamic header: libraries as words, a search in all of them, and a look for new files.
 fn check_pc_tools(g: &mut Gpu) {
@@ -1094,13 +1138,17 @@ fn check_pc_tools(g: &mut Gpu) {
     next(&mut b, g, films(498, 14));
     assert_eq!((b.0.rows[1].selected().unwrap().title.clone(), b.0.rows[1].at), (on, 4));
     b.0.at = 0;
-    // Its settings open over it and lead to every layout and theme; none of them leaves Scarlet but the last.
+    // Its settings open over it, for the PC page alone; none of them leaves Scarlet but the last.
     b.0.rows[0].at = 5;
     b.0.press(Key::Ok);
     assert_eq!(b.0.menus.last().unwrap().kind, Options(Section::Page("pc-tab")));
     let page = crate::settings::sub(&b.0.data, "pc-tab");
     assert_eq!(page.items.iter().filter(|t| matches!(t.action, PcSettings)).count(), 1);
-    assert!(page.items.iter().any(|t| matches!(t.action, Sub("layouts"))) && page.items.iter().any(|t| matches!(t.action, Sub("themes"))));
+    assert!(!page.items.iter().any(|t| matches!(t.action, Sub("layouts" | "themes"))));
+    assert_eq!(page.items.iter().take(3).map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Layout", "Theme", "Header mode"]);
+    for (key, title) in [("layouts.pc", "PC layout"), ("themes.pc", "PC theme")] {
+        assert_eq!(crate::customize::options(&b.0.data, Section::Pick(key)).title, title)
+    }
     // Known ahead: the header has all its words from the first picture on, and the titles take the focus when they come.
     let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
     b.0.go(Home);
@@ -3611,6 +3659,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_wall_icon(g);
     check_dynamic(g);
     check_header_mode(g);
+    check_clock_parts(g);
     check_pc_tools(g);
     check_default_look();
     check_lists_left(g);

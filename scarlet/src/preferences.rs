@@ -678,7 +678,8 @@ pub(super) fn options(
             break;
         }
         let on = i == row.at;
-        let color = if on { INK } else { WHITE };
+        let c = if on { INK } else { WHITE };
+        let color = [c[0], c[1], c[2], if t.dim { 0.45 } else { 1. }];
         let q = [x + 23., y, pw - 46., tall];
         if on {
             g.focus(q, 18.)
@@ -707,7 +708,7 @@ pub(super) fn options(
             if tick || t.toggle { "" } else { &t.note },
             [x + pw - 44. - w, y, w + 1., tall],
             18,
-            [color[0], color[1], color[2], 0.7],
+            [color[0], color[1], color[2], 0.7 * color[3]],
             false,
         );
         hits.push((

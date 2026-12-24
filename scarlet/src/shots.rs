@@ -432,6 +432,36 @@ fn header_moves(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
         s.rows[0].at = s.rows[0].items.len() - 2;
         cam.shot(s, g, &format!("bar-{name}-apps-hidden"));
         if name == "own" {
+            // Quick Settings with parts of its clock switched off.
+            let before = s.data["settings"].clone();
+            for quick in ["glass", "crimson", "tempest"] {
+                for (name, off) in [("time", json!({"ccTime":false})), ("date", json!({"ccDate":false})), ("all", json!({"ccTime":false,"ccDate":false,"ccTemp":false,"ccClockZone":"","clockDate":false}))] {
+                    let mut cfg = before.clone();
+                    cfg["layouts"]["home"] = json!(if quick == "tempest" { "tempest" } else { "crimson" });
+                    cfg["layouts"]["quick"] = json!(quick);
+                    cfg["ccClockZone"] = json!("America/New_York");
+                    for (k, v) in off.as_object().unwrap() {
+                        cfg[k] = v.clone()
+                    }
+                    s.data.insert("settings".into(), cfg);
+                    crate::model::dress(&mut s.data);
+                    s.update_clock(true);
+                    s.menus.clear();
+                    s.go(Home);
+                    s.show(Quick);
+                    cam.shot(s, g, &format!("clock-{quick}-{name}"))
+                }
+            }
+            s.show(Options(Section::Page("clock")));
+            cam.shot(s, g, "clock-settings");
+            s.data.get_mut("settings").unwrap()["ccClockZone"] = json!("America/New_York");
+            s.show(Options(Section::Page("clock-quick")));
+            cam.shot(s, g, "clock-settings-quick");
+            s.menus.clear();
+            s.data.insert("settings".into(), before);
+            crate::model::dress(&mut s.data);
+            s.update_clock(true);
+            s.go(Home);
             // The other mode of each.
             s.data.get_mut("settings").unwrap()["headerModes"] = json!({"home":"blend","pc":"blend","tv":"blend","anime":"glass"});
             crate::model::dress(&mut s.data);
@@ -453,7 +483,11 @@ fn header_moves(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
             s.data.get_mut("settings").unwrap().as_object_mut().unwrap().remove("headerModes");
             crate::model::dress(&mut s.data);
             s.go(Pc);
+            s.show(Options(Section::Pick("layouts.pc")));
+            cam.shot(s, g, "clock-pc-pick");
+            s.menus.clear();
             s.show(Options(Section::Page("pc-tab")));
+            cam.shot(s, g, "clock-pc-tab");
             cam.shot(s, g, "bar-own-pc-settings");
             s.menus.clear()
         }

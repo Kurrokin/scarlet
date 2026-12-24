@@ -1790,6 +1790,8 @@ impl Shell {
         if let Some(cfg) = self.data.get_mut("settings").and_then(Value::as_object_mut) {
             cfg.extend(changes.clone());
             crate::model::dress(&mut self.data);
+            // Quick Settings is laid out for what its clock shows: both change with the switch.
+            self.update_clock(true);
             self.refresh_drawer();
             for menu in &mut self.menus {
                 menu.refresh(&self.data)
@@ -3881,7 +3883,10 @@ impl Shell {
                             }
                             if settings && !self.panel_mode() {
                                 self.intro
-                                    .configure(get(&self.data, "settings")["intro"] == true);
+                                    .configure(get(&self.data, "settings")["intro"] == true)
+                            }
+                            // The open panel too: Quick Settings is laid out for what its clock shows.
+                            if settings && !self.panel_parked() {
                                 self.update_clock(true);
                             }
                             if rebuild {

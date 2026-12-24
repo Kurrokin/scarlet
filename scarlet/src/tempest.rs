@@ -62,8 +62,8 @@ pub(super) fn clock(g: &mut Gpu, clock: &clock::Clock, bar::Large { alpha, line:
     let left = aside + if right { 1824. - w } else { 92. };
     g.shadow([left + 30., 74., w - 60., 40.], 20., 0., 60., 0.30);
     g.text(&clock.time, [left, 44., 420., 100.], 92, WHITE, false);
-    let line: f32 = [&clock.date, &clock.temp, &clock.home].into_iter().enumerate().filter(|(_, p)| !p.is_empty())
-        .map(|(i, p)| g.measure(p, 24) + if i > 0 { 32. } else { 0. } + if i == 1 && icon { 34. } else { 0. }).sum();
+    let line: f32 = [&clock.date, &clock.temp, &clock.home].into_iter().enumerate().filter(|(_, p)| !p.is_empty()).enumerate()
+        .map(|(n, (i, p))| g.measure(p, 24) + if n > 0 { 32. } else { 0. } + if i == 1 && icon { 34. } else { 0. }).sum();
     let start = aside + if right { 1824. - line } else { 96. };
     g.alpha = whole * alpha * small;
     let mut x = start;

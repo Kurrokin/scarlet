@@ -81,17 +81,13 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
         t.glyph = icon;
         t
     };
-    let named = |mut t: Tile, title: &str| {
-        t.title = title.into();
-        t
-    };
+    let named = crate::settings::named;
     let open = |id: &'static str, sub: &'static str, note: String| crate::settings::row(id, Sub(sub)).note(&note);
     match id {
         "tv-tab" | "anime-tab" => {
             let tv = p == Tv;
-            let look = crate::settings::label(d, if tv { "layouts.tv" } else { "layouts.anime" });
             vec![
-                open("look", if tv { "tv-look" } else { "anime-look" }, look.into()),
+                open("look", if tv { "tv-look" } else { "anime-look" }, "›".into()),
                 open("play", if tv { "tv-play" } else { "anime-play" }, value(d, p, "lang").1),
                 if tv { open("list", "tv-list", "›".into()) } else { open("feeds", "anime-list", "›".into()) },
                 open("net", if tv { "tv-net" } else { "anime-net" }, value(d, p, "host").1),

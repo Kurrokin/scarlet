@@ -266,9 +266,14 @@ impl Drawer {
         }
         (self.offset, self.goal) = (0., 0.)
     }
+    /// A second city under the time.
+    fn city(cfg: &Value) -> bool {
+        cfg["ccTime"] != false && !strv(&cfg["ccClockZone"]).is_empty()
+    }
     /// Blue Crimson's card: tiles in two columns without holes, brightness, round buttons six in a row, and a line with the name.
     fn lay_card(&mut self, data: &Data) {
-        let top = if strv(&get(data, "settings")["ccClockZone"]).is_empty() { 112. } else { 136. };
+        let cfg = get(data, "settings");
+        let top = if Self::city(cfg) && cfg["ccDate"] != false { 136. } else { 112. };
         let mut y = top;
         // A half tile that would stand alone in its row takes the whole of it.
         let grid: Vec<usize> = (0..self.buttons.len()).filter(|i| self.buttons[*i].group == "grid").collect();
@@ -331,7 +336,7 @@ impl Drawer {
         let mut v = Vec::new();
         let profile = cfg["profilesOff"] != true;
         // The second city stands under the clock, so everything beside it moves up.
-        let top = if strv(&cfg["ccClockZone"]).is_empty() { 28. } else { 18. };
+        let top = if Self::city(cfg) { 18. } else { 28. };
         let corner = |i: f32| [369. - 58. * i, top, 48., 48.];
         let last = f32::from(u8::from(profile));
         v.push(button(data, "wallTop", "image", "", corner(last + 1.)));

@@ -1,8 +1,30 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 · service 2.9.0, Scarlet 0.4.0 (0.3.7, 0.3.6, 0.3.5, 0.3.4, 0.3.3, 0.3.2, 0.3.1 and 0.3.0 earlier the same day) · branch Crimson · Scarlet only: Aurora is finished_
+_Round of 2026-12-23 and 2026-12-24 · service 2.9.1, Scarlet 0.4.1 (0.4.0, 0.3.7 and earlier) · branch Crimson · Scarlet only: Aurora is finished_
 
-## Stop point 2026-12-23 · branch Crimson · Scarlet 0.4.0 (service 2.9.0)
+## Stop point 2026-12-24 · branch Crimson · Scarlet 0.4.1 (service 2.9.1)
+
+**On the TV:** Scarlet 0.4.1 and service 2.9.1, installed on the TV, on Crimson and main with this record. Scarlet 0.4.0 and service 2.9.0 are on Crimson and main as 5c5477d (the owner's word). Plyn 0.11.0 stays the PC player.
+
+**What 0.4.1 changes** (on the owner's wish):
+1. **Clock in Quick Settings** (Launcher settings > Clock & weather > "Clock in Quick Settings"): switches for time, date and temperature, and the alternate clock (`ccTime`, `ccDate`, `ccTemp`, `ccClockZone`). With everything off the panel shows its name. Home's large clock (Blue Crimson, Tempest) stays while Quick Settings is open if the time is off there. "Date with the large clock" switches the date on Home (`clockDate`).
+2. **The clock in Quick Settings follows its switch at once**, also over an app or input; before, it could take up to a minute.
+3. **PC tab settings:** "All layouts" and "All themes" are gone. Layout, Theme and Header mode stand on the first page with their names (both used to say "PC"). They rest dimmed, with the reason, while the PC tab opens the player app. Each list of choices is titled for its part ("PC layout", "PC theme", and so on).
+4. **Labels:** "Clock and button in one" (was "Clock in one piece with Quick Settings"); "Weather on Home" (was "Weather beside the clock"). Dimmed rows in side panels have dimmed words.
+
+**Checks.** Native checks exit 0 on the C4. 369 JavaScript tests on the PC. 48 test files on the TV's Node. layouter-2.0 9.6. coder-2.0 9.4; its patch and one further fix are in.
+
+**Not looked at on the TV with the remote:** the new clock switches and the PC settings page (YouTube was in front). The 0.4.0 open items below stay open.
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. Look at the new clock switches and the PC settings page with the remote.
+2. Open items of 0.4.0 (below), then the older items in TASKS.md "Now".
+
+**Open from 0.4.0 (not verified):** real remote with the Bluetooth switch off and after standby; a real headphone while off; cold start time with 0.4.0 (not measured); a really new installation; going into HDMI 3 passes "eco" for about 0.6 s; header mode Blend over the owner's own photographs and moving between a glass page and a Blend page; TV and Anime frames 18 to 21 ms in the hidden test.
+
+**Notes.** `dist/pc-player-build.json` names Plyn's own commit for 0.11.0 (afb4b47); 5d479ce is ours, with the patch and the build.
+
+## Earlier stop point · 2026-12-23 · Scarlet 0.4.0 (superseded by the stop point above)
 
 **Scope (the owner, 2026-12-23).** Only Scarlet is built from now on. Aurora is finished (RULES.md, "Scope").
 

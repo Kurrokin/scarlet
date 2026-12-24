@@ -405,6 +405,7 @@ impl Shell {
             g.liquid = true;
         }
         self.hits.clear();
+        let taken = self.clock_taken();
         let starting = self.starting();
         let mut images = Images {
             svc: &self.svc,
@@ -675,11 +676,6 @@ impl Shell {
                 moving |= if let Some(bar) = bar {
                     let mut moving = false;
                     if home {
-                        let taken = self.menus.iter().any(|m| match m.kind {
-                            Quick => self.drawer.deck || self.drawer.card,
-                            Recent => crate::model::tempest(cfg, "recents") && m.groups[0].items.len() > 6,
-                            _ => false,
-                        });
                         moving = ease(&mut self.clock_aside, if taken && !self.closing { 100. } else { 0. }, dt)
                     }
                     if home {
@@ -702,13 +698,6 @@ impl Shell {
                 } else if own(head) {
                     let storm = storm(cfg, head);
                     if home {
-                        // The deck and the card have the time themselves.
-                        let taken = self.menus.iter().any(|m| match m.kind {
-                            Quick => self.drawer.deck || self.drawer.card,
-                            // Seven apps or more reach up to the date.
-                            Recent => crate::model::tempest(cfg, "recents") && m.groups[0].items.len() > 6,
-                            _ => false,
-                        });
                         moving |= ease(&mut self.clock_aside, if taken && !self.closing { 100. } else { 0. }, dt);
                         g.alpha = 1. - self.clock_aside / 100.;
                         if g.alpha > 0. {

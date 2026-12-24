@@ -1,6 +1,6 @@
 # Scarlet for the LG C4
 
-Version 0.4.0 (service 2.9.0). See [README.md](../README.md) for what changed.
+Version 0.4.1 (service 2.9.1). See [README.md](../README.md) for what changed.
 
 Scarlet is a native Home launcher for a rooted webOS TV: Rust and OpenGL ES, no browser. It draws Home, Apps, Wallpapers, PC, TV, Anime, title pages, the settings, Quick Settings, the input picker and Recently opened. Its version is in `appinfo.json`.
 

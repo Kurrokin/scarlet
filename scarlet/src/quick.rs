@@ -5,16 +5,42 @@ fn circle(b: &drawer::Button) -> bool {
     b.q[2] == b.q[3]
 }
 
+/// The top of Quick Settings without the time: what is left of the date, the weather and the other city stands in lines, the first
+/// one larger. With all of them off it is the panel's name.
+pub(super) fn untimed(g: &mut Gpu, clock: &clock::Clock, x: f32, mid: f32, room: f32) {
+    let mut lines: Vec<(&str, bool)> = [(&clock.quick_date, false), (&clock.quick_temp, !clock.icon.is_empty()), (&clock.quick, false)]
+        .into_iter().filter(|l| !l.0.is_empty()).map(|(t, icon)| (t.as_str(), icon)).collect();
+    if lines.is_empty() {
+        lines.push(("Quick Settings", false))
+    }
+    // Every further line lifts the block a little off the tiles below.
+    let n = (lines.len() - 1) as f32;
+    let mut y = mid - 1.5 * n - (32. + 21. * n) * 0.5;
+    for (i, (text, icon)) in lines.into_iter().enumerate() {
+        let c = [1., 1., 1., if i == 0 { 1. } else { 0.8 }];
+        let h = if i == 0 { 32. } else { 21. };
+        let side = if i == 0 { 26. } else { 21. };
+        let left = if icon { side + 8. } else { 0. };
+        if icon {
+            g.icon(clock.icon, [x, y + (h - side) * 0.5, side, side], c)
+        }
+        let size = if i > 0 { 18 } else if g.measure(text, 26) + left > room { 21 } else { 26 };
+        g.text(text, [x + left, y, room - left, h], size, c, false);
+        y += h
+    }
+}
 fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Clock, (x, from): (f32, f32)) {
     let [_, _, width, height] = d.place();
     g.glass([x, from, width, height], if d.deck { 36. } else { 34. });
     let pinned = if d.height > 1024. { 44. } else { 0. };
     g.clip(Some([x, from + 1., width, height - 2. - pinned]));
     let y = from - d.offset;
-    if d.deck {
-        g.text(&clock.time, [x + 28., y + 24., 290., 60.], 56, WHITE, false);
-        g.text(&clock.date, [x + 28., y + 88., 290., 26.], 20, WHITE, false);
-        let mut top = y + 116.;
+    if d.deck && clock.quick_time.is_empty() {
+        untimed(g, clock, x + 28., y + 68., 290.)
+    } else if d.deck {
+        g.text(&clock.quick_time, [x + 28., y + 24., 290., 60.], 56, WHITE, false);
+        g.text(&clock.quick_date, [x + 28., y + 88., 290., 26.], 20, WHITE, false);
+        let mut top = y + if clock.quick_date.is_empty() { 88. } else { 116. };
         if !clock.quick_temp.is_empty() {
             let icon = !clock.icon.is_empty();
             if icon {
@@ -24,19 +50,21 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             top += 24.
         }
         g.text(&clock.quick, [x + 28., top, 290., 24.], 18, [1., 1., 1., 0.8], false)
+    } else if y + 95. > 28. && clock.quick_time.is_empty() {
+        untimed(g, clock, x + 29., y + 52., d.buttons.first().map_or(330., |b| b.q[0]) - 41.)
     } else if y + 95. > 28. {
         // Three buttons share this line: a second city stands below it, where its name has room.
         let mid = y + if clock.quick.is_empty() { 52. } else { 42. };
-        let cw = g.measure(&clock.time, 40);
+        let cw = g.measure(&clock.quick_time, 40);
         g.text(
-            &clock.time,
+            &clock.quick_time,
             [x + 29., mid - 29., cw + 1., 58.],
             40,
             WHITE,
             false,
         );
         g.text(&clock.quick, [x + 29., y + 68., 388., 22.5], 18, [1., 1., 1., 0.8], false);
-        let details = [&clock.date, &clock.quick_temp];
+        let details = [&clock.quick_date, &clock.quick_temp];
         let mut top = mid - 11.25 * details.iter().filter(|t| !t.is_empty()).count() as f32;
         let max_w = d.buttons.first().map_or(289., |b| b.q[0]) - cw - 45.;
         for (i, text) in details.into_iter().enumerate() {

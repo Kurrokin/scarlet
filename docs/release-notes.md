@@ -4,6 +4,13 @@
 - **Wallpaper icon** next to the power button in Quick Settings: press OK, then ◀ ▶ or the wheel to change the wallpaper; OK without a change opens the gallery.
 - **TV page tabs** stand at the left edge.
 
+## Scarlet 0.4.1 (2026-12-24)
+
+- **Clock in Quick Settings.** Launcher settings > Clock & weather > "Clock in Quick Settings": switches for time, date and temperature, and the alternate clock. With all off the panel shows its name. "Date with the large clock" switches the date on Home.
+- **The Quick Settings clock** follows its switch at once, also over an app or input.
+- **PC settings** no longer have "All layouts" and "All themes"; Layout, Theme and Header mode are on the first page with their names.
+- **Labels:** "Clock and button in one"; "Weather on Home".
+
 ## Scarlet 0.4.0 (2026-12-23)
 
 - **Dynamic header.** One header for Home, PC, TV and Anime (Launcher settings > Home > Dynamic header; on by default, off restores the old header). Home stays in place; words swap with an animation; arrow up goes back to the launcher; the settings group unfolds from the settings button.

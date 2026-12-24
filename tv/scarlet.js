@@ -57,7 +57,7 @@ const LAYOUTS = { home: ['crimson', 'tempest'], quick: ['crimson', 'tempest'], p
   tv: ['crimson'], anime: ['crimson'], pc: ['crimson'], settings: ['crimson'] };
 const INPUTS = ['com.webos.app.hdmi1', 'com.webos.app.hdmi2', 'com.webos.app.hdmi3', 'com.webos.app.hdmi4'];
 const HEADERS = ['home', 'pc', 'tv', 'anime'];
-const TYPES = { headerModes: 'object', themes: 'object', layouts: 'object', recentMenus: 'object', homeInputs: 'object', settingsRows: 'object', wheel: 'object',
+const TYPES = { ccTime: 'boolean', ccDate: 'boolean', clockDate: 'boolean', headerModes: 'object', themes: 'object', layouts: 'object', recentMenus: 'object', homeInputs: 'object', settingsRows: 'object', wheel: 'object',
   clockWeather: 'string', keepPlaces: 'boolean', homeReturns: 'boolean' };
 const pickOf = (from, keys, ok) => Object.fromEntries(keys.filter(k => ok(from[k], k)).map(k => [k, from[k]]));
 function clean(settings) {

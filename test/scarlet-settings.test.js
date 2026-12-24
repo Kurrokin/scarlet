@@ -92,3 +92,10 @@ test('the icon check sees a changed drawing, a changed name and a changed pictur
   fs.writeFileSync(map, fs.readFileSync(map, 'utf8').replace(/\r?\n/g, '\r\n'));
   assert.equal(check(), 0);
 });
+test('the parts of the clock are switches, nothing else', async () => {
+  const s = service(MINE, null);
+  const { body } = await s.post({ ccTime: false, ccDate: false, clockDate: false });
+  assert.deepEqual([body.ccTime, body.ccDate, body.clockDate], [false, false, false]);
+  const next = await s.post({ ccTime: 'no', ccDate: null, clockDate: true });
+  assert.deepEqual([next.body.ccTime, next.body.ccDate, next.body.clockDate], [false, false, true]);
+});
