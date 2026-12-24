@@ -192,6 +192,8 @@ pub enum Reply {
     Captions(String, Option<crate::captions::Track>),
     Data(String, Result<Value, String>),
     Image(String, Option<Pixels>),
+    /// The HDMI inputs' states, from the TV (ports.rs), and when it told them.
+    Ports(Value, std::time::Instant),
 }
 // Extract only Aurora's profile pictures from the installed TV font. The large
 // system font is released before the first PNG is handed to the image worker.
@@ -367,6 +369,15 @@ impl Service {
             slow.try_recv().unwrap().path,
             "https://example.invalid/first"
         );
+    }
+    /// Home's dots do not wait for the service.
+    pub fn follow_ports(&self) {
+        let to = self.replies.clone();
+        crate::ports::listen(move |ports| {
+            if to.send(Reply::Ports(ports, std::time::Instant::now())).is_ok() {
+                crate::wake()
+            }
+        })
     }
     pub fn start() -> Self {
         unsafe {

@@ -11,11 +11,11 @@ use std::{
     },
     time::{Duration, Instant},
 };
-type Raw = *mut c_void;
+pub type Raw = *mut c_void;
 type Callback = extern "C" fn(Raw, Raw, Raw) -> bool;
 #[repr(C)]
 #[derive(Default)]
-struct Error {
+pub struct Error {
     code: i32,
     message: *mut c_char,
     file: *const c_char,
@@ -25,10 +25,11 @@ struct Error {
     magic: libc::c_ulong,
 }
 extern "C" {
-    fn LSRegister(name: *const c_char, out: *mut Raw, err: *mut Error) -> bool;
-    fn LSGmainContextAttach(bus: Raw, ctx: Raw, err: *mut Error) -> bool;
+    pub fn LSRegister(name: *const c_char, out: *mut Raw, err: *mut Error) -> bool;
+    pub fn LSGmainContextAttach(bus: Raw, ctx: Raw, err: *mut Error) -> bool;
     fn LSUnregister(bus: Raw, err: *mut Error) -> bool;
-    fn LSCall(
+    pub fn LSCallCancel(bus: Raw, token: libc::c_ulong, err: *mut Error) -> bool;
+    pub fn LSCall(
         bus: Raw,
         uri: *const c_char,
         payload: *const c_char,
@@ -46,17 +47,17 @@ extern "C" {
         token: *mut libc::c_ulong,
         err: *mut Error,
     ) -> bool;
-    fn LSMessageGetPayload(msg: Raw) -> *const c_char;
+    pub fn LSMessageGetPayload(msg: Raw) -> *const c_char;
     fn LSErrorInit(err: *mut Error) -> bool;
     fn LSErrorFree(err: *mut Error);
-    fn g_main_context_new() -> Raw;
-    fn g_main_context_iteration(ctx: Raw, block: i32) -> i32;
+    pub fn g_main_context_new() -> Raw;
+    pub fn g_main_context_iteration(ctx: Raw, block: i32) -> i32;
     fn g_main_context_unref(ctx: Raw);
     fn SDL_webOSCreateExportedWindow(kind: i32) -> *const c_char;
     fn SDL_webOSSetExportedWindow(id: *const c_char, src: *mut i32, dst: *mut i32) -> i32;
     fn SDL_webOSDestroyExportedWindow(id: *const c_char);
 }
-fn checked(f: impl FnOnce(*mut Error) -> bool) -> bool {
+pub fn checked(f: impl FnOnce(*mut Error) -> bool) -> bool {
     let mut err = Error::default();
     unsafe {
         LSErrorInit(&mut err);

@@ -18,6 +18,7 @@ mod model;
 mod offscreen;
 mod picture;
 mod pipeline;
+mod ports;
 mod service;
 mod settings;
 mod shell;
@@ -443,6 +444,9 @@ pub extern "C" fn main() -> i32 {
 #[cfg(all(not(test), not(feature = "diagnostics")))]
 #[no_mangle]
 pub extern "C" fn main() -> i32 {
+    if std::env::args().nth(1).as_deref() == Some("--ports") {
+        return ports::print();
+    }
     unsafe {
         let result = startup();
         SDL_Quit();

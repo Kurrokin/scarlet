@@ -467,6 +467,9 @@ pub struct Shell {
     answered: bool,
     /// Chosen before the service was there: opens as soon as it is.
     first_launch: Option<Value>,
+    /// The HDMI states as the TV told them, null before it did, and when that was.
+    ports: Value,
+    ports_at: Option<Instant>,
     keep_at: Option<Instant>,
     kept: (String, Option<Instant>),
     start: Instant,
@@ -483,6 +486,7 @@ impl Shell {
         } else {
             s.recall_wind();
             s.recall(crate::first::recall(&crate::first::folder()));
+            s.svc.follow_ports();
             s.resume();
         }
         s
@@ -502,6 +506,24 @@ impl Shell {
         self.intro.configure(get(&self.data, "settings")["intro"] == true);
         self.update_clock(true);
         self.rebuild()
+    }
+    /// The TV told what its inputs do. Whether Home or an open menu changes.
+    fn take_ports(&mut self, ports: Value, at: Instant) -> bool {
+        let renamed = self.ports.as_object().is_some_and(|old| old.iter().any(|(id, v)| ports[id]["label"] != v["label"]));
+        (self.ports, self.ports_at) = (ports, Some(at));
+        if renamed {
+            self.request("inputs", "/inputs", None)
+        }
+        let changed = self.data.get_mut("inputs").is_some_and(|v| crate::ports::merge(v, &self.ports));
+        if changed {
+            if self.page == Home {
+                self.rebuild()
+            }
+            for menu in self.menus.iter_mut().filter(|m| concerns(m.kind, "inputs")) {
+                menu.refresh(&self.data)
+            }
+        }
+        changed
     }
     /// Until the next try to reach the service: short while it starts together with the TV.
     fn pause(&self) -> Duration {
@@ -597,6 +619,8 @@ impl Shell {
             banners: Default::default(),
             answered: false,
             first_launch: None,
+            ports: Value::Null,
+            ports_at: None,
             keep_at: None,
             kept: (String::new(), None),
             start: now,
@@ -3157,6 +3181,7 @@ impl Shell {
                     self.wait.remove(&k);
                     dirty |= self.player.captions.receive(&k, track);
                 }
+                Reply::Ports(ports, at) => dirty |= self.take_ports(ports, at),
                 Reply::Data(k, result) => {
                     let Some(changed) = self.answered(&k) else { continue };
                     if k == "panel-idle" {
@@ -3694,6 +3719,12 @@ impl Shell {
                             self.reconnect = Some(Instant::now() + self.pause());
                         }
                         continue;
+                    }
+                    let mut result = result;
+                    if let (true, Ok(v)) = (k == "inputs", &mut result) {
+                        // The service's answer can be 4 s old: it asks the TV for up to 3 s and keeps what it heard for one.
+                        let newer = self.ports_at.is_some_and(|at| at.elapsed() < Duration::from_secs(4));
+                        crate::ports::settle(v, &mut self.ports, newer)
                     }
                     if k == "inputs"
                         && self.menus.is_empty()
