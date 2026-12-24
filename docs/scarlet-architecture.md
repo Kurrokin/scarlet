@@ -1,21 +1,24 @@
 # Scarlet architecture: Rust, 64-bit and the GPU
 
-Status 2026-12-23: the Magic Remote (`scarlet/src/magic.rs`), Blue Crimson drawing (`crimson.rs`, `crimson_pages.rs`), the first layout Tempest (`tempest.rs`), tints (`tints.rs`), native TV settings (`tv_settings.rs`), kept places (`places.rs`), the system panels (`system.rs`) and the settings with their layouts and themes (`settings.rs` with `scarlet/assets/settings.json`) are in Rust. Scarlet's own web player (`scarlet/player/`) is its only web page, used for hosted episodes. The settings bridge (`tv/scarlet.js`), Bluetooth, the GREEN hold and the TV backend (`tv/`, Node) stay in Node for now.
+Status 2026-12-24 (Scarlet 0.5.0, service 3.0.0): the service is `scarletd` (Rust, 64-bit), installed; aurorad (Node) is the fallback. Migration steps 2 and 3 are done. Status 2026-12-23: the Magic Remote (`scarlet/src/magic.rs`), Blue Crimson drawing (`crimson.rs`, `crimson_pages.rs`), the first layout Tempest (`tempest.rs`), tints (`tints.rs`), native TV settings (`tv_settings.rs`), kept places (`places.rs`), the system panels (`system.rs`) and the settings with their layouts and themes (`settings.rs` with `scarlet/assets/settings.json`) are in Rust. Scarlet's own web player (`scarlet/player/`) is its only web page, used for hosted episodes. The settings bridge (`tv/scarlet.js`), Bluetooth, the GREEN hold and the TV backend (`tv/`, Node) stay in Node for now.
 
 The owner's direction (2026-12-21): Scarlet exists to leave Chromium. Build everything that can be Rust in Rust, run what can be
 64-bit as 64-bit, and draw what can run on the GPU with OpenGL ES, so every screen holds 60 FPS. Keep webOS itself for system
 controls and application management.
 
-## What runs on the TV, read on 2026-12-24 (Scarlet 0.4.3, service 2.9.3)
+## What runs on the TV, read on 2026-12-24 (Scarlet 0.5.0, service 3.0.0)
 
 | Part | Language and target | Where | Size or note |
 |---|---|---|---|
 | Launcher (`com.aurora.scarlet/scarlet`) and the resident panel (`aurora/panel/scarlet-panel`, the same 3.1 MB program) | Rust, 32-bit ARM, drawn by the GPU with OpenGL ES | the screen | about 47 and 41 MB resident. 32-bit because the C4's SDL2, GLES, EGL, Wayland and luna libraries are 32-bit only. |
 | Picture decoding and scaling (`scarlet-images`) | Rust, 64-bit AArch64, static | a worker program, two copies | 0.9 MB |
 | PC player (Plyn 0.11.0, `com.aurora.pcplayer`) | Native, 32-bit, not ours to rewrite here | its own FFmpeg and libass | 32-bit because it needs the TV's video libraries |
-| Service (`aurorad`: settings, apps, inputs, privacy, Plex, catalogs, relay) | JavaScript on the TV's own Node, 32-bit | `/usr/bin/node` | about 47 MB. The one part where rule 17 (build in Rust where possible) is not met yet: `scarletd` (Rust, 64-bit) exists with read-only parts and is not installed. |
+| Service (`scarletd`: settings, apps, inputs, privacy, Plex, catalogs, relay, Home) | Rust, 64-bit AArch64, static musl; 3.9 MB; TLS in Rust (rustls and graviola) | while Scarlet is Home; `tv/init.d/aurora` starts it | 2 to 8 MB resident (about 17 MB for a moment when a new 4K wallpaper is copied). Installed 2026-12-24 (service 3.0.0). |
+| Fallback service (`aurorad.js`) | JavaScript on Node, 32-bit (`/usr/bin/node`) | while Aurora is Home; stand-in when `scarletd` ends three times in a row within 60 s of its start (marker `/tmp/scarletd-failed`) | about 47 MB |
 | Hosted provider pages and episodes | Chromium (LG's WebAppMgr), 32-bit | `com.aurora.scarlet.player`, `com.aurora.tvplayer` | a provider's page must run here. YouTube is LG's app. |
 | Aurora's `com.aurora.launcher` and `com.aurora.cc` | Chromium and JavaScript (old launcher) | installed as the fallback, not running | |
+
+Luna calls: `scarletd` calls webOS through `luna-send` (a process), not through `libluna-service2` linked into Rust, as the 2026-12-21 plan had. Left out on purpose: `/media`, `/tvplayer/last`, `/launcher-event`, `/plex/play`, `/plex/subtitle`, `/plex/progress` and Aurora's launcher pages.
 
 The table below is the plan of 2026-12-21, kept as history.
 
@@ -61,10 +64,10 @@ sysroot are ARMv7 only. So:
    shell (`dialog.rs`, `typing.rs`: weather place, preset names, report, restart, turn off, appearance reset); Scarlet as a selectable Home
    with a switch back to Aurora (Launcher settings → System → Home launcher). Remaining web hand-offs in native screens: PC player settings, Open PC player, Update launcher, Wi-Fi, the
    drawer's restartTv and the Plex view.
-2. **Rust backend daemon (`scarletd`, AArch64 static musl)**, not installed or packaged yet; it has read-only GET endpoints in `scarletd/` and no unit tests. Built with aurorad's HTTP API, compared with aurorad's
+2. **Done 2026-12-24 (service 3.0.0): Rust backend daemon (`scarletd`, AArch64 static musl)**, installed and running on the TV with 62 of 62 unit tests on the TV and its answers compared with aurorad's (`scarletd/build.sh --compare`). Earlier note: it had read-only GET endpoints and no unit tests. Built with aurorad's HTTP API, compared with aurorad's
    answers on the C4 (read-only) before it is installed: settings, apps, inputs, status and privacy reads first, then the writes, then
    BACK, the input hook and the overlay (RULES.md 7). It replaces Node in one step, with aurorad kept as the fallback.
-3. **Catalog processing in Rust** (page parsing, the 1,400-title index, search, schedule).
+3. **Done 2026-12-24 (owner's note): catalog processing in Rust** (page parsing, the 1,400-title index, search, schedule).
 4. **Native playback paths** for hosted TV and Anime where a direct stream exists; the provider page stays only as a fallback.
 5. **Native HDMI overlay**: done on the C4 on 2026-12-22 for Quick Settings, the input picker and Recently opened, as a native panel process (`scarlet-panel`, see [native panels](scarlet-panel.md)). Screen glass levels 10, 50 and 100 % and Midnight over HDMI 3 are still open.
 6. Retire the web launcher and overlay from the Scarlet kit when every screen is native and measured at 60 FPS.

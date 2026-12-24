@@ -1,6 +1,34 @@
 # Tasks
 
-## Now (Scarlet 0.4.3, service 2.9.3, 2026-12-24; branch `Crimson`; installed, on Crimson and main with this record; 0.4.2 on Crimson and main as d890ff0; details in HANDOFF.md)
+## Now (Scarlet 0.5.0, service 3.0.0 (Rust, `scarletd`), 2026-12-24; branch `Crimson`; commits ab4ccfe, 53c0284, 135c602, de33d69, 243cc8b, 5d75ef2, 4e133ff; not pushed yet (git-pusher follows); main not part of this; details in HANDOFF.md)
+
+Stop state: Scarlet 0.5.0 and `scarletd` 3.0.0 are installed and running on the TV (since 09:47 UTC). Checks: native exit 0 on the C4; 379 JavaScript tests on the PC; 62 of 62 service unit tests on the TV.
+
+- [x] 31a. Dots of the inputs on Home (0.4.4, ab4ccfe): Scarlet asks webOS (`scarlet/src/ports.rs`, `ports_state.rs`); answer 7 to 10 ms. Time to the dots after a cold start: not measured on the screen (open, 31m).
+- [x] 31b. The service is `scarletd/` (Rust, 64-bit, 3.9 MB, TLS in Rust). Started by `tv/init.d/aurora` while Scarlet is Home; `aurorad.js` while Aurora is Home and as the fallback. Closes item 30j (the move from Node to Rust).
+- [x] 31c. Stillwater and Icon inputs (`scarlet/src/still.rs`); the owner's Home is unchanged until chosen. Closes item 30i. Frames 5.0 to 5.6 ms middle, 9.7 ms longest. Seen on the real screen.
+- [x] 31d. Debugger: 11 findings, all fixed (de33d69). coder-2.0 dots 9.7; scarletd second half 8.7 HOLD, then 9.6 with its patch (5d75ef2). layouter-2.0 both layouts 9.6.
+- [x] 31e. Backups on the TV of what was there before: `/media/developer/aurora/backups/` (`settings-before-scarletd.json`, `state-before-scarletd.json`, `before-scarletd/`).
+- [x] 31f. coder-2.0 on Stillwater's Input button (4e133ff): 9.7 with its change, which is in: the second press opens the picker when it has an input that Home does not show.
+- [ ] 31g. NOT tested: standby and wake (service and remote).
+- [ ] 31h. NOT tested: captions (the film tested had none).
+- [ ] 31i. NOT tested: the hosted player's page guard.
+- [ ] 31j. NOT tested: a film paused in the PC player when going Home (`aurorad.js` `tidyPcPlayer`).
+- [ ] 31k. NOT tested: a long run over hours.
+- [ ] 31l. NOT tested: playback in the relay by a real player.
+- [ ] 31m. Time to the dots after a cold start: not measured on the screen.
+- [ ] 31n. Recently opened growing out of the Stillwater plate (it also opens over HDMI, where there is no plate).
+- [ ] 31o. Cold start with 0.5.0: service answers 34 s after power-on; the visible time is not in this record.
+- [ ] 26d. Real remote with the Bluetooth switch off, and after standby (from 0.3.7).
+- [ ] 26e. A real headphone or gamepad while the switch is off (from 0.3.7).
+- [ ] 26f. The 0.3.7 pages not yet seen on the TV's screen.
+- [ ] 26g. Default drawer taller than the screen: last row of round buttons cut (older). The owner decides on the Wallpaper tile.
+- [ ] 26i. Older open items: the remote ••• press in a normal session; Settings and ••• open LG's panels until the service is up (about 32 to 49 s; now the service answers at 34 s); AirPlay page asks for the name again after another page lies over it; a reopened panel shows old switch states briefly; Bluetooth connect and disconnect with the owner's headphones; a phone playing over AirPlay, Cast or Miracast; strong-wind and new-app banners; Privacy page reads (measure first); a TV firmware update (run `node /media/developer/aurora/first-app.js off` first); GitHub release workflow; the PC-focus idea (not built).
+- [ ] 29i. The 0.4.2 square and edge looks on the TV's screen (drawn pictures only so far).
+- [ ] 28f. Look at the new clock switches and the PC settings page with the remote (not done; YouTube was in front).
+- [ ] 27o. Going into HDMI 3 passes "eco" for about 0.6 s.
+
+## Earlier: round of 2026-12-24, Scarlet 0.4.3 (superseded by the block above; on Crimson and main as d890ff0)
 
 Stop state: Scarlet 0.4.3 and service 2.9.3 are installed. Checks: native exit 0 on the C4; all JavaScript tests on the PC and on the TV's Node. layouter-2.0 9.6; coder-2.0 9.7.
 

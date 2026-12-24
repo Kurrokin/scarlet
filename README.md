@@ -1,4 +1,10 @@
-# Scarlet 0.4.3 for webOS
+# Scarlet 0.5.0 for webOS
+
+## Scarlet 0.5.0 and service 3.0.0 (2026-12-24)
+
+- **Service in Rust.** The service is now `scarletd`, a 64-bit Rust program of 3.9 MB, using 2 to 8 MB of memory instead of about 47 MB. Panels appear 3 to 10 ms after a request, against 45 to 67 ms before. The Node service stays as the fallback while Aurora is Home or if `scarletd` fails three times in a row.
+- **Input dots on Home** appear as soon as Home does, not when the service answers (0.4.4).
+- **Stillwater** (inputs and apps on one glass plate at the bottom of Home) and **Icon inputs** (inputs as icons; the one in focus opens) are new choices in Launcher settings > Layouts > Home. Home stays as it was until one is chosen.
 
 ## Scarlet 0.4.3 (2026-12-24)
 

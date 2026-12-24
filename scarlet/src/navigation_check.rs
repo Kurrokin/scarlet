@@ -920,6 +920,15 @@ fn check_still(g: &mut Gpu) {
                 b.0.press(Key::Inputs);
                 assert!(b.0.at == to && b.0.menus.is_empty())
             }
+            // An input that only the picker has: the second press opens it, the third closes it.
+            let two = b.0.data["inputs"].clone();
+            b.0.data.get_mut("inputs").unwrap()["inputs"].as_array_mut().unwrap().push(json!({"id":"com.webos.app.hdmi4","port":4,"connected":true}));
+            b.0.press(Key::Inputs);
+            assert!(b.0.at == 1 && b.0.menus.iter().any(|m| m.kind == Inputs && m.groups[0].items.iter().any(|t| t.action == Launch("com.webos.app.hdmi4".into()))));
+            b.0.press(Key::Inputs);
+            settle(&mut b, g);
+            assert!(b.0.at == 1 && b.0.menus.is_empty());
+            b.0.data.insert("inputs".into(), two);
         } else {
             assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1));
             b.0.press(Key::Down);

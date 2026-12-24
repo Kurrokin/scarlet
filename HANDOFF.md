@@ -1,8 +1,45 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 and 2026-12-24 · service 2.9.3, Scarlet 0.4.3 (0.4.2, 0.4.1, 0.4.0 and earlier) · branch Crimson · Scarlet only: Aurora is finished_
+_Round of 2026-12-24 · service 3.0.0 (Rust, `scarletd`), Scarlet 0.5.0 (0.4.4, 0.4.3, 0.4.2 and earlier) · branch Crimson · Scarlet only: Aurora is finished_
 
-## Stop point 2026-12-24 · branch Crimson · Scarlet 0.4.3 (service 2.9.3)
+## Stop point 2026-12-24 · branch Crimson · Scarlet 0.5.0 (service 3.0.0)
+
+**On the TV:** Scarlet 0.5.0 and service 3.0.0 (Rust) installed and running since 2026-12-24 09:47 UTC; the service is `scarletd`. Scarlet 0.4.4 (the dots) went before it. Commits on Crimson: ab4ccfe (0.4.4), 53c0284, 135c602, de33d69, 243cc8b, 5d75ef2, 4e133ff. **Not pushed yet** (git-pusher follows). **main is not part of this**: the owner has not asked for it. The TV is free for tests until the owner takes it back.
+
+**What changed:**
+1. **Dots of the inputs on Home (0.4.4, ab4ccfe).** The green and red dots waited for the service (about 47 s after power-on), while Home was up about 11 s. Now Scarlet asks webOS itself (`scarlet/src/ports.rs`, `com.webos.service.eim/getAllInputStatus`; `ports_state.rs`, shared with `scarletd`). The answer takes 7 to 10 ms (`scarlet --ports`). Time to the dots after a cold start: not measured on the screen.
+2. **The service is in Rust (3.0.0).** `scarletd/` is Scarlet's whole service: static 64-bit AArch64 (musl), 3.9 MB, TLS in Rust (rustls and graviola). Memory 2 to 8 MB resident (Node was about 47 MB), about 17 MB for a moment when a new 4K wallpaper is copied (on the PC, a new wallpaper went from 98 to 19 MB after the patch in 5d75ef2). Panels on screen 3 to 10 ms after the request (45 to 67 ms before).
+   - Who runs: `tv/init.d/aurora` starts `scarletd` while Scarlet is Home. `tv/aurorad.js` (Node) runs while Aurora is Home, and as a stand-in when `scarletd` ends three times in a row within 60 s of its start (marker `/tmp/scarletd-failed`, until the TV starts again). Exit 75 means handover to Aurora. The way back by hand: `touch /tmp/scarletd-failed` and end `scarletd`.
+   - Left out on purpose (Scarlet does not use them): `/media`, `/tvplayer/last`, `/launcher-event`, `/plex/play`, `/plex/subtitle`, `/plex/progress` and Aurora's launcher pages.
+   - New rule for work: a change to the service goes into `scarletd/`; `tv/*.js` only for Aurora and the fallback. Tests: `sh scarletd/build.sh --test` (runs on the TV), `--compare` (answers of both). `tables.json` is made by `scarletd/tables.cjs`.
+   - Checks: 62 of 62 unit tests on the TV. 29 GET answers and 35 catalogue, Plex, picture and icon questions the same as aurorad's, apart from what differs by nature.
+   - Live on the TV: Home, input picker, Quick Settings, Recently opened, BACK short and held, menu brightness, YouTube and its page script, Eco and back, sleep timer, Bluetooth search on and off, volume, a new wallpaper, screen off and on, screensaver after 15 s, stream relay (first MB, seek to the middle, last bytes, wrong token refused), Scarlet's own update by the service (under 1 s), handover to Aurora and back (1 to 2 s), three crashes (aurorad after about 3 s, then back), and a cold start: the service answers 34 s after power-on (about 47 s before); remote hook loaded; blockers on; pages 200. HDMI 3 was in front after that start, as at earlier starts.
+3. **Layouts** (Launcher settings > Layouts > Home): **Stillwater** (inputs and apps on one glass plate at the bottom; the Input button goes to the inputs and back; LEFT and RIGHT move along one row, UP the header, DOWN Apps) and **Icon inputs** (the row stays above the dock; inputs are icons, and the one in focus opens). The input that was open stays open when coming back to Home (`scarlet/src/still.rs`). The owner's Home is unchanged until a layout is chosen. Frames of the movement: middle 5.0 to 5.6 ms, longest 9.7 ms. Both seen on the real screen. Waiting: Recently opened growing out of the plate (it also opens over HDMI, where there is no plate).
+
+**Reviews.** Debugger: 11 findings, all fixed (de33d69). coder-2.0: dots 9.7; scarletd second half 8.7 HOLD, then 9.6 with its patch, in 5d75ef2. layouter-2.0: both layouts 9.6. The Input button in Stillwater (4e133ff): coder-2.0 9.2 HOLD, 9.7 with its change, which is in: with an input that only the picker shows (HDMI 4 from the beginning), the second press opens the picker, the third closes it (`only_in_picker` in `model.rs`, with a native check).
+
+**Checks.** Native checks exit 0 on the C4. 379 JavaScript tests on the PC; `node --check` on the TV's Node. 78 files on the TV the same as in the package.
+
+**Copies on the TV of what was there before:** `/media/developer/aurora/backups/` (`settings-before-scarletd.json`, `state-before-scarletd.json`, `before-scarletd/`).
+
+**NOT tested (open):**
+- Standby and wake.
+- Captions (the film tested had none).
+- The hosted player's page guard (`com.aurora.tvplayer` closes itself when it is opened without a title; an episode was not started, because that changes Continue watching).
+- A film paused in the PC player when going Home (`aurorad.js` `tidyPcPlayer`).
+- A long run over hours.
+- Playback in the relay by a real player.
+- The time to the dots after a cold start (not measured on the screen).
+- Recently opened growing out of the Stillwater plate.
+- The real remote with the Bluetooth switch off, and after standby; a real headphone while it is off (from 0.3.7).
+- Cold start time with 0.5.0 measured once (34 s to the service; the visible time is not in this record).
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3; the owner says the TV is free for tests until the owner takes it back):
+1. git-pusher pushes Crimson with these records. Main only when the owner asks.
+2. The NOT tested list above, on the TV.
+3. The older open items in TASKS.md "Now".
+
+## Earlier stop point · 2026-12-24 · Scarlet 0.4.3 (superseded by the stop point above)
 
 **On the TV:** Scarlet 0.4.3 and service 2.9.3, installed, on Crimson and main with this record. 0.4.2 is on Crimson and main as d890ff0.
 

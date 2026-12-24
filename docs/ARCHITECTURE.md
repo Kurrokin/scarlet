@@ -1,5 +1,21 @@
 # Architecture
 
+## Scarlet 0.5.0, service 3.0.0 and 0.4.4 (2026-12-24)
+
+**The service is `scarletd/`** (Rust, static 64-bit AArch64, musl; 3.9 MB; TLS in Rust with rustls and graviola). It serves Scarlet's whole service: settings, apps, inputs, privacy, Plex, catalogs, pictures and icons, the stream relay and Scarlet's own update. Memory 2 to 8 MB resident. Its files are in `scarletd/src`; the tables it uses are made by `scarletd/tables.cjs` (`tables.json`).
+
+**Who runs it.** `tv/init.d/aurora` starts `scarletd` while Scarlet is Home. `tv/aurorad.js` (Node) runs while Aurora is Home, and as a stand-in when `scarletd` ends three times in a row within 60 s of its start (marker `/tmp/scarletd-failed`, until the TV starts again). Exit 75 is the handover to Aurora. Way back by hand: `touch /tmp/scarletd-failed` and end `scarletd`.
+
+**Left out on purpose:** `/media`, `/tvplayer/last`, `/launcher-event`, `/plex/play`, `/plex/subtitle`, `/plex/progress` and Aurora's launcher pages.
+
+**Rule for work.** A change to the service goes into `scarletd/`; `tv/*.js` only for Aurora and the fallback. Tests: `sh scarletd/build.sh --test` (on the TV), `--compare` (answers of both). See [scarletd/README.md](../scarletd/README.md).
+
+**Luna.** `scarletd` calls webOS through `luna-send`, a process, not `libluna-service2` linked into Rust.
+
+**Input dots (0.4.4).** Scarlet asks webOS (`com.webos.service.eim/getAllInputStatus`) itself, in `scarlet/src/ports.rs`, shared with `scarletd` through `ports_state.rs`. The answer takes 7 to 10 ms (`scarlet --ports`).
+
+**Layouts.** Stillwater (`scarlet/src/still.rs`): inputs and apps on one glass plate at the bottom of Home; the Input button goes to the inputs and back. Icon inputs: the row stays above the dock, inputs are icons, the one in focus opens. Both are choices in Launcher settings > Layouts > Home.
+
 ## Scarlet 0.4.3 and service 2.9.3 (2026-12-24)
 
 **Security.** `/icon` on port 7777 served files by following links as root; now only real pictures are served. LG's developer mode makes everything under `/media/developer` readable and writable by every app at each boot (`chmod -R 777`). The service takes that back in its own folder at boot (`tv/private-files.js`, `init.d/aurora` before Node starts); its files are mode 600. This closes the `plex.json` finding of 0.4.2.

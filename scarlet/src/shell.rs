@@ -2505,13 +2505,15 @@ impl Shell {
             Key::Inputs if self.menus.iter().any(|m| m.kind == Inputs) => {
                 return self.dismiss(Inputs);
             }
-            // Stillwater shows the inputs on Home: the button goes to them, and from them back to the apps.
+            // Stillwater shows the inputs on Home: the button goes to them, and from them back to the apps. With an input that only the
+            // picker has, the second press opens the picker: Home would have no way to it.
             Key::Inputs
                 if self.panel.is_none()
                     && self.menus.is_empty()
                     && self.page == Home
                     && self.rows.len() == 3
-                    && crate::model::layout_of(get(&self.data, "settings"), "home") == "stillwater" =>
+                    && crate::model::layout_of(get(&self.data, "settings"), "home") == "stillwater"
+                    && (self.at != 1 || !crate::model::only_in_picker(&self.data)) =>
             {
                 self.at = if self.at == 1 { 2 } else { 1 };
                 return;

@@ -4,6 +4,12 @@
 - **Wallpaper icon** next to the power button in Quick Settings: press OK, then ◀ ▶ or the wheel to change the wallpaper; OK without a change opens the gallery.
 - **TV page tabs** stand at the left edge.
 
+## Scarlet 0.5.0 and service 3.0.0 (2026-12-24)
+
+- **Service in Rust.** The service is now `scarletd`, a 64-bit Rust program of 3.9 MB, using 2 to 8 MB of memory instead of about 47 MB. Panels appear 3 to 10 ms after a request, against 45 to 67 ms before. The Node service stays as the fallback while Aurora is Home or if `scarletd` fails three times in a row.
+- **Input dots on Home** appear as soon as Home does, not when the service answers (0.4.4).
+- **Stillwater** (inputs and apps on one glass plate at the bottom of Home) and **Icon inputs** (inputs as icons; the one in focus opens) are new choices in Launcher settings > Layouts > Home. Home stays as it was until one is chosen.
+
 ## Scarlet 0.4.3 (2026-12-24)
 
 - **Security.** The picture service serves only real pictures. The service's own files are private (mode 600), and LG's open permissions under `/media/developer` are taken back for them.

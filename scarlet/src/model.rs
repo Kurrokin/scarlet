@@ -517,6 +517,14 @@ pub const PORTS: [&str; 4] = ["com.webos.app.hdmi1", "com.webos.app.hdmi2", "com
 pub fn port_on_home(cfg: &Value, id: &str) -> bool {
     cfg["homeInputs"][id].as_bool().unwrap_or(id != PORTS[3])
 }
+/// Whether the picker has an input that Home does not show, as HDMI 4 from the beginning.
+pub fn only_in_picker(data: &Data) -> bool {
+    let cfg = get(data, "settings");
+    list(&get(data, "inputs")["inputs"]).iter().any(|v| {
+        let id = strv(&v["id"]);
+        PORTS.contains(&id) && v["hidden"] != true && !port_on_home(cfg, id) && !matches!(input_state(v), "off" | "unplugged" | "no-signal")
+    })
+}
 fn inputs(data: &Data, home: bool) -> Vec<Tile> {
     let state = get(data, "inputs");
     let cfg = get(data, "settings");
