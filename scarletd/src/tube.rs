@@ -73,6 +73,9 @@ fn attach(turn: u64) -> Result<bool, String> {
         if s.turn != turn {
             return Ok(false);
         }
+        if !page.alive() {
+            return Err("the page was closed".into());
+        }
         s.session = Some(Session { page, script, sent: wish })
     }
     // Changed while the page was answering.

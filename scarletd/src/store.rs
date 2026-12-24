@@ -9,11 +9,40 @@ pub fn base() -> &'static PathBuf {
             .map_or_else(|| "/media/developer/aurora".into(), PathBuf::from)
     })
 }
+/// Files that are there but could not be read, or hold no JSON: `save_at` sets them aside, they may be the only copy.
+static BAD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(vec![]);
+fn bad(file: PathBuf, why: &str) {
+    let mut all = crate::base::lock(&BAD);
+    if !all.contains(&file) {
+        crate::log!("{} could not be read: {why}", file.display());
+        all.push(file)
+    }
+}
+/// What stands in a file, nothing when there is none. A short trouble (too many files open) is waited for.
 pub fn text(name: &str) -> String {
-    fs::read_to_string(base().join(name)).unwrap_or_default()
+    let file = base().join(name);
+    let mut why = String::new();
+    for wait in [0, 50, 200] {
+        if wait > 0 {
+            crate::base::sleep(wait)
+        }
+        match fs::read_to_string(&file) {
+            Ok(t) => return t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return String::new(),
+            Err(e) => why = e.to_string(),
+        }
+    }
+    bad(file, &why);
+    String::new()
 }
 pub fn json(name: &str) -> Value {
-    serde_json::from_str(&text(name)).unwrap_or(Value::Null)
+    let t = text(name);
+    serde_json::from_str(&t).unwrap_or_else(|e| {
+        if !t.trim().is_empty() {
+            bad(base().join(name), &e.to_string())
+        }
+        Value::Null
+    })
 }
 pub fn object(name: &str) -> Map<String, Value> {
     match json(name) {
@@ -29,6 +58,16 @@ pub fn save_at(file: &std::path::Path, text: &str) -> bool {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = crate::base::lock(&ONE);
+    let unread = crate::base::lock(&BAD).iter().position(|f| f == file);
+    if let Some(i) = unread {
+        match fs::rename(file, format!("{}.damaged", file.display())) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                crate::log!("{} is kept as it is: {e}", file.display());
+                return false;
+            }
+            _ => drop(crate::base::lock(&BAD).remove(i)),
+        }
+    }
     let next = PathBuf::from(format!("{}.tmp", file.display()));
     let write = || {
         let _ = fs::remove_file(&next);
@@ -97,4 +136,19 @@ pub fn remember(key: &str, v: Value) {
         if v.is_null() { s.remove(key) } else { s.insert(key.into(), v) };
         true
     })
+}
+#[cfg(test)]
+#[test]
+fn a_file_that_cannot_be_read_is_set_aside() {
+    if std::env::var_os("AURORA_BASE").is_none() {
+        return;
+    }
+    let (name, aside) = ("test-damaged.json", base().join("test-damaged.json.damaged"));
+    let _ = fs::create_dir_all(base());
+    let _ = fs::remove_file(&aside);
+    fs::write(base().join(name), "{\"token\":").unwrap();
+    assert!(object(name).is_empty() && save(name, &serde_json::json!({"n":1})));
+    assert_eq!(fs::read_to_string(&aside).unwrap(), "{\"token\":");
+    assert!(save(name, &serde_json::json!({"n":2})) && object(name)["n"] == 2);
+    assert_eq!(fs::read_to_string(&aside).unwrap(), "{\"token\":");
 }

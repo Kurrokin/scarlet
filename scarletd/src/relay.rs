@@ -192,6 +192,10 @@ fn stream(mut url: Url, range: &Range, agent: &str, out: &mut TcpStream) -> Resu
         if at > end {
             return Ok(());
         }
+        // The server broke off. Nobody asks on for a player that left meanwhile.
+        if http::gone(out) {
+            return Ok(());
+        }
         misses = if n > 0 { 0 } else { misses + 1 };
         if misses > 3 {
             return Err((502, "upstream stalled".into(), true));

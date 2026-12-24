@@ -50,6 +50,8 @@ fn clean(t: &str, names: &[String]) -> String {
     for (r, with) in [
         (re!(r"(?i)\bconnected to [^\n]+"), "connected to <name>"),
         (re!(r#"(?i)\b(e?ssid["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^,;}\n]+)"#), "$1<name>"),
+        // Aurora's service writes into the same log.
+        (re!(r"\bserver .*\((home network|Plex relay|internet)\)"), "server <name> ($1)"),
         (re!(r"(?i)\b[\w.-]+\.plex\.direct\b"), "<plex address>"),
         (re!(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), "<ip>"),
         (re!(r"(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b"), "<mac>"),

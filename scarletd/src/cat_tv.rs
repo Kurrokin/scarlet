@@ -54,8 +54,8 @@ fn route(q: &Value) -> Result<String, String> {
         _ => Err("Invalid selection".into()),
     }
 }
-/// The properties of the parts a page is made of. The site sends them as data in the page's text; its code is never run.
-fn props(html: &str) -> Vec<Value> {
+/// What a page is made of. The site sends it as data in the page's text; its code is never run.
+fn parts(html: &str) -> Vec<Value> {
     let mut text = String::new();
     for part in html.split("self.__next_f.push(").skip(1) {
         let Some(end) = part.find("</script>") else { continue };
@@ -67,32 +67,40 @@ fn props(html: &str) -> Vec<Value> {
             }
         }
     }
-    fn visit(v: Value, depth: u32, out: &mut Vec<Value>) {
-        if depth > 32 {
-            return;
-        }
-        match v {
-            Value::Array(a) if a.first() == Some(&json!("$")) && a.get(3).is_some_and(|p| p.is_object() || p.is_array()) => {
-                let p = a.into_iter().nth(3).unwrap();
-                let children = p.get("children").cloned().unwrap_or_default();
-                out.push(p);
-                visit(children, depth + 1, out)
-            }
-            Value::Array(a) => for x in a {
-                visit(x, depth + 1, out)
-            },
-            Value::Object(mut o) => visit(o.remove("children").unwrap_or_default(), depth + 1, out),
-            _ => {}
-        }
-    }
     let mut out = vec![];
     for line in text.split('\n') {
         // "1a:["$",…" or "1a:[["$",…", also behind other text.
         let b = line.as_bytes();
         let start = |marks: &[&str]| (0..b.len()).find(|i| b[*i] == b':' && *i > 0 && b[*i - 1].is_ascii_hexdigit() && !b[*i - 1].is_ascii_uppercase() && marks.iter().any(|m| b[*i + 1..].starts_with(m.as_bytes())));
         if let Some(v) = start(&["[\"$", "[$"]).or_else(|| start(&["[["])).and_then(|i| serde_json::from_str(&line[i + 1..]).ok()) {
-            visit(v, 0, &mut out)
+            out.push(v)
         }
+    }
+    out
+}
+/// The properties of all of them, where they stand: a copy of each with all that is in it was many times the page.
+fn props(parts: &[Value]) -> Vec<&Value> {
+    fn visit<'a>(v: &'a Value, depth: u32, out: &mut Vec<&'a Value>) {
+        if depth > 32 {
+            return;
+        }
+        match v {
+            Value::Array(a) => match a.get(3) {
+                Some(p) if a[0] == "$" && (p.is_object() || p.is_array()) => {
+                    out.push(p);
+                    visit(&p["children"], depth + 1, out)
+                }
+                _ => for x in a {
+                    visit(x, depth + 1, out)
+                },
+            },
+            Value::Object(_) => visit(&v["children"], depth + 1, out),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    for v in parts {
+        visit(v, 0, &mut out)
     }
     out
 }
@@ -154,8 +162,9 @@ fn cards(v: &Value, kind: &str) -> Vec<Value> {
     list(v).iter().filter_map(|x| card(x, kind, &Value::Null)).collect()
 }
 fn parse(q: &Value, html: &str) -> Result<Value, String> {
-    let all = props(html);
-    let find = |f: &dyn Fn(&Value) -> bool| all.iter().find(|p| f(p));
+    let parts = parts(html);
+    let all = props(&parts);
+    let find = |f: &dyn Fn(&Value) -> bool| all.iter().copied().find(|p| f(p));
     match q["kind"].as_str().unwrap_or("") {
         "home" => {
             let hero = find(&|p| p["items"].is_array() && p["mediaTypes"].is_array()).ok_or("Featured titles unavailable")?;

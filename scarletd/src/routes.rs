@@ -351,7 +351,7 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         },
         ("/home", _) => json!({"scarlet":true,"primaryHomeId":SCARLET,"taken":false,"enabled":true,"launcherId":LAUNCHER,"overlay":OVERLAY,"service":"scarletd",
             "stockBlocked":boot::LG_HOME_BLOCKED.load(Ordering::Relaxed),"liveTvBlocked":core::LIVE_TV_BLOCKED.load(Ordering::Relaxed)}).into(),
-        ("/health", _) => json!({"ok":true,"version":env!("CARGO_PKG_VERSION"),"residentKb":crate::resident()}).into(),
+        ("/health", _) => json!({"ok":true,"version":env!("CARGO_PKG_VERSION"),"residentKb":crate::memory_kb("VmRSS:"),"peakKb":crate::memory_kb("VmHWM:")}).into(),
         _ => refuse(404, "not found"),
     }
 }

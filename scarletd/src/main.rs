@@ -45,12 +45,13 @@ mod wifi;
 use serde_json::Value;
 use std::time::Instant;
 
-fn resident() -> u64 {
+/// In KB: now ("VmRSS:"), or the most it ever was ("VmHWM:").
+fn memory_kb(what: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .unwrap_or_default()
         .lines()
         .find_map(|l| {
-            l.strip_prefix("VmRSS:")?
+            l.strip_prefix(what)?
                 .split_whitespace()
                 .next()?
                 .parse()
@@ -119,7 +120,7 @@ fn compare(paths: &[String]) -> i32 {
         }
         failed += i32::from(!out.is_empty() || theirs.is_null());
     }
-    println!("resident: {} KB", resident());
+    println!("resident: {} KB, at most {} KB", memory_kb("VmRSS:"), memory_kb("VmHWM:"));
     failed
 }
 /// Stops what it listens to when the supervisor ends it.

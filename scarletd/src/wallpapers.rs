@@ -242,16 +242,8 @@ fn asset(id: &str) -> PathBuf {
 }
 fn load() -> Gallery {
     let _ = fs::create_dir_all(dir());
-    let file = dir().join("library.json");
-    let saved: Value = match fs::read(&file) {
-        Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|_| {
-            // The favourites are in it: set aside before a new one is written.
-            let _ = fs::copy(&file, dir().join("library.damaged.json"));
-            log!("wallpapers: the library could not be read");
-            Value::Null
-        }),
-        Err(_) => Value::Null,
-    };
+    // The favourites are in it: one that cannot be read is set aside before a new one is written (store.rs).
+    let saved = store::json("wallpaper/library.json");
     let r = &saved["rotation"];
     let meta: Option<Value> = fs::read(dir().join("meta.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let t = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_owned();
@@ -338,7 +330,7 @@ impl Gallery {
     }
     /// One entry for each picture: the one on screen, else the one in English. A favourite stays one.
     fn merge(&mut self) -> Vec<String> {
-        let mut gone = vec![];
+        let (mut gone, mut out) = (vec![], BTreeSet::new());
         let keys: HashSet<String> = self.items.iter().map(|i| i.key.clone()).collect();
         for key in keys {
             let group: Vec<usize> = (0..self.items.len()).filter(|i| self.items[*i].key == key).collect();
@@ -360,10 +352,14 @@ impl Gallery {
                 if !asset(&id).exists() && asset(&other).exists() {
                     let _ = fs::rename(asset(&other), asset(&id));
                 }
+                out.insert(i);
                 gone.push(other)
             }
         }
-        self.items.retain(|i| !gone.contains(&i.id));
+        // By place: an entry that is there twice under one name loses one of them, not both, and keeps its picture.
+        let mut at = 0..;
+        self.items.retain(|_| !at.next().is_some_and(|i| out.contains(&i)));
+        gone.retain(|g| !self.items.iter().any(|i| i.id == *g));
         gone
     }
 }
@@ -404,6 +400,16 @@ pub fn file(id: &str, full: bool) -> Option<PathBuf> {
 fn screen_copy(big: &Path) -> PathBuf {
     PathBuf::from(big.to_string_lossy().replace(".uhd.jpg", ".screen.jpg"))
 }
+/// A picture, read at half its size where that is still enough: 4K read whole and made smaller took some 100 MB for a moment.
+fn half(from: impl std::io::Read) -> image::ImageResult<image::RgbImage> {
+    use image::ImageDecoder;
+    let mut d = image::codecs::jpeg::JpegDecoder::new(from)?;
+    let (w, h) = d.dimensions();
+    if w >= 3840 && h >= 2160 {
+        d.scale(w.div_ceil(2) as u16, h.div_ceil(2) as u16)?;
+    }
+    Ok(image::DynamicImage::from_decoder(d)?.into_rgb8())
+}
 /// Home is 1920x1080: a copy in that size takes a quarter of the work and memory to show. Made on its own thread, once.
 fn make_copy(big: PathBuf) {
     static ONE: Mutex<()> = Mutex::new(());
@@ -415,7 +421,8 @@ fn make_copy(big: PathBuf) {
         }
         let make = || -> image::ImageResult<()> {
             let next = small.with_extension("new");
-            let p = image::io::Reader::open(&big)?.with_guessed_format()?.decode()?.resize_to_fill(1920, 1080, image::imageops::FilterType::Lanczos3).to_rgb8();
+            let p = half(std::io::BufReader::new(fs::File::open(&big)?))?;
+            let p = if p.dimensions() == (1920, 1080) { p } else { image::DynamicImage::from(p).resize_to_fill(1920, 1080, image::imageops::FilterType::Lanczos3).into_rgb8() };
             let mut out = std::io::BufWriter::new(fs::File::create(&next)?);
             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&p)?;
             std::io::Write::flush(&mut out)?;
@@ -902,6 +909,20 @@ mod tests {
         g.items.push(twice);
         assert_eq!(g.merge(), ["20261130-a"]);
         assert!(g.items.len() == 3 && g.items[0].favorite);
+        // The same entry twice: one stays, and nothing of it is deleted.
+        g.items.push(item("20261202", "B"));
+        assert!(g.merge().is_empty() && g.items.len() == 3);
+    }
+    #[test]
+    fn a_4k_picture_is_read_at_half_its_size() {
+        let jpeg = |w, h| {
+            let mut b = vec![];
+            image::codecs::jpeg::JpegEncoder::new(&mut b).encode_image(&image::GrayImage::from_pixel(w, h, image::Luma([90]))).unwrap();
+            half(&b[..]).unwrap()
+        };
+        let p = jpeg(3840, 2160);
+        assert!(p.dimensions() == (1920, 1080) && p.get_pixel(900, 500).0.iter().all(|c| c.abs_diff(90) < 3));
+        assert_eq!(jpeg(640, 480).dimensions(), (640, 480));
     }
     #[test]
     fn a_day_begins_at_seven() {

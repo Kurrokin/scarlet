@@ -11,15 +11,18 @@ struct Size {
     name: f32,
     text: u16,
     dot: [f32; 3],
+    /// Room behind the name, and where the dot stands in an open one: from the right end and from the top.
+    tail: f32,
+    end: [f32; 2],
     widest: [f32; 2],
 }
-const PLATE: Size = Size { h: 72., gap: 12., icon: 36., name: 64., text: 20, dot: [50., 50., 10.], widest: [176., 260.] };
-const FREE: Size = Size { h: 56., gap: 16., icon: 32., name: 52., text: 18, dot: [40., 40., 8.], widest: [160., 240.] };
+const PLATE: Size = Size { h: 72., gap: 12., icon: 36., name: 64., text: 20, dot: [50., 50., 10.], tail: 44., end: [36., 31.], widest: [176., 280.] };
+const FREE: Size = Size { h: 56., gap: 16., icon: 32., name: 52., text: 18, dot: [40., 40., 8.], tail: 38., end: [28., 24.], widest: [160., 260.] };
 impl Size {
     /// How wide the open one is: the same for all of them.
     fn open(&self, g: &mut Gpu, r: &Row) -> f32 {
         let name = r.items.iter().map(|t| g.measure(&t.title, self.text)).fold(0., f32::max);
-        ((name + self.name + 20.).clamp(self.widest[0], self.widest[1]) * 0.5).ceil() * 2.
+        ((name + self.name + self.tail).clamp(self.widest[0], self.widest[1]) * 0.5).ceil() * 2.
     }
     fn all(&self, open: f32, n: usize) -> f32 {
         open + (self.h + self.gap) * (n as f32 - 1.)
@@ -53,7 +56,7 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, s: &Size, l: Line, cf
         }
         let on = l.focused && r.at == j;
         let q = [x, l.y, w, s.h];
-        surface(g, q, s.h * 0.5, on, l.plated, cfg);
+        surface(g, q, s.h * 0.5, on, l.plated.then_some(z), cfg);
         let c = if on { INK } else { WHITE };
         let live = t.dot.is_some_and(|d| d[1] > d[0]);
         let strength = if on || live || t.dot.is_none() { 1. } else { 0.55 };
@@ -69,17 +72,15 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, s: &Size, l: Line, cf
         let shown = ((z - 0.6) / 0.4).clamp(0., 1.);
         if shown > 0. {
             g.alpha = whole * shown;
-            let room = l.open - s.name - 16.;
-            if !on && l.plated && !g.midnight && g.look.skin.is_none() {
-                let w = g.measure(&t.title, s.text).min(room);
-                g.shadow_of([x + s.name, l.y + s.h * 0.5 - 8., w, 16.], 8., 0., 14., [0., 0., 0., 0.35])
-            }
+            let room = l.open - s.name - s.tail + 2.;
             g.text(&t.title, [x + s.name, l.y, room, s.h], s.text, c, false);
             g.alpha = whole
         }
         if let Some([r, gr, b, _]) = t.dot.filter(|_| live) {
             let k = if on { 0.6 } else { 1. };
+            // It rides to the right end as the input opens.
             let [dx, dy, size] = s.dot;
+            let (dx, dy) = (dx + (l.open - s.end[0] - dx) * z, dy + (s.end[1] - dy) * z);
             g.rect([x + dx, l.y + dy, size, size], size * 0.5, [r * k, gr * k, b * k, 1.])
         }
         hits.push((q, Focus::Body(l.row, j)));
@@ -87,11 +88,16 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, s: &Size, l: Line, cf
     }
     moving
 }
-fn surface(g: &mut Gpu, q: Rect, r: f32, on: bool, plated: bool, cfg: &Value) {
+/// `plated`: on the plate, and how far it is open. An open one has less white in it: its white name stays readable on a bright wallpaper.
+fn surface(g: &mut Gpu, q: Rect, r: f32, on: bool, plated: Option<f32>, cfg: &Value) {
     if on {
         g.focus(q, r)
-    } else if plated {
-        g.leaf(q, r)
+    } else if let Some(z) = plated {
+        let mut c = g.soft();
+        if !g.midnight && g.look.skin.is_none() {
+            c[3] *= 1. - 0.55 * z
+        }
+        g.leaf_of(q, r, c)
     } else if g.midnight {
         home::surface(g, q, r)
     } else if cfg["hdmiStyle"] == "glass" {
@@ -171,9 +177,9 @@ pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: W
             q[0] = q[0].round()
         }
         let whole = g.alpha;
-        g.alpha = whole * (0.35 + 0.65 * shown.min(1.));
+        g.alpha = whole * (shown * 1.6).min(1.);
         if matches!(t.action, PickApps) {
-            surface(g, q, 20. * k, on, true, w.cfg);
+            surface(g, q, 20. * k, on, Some(0.), w.cfg);
             let c = if on { INK } else { WHITE };
             g.icon("add", [l + 82., TOP + 36., 36., 36.], c);
             g.text("Add apps", [l, TOP + 82., TILE[0], 28.], 20, c, true)
@@ -198,12 +204,13 @@ pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: W
     if over > 0. {
         g.clip(None)
     }
-    if (focused || w.named && w.at == dock) && !w.editing {
+    // It goes on from full strength when Quick Settings close, and fades with its app when the focus leaves.
+    let shown = if w.named && w.at == dock { 1. } else { r.zoom[at] / 100. };
+    if shown > 0. && !w.editing {
         if let Some(t) = r.selected().filter(|t| matches!(t.action, Launch(_))) {
             let name = if t.icon == "@youtube" { "YouTube" } else { &t.title };
-            let middle = (from + left - r.scroll + TILE[0] * 0.5).clamp(256., 1664.);
             let wide = g.measure(name, 20).min(320.);
-            let shown = if focused { r.zoom[at] / 100. } else { 1. };
+            let middle = (from + left - r.scroll + TILE[0] * 0.5).clamp(96. + wide * 0.5, 1824. - wide * 0.5);
             g.shadow_of([middle - wide * 0.5, 844., wide, 16.], 8., 0., 20., [0., 0., 0., 0.45 * shown]);
             g.text(name, [middle - 160., 838., 320., 28.], 20, [1., 1., 1., shown], true)
         }

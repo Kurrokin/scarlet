@@ -2,7 +2,7 @@
 //! the PC player, which signs in by itself. The token stays in plex.json, which only this service reads.
 use crate::{base::{after, lock, now, random, sha1, sleep, spawn, unix_ms}, http::encode, lan, log, net::{self, Ask, Url}, settings::re, store::{self, list}, text::bare};
 use serde_json::{json, Map, Value};
-use std::{collections::{HashMap, HashSet}, fs, net::Ipv4Addr, path::PathBuf, sync::{mpsc, Arc, Condvar, Mutex}, time::Duration};
+use std::{collections::{HashMap, HashSet}, fs, net::Ipv4Addr, path::PathBuf, sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, mpsc, Arc, Condvar, Mutex}, time::Duration};
 
 const PLEX: &str = "https://plex.tv";
 const CLIENTS: &str = "https://clients.plex.tv";
@@ -264,10 +264,14 @@ fn find(token: &str, before: &Value, failed: Option<(&Value, &Wrong)>) -> Said<V
 /// One search at a time; who comes meanwhile gets its result.
 fn choose(failed: Option<(&Value, &Wrong)>) -> Said<Value> {
     static ONE: Mutex<()> = Mutex::new(());
+    let came = server_now();
     let _one = lock(&ONE);
     let Some(token) = token() else { return Err(wrong(0, UNLINKED)) };
     let (turn, before, recover) = account(|a| (a.turn, a.st.get("server").cloned().unwrap_or_default(), a.recover));
     if failed.is_some_and(|f| before.is_object() && before["uri"] != f.0["uri"]) {
+        return Ok(before);
+    }
+    if failed.is_none() && before.is_object() && before != came {
         return Ok(before);
     }
     if unix_ms() < recover {
@@ -324,15 +328,24 @@ fn rows(v: &Value) -> &[Value] {
 }
 
 /* ---- sign-in by code ---- */
-fn reset(token: Option<&str>) {
-    account(|a| {
+/// `pin`: only while this code is still the one that is waited for. False: signed out, or another code was asked for meanwhile.
+fn reset(token: Option<&str>, pin: Option<&Value>) -> bool {
+    let done = account(|a| {
+        if pin.is_some_and(|id| a.pin.as_ref().is_none_or(|p| p.0 != *id)) {
+            return false;
+        }
+        a.pin = None;
         a.turn += 1;
         a.recover = 0;
         a.st.insert("token".into(), json!(token));
         a.st.insert("server".into(), Value::Null);
-        store::save(FILE, &Value::Object(a.st.clone()))
+        store::save(FILE, &Value::Object(a.st.clone()));
+        true
     });
-    forget()
+    if done {
+        forget()
+    }
+    done
 }
 fn link() -> Said<Value> {
     let mine = account(|a| {
@@ -359,9 +372,7 @@ fn link() -> Said<Value> {
             sleep(2000);
             match ask(&format!("{PLEX}/api/v2/pins/{id}"), None, How { method: "GET", ms: 10_000 }).and_then(read) {
                 Ok(v) if v["authToken"].as_str().is_some_and(|t| !t.is_empty()) => {
-                    if there() {
-                        account(|a| a.pin = None);
-                        reset(v["authToken"].as_str());
+                    if reset(v["authToken"].as_str(), Some(&id)) {
                         log!("linked to Plex");
                         if let Err(e) = choose(None) {
                             log!("no Plex server yet: {}", e.why)
@@ -486,7 +497,9 @@ fn kept<T>(at: &'static Kept<T>, ms: f64, read: impl FnOnce() -> Said<T>) -> Sai
 static SECTIONS: Kept<Vec<Section>> = Mutex::new(None);
 type Index = HashMap<String, Value>;
 static INDEX: Mutex<Option<(f64, u64, Arc<Index>)>> = Mutex::new(None);
-static TORRENTS: Kept<HashMap<String, (f64, Arc<Torrents>)>> = Mutex::new(None);
+/// For each library: when it was read, and for which account.
+type Shown = HashMap<String, (f64, u64, Arc<Torrents>)>;
+static TORRENTS: Mutex<Option<Shown>> = Mutex::new(None);
 fn forget() {
     *lock(&SECTIONS) = None;
     *lock(&INDEX) = None;
@@ -594,6 +607,8 @@ fn index() -> Option<Arc<Index>> {
     look().map(|i| i.2)
 }
 static FOUND: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
+/// Something was found that is not written yet.
+static FRESH: AtomicBool = AtomicBool::new(false);
 fn search_poster(p: &Name) -> Option<Value> {
     let key = format!("{}{}{}", if p.tv { "tv:" } else { "movie:" }, norm(&p.name), p.year.map_or(String::new(), |y| format!(":{y}")));
     if let Some(c) = lock(&FOUND).get_or_insert_with(|| store::object(POSTERS)).get(&key) {
@@ -615,6 +630,7 @@ fn search_poster(p: &Name) -> Option<Value> {
         None => json!({"thumb":"","at":unix_ms(),"v":2}),
     };
     lock(&FOUND).get_or_insert_default().insert(key, entry.clone());
+    FRESH.store(true, Ordering::SeqCst);
     hit.map(|_| entry)
 }
 /// The same title and year, or a clear winner, as for a show filed under its Japanese name.
@@ -692,15 +708,16 @@ fn decorate(raw: &[Value]) -> Vec<Value> {
     }
     let work = Arc::new(Mutex::new(misses.iter().map(|m| m.0.clone()).enumerate().collect::<Vec<_>>()));
     let (tx, rx) = mpsc::channel();
+    let busy = Arc::new(AtomicUsize::new(4));
     for _ in 0..4 {
-        let (work, tx) = (Arc::clone(&work), tx.clone());
+        let (work, tx, busy) = (Arc::clone(&work), tx.clone(), Arc::clone(&busy));
         spawn(move || {
             loop {
                 let Some((n, p)) = lock(&work).pop() else { break };
                 let _ = tx.send((n, search_poster(&p)));
             }
-            // The last one writes what was found.
-            if Arc::strong_count(&work) == 1 {
+            // The last one writes what was found, when there is something new.
+            if busy.fetch_sub(1, Ordering::SeqCst) == 1 && FRESH.swap(false, Ordering::SeqCst) {
                 if let Some(f) = lock(&FOUND).clone() {
                     store::save_at(&store::base().join(POSTERS), &Value::Object(f).to_string());
                 }
@@ -751,17 +768,20 @@ fn group(list: Vec<Value>) -> Torrents {
     Torrents { cards, groups }
 }
 fn torrents(section: &str, fresh: bool) -> Said<Arc<Torrents>> {
-    static ONE: Mutex<()> = Mutex::new(());
-    let _one = lock(&ONE);
-    let all = kept(&TORRENTS, 1e12, || Ok(HashMap::new()))?;
-    if let Some((_, t)) = all.get(section).filter(|t| !fresh && now() - t.0 < 90_000.) {
-        return Ok(Arc::clone(t));
+    // One at a time for each library; a search reads them side by side.
+    static BUSY: Mutex<Option<HashMap<String, Arc<Mutex<()>>>>> = Mutex::new(None);
+    let mine = Arc::clone(lock(&BUSY).get_or_insert_default().entry(section.into()).or_default());
+    let _one = lock(&mine);
+    let was = turn();
+    if let Some(t) = lock(&TORRENTS).as_ref().and_then(|all| all.get(section)).filter(|t| !fresh && t.1 == was && now() - t.0 < 90_000.) {
+        return Ok(Arc::clone(&t.2));
     }
     let v = pms_json(&format!("/library/sections/{section}/all?sort=addedAt:desc"), GET)?;
     let t = Arc::new(group(decorate(rows(&v))));
-    let mut next = (*all).clone();
-    next.insert(section.into(), (now(), Arc::clone(&t)));
-    *lock(&TORRENTS) = Some((now(), turn(), Arc::new(next)));
+    if turn() != was {
+        return Err(wrong(0, CHANGED));
+    }
+    lock(&TORRENTS).get_or_insert_default().insert(section.into(), (now(), was, Arc::clone(&t)));
     Ok(t)
 }
 fn is_number(t: &str) -> bool {
@@ -860,11 +880,8 @@ fn answer(name: &str, r: &crate::http::Request) -> Said<Value> {
         }
         "link" => link()?,
         "unlink" => {
-            account(|a| {
-                a.links += 1;
-                a.pin = None
-            });
-            reset(None);
+            account(|a| a.links += 1);
+            reset(None, None);
             json!({"ok":true})
         }
         "sections" => json!({"sections":sections()?.iter().map(|s| json!({"key":s.key,"title":s.title,"type":s.kind})).collect::<Vec<_>>()}),

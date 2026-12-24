@@ -911,7 +911,9 @@ fn check_still(g: &mut Gpu) {
             assert_eq!(b.0.at, 2);
             b.0.press(Key::Down);
             assert_eq!(b.0.page, Apps);
-            b.0.go(Home)
+            b.0.go(Home);
+            // The same input is open as before.
+            assert_eq!(b.0.rows[1].at, ports - 1)
         } else {
             assert_eq!((b.0.at, b.0.rows[1].at), (1, ports - 1));
             b.0.press(Key::Down);

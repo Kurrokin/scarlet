@@ -166,7 +166,7 @@ pub mod own_files {
         if folder {
             re!(r"^(?:backups|reports|logs|rollback-.*|\.verify.*)$").is_match(name)
         } else {
-            re!(r"^(?:plex\.json|tmdb\.key|github-report-token|app-local-key|settings.*\.json|tv-settings.*\.json|state\.json|watched-library\.json|lan-peers\.json|scarlet-(?:titles|list-|shelves-).*\.json)(?:\.bak|\.tmp)?$").is_match(name)
+            re!(r"^(?:plex\.json|tmdb\.key|github-report-token|app-local-key|settings.*\.json|tv-settings.*\.json|state\.json|watched-library\.json|lan-peers\.json|scarlet-(?:titles|list-|shelves-).*\.json)(?:\.bak|\.tmp|\.damaged)?$").is_match(name)
         }
     }
     fn walk(dir: &Path, top: bool, all: bool, changed: &mut usize) {

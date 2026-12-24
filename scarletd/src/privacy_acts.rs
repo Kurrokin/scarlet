@@ -80,9 +80,10 @@ fn alone() {
         log!("could not keep the table to /etc/hosts alone")
     }
 }
+/// Held while the table is written, so nobody copies half of it into the apps' sandboxes.
+static WRITING: Mutex<()> = Mutex::new(());
 pub fn apply_hosts() -> Value {
-    static ONE: Mutex<()> = Mutex::new(());
-    let _one = lock(&ONE);
+    let _one = lock(&WRITING);
     let off = switched_off();
     let names = blocked_names(off);
     let text = build(&names, &foreign(&fs::read_to_string(HOSTS).unwrap_or_default()));
@@ -141,6 +142,7 @@ fn jails(text: &str, active: bool) -> usize {
 }
 fn follow_jails() {
     let sync = || {
+        let _one = lock(&WRITING);
         let text = fs::read_to_string(HOSTS).unwrap_or_default();
         if !text.trim().is_empty() {
             jails(&text, managed(&text));
@@ -167,7 +169,9 @@ fn set_blocker(mode: &str) -> Value {
     if !matches!(mode, "ads" | "off") {
         return no("mode must be ads or off");
     }
-    store::save_at(&store::base().join("adblock.mode"), &format!("{mode}\n"));
+    if !store::save_at(&store::base().join("adblock.mode"), &format!("{mode}\n")) {
+        return no("the choice could not be saved");
+    }
     apply_hosts()
 }
 fn learn_country() {

@@ -933,6 +933,25 @@ fn homes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str,
         }
         s.data.insert("apps".into(), all.clone());
         s.rebuild();
+        // The owner's own look: four apps, the clock in the button, glass inputs, one of them off and one with a long name.
+        let ports = s.data["inputs"].clone();
+        s.data.insert("inputs".into(), json!({"inputs":[{"id":"com.webos.app.hdmi1","port":1,"shown":"ps5","connected":true,"deviceState":"off"},
+            {"id":"com.webos.app.hdmi2","port":2,"shown":"hdmi","label":"Living room receiver","connected":true,"deviceState":"idle"},{"id":"com.webos.app.hdmi3","port":3,"shown":"pc","connected":true,"deviceState":"on"}]}));
+        let mut few = all.clone();
+        few["dock"] = (0..4).map(|i| json!(format!("app-{i}"))).collect();
+        s.data.insert("apps".into(), few);
+        s.data.insert("settings".into(), settings("glass", "aurora", json!({"layouts":{"home":layout},"clockMerged":true,"dynamicHeader":true,"hdmiStyle":"glass"})));
+        crate::model::dress(&mut s.data);
+        s.rebuild();
+        s.at = 2;
+        s.rows[1].at = 0;
+        cam.shot(s, g, &format!("{short}-owner-off"));
+        s.at = 1;
+        s.rows[1].at = 1;
+        cam.shot(s, g, &format!("{short}-owner-long"));
+        s.data.insert("inputs".into(), ports);
+        s.data.insert("apps".into(), all.clone());
+        s.rebuild();
         // From one input to the next, and on to the apps.
         s.at = 1;
         s.rows[1].at = 0;

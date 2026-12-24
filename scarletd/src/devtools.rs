@@ -122,6 +122,10 @@ impl Page {
         });
         Ok(page)
     }
+    /// Whether it still listens. Asked under the lock that `end` takes, nothing is missed.
+    pub fn alive(&self) -> bool {
+        lock(&self.waiting).is_some()
+    }
     pub fn send(&self, method: &str, params: Value, ms: u64) -> Result<Value, String> {
         let (tx, rx) = mpsc::channel();
         let id = {

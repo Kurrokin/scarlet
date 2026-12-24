@@ -130,6 +130,9 @@ fn attach(turn: u64) -> Result<bool, String> {
     if s.turn != turn {
         return Ok(false);
     }
+    if !page.alive() {
+        return Err("the page was closed".into());
+    }
     s.page = Some(page);
     log!("TV player guard: attached");
     Ok(true)

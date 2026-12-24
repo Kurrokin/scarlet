@@ -256,9 +256,10 @@ fn word_of(v: &Value, words: &[&str]) -> bool {
     v.as_str().is_some_and(|v| words.contains(&v))
 }
 fn stored(file: &Path) -> Table {
-    let now = store::object(FILE);
+    let text = store::text(FILE);
+    let now: Table = serde_json::from_str(&text).unwrap_or_default();
     if !now.is_empty() {
-        store::save_at(&store::base().join("settings.json.bak"), &store::text(FILE));
+        store::save_at(&store::base().join("settings.json.bak"), &text);
     } else if file.exists() {
         let kept = store::object("settings.json.bak");
         let _ = std::fs::rename(file, store::base().join("settings-damaged.json"));

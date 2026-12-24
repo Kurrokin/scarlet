@@ -64,6 +64,10 @@ fn same(a: &Value, b: &Value) -> bool {
         _ => a == b,
     }
 }
+/// Where a title stood. What it does not have is left out: Aurora's page compares with what is missing, not with null.
+fn spot(v: &Value) -> Value {
+    Value::Object(["n", "season", "time"].iter().filter(|k| !v[**k].is_null()).map(|k| ((*k).to_owned(), v[*k].clone())).collect())
+}
 #[derive(Clone, Default)]
 struct Shelf {
     recent: Vec<Value>,
@@ -111,6 +115,15 @@ impl Library {
     fn change(&mut self, kind: &str, b: &Value) -> Result<(bool, bool), String> {
         let f = field(kind);
         if b["items"].is_array() {
+            // Aurora's page brings its library. What was done here and it has not taken over yet must be in it, or it would be lost.
+            let waits = |f: &dyn Fn(&Value) -> bool| list(self.state.get("edits").unwrap_or(&Value::Null)).iter().any(f);
+            if !(b["recent"].is_array() && b["releases"].is_array()) && waits(&|o| o["progress"].is_object() || o["removeRecent"] == true) {
+                return Err("Missing recent titles".into());
+            }
+            if ["ratings", "watchedTitles"].iter().any(|n| !b[*n].is_object() && waits(&|o| o["mark"]["field"] == *n)) {
+                return Err("Missing title actions".into());
+            }
+            let before = self.state.clone();
             let mut shelves = false;
             if b["recent"].is_array() && b["releases"].is_array() {
                 let mut s = Shelf::default();
@@ -143,6 +156,10 @@ impl Library {
                 let marks: Table = from.as_object().into_iter().flatten().filter(|(k, v)| v.as_u64() != Some(0) && valid_mark(kind, name, k, v)).map(|(k, v)| (k.clone(), v.clone())).collect();
                 self.state.insert(name.into(), Value::Object(marks));
             }
+            // The same again: no new number, or the next change made in Scarlet would be refused.
+            if self.edits().is_empty() && ["items", "ratings", "watchedTitles"].iter().all(|k| self.state.get(*k) == before.get(*k)) {
+                return Ok((false, shelves));
+            }
             self.edits().clear();
             self.next();
             return Ok((true, shelves));
@@ -167,13 +184,13 @@ impl Library {
                 card.insert(k.into(), p[k].clone());
             }
             let card = Value::Object(card);
-            let mut previous = json!({"n":current["n"],"season":current["season"],"time":current["time"]});
+            let mut previous = spot(&current);
             let mut applied = json!([]);
             let edits = self.edits();
             if let Some(i) = edits.iter().rposition(|o| o["id"] == id && (o["removeRecent"] == true || o["progress"].is_object())).filter(|i| edits[*i]["progress"].is_object()) {
                 let o = edits.remove(i);
                 let mut all = list(&o["applied"]).to_vec();
-                all.push(json!({"n":o["progress"]["n"],"season":o["progress"]["season"],"time":o["progress"]["time"]}));
+                all.push(spot(&o["progress"]));
                 applied = json!(all[all.len().saturating_sub(8)..]);
                 previous = o["previous"].clone()
             }
@@ -212,7 +229,9 @@ impl Library {
         if let Some(id) = b["removeRecent"].as_str() {
             let c = self.shelf.recent.iter().find(|x| x[f] == id).filter(|c| ["n", "time", "season"].iter().all(|k| same(&c[*k], &b[*k]))).cloned().ok_or(MOVED)?;
             self.shelf.recent.retain(|x| x[f] != id);
-            self.edits().push(json!({"id":id,"removeRecent":true,"n":c["n"],"season":c["season"],"time":c["time"]}));
+            let mut o = spot(&c);
+            (o["id"], o["removeRecent"]) = (json!(id), json!(true));
+            self.edits().push(o);
             self.next();
             return Ok((true, true));
         }
@@ -246,7 +265,7 @@ pub fn update(kind: &'static str, body: Option<&Value>) -> Result<Value, String>
     }
     // Changed on a copy: a change that cannot be kept has not happened.
     let mut next = Library { state: l.state.clone(), shelf: l.shelf.clone() };
-    let (_, shelves) = next.change(kind, b)?;
+    let (changed, shelves) = next.change(kind, b)?;
     let edits = next.edits();
     if edits.len() > 800 {
         edits.drain(..edits.len() - 800);
@@ -255,7 +274,7 @@ pub fn update(kind: &'static str, body: Option<&Value>) -> Result<Value, String>
     if text.len() > 950_000 {
         return Err("Library is too large to mirror".into());
     }
-    if !store::save_at(&store::base().join(format!("scarlet-list-{kind}.json")), &text) {
+    if changed && !store::save_at(&store::base().join(format!("scarlet-list-{kind}.json")), &text) {
         return Err("The library could not be saved".into());
     }
     if shelves {
@@ -383,5 +402,21 @@ mod tests {
         assert!(l.change("tv", &json!({"previous":{"n":2,"season":1,"time":5},"progress":p(0, 5.)})).is_err());
         l.change("tv", &json!({"removeRecent":"tv-1","n":2,"season":1,"time":5})).unwrap();
         assert!(l.shelf.recent.is_empty());
+    }
+    #[test]
+    fn auroras_page_must_bring_what_was_done_here() {
+        let mut l = library();
+        let film = json!({"key":"movie-1","title":{"english":"A"},"n":1,"time":5,"durationSec":100});
+        l.change("tv", &json!({"previous":{},"progress":film})).unwrap();
+        // A film has no season: left out, as Aurora's page compares it.
+        assert_eq!(l.view()["edits"][0]["previous"], json!({}));
+        assert!(l.change("tv", &json!({"items":[]})).is_err());
+        let all = json!({"items":[],"recent":[film],"releases":[]});
+        assert_eq!(l.change("tv", &all), Ok((true, true)));
+        let n = l.view()["revision"].clone();
+        assert_eq!(l.change("tv", &all), Ok((false, true)));
+        assert_eq!(l.view()["revision"], n);
+        l.change("tv", &json!({"mark":{"field":"ratings","id":"movie-1","value":7}})).unwrap();
+        assert!(l.change("tv", &all).is_err() && l.view()["ratings"]["movie-1"] == 7);
     }
 }

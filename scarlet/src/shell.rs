@@ -401,6 +401,8 @@ pub struct Shell {
     next_features: Vec<(String, bool)>,
     scroll_goal: f32,
     last_dock: Option<String>,
+    /// The input that was open on Home when it was left.
+    last_port: usize,
     serial: u64,
     featured_at: Instant,
     play_featured: Option<u64>,
@@ -649,6 +651,7 @@ impl Shell {
             next_features: Vec::new(),
             scroll_goal: 0.,
             last_dock: None,
+            last_port: 0,
         }
     }
     /// Reads or changes My list of the page. False when a change did not go out.
@@ -1149,6 +1152,9 @@ impl Shell {
         self.menus.clear();
         self.slide = 0.;
         self.closing = false;
+        if self.page == Home && self.rows.len() == 3 {
+            self.last_port = self.rows[1].at
+        }
         if self.page == Home && self.at == self.rows.len() - 1 {
             if let Some(Launch(id)) = self.rows[self.at].selected().map(|t| &t.action) {
                 self.last_dock = Some(id.clone())
@@ -1198,6 +1204,9 @@ impl Shell {
             1.min(self.rows.len() - 1)
         };
         if p == Home {
+            if self.rows.len() == 3 {
+                self.rows[1].at = self.last_port.min(self.rows[1].items.len() - 1)
+            }
             if let Some(id) = &self.last_dock {
                 let r = &mut self.rows[self.at];
                 r.at = r

@@ -1,4 +1,5 @@
 //! Requests to other computers: HTTP/1.1 with TLS written in Rust, connections kept for a while.
+use crate::base::unix_ms;
 use rustls::{pki_types::ServerName, ClientConfig, ClientConnection, StreamOwned};
 use serde_json::Value;
 use std::{
@@ -168,14 +169,15 @@ fn tls() -> Arc<ClientConfig> {
     }))
 }
 type Key = (bool, String, u16, bool, Option<Ipv4Addr>);
-static IDLE: Mutex<Vec<(Key, Instant, Wire)>> = Mutex::new(vec![]);
+/// With the time of day: `Instant` stands still while the TV sleeps, and a connection from before that is dead without a word.
+static IDLE: Mutex<Vec<(Key, i64, Wire)>> = Mutex::new(vec![]);
 fn key(a: &Ask) -> Key {
     (a.url.https, a.url.host.clone(), a.url.port, a.public, a.at)
 }
 /// A kept connection that is still open and has nothing unread.
 fn kept(key: &Key) -> Option<Wire> {
     let mut idle = crate::base::lock(&IDLE);
-    idle.retain(|i| i.1.elapsed() < Duration::from_secs(25));
+    idle.retain(|i| (unix_ms() - i.1).abs() < 25_000);
     while let Some(at) = idle.iter().rposition(|i| i.0 == *key) {
         let wire = idle.remove(at).2;
         let s = wire.get_ref().line.socket();
@@ -251,12 +253,13 @@ impl Reply {
     }
     fn finished(&mut self) {
         self.left = Left::Nothing;
-        if let (Some(k), Some(w)) = (self.keep.take(), self.wire.take()) {
+        // More than was announced: the rest would be read as the next answer.
+        if let (Some(k), Some(w)) = (self.keep.take(), self.wire.take().filter(|w| w.buffer().is_empty())) {
             let mut idle = crate::base::lock(&IDLE);
             if idle.len() >= 12 {
                 idle.remove(0);
             }
-            idle.push((k, Instant::now(), w))
+            idle.push((k, unix_ms(), w))
         }
     }
     fn chunk(&mut self) -> io::Result<u64> {
@@ -352,14 +355,19 @@ fn talk(a: &Ask, mut wire: Wire, until: Instant) -> Result<Reply, String> {
         let version = parts.next().unwrap_or("").to_owned();
         let status: u16 = parts.next().and_then(|s| s.parse().ok()).filter(|_| version.starts_with("HTTP/1.")).ok_or("No HTTP answer")?;
         let mut headers = vec![];
-        for _ in 0..200 {
+        loop {
             line.clear();
             if wire.by_ref().take(32768).read_line(&mut line).map_err(slow)? == 0 {
                 return Err("The connection was closed".into());
             }
-            match line.trim_end().split_once(':') {
-                Some((k, v)) => headers.push((k.to_ascii_lowercase(), v.trim().to_owned())),
-                None => break,
+            if line.trim_end().is_empty() {
+                break;
+            }
+            if headers.len() >= 200 {
+                return Err("Too many headers".into());
+            }
+            if let Some((k, v)) = line.trim_end().split_once(':') {
+                headers.push((k.to_ascii_lowercase(), v.trim().to_owned()))
             }
         }
         if (100..200).contains(&status) {
@@ -392,11 +400,12 @@ fn talk(a: &Ask, mut wire: Wire, until: Instant) -> Result<Reply, String> {
 pub fn open(mut a: Ask) -> Result<Reply, String> {
     let until = Instant::now() + Duration::from_millis(a.ms);
     loop {
-        // A kept connection can end at the same moment: only then, and only for a question, it is asked once more.
-        let old = kept(&key(&a)).map(|w| talk(&a, w, until));
+        // A kept connection can end at the same moment: then a question is asked once more. What changes something is never sent twice, so
+        // it gets a new connection from the beginning.
+        let old = if a.method == "GET" { kept(&key(&a)).map(|w| talk(&a, w, until)) } else { None };
         let r = match old {
             Some(Ok(r)) => r,
-            Some(Err(e)) if a.method != "GET" || Instant::now() >= until => return Err(e),
+            Some(Err(e)) if Instant::now() >= until => return Err(e),
             _ => talk(&a, connect(&a, until)?, until)?,
         };
         if a.hops == 0 || !matches!(r.status, 301 | 302 | 303 | 307 | 308) || r.header("location").is_empty() {
@@ -472,6 +481,38 @@ mod tests {
             }
         });
         (port, rx)
+    }
+    #[test]
+    fn only_a_question_takes_a_kept_connection() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (tx, came) = std::sync::mpsc::channel();
+        std::thread::spawn(move || while let Ok((mut s, _)) = l.accept() {
+            let _ = tx.send(());
+            std::thread::spawn(move || {
+                let mut b = [0; 4096];
+                while let Ok(1..) = s.read(&mut b) {
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                }
+            });
+        });
+        let mut connections = 0;
+        for (method, all) in [("GET", 1), ("GET", 1), ("POST", 2)] {
+            let url = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
+            assert_eq!(fetch(Ask { method, ms: 2000, ..Ask::get(url) }).unwrap().text(), "ok");
+            connections += came.try_iter().count();
+            assert_eq!(connections, all, "{method}")
+        }
+    }
+    #[test]
+    fn too_much_is_not_the_next_answer() {
+        let (port, _asked) = server(vec![
+            "HTTP/1.1 200 OK\r\nstrange\r\nContent-Length: 2\r\n\r\nokHTTP/1.1 500 No\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nconnection: close\r\n\r\nyes",
+        ]);
+        let ask = || Ask { ms: 2000, ..Ask::get(Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap()) };
+        assert_eq!(fetch(ask()).unwrap().text(), "ok");
+        assert_eq!(fetch(ask()).unwrap().text(), "yes");
     }
     #[test]
     fn bodies_and_kept_connections() {
