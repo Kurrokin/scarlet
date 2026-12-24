@@ -553,6 +553,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             page("anime-tab", "anime-tab"),
             page("pc-tab", "pc-tab"),
             row("youtubeThumbs", TvOpen("youtubeThumbs".into())).note(&thumbs(cfg).1),
+            save("youtubeThumbsAll", on("youtubeThumbsAll", false)),
         ],
         "pc-look" => vec![
             named(pick("layouts.pc"), "Layout"),

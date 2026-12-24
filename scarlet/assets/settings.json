@@ -673,7 +673,7 @@
   ],
   "youtubeThumbs": [
    "YouTube thumbnails",
-   "How large the videos on its pages are.",
+   "On its home page. A little per step, 100% is YouTube’s own.",
    "play"
   ],
   "recent.plex": [
@@ -1020,6 +1020,11 @@
    "Pointer navigation",
    "In settings: Pressed opens a category with a press, Free by passing over it.",
    "pointer"
+  ],
+  "youtubeThumbsAll": [
+   "Thumbnail size in all of YouTube",
+   "Also in search and under a video, with more videos in a row.",
+   "play"
   ]
  },
  "designs": {

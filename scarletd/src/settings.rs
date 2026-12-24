@@ -10,7 +10,7 @@ const TEXT: &[&str] = &["theme", "activeProfile", "fwSpeed", "plexPlayer", "pcTh
     "screenGlass", "youtubeThumbs", "clockWeather", "hdmiMark", "hdmiOff", "pcEpisodes", "submenuSettings", "hdmiButtons", "settingsGlass", "pointerNav"];
 const FLAG: &[&str] = &["intro", "notifications", "dnd", "blueHold", "profilesOff", "nativeTvSettings", "scarletHome", "ccFeatureButtonsManaged",
     "ccPixelButtonsManaged", "ccCastTilesManaged", "askLgSettings", "btOpen", "dynamicHeader", "clockMerged", "clockTemp", "ccTemp", "ccDimButtonManaged",
-    "startOnLauncher", "pictureShowAll", "ccTime", "ccDate", "clockDate", "keepPlaces", "homeReturns", "headerArrow"];
+    "startOnLauncher", "pictureShowAll", "ccTime", "ccDate", "clockDate", "keepPlaces", "homeReturns", "headerArrow", "youtubeThumbsAll"];
 const NUMBER: &[&str] = &["idleSeconds", "pausedIdleSeconds", "uiLight"];
 const OBJECT: &[&str] = &["profiles", "ccOrder", "weather", "ccShown", "ccApps", "plexLibs", "headerHidden", "ccGridShown", "ccGridWidths",
     "hiddenLauncherApps", "settingsOrder", "tvSettingsOrder", "scarletTvPrefs", "scarletAnimePrefs", "picturePresets", "pictureHidden", "headerModes",

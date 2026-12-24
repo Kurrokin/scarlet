@@ -420,7 +420,7 @@ pub fn scarlet_left(page: &str) {
 pub fn settings_changed(change: &Value) {
     let change = change.clone();
     spawn(move || {
-        if ["youtubeThumbs", "uiLight"].iter().any(|k| !change[*k].is_null()) {
+        if ["youtubeThumbs", "youtubeThumbsAll", "uiLight"].iter().any(|k| !change[*k].is_null()) {
             tube::update()
         }
         if change["btOpen"].is_boolean() {

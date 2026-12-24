@@ -14,26 +14,65 @@
   var SIZES = { 1: 0.5, 2: 0.6, 3: 0.65, 4: 0.7, 5: 0.75, 6: 0.8, 7: 0.85, 8: 0.9, 9: 1, 10: 1.25 };
   var NAMES = { 1: 'Tiny', 2: 'Very small', 3: 'Very small', 4: 'Small', 5: 'Small', 6: 'Small', 7: 'Medium', 8: 'Medium', 9: 'Normal', 10: 'Large' };
   var OLD = { tiny: '2', small: '6', normal: '9', large: '10' };   // the four sizes before 2026-12-24
-  // The rows under a playing title always hold three videos: those keep their size.
+  // The size is for YouTube's home page, or with "all" for all of it. Under a playing title a row holds three videos: with smaller ones
+  // the rows are put together, so that none ends in the middle of the screen.
   var SECTION = 'YTLR-SECTION-LIST-RENDERER', PLAYER = 'ytlr-watch-page', LIST = 'yt-virtual-list';
   var old = window.__scarletYouTube;
   if (old) return;
-  var state = { size: '9', light: 1 }, proto = null, broken = false, style = null, row = null, timer = 0;
+  var state = { size: '9', light: 1, all: false }, proto = null, broken = false, style = null, row = null, timer = 0;
 
-  function factor() { return broken ? 1 : SIZES[state.size] || 1; }
+  function home() { var h = location.hash.replace(/^#\/?/, ''); return !h || h.charAt(0) === '?' || /^browse\?(.*&)?c=(default|FEtopics|FEwhat_to_watch)(&|$)/.test(h); }
+  function factor() { return broken || !(state.all || home()) ? 1 : SIZES[state.size] || 1; }
   function fit(p, el) {
     var s = factor();
-    if (s === 1 || !p || (el && el.closest(PLAYER))) return p;
+    if (s === 1 || !p) return p;
+    var under = !!(el && el.closest(PLAYER));
     if (p.layout === 'vertical' && typeof p.getSize === 'function') {
       // Known once the list is in the page; until then it is not laid out for good.
       if (!el || !el.parentElement || el.parentElement.tagName !== SECTION) return p;
       var size = p.getSize;
-      return Object.assign({}, p, { getSize: function (a, b) { return size(a, b) * s; } });
+      var next = Object.assign({}, p, { getSize: function (a, b) { return size(a, b) * s; } });
+      if (under && s < 1) {
+        next.items = together(p.items, Math.ceil(3 / s - 0.2));
+        if (next.selectedIndex >= next.items.length) next.selectedIndex = Math.max(0, next.items.length - 1);
+      }
+      return next;
     }
     // A shelf as wide as the screen (80 rem). One outside the pages' lists stays as it is.
     if (p.layout === 'horizontal' && p.size === 80 && (!el || !el.isConnected || el.closest(SECTION)))
       return row80(p, s);
     return p;
+  }
+  // Rows of three without a name of their own, one after the other, become rows of `many`. The same videos give the same row again.
+  var rows = new WeakMap();
+  function tiles(row) {
+    var s = row && row.shelfRenderer, l = s && s.content && s.content.horizontalListRenderer, t = s && s.headerRenderer && s.headerRenderer.shelfHeaderRenderer;
+    var name = t && t.title ? t.title.simpleText || (t.title.runs || []).map(function (r) { return r.text; }).join('') : '';
+    return l && Array.isArray(l.items) && l.items.length <= 3 && !String(name).trim() ? l.items : null;
+  }
+  function together(items, many) {
+    if (!Array.isArray(items)) return items;
+    var out = [], run = null;
+    var end = function () {
+      for (var i = 0; run && i < run.all.length; i += many) {
+        var some = run.all.slice(i, i + many), key = some[0], known = key && typeof key === 'object' && rows.get(key);
+        if (!known || known.many !== many || known.n !== some.length) {
+          var s = run.like.shelfRenderer, l = Object.assign({}, s.content.horizontalListRenderer, { items: some, visibleItemCount: many });
+          known = { many: many, n: some.length, row: Object.assign({}, run.like, { shelfRenderer: Object.assign({}, s, { content: Object.assign({}, s.content, { horizontalListRenderer: l }) }) }) };
+          if (key && typeof key === 'object') rows.set(key, known);
+        }
+        out.push(known.row);
+      }
+      run = null;
+    };
+    items.forEach(function (row) {
+      var t = tiles(row);
+      if (!t) { end(); out.push(row); return; }
+      if (!run) run = { like: row, all: [] };
+      run.all = run.all.concat(t);
+    });
+    end();
+    return out;
   }
   // YouTube shortens its names anew with every release: the space before the first tile is found by its 6.5 rem.
   function row80(p, s) {
@@ -71,7 +110,7 @@
   function css() {
     var s = factor(), t = '';
     if (s !== 1 && proto) {
-      var list = 'body:not(.WEB_PAGE_TYPE_WATCH) ytlr-section-list-renderer>yt-virtual-list>div>div>*';
+      var list = (state.all ? 'ytlr-app' : 'body:not(.WEB_PAGE_TYPE_WATCH)') + ' ytlr-section-list-renderer>yt-virtual-list>div>div>*';
       t += list + '{zoom:' + s + '}' + list + ' ytlr-shelf-header{margin-left:' + (6.5 / s - 6.5).toFixed(4) + 'rem}' +
         list + ' yt-virtual-list[style*="width: 80rem"]{width:' + (80 / s) + 'rem!important}';
     }
@@ -274,7 +313,7 @@
     var s = factor();
     each(function (list) {
       if (!list.el || !list.el.isConnected || !list.__raw || list.__raw.layout !== 'horizontal' ||
-        !list.el.closest(SECTION) || list.el.closest(PLAYER)) return;
+        !list.el.closest(SECTION) || !state.all && list.el.closest(PLAYER)) return;
       if (list.__laid !== s) list.__again = 0;
       // Only a row that is scaled, and 40 times at most: one YouTube means to stand there is left alone.
       var stale = s !== 1 && list.__raw.size === 80 && list.__again < 40 && list.el.querySelector('[style*="translateX(6.5rem)"]');
@@ -287,8 +326,8 @@
     });
   }
   function set(next) {
-    var size = OLD[next.size] || (SIZES[next.size] ? String(next.size) : state.size), changed = size !== state.size;
-    state = { size: size, light: next.light > 0 && next.light <= 1 ? next.light : state.light };
+    var size = OLD[next.size] || (SIZES[next.size] ? String(next.size) : state.size), all = typeof next.all === 'boolean' ? next.all : state.all, changed = size !== state.size || all !== state.all;
+    state = { size: size, all: all, light: next.light > 0 && next.light <= 1 ? next.light : state.light };
     patch(); css(); option();
     if (changed) relayout();
     return state;
@@ -317,7 +356,7 @@
     if (document.documentElement) begin(); else document.addEventListener('readystatechange', begin, { once: true });
     setTimeout(function () { watcher.disconnect(); }, 30000);
   }
-  window.addEventListener('hashchange', function () { close(); setTimeout(look, 0); });
+  window.addEventListener('hashchange', function () { close(); if (style) css(); setTimeout(look, 0); });
   window.__scarletYouTube = { set: set, key: key, state: function () { return Object.assign({ patched: !!proto, broken: broken }, state); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', look); else look();
 })();

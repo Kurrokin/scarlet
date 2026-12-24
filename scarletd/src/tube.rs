@@ -17,7 +17,7 @@ struct State {
 }
 static STATE: Mutex<State> = Mutex::new(State { turn: 0, session: None });
 fn want() -> Value {
-    json!({"size":Some(settings::text("youtubeThumbs")).filter(|s| !s.is_empty()).unwrap_or_else(|| "9".into()),"light":settings::ui_light() as f64 / 100.})
+    json!({"size":Some(settings::text("youtubeThumbs")).filter(|s| !s.is_empty()).unwrap_or_else(|| "9".into()),"light":settings::ui_light() as f64 / 100.,"all":settings::on("youtubeThumbsAll")})
 }
 fn apply(want: &Value) -> String {
     format!("window.__scarletYouTube && window.__scarletYouTube.set({want})")
