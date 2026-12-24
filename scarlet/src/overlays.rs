@@ -25,12 +25,13 @@ pub(super) fn picker(
             _ => (510., 460., 38.),
         }
     } else {
-        (465., 480., if theme == "regular" { 16. } else { 34. })
+        (465., 480., 34.)
     };
     // As tall as its inputs need, up to Aurora's height: no empty glass below a short list.
     let rows = menu.current().items.len().max(1) as f32;
     let empty = if menu.current().items.len() <= usize::from(!manage) { 58. } else { 0. };
     let h: f32 = if manage { f32::min(h, 102. + rows * 70.) } else { f32::min(h, 109. + empty + rows * if glass { 74. } else { 70. }) };
+    g.square = theme == "regular" && crate::model::layout_of(cfg, "picker").is_empty();
     let x = 1892. - w + (1. - progress) * 40.;
     let rect = [x, 28., w, h];
     hits.push((rect, Focus::Card));
@@ -64,11 +65,10 @@ pub(super) fn picker(
         let active = row.at == i;
         let size = if manage { 18 } else { 16 };
         let note = g.measure(&t.note, size).min(q[2] * 0.52);
-        let radius = if !manage && theme == "regular" { 9. } else { 18. };
         if active {
-            g.focus(q, radius)
+            g.focus(q, 18.)
         } else {
-            g.leaf(q, radius)
+            g.leaf(q, 18.)
         }
         g.text(
             &t.title,
@@ -91,6 +91,7 @@ pub(super) fn picker(
         }
         y += pitch;
     }
+    g.square = false;
     g.clip(None);
 }
 

@@ -99,3 +99,8 @@ test('the parts of the clock are switches, nothing else', async () => {
   const next = await s.post({ ccTime: 'no', ccDate: null, clockDate: true });
   assert.deepEqual([next.body.ccTime, next.body.ccDate, next.body.clockDate], [false, false, true]);
 });
+test('Quick Settings can have square corners, no other part has that name', async () => {
+  const s = service(MINE, null);
+  const { body } = await s.post({ layouts: { quick: 'square', recents: 'square', home: 'crimson' } });
+  assert.deepEqual(body.layouts, { quick: 'square', home: 'crimson' });
+});

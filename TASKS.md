@@ -1,6 +1,30 @@
 # Tasks
 
-## Now (Scarlet 0.4.1, service 2.9.1, 2026-12-24; branch `Crimson`; installed on the TV, on Crimson and main with this record; 0.4.0 is on Crimson and main as 5c5477d; details in HANDOFF.md)
+## Now (Scarlet 0.4.2, service 2.9.2, 2026-12-24; branch `Crimson`; installed, on Crimson and main with this record; 0.4.1 on Crimson and main as e133cf9; details in HANDOFF.md)
+
+Stop state: Scarlet 0.4.2 and service 2.9.2 are installed. Checks: native exit 0 on the C4; 370 JavaScript tests on the PC. layouter-2.0 9.6; coder-2.0 9.7.
+
+- [x] 29a. Smoother round edges everywhere; Quick Settings soft edge up to 1.8 px on curves, 1 px on straight sides; one border colour and thickness (`scarlet/src/ui.frag` `edge()`, `within()`).
+- [x] 29b. Square corners really square: input picker, Manage inputs, Quick Settings (`layouts.quick` "square"; `gl.rs` `square`, `render.rs` `squared()`).
+- [x] 29c. Dynamic Default for new installations: clock and button in one; Anime's header on glass.
+- [x] 29d. A card cut off at the end of Home's dock no longer runs over the dock's border.
+- [x] 29e. Blend header mode looked at on the TV by the owner: good. Closed.
+- [x] 29f. RULES.md rule 9 updated: `node --check` on the PC and on the TV's Node.
+- [ ] 29g. Owner's list, in order: (1) rules check with a report of what is Rust, native on the GPU, 64-bit, 32-bit and Chromium, and the rules in RULES.md; (2) a suggestion for a new layout (layouter); (3) a last check by debugger, coder-2.0 and layouter-2.0 on everything; (4) raise the scores towards 10; (5) records, upload and deploy.
+- [ ] 29h. Security finding: service files on the TV, among them `plex.json` (the Plex sign-in), are readable and writable by every app on the TV. Fix with the owner's OK.
+- [ ] 29i. The new square and edge looks on the TV's screen (drawn pictures only so far).
+- [ ] 27m. Cold start with 0.4.0 to 0.4.2 not measured.
+- [ ] 27n. A really new installation (Dynamic Default) not tried.
+- [ ] 27o. Going into HDMI 3 passes "eco" for about 0.6 s.
+- [ ] 27q. TV and Anime frames 18 to 21 ms in the hidden test; not on the screen.
+- [ ] 28f. Look at the new clock switches and the PC settings page with the remote (not done; YouTube was in front).
+- [ ] 26d. Real remote with the Bluetooth switch off, and after standby (from 0.3.7).
+- [ ] 26e. A real headphone or gamepad while the switch is off (from 0.3.7).
+- [ ] 26f. The 0.3.7 pages not yet seen on the TV's screen.
+- [ ] 26g. Default drawer taller than the screen: last row of round buttons cut (older). The owner decides on the Wallpaper tile.
+- [ ] 26i. Older open items: the remote ••• press in a normal session; Settings and ••• open LG's panels until the service is up (about 32 to 49 s); AirPlay page asks for the name again after another page lies over it; a reopened panel shows old switch states briefly; Bluetooth connect and disconnect with the owner's headphones; a phone playing over AirPlay, Cast or Miracast; strong-wind and new-app banners; Privacy page reads (measure first); a TV firmware update (run `node /media/developer/aurora/first-app.js off` first); GitHub release workflow; the PC-focus idea (not built).
+
+## Earlier: round of 2026-12-24, Scarlet 0.4.1 (superseded by the block above; on Crimson and main as e133cf9)
 
 Stop state: Scarlet 0.4.1 and service 2.9.1 are installed. Checks: native exit 0 on the C4; 369 JavaScript tests on the PC; 48 test files on the TV's Node.
 

@@ -259,7 +259,8 @@ pub(super) fn dock(
             .clamp(0., (total - width).max(0.))
     }
     let mut moving = ease(&mut r.scroll, r.target, dt);
-    g.clip(Some([x + 2., 889., width - 4., h - 2.]));
+    // A card cut off at the end stops before the dock's own round border.
+    g.clip(Some([x + 8., 889., width - 16., h - 2.]));
     r.prepare_zoom();
     for (j, t) in r.items.iter().enumerate() {
         let l = x + pad + 1. + j as f32 * pitch - r.scroll + (width - total).max(0.) * 0.5;

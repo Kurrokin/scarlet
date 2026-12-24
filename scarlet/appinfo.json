@@ -1,6 +1,6 @@
 {
   "id": "com.aurora.scarlet",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "vendor": "Aurora",
   "type": "native",
   "main": "scarlet",

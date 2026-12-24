@@ -345,6 +345,8 @@ pub struct Gpu {
     /// The part being drawn has a layout of its own, not Aurora's.
     pub own: bool,
     pub midnight: bool,
+    /// "Square corners": whatever is drawn now has none that are round.
+    pub square: bool,
     /// Blue Crimson's own background, and its light in the picture behind the glass (not over another app).
     crimson: (bool, bool),
     pub shade: f32,
@@ -487,6 +489,7 @@ impl Gpu {
                 liquid: true,
                 own: false,
                 midnight: false,
+                square: false,
                 crimson: (false, false),
                 shade: 0.5,
                 tint: [0.19, 0.19, 0.2, 1.],
@@ -595,7 +598,9 @@ impl Gpu {
         let [x, y, w, h] = rect;
         // A radius over half the side is a circle, as in CSS. The shader's formula would bulge into a lens.
         if params[0] > 0. {
-            params[0] = params[0].min(w.min(h) * 0.5)
+            // A shadow's radius has its blur in it. Not quite 0: that would be a surface without lines.
+            let sharp = if params[1] == 10. { params[2] } else { 0.01 };
+            params[0] = if self.square { sharp } else { params[0] }.min(w.min(h) * 0.5)
         }
         let [r, mode, ..] = params;
         if params[0] == 0. || !matches!(mode as u8, 0 | 1 | 3) {

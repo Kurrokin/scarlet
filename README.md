@@ -1,4 +1,11 @@
-# Scarlet 0.4.1 for webOS
+# Scarlet 0.4.2 for webOS
+
+## Scarlet 0.4.2 (2026-12-24)
+
+- **Smoother round edges** everywhere, most in Quick Settings: soft edge up to 1.8 px on curves, 1 px on straight sides; one border colour and thickness.
+- **Square corners** are really square for the input picker, Manage inputs and Quick Settings (Layouts > Quick Settings > Square corners).
+- **Dynamic Default** for new installations: clock and button in one, Anime's header on glass.
+- **Home's dock:** a card cut off at its end no longer runs over the dock's border.
 
 ## Scarlet 0.4.1 (2026-12-24)
 

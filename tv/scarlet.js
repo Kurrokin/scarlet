@@ -53,7 +53,7 @@ Object.assign(module.exports, { SCARLET, PLAYER, MENUS, PAGES });
 /* The settings only Scarlet has. Everything that is not one of the known values goes. */
 const THEMES = ['aurora', 'glass', 'midnight', 'crimson', 'mylook', 'dynamic'];
 const PARTS = ['home', 'quick', 'picker', 'recents', 'tv', 'anime', 'pc', 'settings'];
-const LAYOUTS = { home: ['crimson', 'tempest'], quick: ['crimson', 'tempest'], picker: ['crimson', 'tempest'], recents: ['crimson', 'tempest'],
+const LAYOUTS = { home: ['crimson', 'tempest'], quick: ['crimson', 'tempest', 'square'], picker: ['crimson', 'tempest'], recents: ['crimson', 'tempest'],
   tv: ['crimson'], anime: ['crimson'], pc: ['crimson'], settings: ['crimson'] };
 const INPUTS = ['com.webos.app.hdmi1', 'com.webos.app.hdmi2', 'com.webos.app.hdmi3', 'com.webos.app.hdmi4'];
 const HEADERS = ['home', 'pc', 'tv', 'anime'];

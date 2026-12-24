@@ -1,10 +1,35 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 and 2026-12-24 · service 2.9.1, Scarlet 0.4.1 (0.4.0, 0.3.7 and earlier) · branch Crimson · Scarlet only: Aurora is finished_
+_Round of 2026-12-23 and 2026-12-24 · service 2.9.2, Scarlet 0.4.2 (0.4.1, 0.4.0 and earlier) · branch Crimson · Scarlet only: Aurora is finished_
 
-## Stop point 2026-12-24 · branch Crimson · Scarlet 0.4.1 (service 2.9.1)
+## Stop point 2026-12-24 · branch Crimson · Scarlet 0.4.2 (service 2.9.2)
 
-**On the TV:** Scarlet 0.4.1 and service 2.9.1, installed on the TV, on Crimson and main with this record. Scarlet 0.4.0 and service 2.9.0 are on Crimson and main as 5c5477d (the owner's word). Plyn 0.11.0 stays the PC player.
+**On the TV:** Scarlet 0.4.2 and service 2.9.2, installed, on Crimson and main with this record. 0.4.1 is on Crimson and main as e133cf9. Plyn 0.11.0 stays the PC player; afb4b47 is Plyn's own commit and 5d479ce is ours (settled, not to be reopened).
+
+**What 0.4.2 changes** (on the owner's wish):
+1. **Smoother round edges everywhere**, above all in Quick Settings: the soft edge is up to 1.8 px wide on curves and stays 1 px on straight sides; the glass border has one colour and one thickness all round (`scarlet/src/ui.frag` `edge()`, `within()`). Same number of roots per pixel as before.
+2. **Square corners** of the input picker are really square (they had radius 16 and 9), and so is "Manage inputs". Quick Settings has the same choice (Layouts > Quick Settings > Square corners, `layouts.quick` "square"), for every page that opens from it (`gl.rs` `square`, `render.rs` `squared()`).
+3. **Dynamic Default** for new installations: clock and button in one, Anime's header on glass, as the owner has them.
+4. **A card cut off at the end of Home's dock** no longer runs over the dock's border.
+
+**Owner's word:** header mode Blend was looked at on the TV and is good. Taken off the open items.
+
+**Checks.** Native checks exit 0 on the C4. 370 JavaScript tests on the PC. layouter-2.0 9.6; coder-2.0 9.7.
+
+**Not verified on the TV:** the new square and edge looks on the TV's screen beyond the hidden pictures; these were looked at only as drawn pictures unless the owner says otherwise.
+
+**Finding to fix (open, security):** files of the service on the TV, among them `plex.json` (the Plex sign-in), are readable and writable by every app on the TV. Not changed in this round.
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. The owner's list (TASKS.md "Now"): rules check with a report of what is Rust, native on the GPU, 64-bit, 32-bit and Chromium; a suggestion for a new layout; a last check by debugger, coder-2.0 and layouter-2.0 on everything; raise the scores towards 10; records, upload and deploy.
+2. Fix the file permissions of the service files, plex.json first, with the owner's OK.
+3. The older open items in TASKS.md "Now".
+
+**Notes.** RULES.md rule 9 now says `node --check` on the PC and on the TV's Node, since the PC has Node (`C:\Users\Admin\tools\node`).
+
+## Earlier stop point · 2026-12-24 · Scarlet 0.4.1 (superseded by the stop point above)
+
+**On the TV (0.4.1, earlier):** Scarlet 0.4.1 and service 2.9.1, installed on Crimson and main as e133cf9. Scarlet 0.4.0 and service 2.9.0 are on Crimson and main as 5c5477d (the owner's word). Plyn 0.11.0 stays the PC player.
 
 **What 0.4.1 changes** (on the owner's wish):
 1. **Clock in Quick Settings** (Launcher settings > Clock & weather > "Clock in Quick Settings"): switches for time, date and temperature, and the alternate clock (`ccTime`, `ccDate`, `ccTemp`, `ccClockZone`). With everything off the panel shows its name. Home's large clock (Blue Crimson, Tempest) stays while Quick Settings is open if the time is off there. "Date with the large clock" switches the date on Home (`clockDate`).

@@ -458,9 +458,39 @@ fn header_moves(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
             s.show(Options(Section::Page("clock-quick")));
             cam.shot(s, g, "clock-settings-quick");
             s.menus.clear();
-            s.data.insert("settings".into(), before);
+            s.data.insert("settings".into(), before.clone());
             crate::model::dress(&mut s.data);
             s.update_clock(true);
+            s.go(Home);
+            // Quick Settings and the picker, round and square.
+            for shape in ["", "square"] {
+                let mut cfg = before.clone();
+                cfg["layouts"]["quick"] = json!(shape);
+                cfg["inputPickerTheme"] = json!(if shape.is_empty() { "overall" } else { "regular" });
+                s.data.insert("settings".into(), cfg);
+                crate::model::dress(&mut s.data);
+                s.menus.clear();
+                s.go(Home);
+                s.show(Quick);
+                cam.shot(s, g, &format!("shape-quick{shape}"));
+                s.menus.clear();
+                s.show(Inputs);
+                cam.shot(s, g, &format!("shape-picker{shape}"));
+                s.show(ManageInputs);
+                cam.shot(s, g, &format!("shape-manage{shape}"));
+                s.menus.clear();
+                s.show(Quick);
+                s.show(Options(Section::Page("clock")));
+                cam.shot(s, g, &format!("shape-page{shape}"));
+                s.menus.clear();
+                s.data.get_mut("settings").unwrap()["themes"] = json!({"quick":"midnight"});
+                crate::model::dress(&mut s.data);
+                s.show(Quick);
+                cam.shot(s, g, &format!("shape-midnight{shape}"))
+            }
+            s.menus.clear();
+            s.data.insert("settings".into(), before.clone());
+            crate::model::dress(&mut s.data);
             s.go(Home);
             // The other mode of each.
             s.data.get_mut("settings").unwrap()["headerModes"] = json!({"home":"blend","pc":"blend","tv":"blend","anime":"glass"});

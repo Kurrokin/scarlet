@@ -24,7 +24,7 @@
   "pcTheme": "cinema",
   "overallTheme": "dynamic",
   "dynamicHeader": true,
-  "clockMerged": false,
+  "clockMerged": true,
   "barSide": "right",
   "scarletTvPrefs": {
    "layout": "Watched",
@@ -39,7 +39,7 @@
    "home": "glass",
    "pc": "glass",
    "tv": "glass",
-   "anime": "blend"
+   "anime": "glass"
   }
  },
  "settings": {

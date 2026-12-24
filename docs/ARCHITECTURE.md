@@ -1,5 +1,15 @@
 # Architecture
 
+## Scarlet 0.4.2 and service 2.9.2 (2026-12-24)
+
+**Round edges** (`scarlet/src/ui.frag` `edge()`, `within()`). The soft edge is up to 1.8 px wide on curves and stays 1 px on straight sides; the glass border has one colour and one thickness all round. The same number of roots per pixel as before.
+
+**Square corners** (`scarlet/src/gl.rs` `square`, `scarlet/src/render.rs` `squared()`). The input picker, "Manage inputs" and Quick Settings are square when chosen (`layouts.quick` "square"; Layouts > Quick Settings > Square corners). Every page that opens from Quick Settings follows the choice. Before this the picker had radius 16 and 9.
+
+**Dynamic Default** (`tv/dynamic-default.json`) for new installations: clock and button in one; Anime's header on glass.
+
+**Dock.** A card cut off at the end of Home's dock no longer runs over the dock's border.
+
 ## Scarlet 0.4.1 and service 2.9.1 (2026-12-24)
 
 **Clock in Quick Settings.** Launcher settings > Clock & weather > "Clock in Quick Settings" holds the switches `ccTime`, `ccDate`, `ccTemp` and `ccClockZone` (the alternate clock). With all off, the panel shows its name. Home's large clock (Blue Crimson, Tempest) stays while Quick Settings is open if the time is off there. "Date with the large clock" is `clockDate`. The Quick Settings clock follows its switch at once, also over an app or input.

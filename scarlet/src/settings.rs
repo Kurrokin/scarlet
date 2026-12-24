@@ -72,8 +72,8 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         }
         "layouts.all" => own(&[("dynamic", "Dynamic Default"), ("", "Standard")], true),
         "layouts.home" => own(&[("classic", "Classic"), ("glass", "Glass")], true),
-        "layouts.quick" | "layouts.recents" => own(&[("", "Standard")], true),
-        "layouts.picker" => own(&[("", "Standard"), ("square", "Square corners")], true),
+        "layouts.recents" => own(&[("", "Standard")], true),
+        "layouts.quick" | "layouts.picker" => own(&[("", "Standard"), ("square", "Square corners")], true),
         "layouts.tv" => own(&[&[("Watched", "Watched")], &CATALOGS[..]].concat(), false),
         "layouts.anime" => own(&CATALOGS, false),
         "layouts.pc" => own(

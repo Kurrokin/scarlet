@@ -31,7 +31,7 @@ Only Scarlet is built from now on. Aurora is finished: do not change its build, 
 
 ## Code and checks
 
-9. There is no Node on the dev PC: run `node --check` on every changed `.js` file and `test/*.test.js` on the TV's Node before deploying.
+9. Run `node --check` on every changed `.js` file and `test/*.test.js` on the PC and on the TV's Node before deploying.
 10. Build with `sh build.sh` in Git Bash (it builds both packages: the launcher and the `com.aurora.cc` overlay), then `.\deploy.ps1`.
 11. Keep secrets out of Git: `plex.json`, `tmdb.key`, SSH keys, `dist/`.
 12. Third-party code keeps its credit (THIRD_PARTY_NOTICES.md).

@@ -19,9 +19,20 @@ vec3 stain(vec3 v,float y){
  v=mix(v,vec3(dot(v,vec3(.3,.59,.11))),tintLine.w)*tintMul;
  return 1.-(1.-v)*(1.-tintAdd.rgb*mix(1.,tintAdd.w,y));
 }
-// How far a point lies outside a rounded corner. Along the straight sides no root is taken: the GPU's short numbers would
-// blur the 1 px lines there.
-float outside(highp vec2 q,highp float r){return (min(q.x,q.y)>0.?length(q):max(q.x,q.y))-r;}
+// x: how far a point lies outside a rounded corner. Along the straight sides no root is taken: the GPU's short numbers would blur
+// the 1 px lines there. y: how wide the fade over that edge is: a pixel along the straight sides, which stay sharp, and up to
+// almost two on a diagonal. The TV shows every pixel four times as large, and a narrower fade shows there as steps.
+highp vec2 edge(highp vec2 q,highp float r){
+ if(min(q.x,q.y)<=0.)return vec2(max(q.x,q.y)-r,1.);
+ highp float l=length(q);
+ // A square corner (r 0.01) has none.
+ return vec2(l-r,1.+1.1*min(r,1.)*min(q.x,q.y)/l);
+}
+// How much of a pixel lies inside the shape, or inside a line of this width along its edge.
+float within(highp vec2 q,highp float r,float line){
+ highp vec2 e=edge(q,r);
+ return clamp(.5-(e.x+line)/e.y,0.,1.);
+}
 // Dark gradients show steps on an OLED: a little noise, half a step at most, hides them.
 vec4 dither(vec3 c){
  highp vec2 f=floor(shape.xy)+960.;
@@ -119,7 +130,8 @@ void shade(){
  }
  if(mode==7.0){gl_FragColor=texture2D(picture,tex)*color.a;return;}
  highp vec2 q=abs(shape.xy)-shape.zw+r;
- highp float d=outside(q,r);
+ highp vec2 e=edge(q,r);
+ highp float d=e.x;
  if(mode==10.0){
   float falloff=1.-smoothstep(-options.z,options.z,d+options.z);
   // A shape thinner than the blur casts less: across each axis it cannot be darker than its own width allows.
@@ -129,14 +141,15 @@ void shade(){
   gl_FragColor=vec4(color.rgb,color.a*falloff);return;
  }
  // As a browser fills a shape: a pixel counts by how much of it lies inside, so a straight edge on the pixel grid is sharp.
- float mask=r==0.?1.:clamp(.5-d,0.,1.);
+ float mask=r>0.?clamp(.5-d/e.y,0.,1.):1.;
+ // Inside its 1 px line, which is as thick around a corner as along a side.
+ float body=clamp(.5-(d+1.)/e.y,0.,1.);
  vec4 c=color;
  if(mode==1.0)c*=texture2D(picture,tex);
  if(options.z>0. && (mode==0.0 || mode==17.0)){
   // A resting button's lit top line; mode 17 is a 1 px outline with that line, over what is already drawn.
-  float body=clamp(-.5-d,0.,1.);
   float in0=mode==0.0?mask:body;
-  float lit=in0*(1.-clamp((mode==0.0?.5:-.5)-outside(abs(shape.xy-vec2(0.,1.))-shape.zw+r,r),0.,1.))*options.z;
+  float lit=in0*(1.-within(abs(shape.xy-vec2(0.,1.))-shape.zw+r,r,mode==0.0?0.:1.))*options.z;
   float a=mode==0.0?c.a*mask:c.a*(mask-body);
   gl_FragColor=vec4(mix(c.rgb,tintLine.rgb,lit),1.-(1.-a)*(1.-lit));return;
  }
@@ -147,15 +160,12 @@ void shade(){
   vec3 frosted=texture2D(glass,vec2(screen.x,1.-screen.y)).rgb;
   vec3 inside=stain(frosted*(1.-options.w)+color.rgb,tex.y);
   float top=floor(tex.x)*.01,border=fract(tex.x);
-  // The tint is a square inside the border: only the straight sides show the bare picture, the corners lie over the tint.
-  highp vec2 e=abs(shape.xy)-shape.zw;
-  float side=options.w>.995||tintLine.w>=0.?0.:clamp(max(e.x,e.y)+1.5,0.,1.);
-  vec3 edge=mix(mix(inside,frosted,side),tintLine.rgb,border);
-  float body=clamp(-.5-d,0.,1.);
-  float lit=clamp(-.5-outside(abs(shape.xy-vec2(0.,1.))-shape.zw+r,r),0.,1.);
-  float low=clamp(-.5-outside(abs(shape.xy+vec2(0.,1.))-shape.zw+r,r),0.,1.);
+  // The border has one colour all around: another one on the straight sides would end at every corner.
+  vec3 rim=mix(inside,tintLine.rgb,border);
+  float lit=within(abs(shape.xy-vec2(0.,1.))-shape.zw+r,r,1.);
+  float low=within(abs(shape.xy+vec2(0.,1.))-shape.zw+r,r,1.);
   inside=mix(inside,tintLine.rgb,body*(1.-lit)*top)*(1.-body*(1.-low)*options.z);
-  c=vec4(mix(edge,inside,body),color.a);
+  c=vec4(mix(rim,inside,body),color.a);
  }
  if(mode==4.0){
   float y=screen.y;

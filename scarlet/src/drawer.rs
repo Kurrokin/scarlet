@@ -38,6 +38,8 @@ pub(super) struct Drawer {
     pub deck: bool,
     /// Blue Crimson's card in the corner.
     pub card: bool,
+    /// Square corners.
+    pub square: bool,
 }
 pub(super) fn date(at: Option<i64>) -> String {
     let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
@@ -308,6 +310,7 @@ impl Drawer {
         self.height = y + 76. * usize::div_ceil(round, 6) as f32 + 116.
     }
     pub fn rebuild(&mut self, data: &Data) {
+        self.square = crate::model::layout_of(get(data, "settings"), "quick") == "square";
         self.deck = crate::model::tempest(get(data, "settings"), "quick");
         self.card = crate::model::crimson(get(data, "settings"), "quick");
         if self.deck {

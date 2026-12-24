@@ -126,7 +126,8 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             );
         }
         if circle(b) {
-            let r = grow(q, if on { 2.9 } else { 0. });
+            // Whole pixels where the corners are square.
+            let r = grow(q, if !on { 0. } else if d.square { 3. } else { 2.9 });
             if b.id == "profile" {
                 if on && g.midnight {
                     g.ring(r, 32.)
@@ -282,6 +283,7 @@ pub(super) fn draw(
     dt: f32,
     hits: &mut Vec<(Rect, Focus)>,
 ) -> bool {
+    g.square = d.square;
     let old = d.offset;
     let moving = ease(&mut d.offset, d.goal, dt);
     let [left, up, width, height] = d.place();
@@ -301,6 +303,7 @@ pub(super) fn draw(
     if g.drawer_valid {
         g.draw_drawer(x, y, progress);
     }
+    g.square = false;
     hits.push(([x, y, width, height], Focus::Card));
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;

@@ -233,6 +233,14 @@ fn recent_of(cfg: &Value) -> Recents {
         _ => overlays::recent,
     }
 }
+/// "Square corners" holds for the pages that open from that part too.
+fn squared(cfg: &Value, part: &str) -> bool {
+    match part {
+        "quick" => layout_of(cfg, "quick") == "square",
+        "picker" => layout_of(cfg, "picker").is_empty() && cfg["inputPickerTheme"] == "regular",
+        _ => false,
+    }
+}
 type Picker = fn(&mut Gpu, &mut Menu, Option<&str>, f32, bool, f32, &mut Vec<(Rect, Focus)>) -> bool;
 fn picker_of(cfg: &Value) -> Picker {
     if storm(cfg, "picker") { tempest::picker } else { crimson::picker }
@@ -441,7 +449,7 @@ impl Shell {
 
         let glass = glass_layout(cfg);
         // Which layouts are chosen is one table for all parts.
-        let own = |part: &str| !layout_of(cfg, part).is_empty();
+        let own = |part: &str| !matches!(layout_of(cfg, part), "" | "square");
         let panel_open = !self.menus.is_empty() && !self.closing;
         let behind = if self.panel.is_none() {
             Behind::Wallpaper
@@ -1397,6 +1405,7 @@ impl Shell {
                 && !dialog::is(below.kind)
             {
                 below.wrap(g, &self.data);
+                g.square = squared(cfg, parts[count - 2]);
                 preferences::options(
                     g,
                     below,
@@ -1406,6 +1415,7 @@ impl Shell {
                     slide,
                     dt,
                 );
+                g.square = false;
             }
         }
         let top_part = if count > 0 { part_of(&self.menus, count - 1, page_part) } else { page_part };
@@ -1491,6 +1501,7 @@ impl Shell {
                 remote::draw(g, m.current(), &self.data, &mut self.hits);
             } else if let Options(_) = m.kind {
                 m.wrap(g, &self.data);
+                g.square = squared(cfg, top_part);
                 moving |= preferences::options(
                     g,
                     m,
@@ -1500,6 +1511,7 @@ impl Shell {
                     progress,
                     dt,
                 );
+                g.square = false;
             } else if m.kind == Recent {
                 let draw = recent_of(cfg);
                 moving |= draw(
@@ -1562,6 +1574,7 @@ impl Shell {
                 } else if matches!(m.kind, Inputs | ManageInputs) {
                     overlays::picker(g, left, m, 1. - 0.7 * t, false, &mut self.idle_hits)
                 } else {
+                    g.square = squared(cfg, part);
                     preferences::options(
                         g,
                         m,
@@ -1571,6 +1584,7 @@ impl Shell {
                         1. - 0.7 * t,
                         dt,
                     );
+                    g.square = false;
                 }
                 g.alpha = 1.;
                 moving = true

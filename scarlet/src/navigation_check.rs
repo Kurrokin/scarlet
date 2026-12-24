@@ -1068,6 +1068,28 @@ fn check_clock_parts(g: &mut Gpu) {
     assert_eq!(row(json!({}), "clock-quick").len(), 4);
     println!("Quick Settings without time, date, temperature or city, and Home's date OK")
 }
+/// "Square corners" of Quick Settings and of the picker: chosen, saved, drawn, and nothing after them is square too.
+fn check_square(g: &mut Gpu) {
+    let mut b = bench(json!({}));
+    b.0.go(Home);
+    quiet(&mut b);
+    b.0.store("layouts.quick", "square");
+    let sent = b.1.try_iter().find(|j| j.url == "/settings").unwrap().body.unwrap();
+    assert_eq!(sent["layouts"]["quick"], "square");
+    assert_eq!(crate::settings::current(&b.0.data, "layouts.quick"), "square");
+    b.0.show(Quick);
+    assert!(b.0.drawer.square && !b.0.drawer.deck && !b.0.drawer.card);
+    b.0.frame(g, 1. / 60.);
+    assert!(!g.square);
+    b.0.data.get_mut("settings").unwrap()["inputPickerTheme"] = json!("regular");
+    b.0.menus.clear();
+    b.0.show(Inputs);
+    b.0.frame(g, 1. / 60.);
+    assert!(!g.square);
+    b.0.store("layouts.quick", "");
+    assert_eq!(crate::settings::current(&b.0.data, "layouts.quick"), "");
+    println!("Square corners of Quick Settings and the picker OK")
+}
 /// The PC page with the dynamic header: libraries as words, a search in all of them, and a look for new files.
 fn check_pc_tools(g: &mut Gpu) {
     let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
@@ -3660,6 +3682,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_dynamic(g);
     check_header_mode(g);
     check_clock_parts(g);
+    check_square(g);
     check_pc_tools(g);
     check_default_look();
     check_lists_left(g);
