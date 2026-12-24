@@ -40,7 +40,7 @@ pub fn open(pressed: bool) -> Value {
         let running = core::running().unwrap_or_default();
         let back = { let c = core(); c.places.back(&c.front, &running, settings::unless_off("keepPlaces")) };
         if !back.is_empty() {
-            let r = launch(&back, if back == PLAYER { json!({"resume":true}) } else { json!({}) }, 1800);
+            let r = if back == PC_PLAYER { resume_film() } else { launch(&back, if back == PLAYER { json!({"resume":true}) } else { json!({}) }, 1800) };
             if luna::done(&r) {
                 core().places.forget();
                 if back == SCARLET {
@@ -144,6 +144,10 @@ pub fn chosen(b: &Value) -> (u16, Value) {
     core::activity(true, false);
     look_for_film();
     let params = &b["params"];
+    // PC in Recently opened: back into the film that waits.
+    if id == "menu:plex" && film_waits() {
+        return (200, resume_film());
+    }
     if let Some(page) = id.strip_prefix("menu:") {
         return (200, open_page(page));
     }
@@ -166,6 +170,7 @@ pub fn chosen(b: &Value) -> (u16, Value) {
         PC_PLAYER if b["returnToPc"] == true => film(params),
         // Its settings, which only it has.
         PC_PLAYER if params["aurora"]["settings"] == true => {
+            OPEN.store(false, Ordering::SeqCst);
             keep_player();
             core().film = None;
             launch(id, params.clone(), 5000)
@@ -214,13 +219,13 @@ pub fn trip_front(c: &mut Core, before: &str, id: &str) {
 /* ------------------------------------------------------------ the PC player */
 static TIDY: AtomicU64 = AtomicU64::new(0);
 /// It was left for one of Scarlet's pages without a film in it: it is closed, which gives its memory back. A paused film stays.
-pub fn tidy_player(film: bool) {
+pub fn tidy_player() {
     let free = |id: u64| TIDY.load(Ordering::SeqCst) == id && { let c = core(); c.front == SCARLET && c.film.is_none() };
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let mine = NEXT.fetch_add(1, Ordering::SeqCst);
     TIDY.store(mine, Ordering::SeqCst);
     after(2500, move || {
-        if (film || now() - *lock(&OPEN) < 4000.) && core::runs(PC_PLAYER) {
+        if film_waits() {
             return log!("PC player: kept, a film is open in it");
         }
         if free(mine) && film_open() == Some(false) && core::runs(PC_PLAYER) && free(mine) {
@@ -228,14 +233,18 @@ pub fn tidy_player(film: bool) {
         }
     });
 }
-/// When a film was last seen open as the viewer left it. The player gives its video back 0.3 s after another app is in front, and opens it
+/// A film was open as the viewer left the player. It gives its video back 0.3 s after another app is in front, and opens it
 /// again where it was when it returns: afterwards the TV knows of none.
-static OPEN: Mutex<f64> = Mutex::new(0.);
+static OPEN: AtomicBool = AtomicBool::new(false);
+/// The film that was started last, by its key in Plex.
+static LAST: Mutex<String> = Mutex::new(String::new());
+fn film_waits() -> bool {
+    OPEN.load(Ordering::SeqCst) && core::runs(PC_PLAYER)
+}
 fn look_for_film() {
     if core::front() == PC_PLAYER {
-        spawn(|| if film_open() == Some(true) {
-            *lock(&OPEN) = now()
-        })
+        // Without an answer it counts as open: a film is never closed by mistake.
+        spawn(|| OPEN.store(film_open() != Some(false), Ordering::SeqCst))
     }
 }
 fn keep_player() {
@@ -284,6 +293,12 @@ fn film(params: &Value) -> Value {
     if key.is_empty() || !key.bytes().all(|b| b.is_ascii_digit()) || core::read_front().is_none_or(|f| !core::is_home(&f)) {
         return no(NOT_NOW);
     }
+    // The film that waits in the player goes on where it was left.
+    if *lock(&LAST) == key && params["plex"]["action"] != "open" && film_waits() {
+        return resume_film();
+    }
+    lock(&LAST).clone_from(&key);
+    OPEN.store(false, Ordering::SeqCst);
     keep_player();
     let expires = now() + 20_000.;
     core().film = Some(Film { expires, arrived: false });
@@ -374,6 +389,7 @@ fn watch_stop() {
 }
 fn leave_player() {
     core().film = None;
+    OPEN.store(false, Ordering::SeqCst);
     if core::read_front().as_deref() != Some(PC_PLAYER) {
         return;
     }

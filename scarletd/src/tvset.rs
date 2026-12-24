@@ -238,7 +238,7 @@ pub fn write(name: &str, value: &Value) -> Result<Value, String> {
     }
     log!("TV setting {name} {} -> {}", found.value, after.value);
     if name == "picture.pictureMode" {
-        crate::picture::eco_light(crate::picture::base(&text(&after.value)) == "eco")
+        crate::picture::eco_light(crate::picture::base(&text(&after.value)) == "eco", true)
     }
     Ok(json!({"item":shape(item, page, &after),"taken":after.value == next}))
 }
@@ -259,6 +259,7 @@ pub fn undo() -> Value {
     }
     let n = left.len();
     store::save(BEFORE, &Value::Object(left));
+    crate::picture::follow_eco();
     json!({"ok":n == 0,"done":done,"left":n})
 }
 #[cfg(test)]

@@ -2659,7 +2659,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
             &mut s,
             g,
             &series.key,
-            json!({"next":1,"items":[{"key":"10","title":"One"},{"key":"11","title":"Two"}]}),
+            json!({"next":0,"items":[{"key":"10","title":"One"},{"key":"11","title":"Two"}]}),
         );
         frame(&mut s, g);
         s.press(Key::Ok);

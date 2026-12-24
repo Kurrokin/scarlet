@@ -848,7 +848,8 @@ pub fn featured(data: &Data, page: Page) -> Option<Row> {
     let mut found = Vec::new();
     catalog_slice(prefs, &mut found, page, "Featured", trending);
     let mut picks = found.pop()?;
-    picks.items.truncate(if watched { 12 } else { 5 });
+    // As many pictures as stay loaded: with more, every turn would fetch one again.
+    picks.items.truncate(if watched { 6 } else { 5 });
     let index = get(data, "featured-index").as_u64().unwrap_or_default() as usize % picks.items.len();
     // Each mark knows the picture of its title: the next one is fetched while this one stands.
     let banners: Vec<String> = picks.items.iter().map(|t| if let Detail(item) = &t.action { strv(&item["banner"]).to_owned() } else { String::new() }).collect();

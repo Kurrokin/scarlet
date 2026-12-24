@@ -518,7 +518,7 @@ impl Service {
                 old.store(true, Ordering::Release)
             }
             &self.detail
-        } else if key.starts_with("stills-") || key == "report" || url == "/scarlet/home" {
+        } else if key.starts_with("stills-") || key.starts_with("hero-") || key == "report" || url == "/scarlet/home" {
             &self.stills
         } else if key.starts_with("browse-") {
             cancel = Some(Arc::new(AtomicBool::new(false)));

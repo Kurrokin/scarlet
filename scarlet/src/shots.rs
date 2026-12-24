@@ -989,6 +989,16 @@ fn heroes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str
         let old = s.rows[1].items[0].clone();
         s.show_featured(1);
         cam.settle(s, g);
+        // Standing still first, to compare.
+        let mut rest = vec![];
+        for _ in 0..31 {
+            let start = Instant::now();
+            s.frame(g, 1. / 60.);
+            g.flush();
+            unsafe { glFinish() };
+            rest.push(start.elapsed().as_secs_f32() * 1000.)
+        }
+        rest.sort_by(f32::total_cmp);
         let mut ms = vec![];
         for step in 0..=30 {
             s.hero.turn = Some((Instant::now() - Duration::from_millis(step * 10), old.clone()));
@@ -1002,9 +1012,9 @@ fn heroes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str
             }
         }
         ms.sort_by(f32::total_cmp);
-        println!("frame hero {name}: middle {:.1}, longest {:.1} ms", ms[15], ms[30]);
+        println!("frame hero {name}: middle {:.1}, longest {:.1} ms; at rest {:.1}, {:.1}", ms[15], ms[30], rest[15], rest[30]);
         s.hero.turn = None;
-        let mut seen = get(&s.data, page.kind())["result"]["trending"][2].clone();
+        let mut seen = get(&s.data, page.kind())["result"]["trending"][3].clone();
         (seen["n"], seen["season"]) = (json!(3), json!(2));
         s.data.insert(format!("list-{}", page.kind()), json!({"ready":true,"revision":1,"items":[],"recent":[seen]}));
         s.data.insert("settings".into(), look("Last watched"));

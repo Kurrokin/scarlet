@@ -408,7 +408,7 @@ pub struct Shell {
     /// When the large title last changed by itself, and which one stood there before.
     turned: Option<(Instant, u64)>,
     /// The last watched title whose text was asked for.
-    hero_asked: String,
+    hero_asked: (String, Instant),
     play_featured: Option<u64>,
     browse_id: u64,
     next_grid: Option<Value>,
@@ -576,7 +576,7 @@ impl Shell {
             serial: 0,
             featured_at: now,
             turned: None,
-            hero_asked: String::new(),
+            hero_asked: (String::new(), now),
             play_featured: None,
             browse_id: 0,
             next_grid: None,
@@ -992,16 +992,21 @@ impl Shell {
     fn ask_hero(&mut self) {
         let Some(Detail(item)) = self.rows.get(1).filter(|r| r.title == crate::model::LAST_WATCHED).map(|r| &r.items[0].action) else { return };
         let id = strv(&item["initialId"]);
-        if self.hero_asked == id || !strv(&item["description"]).is_empty() {
+        // Without an answer it is asked again after a minute.
+        if self.hero_asked.0 == id && self.hero_asked.1.elapsed() < Duration::from_secs(60) || !strv(&item["description"]).is_empty() {
             return;
         }
-        self.hero_asked = id.into();
+        self.hero_asked = (id.into(), Instant::now());
         let (k, prefs) = (self.page.kind(), catalog_prefs(&self.data, self.page));
         let mut body = json!({"kind":"detail","id":id,"lang":if prefs["lang"]=="sub"{"sub"}else{"dub"},"host":prefs["host"],"api":prefs["api"]!=false});
         if item["season"].is_u64() {
             body["season"] = item["season"].clone()
         }
-        self.request(&format!("hero-{k}"), &format!("/catalog/{k}"), Some(body))
+        // A full lane is no reason to say anything.
+        let (key, url) = (format!("hero-{k}"), format!("/catalog/{k}"));
+        if self.svc.request(&key, &url, Some(body)) {
+            self.wait.insert(key);
+        }
     }
     fn request_grid(&mut self) {
         if self.wait.iter().any(|key| key.starts_with("browse-")) {
@@ -3179,6 +3184,7 @@ impl Shell {
         // Also while the focus is on the tabs: only on My list and Details it waits, which act on the title that stands there.
         if self.at <= 1
             && self.page.catalog()
+            && !self.sleeping()
             && self.menus.is_empty()
             && self.held.is_none()
             && self
