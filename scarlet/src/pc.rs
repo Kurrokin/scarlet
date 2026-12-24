@@ -162,11 +162,7 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
             "cancel" => Tile::new("Cancel", PcLink(false)),
             _ => Tile::new("Try again", Retry),
         };
-        let mut row = Row::new("Libraries", vec![first, Tile::new("Settings", Show(Options(Section::Page("pc-tab"))))]);
-        if d.contains_key("pc-note") {
-            row.items.insert(1, Tile::new("Open PC player", Launch("com.aurora.pcplayer".into())))
-        }
-        out.push(row);
+        out.push(Row::new("Libraries", vec![first, Tile::new("Settings", Show(Options(Section::Page("pc-tab"))))]));
         return;
     }
     if !crate::model::dynamic(get(d, "settings")) {
@@ -196,8 +192,10 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
             let command = if v["type"] == "torrentShow" {
                 // A series found by a search lies in a library of its own.
                 PcSeries(match v["section"].as_str() { Some(s) => format!("{s}/{key}"), None => key }, title.into())
+            } else if link(&key) && v["type"] == "show" {
+                PcSeries(format!("show/{key}"), title.into())
             } else if link(&key) {
-                PcTitle(key, v["type"] == "show")
+                PcTitle(key)
             } else {
                 return None;
             };
@@ -251,8 +249,12 @@ pub(crate) fn episodes(d: &Data) -> Row {
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| strv(get(d, "pc-title")))
                 ),
-                PcTitle(key, false),
-            ))
+                PcTitle(key),
+            ).note(&match (item["watched"] == true, item["offset"].as_u64().unwrap_or(0), item["duration"].as_u64().unwrap_or(0)) {
+                (true, ..) => "Watched".into(),
+                (_, at @ 1.., all) if all > at => format!("{} min left", (all - at).div_ceil(60_000)),
+                _ => String::new(),
+            }))
         })
         .collect();
     if v.is_empty() {
@@ -301,7 +303,7 @@ impl Shell {
     /// The libraries are the words of the PC page's header: they are asked for on Home, so the header goes there in one move.
     pub(super) fn pc_ahead(&mut self) {
         let cfg = get(&self.data, "settings");
-        if !self.panel_mode() && self.page != Pc && crate::model::dynamic(cfg) && cfg["pcAppearance"] == "previous" && !self.data.contains_key("pc-sections") {
+        if !self.panel_mode() && self.page != Pc && crate::model::dynamic(cfg) && !self.data.contains_key("pc-sections") {
             self.request("libraries", "/plex/sections", None)
         }
     }
@@ -452,6 +454,10 @@ impl Shell {
                 self.data.insert("pc-title".into(), json!(title));
                 self.data.remove("pc-episodes");
                 self.show(Options(Section::PcEpisodes));
+                // A series Plex knows, and one put together from file names.
+                if let Some(key) = k.strip_prefix("show/") {
+                    return self.pc_get("episodes", &format!("/plex/episodes?show={key}"));
+                }
                 let (lib, k) = match k.split_once('/').filter(|(lib, _)| link(lib)) {
                     Some((lib, k)) => (encode(lib), k.to_owned()),
                     None => (encode(strv(get(&self.data, "pc-library"))), k),
@@ -461,10 +467,9 @@ impl Shell {
                     &format!("/plex/episodes?section={lib}&group={}", encode(&k)),
                 );
             }
-            PcTitle(key, show) if link(&key) && self.pc.idle() => {
+            PcTitle(key) if link(&key) && self.pc.idle() => {
                 self.say("Opening…");
-                let open = if show { "&action=open" } else { "" };
-                self.pc_get("play", &format!("/plex/native?key={key}{open}"));
+                self.pc_get("play", &format!("/plex/native?key={key}"));
                 self.pc.chosen = key;
                 if let Some(m) = self
                     .menus
@@ -478,7 +483,7 @@ impl Shell {
                         .skip(r.at + 1)
                         .take(200)
                         .filter_map(|v| match &v.action {
-                            PcTitle(k, _) => Some(k.clone()),
+                            PcTitle(k) => Some(k.clone()),
                             _ => None,
                         })
                         .collect();
@@ -622,7 +627,7 @@ impl Shell {
             );
             self.data.insert("pc-items".into(), all);
             // New files come first: the focus stays on its title, not on its place.
-            let on = self.rows[self.at].selected().map(|t| t.action.clone()).filter(|a| k.starts_with("pc-fresh-") && matches!(a, PcTitle(..) | PcSeries(..)));
+            let on = self.rows[self.at].selected().map(|t| t.action.clone()).filter(|a| k.starts_with("pc-fresh-") && matches!(a, PcTitle(_) | PcSeries(..)));
             self.rebuild();
             let place = on.and_then(|a| self.rows.iter().enumerate().skip(1).find_map(|(i, r)| r.items.iter().position(|t| t.action == a).map(|j| (i, j))));
             if let Some((i, j)) = place {
@@ -637,8 +642,14 @@ impl Shell {
                 .any(|m| m.kind == Options(Section::PcEpisodes))
             {
                 self.data.insert("pc-episodes".into(), v["items"].take());
+                let next = v["next"].as_u64().unwrap_or(0) as usize;
                 for m in &mut self.menus {
-                    m.refresh(&self.data)
+                    m.refresh(&self.data);
+                    // On the first episode that was not watched, unless the viewer moved already.
+                    if m.kind == Options(Section::PcEpisodes) && m.current().at == 0 {
+                        let r = m.page_mut();
+                        r.at = next.min(r.items.len().saturating_sub(1))
+                    }
                 }
             }
         } else if k.starts_with("pc-play-") {
@@ -649,7 +660,7 @@ impl Shell {
                 .menus
                 .last()
                 .map_or_else(|| self.rows[self.at].selected(), |m| m.current().selected());
-            if !matches!(action.map(|t|&t.action),Some(PcTitle(id,_)) if *id==self.pc.chosen) {
+            if !matches!(action.map(|t|&t.action),Some(PcTitle(id)) if *id==self.pc.chosen) {
                 return false;
             }
             if !self.pc.next.is_empty() && v["aurora"].is_object() {

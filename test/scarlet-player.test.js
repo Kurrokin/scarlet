@@ -210,3 +210,12 @@ test('a title that is let go out of sight does not open there once the service a
   await wait(20);
   assert.equal(p.frames.length, 1);
 });
+
+test('a change of the preferences in the player keeps the choices only Scarlet knows', async () => {
+  const p = player(() => ({ scarletTvPrefs: {}, ready: true, revision: 1, items: [], recent: [] }));
+  p.show({ catalog: 'tv', initialId: 'tv-1', episode: 1 });
+  await wait(30);
+  p.frames[0].catalog.syncPreferences({ layout: 'Watched', hero: 'Last watched', heroEvery: '5 seconds', other: 'x' });
+  await wait(10);
+  assert.deepEqual(plain(p.calls.at(-1)), ['/settings', { scarletTvPrefs: { layout: 'Watched', hero: 'Last watched', heroEvery: '5 seconds' } }]);
+});

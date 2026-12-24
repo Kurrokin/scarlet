@@ -114,7 +114,6 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
             ("livetv", if cfg["blockLiveTv"] == false { "Live TV" } else { "Live TV · blocked on this TV" }),
         ],
         "animeTab" => vec![("integrated", "Built in"), ("app", "ReAnime app")],
-        "pcAppearance" => vec![("native", "PC player app"), ("previous", "Scarlet’s own page")],
         "port.hdmi1" | "port.hdmi2" | "port.hdmi3" | "port.hdmi4" => {
             vec![("auto", "Automatic"), ("ps5", "PS5"), ("pc", "PC"), ("streamer", "Streamer"), ("tv", "TV’s own icon"), ("hdmi", "HDMI")]
         }
@@ -185,7 +184,6 @@ pub fn current(data: &Data, key: &str) -> String {
         "screenGlass" => or(&cfg[key], "30"),
         "youtubeThumbs" => or(&cfg[key], "normal"),
         "tvTab" | "animeTab" => or(&cfg[key], "integrated"),
-        "pcAppearance" => or(&cfg[key], "native"),
         "fwSpeed" => or(&cfg[key], "slow"),
         "idleSeconds" | "pausedIdleSeconds" => or(&cfg[key], "15"),
         _ => or(&cfg[key], ""),
@@ -258,7 +256,7 @@ fn open(id: &'static str, section: Section) -> Tile {
     row(id, Show(Options(section))).note("›")
 }
 /// Stays in its place, faint, and says why it does nothing now.
-fn faint(mut t: Tile, off: bool, why: &str) -> Tile {
+pub(crate) fn faint(mut t: Tile, off: bool, why: &str) -> Tile {
     if off {
         t.action = Say(why.into());
         t.about = why.into();
@@ -318,13 +316,13 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
         "themes" => {
             let mut v = vec![pick("overallTheme")];
             v.extend(["themes.home", "themes.quick", "themes.picker", "themes.recents", "themes.tv", "themes.anime"].map(pick));
-            v.push(faint(pick("themes.pc"), cfg["pcAppearance"] != "previous", "The PC tab opens the PC player app now."));
+            v.push(pick("themes.pc"));
             v.push(pick("themes.settings"));
             v
         }
         "layouts" => {
             let mut v: Vec<_> = ["layouts.all", "layouts.home", "layouts.quick", "layouts.picker", "layouts.recents", "layouts.tv", "layouts.anime"].map(pick).into();
-            v.push(faint(pick("layouts.pc"), cfg["pcAppearance"] != "previous", "The PC tab opens the PC player app now."));
+            v.push(pick("layouts.pc"));
             v.push(pick("layouts.settings"));
             v
         }
@@ -473,25 +471,18 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
         "media" => vec![
             pick("tvTab"),
             pick("animeTab"),
-            pick("pcAppearance"),
             page("tv-tab", "tv-tab"),
             page("anime-tab", "anime-tab"),
             page("pc-tab", "pc-tab"),
-            row("pcOpen", Launch("com.aurora.pcplayer".into())).note("›"),
             pick("youtubeThumbs"),
         ],
-        "pc-tab" => {
-            let app = cfg["pcAppearance"] != "previous";
-            let own = |t: Tile, title: &str| faint(named(t, title), app, "The PC tab opens the PC player app now.");
-            vec![
-                own(pick("layouts.pc"), "Layout"),
-                own(pick("themes.pc"), "Theme"),
-                own(header_mode(data, "header.pc"), "Header mode"),
-                row("pcSync", PcSync),
-                pick("pcAppearance"),
-                row("pcSettings", PcSettings).note("›"),
-            ]
-        }
+        "pc-tab" => vec![
+            named(pick("layouts.pc"), "Layout"),
+            named(pick("themes.pc"), "Theme"),
+            named(header_mode(data, "header.pc"), "Header mode"),
+            row("pcSync", PcSync),
+            row("pcSettings", PcSettings).note("›"),
+        ],
         "recents" => {
             let lists = |id: &'static str| {
                 let k = &id[7..];
@@ -696,7 +687,7 @@ pub fn pages(data: &Data, p: Panel) -> Vec<Row> {
 pub fn check() {
     // Every row has its text, no page holds more than nine settings, and no id is there twice.
     let mut data = Data::new();
-    data.insert("settings".into(), json!({"pcAppearance":"previous","mylookBase":"glass"}));
+    data.insert("settings".into(), json!({"mylookBase":"glass"}));
     data.insert("walls".into(), json!({"rotation":{"enabled":true}}));
     let mut open: Vec<&'static str> = LAUNCHER.into_iter().chain(TELEVISION).chain(["standby"]).collect();
     let mut seen = std::collections::HashSet::new();

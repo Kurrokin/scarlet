@@ -4,7 +4,7 @@ Read this before doing anything in this project, together with [HANDOFF.md](HAND
 
 ## Scope (the owner, 2026-12-23)
 
-Only Scarlet is built from now on. Aurora is finished: do not change its build, deploy or records beyond what a Scarlet change needs. Git-pusher pushes to Crimson; main is pushed, fast-forward only, when the owner says so.
+Only Scarlet is built from now on. Aurora is finished: do not change its build, deploy or records beyond what a Scarlet change needs. There is one branch, main (the owner, 2026-12-24: "push only to main. And delete crimson branch").
 
 ## Chat
 
@@ -42,7 +42,7 @@ Only Scarlet is built from now on. Aurora is finished: do not change its build, 
     point and where to continue) and the documentation (README.md, docs/ARCHITECTURE.md) so they match what is on the TV. Use the
     `doco` agent (Haiku, low effort, `.claude/agents/doco.md`) for this records pass. It edits records only and never uses git.
 14. Push to and pull from GitHub with the `git-pusher` agent (Haiku, low effort, `.claude/agents/git-pusher.md`). Always on the
-    branch **Crimson** of Kurrokin/scarlet (the owner, 2026-12-21). Never force-push, rebase or merge branches without asking.
+    branch **main** of Kurrokin/scarlet, the only one (the owner, 2026-12-24). Never force-push, rebase or merge branches without asking.
     Work locally; push when a session stops (the owner: at 95 % of the 5-hour limit, after the doco pass).
 
 ## Reviews (the owner, 2026-12-21)

@@ -360,7 +360,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const GLASS_TINTS = ['none', 'classic', 'blue', 'purple', 'pink', 'red', 'orange', 'gold', 'green', 'teal'];
 // How bright the menus are drawn (Quick Settings > Dim menus, and the remote's Guide button): percent.
-const UI_LIGHTS = [30, 100];
+const UI_LIGHTS = [15, 30, 100];   // 15: Scarlet with Eco mode
 const uiLight = () => UI_LIGHTS.includes(settings.uiLight) ? settings.uiLight : 100;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'anime', 'apps', 'walls'];

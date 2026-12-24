@@ -613,6 +613,8 @@ function loadError(){
 }
 function sheet(name,html,focusAction){
   if(!overlay.innerHTML)sheetFocus=document.activeElement;
+  // Over a playing episode it is a small panel in the corner: the picture stays in view.
+  overlay.className=watch?'small':'';
   overlay.innerHTML='<section class="sheet" role="dialog" aria-label="'+esc(name)+'"><div class="row"><h1>'+esc(name)+'</h1>'+round('close','close','Close')+'</div>'+html+'</section>';
   focus([...overlay.querySelectorAll('button')].find(b=>b.dataset.action===focusAction)||overlay.querySelector('.setting')||overlay.querySelector('button'));
 }

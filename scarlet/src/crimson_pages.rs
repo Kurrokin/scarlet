@@ -98,14 +98,27 @@ pub(super) fn tv(
     let tile = tile.filter(|t| matches!(t.action, Detail(_))).or(rows[1].items.first());
     if let Some((t, item)) = tile.and_then(|t| if let Detail(item) = &t.action { Some((t, item)) } else { None }) {
         moving |= hero.draw(g, images, strv(&item["banner"]), [1280, 720], [560., 0., 1360., 765.], catalog::Look::Left, dt);
-        let kicker = if matches!(row.key, "hero" | "services") { "Trending now" } else { &row.title };
+        if own == 1 && at <= 1 {
+            hero.ahead(g, images, rows.get(1))
+        }
+        let last = rows[1].title == crate::model::LAST_WATCHED;
+        let kicker = match row.key {
+            "hero" | "services" => if last && own == 1 { crate::model::LAST_WATCHED } else { "Trending now" },
+            _ => &row.title,
+        };
         let c = g.look.skin.map_or(theme.accent, |s| s.kicker);
         if list.is_none() {
             g.bold(|g| g.label(kicker, [98., 150., 700., 33.], 19, c, 2.6))
         }
-        catalog::headline(g, &t.title, [96., 192., 720., 84.], [72, 54, 40], 720., [188., 234.]);
-        catalog::meta(g, item, &t.note, [96., 298., 720., 34.], 22, WHITE);
-        catalog::paragraph(g, strv(&item["description"]), [96., 344., 716., 32.], 22, SUB, if own == 1 && at <= 1 { 3 } else { 5 });
+        let alpha = g.alpha;
+        for (t, strength) in hero.words(t) {
+            let Detail(item) = &t.action else { continue };
+            g.alpha = alpha * strength;
+            catalog::headline(g, &t.title, [96., 192., 720., 84.], [72, 54, 40], 720., [188., 234.]);
+            catalog::meta(g, item, &t.note, [96., 298., 720., 34.], 22, WHITE);
+            catalog::paragraph(g, strv(&item["description"]), [96., 344., 716., 32.], 22, SUB, if own == 1 && at <= 1 { 3 } else { 5 })
+        }
+        g.alpha = alpha;
     }
     if own == 1 {
         // The buttons act on the featured title: while a shelf shows another one they are not there.

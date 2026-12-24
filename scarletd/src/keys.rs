@@ -326,6 +326,11 @@ pub fn ui_light() -> Value {
         return json!({"ok":true});
     }
     let next = if settings::ui_light() < 100 { 100 } else { 30 };
+    light(next);
+    json!({"ok":true,"uiLight":next})
+}
+/// Everything that draws menus gets the new brightness at once.
+pub fn light(next: i64) {
     settings::save(&json!({"uiLight":next}));
     log!("menus at {next} %");
     panel::tell(settings::answer());
@@ -336,7 +341,6 @@ pub fn ui_light() -> Value {
         PLAYER => drop(home::launch(PLAYER, json!({"uiLight":true}), 5000)),
         _ => {}
     }
-    json!({"ok":true,"uiLight":next})
 }
 pub fn start() {
     spawn(read_hook);

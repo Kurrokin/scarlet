@@ -104,7 +104,7 @@ fn clean(s: &mut Table, mylook: bool) {
     if s.get("uiLight").and_then(Value::as_f64) == Some(50.) {
         s.insert("uiLight".into(), json!(30));
     }
-    if !s.get("uiLight").and_then(Value::as_f64).is_some_and(|v| v == 30. || v == 100.) {
+    if !s.get("uiLight").and_then(Value::as_f64).is_some_and(|v| v == 15. || v == 30. || v == 100.) {
         s.remove("uiLight");
     }
     for (key, words) in WORDS {
@@ -289,7 +289,7 @@ pub fn unless_off(key: &str) -> bool {
     get(key) != false
 }
 pub fn ui_light() -> i64 {
-    if get("uiLight") == 30 { 30 } else { 100 }
+    get("uiLight").as_i64().filter(|v| matches!(v, 15 | 30)).unwrap_or(100)
 }
 pub fn weather() -> Value {
     place(&get("weather")).unwrap_or_else(|| store::config()["weather"].clone())
@@ -422,6 +422,7 @@ mod tests {
     fn unknown_values_go() {
         assert_eq!(cleaned(json!({"overallTheme":"mylook","glassTint":"blue","barSide":"up","uiLight":50,"clockZone":"America/New_York","ccClockZone":"x y"})),
             json!({"uiLight":30,"glassTint":"blue","clockZone":"America/New_York"}));
+        assert_eq!([15, 30, 100, 20].map(|v| cleaned(json!({"uiLight":v}))), [json!({"uiLight":15}), json!({"uiLight":30}), json!({"uiLight":100}), json!({})]);
         assert_eq!(cleaned(json!({"headerHidden":["walls","plex","x"],"settingsOrder":["system","home","system"]})),
             json!({"headerHidden":["plex","walls"],"settingsOrder":["system","home"]}));
         assert_eq!(cleaned(json!({"layouts":{"home":"tempest","tv":"tempest","quick":"square"},"themes":[],"wheel":{"tv":{"order":["a","a",1]}}})),

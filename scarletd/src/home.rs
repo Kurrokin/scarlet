@@ -1,7 +1,7 @@
 //! Opening apps, Home, Recently opened, and the way back from the PC player (parts of tv/aurorad.js).
 use crate::{base::{after, cancel, lock, now, sleep, spawn, unix_ms}, core::{self, core, Core, Film, LAUNCHER, OVERLAY, POWER_URI}, idle::is_input, keys, log, luna, panel, picture, places::{self, PC_PLAYER, PLAYER, SCARLET}, settings, store::{self, list}, tvguard};
 use serde_json::{json, Value};
-use std::sync::{atomic::{AtomicU64, Ordering}, Mutex};
+use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex};
 
 pub fn no(why: &str) -> Value {
     json!({"returnValue":false,"errorText":why})
@@ -142,6 +142,7 @@ fn open_page(page: &str) -> Value {
 pub fn chosen(b: &Value) -> (u16, Value) {
     let Some(id) = b["id"].as_str().filter(|i| !i.is_empty()) else { return (400, json!({"error":"expected {id}"})) };
     core::activity(true, false);
+    look_for_film();
     let params = &b["params"];
     if let Some(page) = id.strip_prefix("menu:") {
         return (200, open_page(page));
@@ -163,11 +164,15 @@ pub fn chosen(b: &Value) -> (u16, Value) {
             }
         }
         PC_PLAYER if b["returnToPc"] == true => film(params),
-        PC_PLAYER => {
+        // Its settings, which only it has.
+        PC_PLAYER if params["aurora"]["settings"] == true => {
             keep_player();
             core().film = None;
             launch(id, params.clone(), 5000)
         }
+        // The app is there to play: back into the film that waits in it, else Scarlet's own PC page opens.
+        PC_PLAYER if core::runs(PC_PLAYER) => resume_film(),
+        PC_PLAYER => open_page("plex"),
         core::BROWSER if params["target"].as_str().is_some_and(|t| t.starts_with("https://watched.cx/")) => trip(params),
         // LG's AirPlay page opens through its service only.
         "airplay" => luna::call("luna://airplay.service/showAirplayPage", json!({})),
@@ -235,6 +240,41 @@ fn look_for_film() {
 }
 fn keep_player() {
     TIDY.store(0, Ordering::SeqCst)
+}
+/// Back into the film that waits in the player. It does not go back to Scarlet by itself any more once it was opened like this, and would
+/// show its own Home after the film: the PC page opens instead, also when no film is in it.
+fn resume_film() -> Value {
+    keep_player();
+    core().film = None;
+    let r = launch(PC_PLAYER, json!({}), 5000);
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if !luna::done(&r) || BUSY.swap(true, Ordering::SeqCst) {
+        return r;
+    }
+    spawn(|| {
+        let (begin, mut seen, mut none) = (now(), false, None);
+        loop {
+            sleep(500);
+            if core::front() != PC_PLAYER {
+                if seen || now() - begin > 6000. {
+                    break;
+                }
+                continue;
+            }
+            match film_open() {
+                Some(true) => (seen, none) = (true, None),
+                // The next episode follows behind a moment of black.
+                Some(false) if now() - *none.get_or_insert_with(now) >= if seen { 2500. } else { 5000. } => {
+                    core().page_due = Some(("plex".into(), now()));
+                    leave_player();
+                    break;
+                }
+                _ => {}
+            }
+        }
+        BUSY.store(false, Ordering::SeqCst)
+    });
+    r
 }
 const NOT_NOW: &str = "PC title launch is unavailable";
 /// Opens a film. It always starts in a fresh player: one that still runs keeps what was open in it, and the film would wait behind that.

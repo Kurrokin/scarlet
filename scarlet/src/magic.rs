@@ -252,7 +252,7 @@ impl Shell {
                 self.act(title);
                 self.play_featured = Some(self.serial)
             }
-            Some(PcTitle(..) | PcSeries(..)) => self.press(Key::Ok),
+            Some(PcTitle(_) | PcSeries(..)) => self.press(Key::Ok),
             _ => {}
         }
     }

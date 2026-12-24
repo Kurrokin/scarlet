@@ -16,7 +16,7 @@ change anything (`git status`, `git diff --stat` and `git log` are fine), never 
 ## Every pass
 
 1. **HANDOFF.md** — rewrite the top section `## Stop point` so it says, in a few short paragraphs:
-   - the date and branch (`Crimson`) and the version on the TV;
+   - the date and branch (`main`) and the version on the TV;
    - exactly where work stopped: file, function or line, and what is half-done;
    - exactly where to continue and in what order, so the next session does not redo finished work;
    - what was verified and how, and what was not.

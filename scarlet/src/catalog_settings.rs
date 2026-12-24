@@ -6,6 +6,8 @@ fn choices(p: Page) -> Vec<Choice4> {
     let tv = p == Tv;
     let mut out = vec![
         ("episodeLayout", "Title pages", "How a title and its episodes look.", if tv { json!(["Watched", "Classic", "List", "Grid"]) } else { json!(["Title page", "Thumbnails", "Classic", "List", "Grid"]) }),
+        ("hero", "Large title", "What the top of the page shows.", json!(["Featured", "Last watched"])),
+        ("heroEvery", "Next large title after", "Featured titles take turns.", json!(["1 second", "2 seconds", "3 seconds", "4 seconds", "5 seconds"])),
         ("titles", "Title language", "Which name of a title is shown.", if tv { json!(["English", "Original"]) } else { json!(["English", "Romaji"]) }),
         ("lang", "Audio", "The soundtrack an episode starts with.", json!(["dub", "sub"])),
         ("autoplay", "Autoplay", "Starts to play at once.", json!([true, false])),
@@ -31,7 +33,8 @@ fn choices(p: Page) -> Vec<Choice4> {
 fn value(d: &Data, p: Page, key: &str) -> (Value, String) {
     let (.., values) = choices(p).into_iter().find(|c| c.0 == key).unwrap();
     let now = &catalog_prefs(d, p)[key];
-    let v = list(&values).iter().find(|v| *v == now).unwrap_or(&values[0]).clone();
+    let usual = &values[if key == "heroEvery" { 2 } else { 0 }];
+    let v = list(&values).iter().find(|v| *v == now).unwrap_or(usual).clone();
     let label = match &v {
         Value::Bool(on) => if *on { "On" } else { "Off" }.into(),
         Value::Number(n) => format!("{n}%"),
@@ -44,6 +47,8 @@ fn value(d: &Data, p: Page, key: &str) -> (Value, String) {
 fn icon(key: &str) -> &'static str {
     match key {
         "episodeLayout" => "apps",
+        "hero" => "recent",
+        "heroEvery" => "media-next",
         "titles" | "font" => "media-info",
         "lang" => "volume",
         "autoplay" => "play",
@@ -54,6 +59,10 @@ fn icon(key: &str) -> &'static str {
         "showAnime" => "spark",
         _ => "media-globe",
     }
+}
+/// How long a featured title stays, in seconds.
+pub(crate) fn hero_seconds(d: &Data, p: Page) -> u64 {
+    strv(&value(d, p, "heroEvery").0).split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(3)
 }
 /// The pages behind "TV tab settings" and "Anime tab settings".
 pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
@@ -96,6 +105,9 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
         "tv-look" | "anime-look" => {
             let (layout, theme) = if p == Tv { ("layouts.tv", "themes.tv") } else { ("layouts.anime", "themes.anime") };
             let mut v = vec![named(pick(layout), "Layout"), named(pick(theme), "Theme"), named(crate::settings::header_mode(d, if p == Tv { "header.tv" } else { "header.anime" }), "Header mode")];
+            let last = value(d, p, "hero").0 == "Last watched";
+            v.extend(change(&["hero"]));
+            v.extend(change(&["heroEvery"]).into_iter().map(|t| crate::settings::faint(t, last, "The last watched title stays.")));
             v.extend(change(&["episodeLayout", "titles", "font"]));
             v
         }

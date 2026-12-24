@@ -52,7 +52,7 @@ fn check_places(g: &mut Gpu, base: &Data) {
     let films: Vec<_> = (1..=36).map(|key| json!({"key":key,"type":"movie","title":format!("Movie {key}"),"offset":0,"duration":100})).collect();
     s.data.insert("recent".into(), json!({"recent":["app-1","app-2"]}));
     for looks in [json!({}), json!({"home":"crimson","quick":"crimson","picker":"crimson","recents":"crimson"}), json!({"home":"tempest","quick":"tempest","picker":"tempest","recents":"tempest"})] {
-        s.data.insert("settings".into(), json!({"pcAppearance":"previous","layouts":looks}));
+        s.data.insert("settings".into(), json!({"layouts":looks}));
         // Each page somewhere in the middle of something.
         type Way = fn(&mut Shell, &[Value], &[Value]);
         let ways: [(&str, Way); 7] = [
@@ -208,7 +208,7 @@ fn check_places(g: &mut Gpu, base: &Data) {
     let asked: Vec<_> = jobs.try_iter().filter(|j| j.key.starts_with("detail-")).collect();
     assert_eq!((asked.len(), &asked[0].body.as_ref().unwrap()["id"]), (1, &json!("tv-5")), "its own details are asked for");
     // PC comes back as it was left, and asks for its library again: it may be there now.
-    s.data.insert("settings".into(), json!({"pcAppearance":"previous"}));
+    s.data.insert("settings".into(), json!({}));
     s.go(Home);
     s.go(Pc);
     let first = jobs.try_iter().find(|j| j.url == "/plex/sections").unwrap();
@@ -492,7 +492,7 @@ fn check_parity(g: &mut Gpu) {
         assert!(tall.len() == n && tall.iter().all(|h| (h - 60.).abs() < 0.6) && m.scroll == 0., "{key}: {n} rows, {tall:?}");
     }
     // PC without its libraries: why, and linking Plex by its code.
-    let mut b = bench(json!({"pcAppearance":"previous"}));
+    let mut b = bench(json!({}));
     b.0.go(Pc);
     let key = |b: &Bench, kind: &str| b.0.wait.iter().find(|k| k.starts_with(kind)).expect(kind).clone();
     let says = |b: &Bench| (strv(&get(&b.0.data, "pc-note")["text"]).to_owned(), b.0.rows[1].items[0].title.clone());
@@ -972,7 +972,7 @@ fn check_dynamic(g: &mut Gpu) {
     for (side, merged) in [("right", false), ("left", false), ("right", true), ("left", true)] {
         for home in ["", "crimson", "tempest"] {
             let name = format!("{home} {side} {merged}");
-            let mut b = bench(json!({"dynamicHeader":true,"barSide":side,"clockMerged":merged,"pcAppearance":"previous","layouts":{"home":home,"pc":"crimson","tv":"crimson"},"hiddenLauncherApps":["app-2"]}));
+            let mut b = bench(json!({"dynamicHeader":true,"barSide":side,"clockMerged":merged,"layouts":{"home":home,"pc":"crimson","tv":"crimson"},"hiddenLauncherApps":["app-2"]}));
             b.0.data.insert("anime".into(), b.0.data["tv"].clone());
             b.0.update_clock(true);
             b.0.go(Home);
@@ -1052,7 +1052,7 @@ fn check_dynamic(g: &mut Gpu) {
     b.0.frame(g, 1. / 60.);
     assert!(!b.0.frame(g, 1. / 60.), "at rest");
     // Switched on over the PC page, with a header of three buttons: its rows change at once.
-    let mut b = bench(json!({"dynamicHeader":false,"pcAppearance":"previous","headerHidden":["tv","anime","apps","walls"]}));
+    let mut b = bench(json!({"dynamicHeader":false,"headerHidden":["tv","anime","apps","walls"]}));
     b.0.go(Pc);
     settle(&mut b, g);
     for on in [true, false, true] {
@@ -1083,7 +1083,7 @@ fn check_dynamic(g: &mut Gpu) {
 }
 /// Header mode: Glass header or Blend, for the launcher and each page by itself, and from each page's own settings.
 fn check_header_mode(g: &mut Gpu) {
-    let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous","themes":{"anime":"midnight","tv":"midnight"},"layouts":{"tv":"crimson"}}));
+    let mut b = bench(json!({"dynamicHeader":true,"themes":{"anime":"midnight","tv":"midnight"},"layouts":{"tv":"crimson"}}));
     b.0.data.insert("anime".into(), b.0.data["tv"].clone());
     crate::model::dress(&mut b.0.data);
     let mode = |b: &Bench, p| crate::model::header_mode(&b.0.data, p);
@@ -1190,7 +1190,7 @@ fn check_square(g: &mut Gpu) {
 /// What the last check of 0.4.2 found: BACK out of a search, a search and a refresh while the PC is off, where the focus goes.
 fn check_pc_ways(g: &mut Gpu) {
     let open = || {
-        let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
+        let mut b = bench(json!({"dynamicHeader":true}));
         b.0.go(Pc);
         b
     };
@@ -1237,7 +1237,7 @@ fn check_pc_ways(g: &mut Gpu) {
 }
 /// The PC page with the dynamic header: libraries as words, a search in all of them, and a look for new files.
 fn check_pc_tools(g: &mut Gpu) {
-    let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
+    let mut b = bench(json!({"dynamicHeader":true}));
     let films = |from: u32, n: u32| json!({"total":n,"items":(from..from + n).map(|i| json!({"key":i.to_string(),"type":"movie","title":format!("Film {i}")})).collect::<Vec<_>>()});
     b.0.go(Pc);
     let next = |b: &mut Bench, g: &mut Gpu, v: Value| {
@@ -1317,7 +1317,7 @@ fn check_pc_tools(g: &mut Gpu) {
         assert_eq!(crate::customize::options(&b.0.data, Section::Pick(key)).title, title)
     }
     // Known ahead: the header has all its words from the first picture on, and the titles take the focus when they come.
-    let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
+    let mut b = bench(json!({"dynamicHeader":true}));
     b.0.go(Home);
     quiet(&mut b);
     answer(&mut b, g, "home", Ok(json!({"scarlet":true})));
@@ -1331,7 +1331,7 @@ fn check_pc_tools(g: &mut Gpu) {
     next(&mut b, g, films(500, 12));
     assert_eq!((b.0.at, b.0.rows[1].items.len()), (1, 8));
     // The PC was off when its page was opened, and is on by now: the libraries come on Home, and the page opens without its note.
-    let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous","keepPlaces":true}));
+    let mut b = bench(json!({"dynamicHeader":true,"keepPlaces":true}));
     b.0.go(Pc);
     let key = b.0.pc.pending.clone();
     answer(&mut b, g, &key, Err("Service unavailable (502/0)".into()));
@@ -1752,7 +1752,7 @@ fn check_catalogs(g: &mut Gpu) {
         }
     }
     // The PC's stage never shows a title of another library, and a long list is as long after coming back.
-    let mut b = bench(json!({"keepPlaces":false,"pcAppearance":"previous","layouts":{"pc":"crimson"}}));
+    let mut b = bench(json!({"keepPlaces":false,"layouts":{"pc":"crimson"}}));
     let films = |from: usize, n: usize| -> Vec<Value> { (from..from + n).map(|k| json!({"key":k,"type":"movie","title":format!("Film {k}")})).collect() };
     let sections = json!({"sections":[{"title":"Films","key":"1"},{"title":"Shows","key":"2"}]});
     b.0.go(Pc);
@@ -2230,7 +2230,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         s.wait.clear()
     };
     for design in ["classic", "tiles", "split", "sidebar", "columns"] {
-        let mut cfg = json!({"settingsDesign":design,"settingsRows":{"launcher":["media","themes"],"television":["network"]},"animeTab":"app","pcAppearance":"previous","mylookBase":"glass"});
+        let mut cfg = json!({"settingsDesign":design,"settingsRows":{"launcher":["media","themes"],"television":["network"]},"animeTab":"app","mylookBase":"glass"});
         if design == "columns" {
             cfg["layouts"] = json!({"settings":"crimson"})
         }
@@ -2583,7 +2583,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         ("aurora", 8),
         ("fusion", 8),
     ] {
-        s.data.insert("settings".into(),json!({"keepPlaces":false,"pcAppearance":"previous","pcTheme":theme,"plexLibs":{"order":["b"],"names":{"b":"Films"}}}));
+        s.data.insert("settings".into(),json!({"keepPlaces":false,"pcTheme":theme,"plexLibs":{"order":["b"],"names":{"b":"Films"}}}));
         s.go(Home);
         let action = s.rows[0]
             .items
@@ -3826,6 +3826,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_wall_icon(g);
     check_dynamic(g);
     check_still(g);
+    check_hero(g);
+    check_series(g);
     check_header_mode(g);
     check_clock_parts(g);
     check_square(g);
@@ -3837,4 +3839,102 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_unseen();
     let mut b = bench(json!({}));
     banners::check(&mut b.0, g);
+}
+/// The large title of TV and Anime: it goes on by itself after so many seconds, or it is the title watched last.
+fn check_hero(g: &mut Gpu) {
+    let turn = |b: &mut Bench, g: &mut Gpu, after: u64| {
+        b.0.featured_at = Instant::now() - Duration::from_secs(after);
+        b.0.update(g).unwrap();
+        b.0.rows[1].items[0].title.clone()
+    };
+    for (prefs, short, long) in [(json!({"layout":"Watched"}), 2, 4), (json!({"layout":"Cinema","heroEvery":"5 seconds"}), 4, 6), (json!({"layout":"Cinema","heroEvery":"1 second"}), 0, 2)] {
+        let mut b = bench(json!({"scarletTvPrefs":prefs}));
+        b.0.go(Tv);
+        quiet(&mut b);
+        for at in [1, 0] {
+            b.0.at = at;
+            let now = b.0.rows[1].items[0].title.clone();
+            assert_eq!(turn(&mut b, g, short), now);
+            let next = turn(&mut b, g, long);
+            assert_ne!(next, now, "{prefs}");
+            assert!(b.0.hero.turn.as_ref().is_some_and(|t| t.1.title == now));
+            b.0.frame(g, 1. / 60.);
+            assert_ne!(turn(&mut b, g, long), next)
+        }
+        // On My list and Details it waits: they act on the title that stands there.
+        (b.0.at, b.0.rows[1].at) = (1, 1);
+        let now = b.0.rows[1].items[0].title.clone();
+        assert_eq!(turn(&mut b, g, 60), now);
+        // OK in the moment it changed means the title before; a moment later the one that stands there.
+        for (wait, before) in [(0, true), (400, false)] {
+            (b.0.at, b.0.rows[1].at) = (1, 0);
+            let was = b.0.rows[1].items[0].title.clone();
+            let new = turn(&mut b, g, 60);
+            std::thread::sleep(Duration::from_millis(wait));
+            b.0.press(Key::Ok);
+            assert_eq!(strv(&get(&b.0.data, "selection")["title"]), if before { was } else { new });
+            b.0.press(Key::Back);
+            quiet(&mut b)
+        }
+    }
+    // The title watched last stands alone, and its text is asked for once.
+    for (p, layout, recent, reply) in [
+        (Tv, "Watched", json!([{"key":"tv-90","title":{"english":"Mine"},"season":2,"n":3,"format":"Series","banner":"https://a/b.jpg"}]), json!({"title":{"key":"tv-90","description":"What it is about.","logo":"https://a/l.png"}})),
+        (Tv, "Cinema", json!([{"key":"tv-90","title":{"english":"Mine"},"season":2,"n":3,"format":"Series"}]), json!({"title":{"key":"tv-90","description":"What it is about."}})),
+        (Anime, "Cinema", json!([{"anime_id":"mine-1","title":{"english":"Mine"},"n":3}]), json!({"anime":{"anime_id":"mine-1","description":"What it is about."}})),
+    ] {
+        let (k, prefs) = (p.kind(), if p == Tv { "scarletTvPrefs" } else { "scarletAnimePrefs" });
+        let mut b = bench(json!({prefs:{"layout":layout,"hero":"Last watched"}}));
+        let titles = b.0.data["tv"].clone();
+        b.0.data.insert("anime".into(), if p == Anime { json!({"result":{"trending":[{"anime_id":"a-1","title":{"english":"Other"}}],"rows":[]}}) } else { titles });
+        b.0.go(p);
+        assert_eq!(b.0.rows[1].title, "Featured", "nothing was watched yet");
+        b.0.data.insert(format!("list-{k}"), json!({"ready":true,"revision":1,"items":[],"recent":recent}));
+        b.0.rebuild();
+        quiet(&mut b);
+        let row = &b.0.rows[1];
+        assert!(row.title == crate::model::LAST_WATCHED && row.items.len() == 3 && row.items[0].title == "Mine" && row.items[0].note.contains('3'), "{}", row.items[0].note);
+        assert_eq!(turn(&mut b, g, 60), "Mine");
+        let key = format!("hero-{k}");
+        let asked: Vec<_> = b.1.try_iter().filter(|j| j.key == key).collect();
+        assert!(asked.len() == 1 && asked[0].body.as_ref().unwrap()["kind"] == "detail");
+        answer(&mut b, g, &key, Ok(json!({"result":reply})));
+        let Detail(item) = &b.0.rows[1].items[0].action else { panic!() };
+        assert_eq!(item["description"], "What it is about.");
+        b.0.update(g).unwrap();
+        assert!(!b.1.try_iter().any(|j| j.key == key));
+        b.0.at = 1;
+        for _ in 0..4 {
+            b.0.frame(g, 1. / 60.);
+            b.0.press(Key::Right)
+        }
+        assert!(b.0.at == 1 && b.0.rows[1].at == 2)
+    }
+    println!("The large title: 1 to 5 seconds, or the last one watched OK")
+}
+/// The PC page plays films in the player app and shows everything else itself.
+fn check_series(g: &mut Gpu) {
+    let mut b = bench(json!({}));
+    assert!(crate::model::header(get(&b.0.data, "settings")).items.iter().any(|t| t.title == "PC" && t.action == Go(Pc)));
+    assert!(!crate::settings::sub(&b.0.data, "pc-tab").items.iter().any(|t| matches!(t.action, Launch(_))));
+    b.0.go(Pc);
+    let next = |b: &mut Bench, g: &mut Gpu, v: Value| {
+        let j = b.1.try_iter().filter(|j| j.url.starts_with("/plex/")).last().unwrap();
+        answer(b, g, &j.key, Ok(v));
+        j.url
+    };
+    next(&mut b, g, json!({"sections":[{"title":"Shows","key":"4"}]}));
+    next(&mut b, g, json!({"items":[{"key":"70","type":"show","title":"Series"},{"key":"71","type":"movie","title":"Film"}],"total":2}));
+    let (i, j) = b.0.rows.iter().enumerate().find_map(|(i, r)| Some((i, r.items.iter().position(|t| t.title == "Series")?))).unwrap();
+    (b.0.at, b.0.rows[i].at) = (i, j);
+    b.0.press(Key::Ok);
+    let episodes: Vec<_> = (1..5).map(|n| json!({"key":format!("{}", 80 + n),"season":1,"episode":n,"title":format!("Part {n}"),"watched":n < 3,"offset":if n == 3 { 60_000 } else { 0 },"duration":600_000})).collect();
+    assert_eq!(next(&mut b, g, json!({"items":episodes,"next":2})), "/plex/episodes?show=70");
+    let page = b.0.menus.last().unwrap().current();
+    assert_eq!((page.at, page.items[0].note.as_str(), page.items[2].note.as_str()), (2, "Watched", "9 min left"));
+    b.0.frame(g, 1. / 60.);
+    b.0.press(Key::Ok);
+    assert!(b.1.try_iter().any(|j| j.url == "/plex/native?key=83"));
+    assert_eq!([json!(15), json!(30), json!(50), json!(100), Value::Null].map(|v| crate::model::ui_light(&json!({"uiLight":v}))), [15, 30, 30, 100, 100]);
+    println!("PC: a series opens in Scarlet OK")
 }

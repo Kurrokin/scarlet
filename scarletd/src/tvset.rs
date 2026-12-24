@@ -237,6 +237,9 @@ pub fn write(name: &str, value: &Value) -> Result<Value, String> {
         }
     }
     log!("TV setting {name} {} -> {}", found.value, after.value);
+    if name == "picture.pictureMode" {
+        crate::picture::eco_light(crate::picture::base(&text(&after.value)) == "eco")
+    }
     Ok(json!({"item":shape(item, page, &after),"taken":after.value == next}))
 }
 /// Puts back every value a change here replaced, where a value belongs to a picture mode or an input in that place.

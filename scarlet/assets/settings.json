@@ -507,11 +507,6 @@
    "What the Anime tab opens.",
    "play"
   ],
-  "pcAppearance": [
-   "PC tab",
-   "What the PC tab opens.",
-   "plex"
-  ],
   "header": [
    "Dynamic header",
    "One header for the launcher, PC, TV and Anime, and how it looks.",
@@ -577,11 +572,6 @@
    "Quality, subtitles and languages. Opens the player.",
    "sliders"
   ],
-  "pcOpen": [
-   "Open the PC player",
-   "Opens the app.",
-   "plex"
-  ],
   "youtubeThumbs": [
    "YouTube thumbnails",
    "How large the videos on its pages are.",
@@ -634,7 +624,7 @@
   ],
   "uiLight": [
    "Dim menus",
-   "Menus and YouTube’s menus at 30%. Also the Guide button.",
+   "Menus and YouTube’s menus at 30%, with Eco mode 15%. Also the Guide button.",
    "dim"
   ],
   "remote": [

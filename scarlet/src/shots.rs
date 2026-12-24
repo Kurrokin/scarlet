@@ -975,6 +975,46 @@ fn homes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str,
         }
     }
 }
+/// The large title of TV and Anime: a turn step by step with its frame times, and the title watched last.
+fn heroes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
+    for (page, layout, crimson, name) in [(Tv, "Watched", false, "watched"), (Tv, "Cinema", false, "cinema"), (Tv, "Watched", true, "crimson"), (Anime, "Cinema", false, "anime")] {
+        let prefs = if page == Tv { "scarletTvPrefs" } else { "scarletAnimePrefs" };
+        let look = |hero: &str| settings("glass", "aurora", json!({prefs:{"layout":layout,"hero":hero},"layouts":if crimson { json!({"tv":"crimson"}) } else { json!({}) }}));
+        s.data.insert("settings".into(), look("Featured"));
+        crate::model::dress(&mut s.data);
+        s.go(Home);
+        s.go(page);
+        s.at = 1;
+        cam.shot(s, g, &format!("hero-{name}-0-before"));
+        let old = s.rows[1].items[0].clone();
+        s.show_featured(1);
+        cam.settle(s, g);
+        let mut ms = vec![];
+        for step in 0..=30 {
+            s.hero.turn = Some((Instant::now() - Duration::from_millis(step * 10), old.clone()));
+            let start = Instant::now();
+            s.frame(g, 1. / 60.);
+            g.flush();
+            unsafe { glFinish() };
+            ms.push(start.elapsed().as_secs_f32() * 1000.);
+            if matches!(step, 5 | 10 | 15 | 20 | 28) {
+                cam.write(&format!("hero-{name}-{step:02}"))
+            }
+        }
+        ms.sort_by(f32::total_cmp);
+        println!("frame hero {name}: middle {:.1}, longest {:.1} ms", ms[15], ms[30]);
+        s.hero.turn = None;
+        let mut seen = get(&s.data, page.kind())["result"]["trending"][2].clone();
+        (seen["n"], seen["season"]) = (json!(3), json!(2));
+        s.data.insert(format!("list-{}", page.kind()), json!({"ready":true,"revision":1,"items":[],"recent":[seen]}));
+        s.data.insert("settings".into(), look("Last watched"));
+        crate::model::dress(&mut s.data);
+        s.go(Home);
+        s.go(page);
+        s.at = 1;
+        cam.shot(s, g, &format!("hero-{name}-last"))
+    }
+}
 pub fn shots(g: &mut Gpu, dir: String) {
     let cam = Camera { dir };
     if let Ok(dir) = std::env::var("SCARLET_REAL") {
@@ -1014,7 +1054,7 @@ pub fn shots(g: &mut Gpu, dir: String) {
     );
     let settings = |theme: &str, overall: &str, more: Value| {
         let mut cfg = json!({"theme":theme,"overallTheme":overall,"glassTint":"none","clockWeather":"both","clockZone":"Asia/Tokyo",
-            "weather":{"city":"Oslo","lat":59.9,"lon":10.7},"tvTab":"integrated","animeTab":"integrated","pcAppearance":"previous","keepPlaces":false,"activeProfile":"a",
+            "weather":{"city":"Oslo","lat":59.9,"lon":10.7},"tvTab":"integrated","animeTab":"integrated","keepPlaces":false,"activeProfile":"a",
             "profiles":{"list":[{"id":"a","name":"Alex","color":"#4a7dff","face":"🦊"},{"id":"b","name":"Robin","color":"#ff8a3d","face":""},{"id":"c","name":"Sam","color":"#2bb7a3","face":"🐼"}]}});
         for (k, v) in more.as_object().unwrap() {
             cfg[k] = v.clone()
@@ -1080,6 +1120,10 @@ pub fn shots(g: &mut Gpu, dir: String) {
     }
     if std::env::var("SCARLET_HOMES").is_ok() {
         return homes(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_HEROES").is_ok() {
+        pictures(g);
+        return heroes(&mut s, g, &cam, &settings);
     }
     if std::env::var("SCARLET_CAST").is_ok() {
         return casting(&mut s, g, &cam, &settings);

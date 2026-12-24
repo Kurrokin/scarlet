@@ -102,7 +102,7 @@ pub enum Action {
     PcSync,
     /// Asks for a Plex sign-in code, or stops waiting for one.
     PcLink(bool),
-    PcTitle(String, bool),
+    PcTitle(String),
     PcSeries(String, String),
     Detail(Value),
     Browse(&'static str),
@@ -296,9 +296,7 @@ pub fn header(cfg: &Value) -> Row {
     order.sort_by_key(|t| place(cfg, "tabs", &format!("tab.{}", t.0)));
     for (id, title) in order {
         let action = match id {
-            "plex" if cfg["pcAppearance"] == "previous" => Go(Pc),
-            "plex" if cfg.is_null() => Go(Pc),
-            "plex" => Launch("com.aurora.pcplayer".into()),
+            "plex" => Go(Pc),
             "tv" => Go(Tv),
             "anime" => Go(Anime),
             "apps" => Go(Apps),
@@ -367,7 +365,12 @@ pub fn helper(id: &str) -> bool {
 }
 /// How bright the menus are drawn, in percent (Dim menus, and the remote's Guide button).
 pub fn ui_light(cfg: &Value) -> u64 {
-    if cfg["uiLight"].as_u64().is_some_and(|v| v < 100) { 30 } else { 100 }
+    match cfg["uiLight"].as_u64() {
+        // With Eco mode.
+        Some(15) => 15,
+        Some(v) if v < 100 => 30,
+        _ => 100,
+    }
 }
 /// The parts of Scarlet that have a theme and a layout of their own.
 pub const PARTS: [(&str, &str); 8] = [
@@ -796,17 +799,59 @@ pub fn rail(key: &str, layout: &str) -> [f32; 5] {
         _ => [230.4, 337.92, 253.056, 0., 503.],
     }
 }
+pub const LAST_WATCHED: &str = "Last watched";
+/// The title watched last. What the list does not keep of it (the text, the logo) comes from the titles of the page, or from the answer
+/// the shell asked for ("hero-tv", "hero-anime").
+fn last_watched(data: &Data, page: Page) -> Option<Tile> {
+    let prefs = catalog_prefs(data, page);
+    let home = &get(data, page.kind())["result"];
+    let own = get(data, if page == Anime { "hero-anime" } else { "hero-tv" });
+    let id = |v: &Value| first(&[&v["key"], &v["anime_id"]]).to_owned();
+    let recent = list(&get(data, &format!("list-{}", page.kind()))["recent"]);
+    recent.iter().find_map(|v| {
+        let key = id(v);
+        let mut all = v.clone();
+        let known = [own].into_iter().chain(list(&home["trending"])).chain(list(&home["rows"]).iter().flat_map(|r| list(&r["items"])));
+        for other in known.filter(|o| !key.is_empty() && id(o) == key) {
+            for k in ["description", "genres", "logo", "banner", "banner_image", "average_score", "language", "dubbed", "subbed"] {
+                if all[k].is_null() || all[k] == "" {
+                    all[k] = other[k].clone()
+                }
+            }
+        }
+        let mut found = Vec::new();
+        catalog_slice(prefs, &mut found, page, "Featured", &[all.clone()]);
+        let mut tile = found.pop()?.items.pop()?;
+        if let Detail(item) = &mut tile.action {
+            item["logo"] = all["logo"].clone();
+            item["watchedAt"] = json!(tile.about)
+        }
+        if !tile.about.is_empty() {
+            tile.note = if tile.note.is_empty() { tile.about.clone() } else { format!("{}  ·  {}", tile.about, tile.note) }
+        }
+        Some(tile)
+    })
+}
 /// The hero of a catalog's first page: Watched's own ("featured"), or the one above the shelves of Cinema, Netflix, Prime
-/// Video and Apple TV ("hero"). Play, My list, Details, then one mark per title.
+/// Video and Apple TV ("hero"). Play, My list, Details, then one mark per title; the last watched title stands alone.
 pub fn featured(data: &Data, page: Page) -> Option<Row> {
     let prefs = catalog_prefs(data, page);
     let watched = page == Tv && matches!(catalog_layout(data, page), "Watched" | "");
     let trending = list(&get(data, page.kind())["result"]["trending"]);
+    if prefs["hero"] == "Last watched" {
+        if let Some(play) = last_watched(data, page) {
+            let mut row = Row::new(LAST_WATCHED, vec![play, Tile::new("My list", Featured(1)), Tile::new("Details", Featured(2))]);
+            row.key = if watched { "featured" } else { "hero" };
+            return Some(row);
+        }
+    }
     let mut found = Vec::new();
     catalog_slice(prefs, &mut found, page, "Featured", trending);
     let mut picks = found.pop()?;
     picks.items.truncate(if watched { 12 } else { 5 });
     let index = get(data, "featured-index").as_u64().unwrap_or_default() as usize % picks.items.len();
+    // Each mark knows the picture of its title: the next one is fetched while this one stands.
+    let banners: Vec<String> = picks.items.iter().map(|t| if let Detail(item) = &t.action { strv(&item["banner"]).to_owned() } else { String::new() }).collect();
     let mut play = picks.items.swap_remove(index);
     if let (true, Detail(item)) = (watched, &mut play.action) {
         item["logo"] = trending
@@ -827,6 +872,7 @@ pub fn featured(data: &Data, page: Page) -> Option<Row> {
     for n in 0..=picks.items.len() {
         let mut pip = Tile::new("Featured title", Featured(4 + n));
         pip.checked = n == index;
+        pip.about.clone_from(&banners[n]);
         buttons.push(pip);
     }
     let mut row = Row::new("Featured", buttons);

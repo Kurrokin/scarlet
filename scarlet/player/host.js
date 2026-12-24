@@ -59,7 +59,7 @@
   }
   function options(prefs, kind) {
     var out = {};
-    ['layout', 'episodeLayout', 'theme', 'font', 'bar', 'titles', 'lang', 'auto', 'nextSeason', 'autoplay', 'showLive', 'showAnime', 'showFallback', 'skip', 'api', 'size', 'player', 'nativeVideo'].forEach(function (k) {
+    ['layout', 'episodeLayout', 'theme', 'font', 'bar', 'titles', 'lang', 'auto', 'nextSeason', 'autoplay', 'showLive', 'showAnime', 'showFallback', 'skip', 'api', 'size', 'player', 'nativeVideo', 'hero', 'heroEvery'].forEach(function (k) {
       var v = prefs[k];
       if (typeof v === 'boolean' || (typeof v === 'string' && v.length < 64) || (k === 'size' && isFinite(v))) out[k] = v;
     });

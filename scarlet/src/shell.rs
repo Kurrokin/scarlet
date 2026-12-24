@@ -405,6 +405,10 @@ pub struct Shell {
     last_port: usize,
     serial: u64,
     featured_at: Instant,
+    /// When the large title last changed by itself, and which one stood there before.
+    turned: Option<(Instant, u64)>,
+    /// The last watched title whose text was asked for.
+    hero_asked: String,
     play_featured: Option<u64>,
     browse_id: u64,
     next_grid: Option<Value>,
@@ -571,6 +575,8 @@ impl Shell {
             intro: intro::Intro::Waiting,
             serial: 0,
             featured_at: now,
+            turned: None,
+            hero_asked: String::new(),
             play_featured: None,
             browse_id: 0,
             next_grid: None,
@@ -974,6 +980,29 @@ impl Shell {
         }
         self.scroll_goal = 0.;
     }
+    fn show_featured(&mut self, index: u64) {
+        self.data.insert("featured-index".into(), json!(index));
+        if let Some(mut fresh) = featured(&self.data, self.page) {
+            fresh.at = self.rows[1].at.min(fresh.items.len() - 1);
+            self.rows[1] = fresh;
+        }
+        self.hits.clear();
+    }
+    /// The list keeps no text of the title watched last: it is asked for once.
+    fn ask_hero(&mut self) {
+        let Some(Detail(item)) = self.rows.get(1).filter(|r| r.title == crate::model::LAST_WATCHED).map(|r| &r.items[0].action) else { return };
+        let id = strv(&item["initialId"]);
+        if self.hero_asked == id || !strv(&item["description"]).is_empty() {
+            return;
+        }
+        self.hero_asked = id.into();
+        let (k, prefs) = (self.page.kind(), catalog_prefs(&self.data, self.page));
+        let mut body = json!({"kind":"detail","id":id,"lang":if prefs["lang"]=="sub"{"sub"}else{"dub"},"host":prefs["host"],"api":prefs["api"]!=false});
+        if item["season"].is_u64() {
+            body["season"] = item["season"].clone()
+        }
+        self.request(&format!("hero-{k}"), &format!("/catalog/{k}"), Some(body))
+    }
     fn request_grid(&mut self) {
         if self.wait.iter().any(|key| key.starts_with("browse-")) {
             return;
@@ -1042,7 +1071,7 @@ impl Shell {
                 _ => self.rows.iter().skip(1).any(|row| {
                     row.items
                         .iter()
-                        .any(|t| matches!(t.action, Detail(_) | PcTitle(..) | PcSeries(..)))
+                        .any(|t| matches!(t.action, Detail(_) | PcTitle(_) | PcSeries(..)))
                 }),
             }
     }
@@ -1066,9 +1095,6 @@ impl Shell {
             if !matches!(mode, "" | "integrated") {
                 return false;
             }
-        }
-        if p == Pc && get(&self.data, "settings")["pcAppearance"] != "previous" {
-            return false;
         }
         // Without a Plex server the library is empty: the posters of the page before stand in for it.
         let posters: Vec<_> = self
@@ -1886,7 +1912,7 @@ impl Shell {
             return self.say("Loading season…");
         }
         match a {
-            PcSync | Library(_) | MorePc | PcTitle(..) | PcSeries(..) | PcLink(_) => self.pc_action(a),
+            PcSync | Library(_) | MorePc | PcTitle(_) | PcSeries(..) | PcLink(_) => self.pc_action(a),
             PcSettings => self.send("com.aurora.pcplayer", json!({"aurora":{"settings":true}})),
             Remap(body) => self.remap(body),
             PrivacyChange(body) => self.privacy(body),
@@ -1921,6 +1947,10 @@ impl Shell {
                 self.browse("Apply");
             }
             Featured(which) => {
+                // Pressed in the moment the title changed: the one the viewer saw is meant.
+                if let Some((_, was)) = self.turned.take().filter(|(at, _)| which < 3 && at.elapsed() < Duration::from_millis(350)) {
+                    self.show_featured(was)
+                }
                 let Some(row) = self
                     .rows
                     .get(1)
@@ -1949,13 +1979,7 @@ impl Shell {
                         self.data.insert("featured-paused".into(), json!(paused));
                     }
                     _ => {
-                        let at = row.at;
-                        self.data.insert("featured-index".into(), json!(which - 4));
-                        if let Some(mut fresh) = featured(&self.data, self.page) {
-                            fresh.at = at.min(fresh.items.len() - 1);
-                            self.rows[1] = fresh;
-                        }
-                        self.hits.clear();
+                        self.show_featured(which as u64 - 4)
                     }
                 }
             }
@@ -2450,6 +2474,7 @@ impl Shell {
     }
     pub fn press(&mut self, k: Key) {
         self.play_featured = None;
+        self.hero.turn = None;
         if self.panel_locked() {
             if matches!(k, Key::Back) {
                 self.panel.as_mut().unwrap().exit = true;
@@ -3148,7 +3173,11 @@ impl Shell {
         let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due)
             || self.banner_moves()
             || self.notice.as_ref().is_some_and(|(_, end)| end.saturating_duration_since(Instant::now()) <= Duration::from_millis(250));
-        if self.at == 1
+        if self.page.catalog() {
+            self.ask_hero()
+        }
+        // Also while the focus is on the tabs: only on My list and Details it waits, which act on the title that stands there.
+        if self.at <= 1
             && self.page.catalog()
             && self.menus.is_empty()
             && self.held.is_none()
@@ -3159,18 +3188,24 @@ impl Shell {
             && self.rows[1].at == 0
             && get(&self.data, "featured-paused") != true
         {
-            if self.featured_at.elapsed() >= Duration::from_secs(10) {
-                let titles = self.rows[1]
-                    .items
-                    .iter()
-                    .filter(|t| matches!(t.action, Featured(4..)))
-                    .count();
-                if titles > 1 {
-                    let n = get(&self.data, "featured-index").as_u64().unwrap_or(0) as usize;
-                    self.act(Featured(4 + (n + 1) % titles));
-                    dirty = true;
-                } else {
+            let (stands, due) = (self.featured_at.elapsed(), Duration::from_secs(crate::shell::catalog_settings::hero_seconds(&self.data, self.page)));
+            if stands >= due {
+                let marks: Vec<&Tile> = self.rows[1].items.iter().filter(|t| matches!(t.action, Featured(4..))).collect();
+                let titles = marks.len();
+                let n = marks.iter().position(|t| t.checked).unwrap_or(0) as u64;
+                // It waits for the next picture, up to 4 s, so text and picture change together.
+                let ready = marks.get((n as usize + 1) % titles.max(1)).is_none_or(|t| {
+                    let key = format!("{}#hero", t.about);
+                    t.about.is_empty() || g.cached(&key) || self.failed.contains_key(&key) || stands >= due + Duration::from_secs(4)
+                });
+                if titles < 2 {
                     self.featured_at = Instant::now()
+                } else if ready {
+                    self.hero.turn = Some((Instant::now(), self.rows[1].items[0].clone()));
+                    self.show_featured((n + 1) % titles as u64);
+                    self.featured_at = Instant::now();
+                    self.turned = Some((Instant::now(), n));
+                    dirty = true;
                 }
             }
         } else {
@@ -3627,6 +3662,18 @@ impl Shell {
                     if k == "update" && result.is_err() {
                         continue;
                     }
+                    if let Some(kind) = k.strip_prefix("hero-") {
+                        // Without an answer the title stands there without its text.
+                        if let Ok(v) = result {
+                            let r = &v["result"];
+                            self.data.insert(k.clone(), if r["title"].is_object() { r["title"].clone() } else { r["anime"].clone() });
+                            if self.page.kind() == kind && !self.data.contains_key("browse") {
+                                self.rebuild()
+                            }
+                            dirty = true
+                        }
+                        continue;
+                    }
                     if k == "weather" {
                         dirty |= self.temperature(result);
                         continue;
@@ -3752,6 +3799,8 @@ impl Shell {
                                     let dimmed = crate::model::ui_light(get(&self.data, "settings")) < 100;
                                     self.act(Save("uiLight", json!(if dimmed { 100 } else { 30 })))
                                 }
+                                // Changed by the service itself, as with Eco mode.
+                                "settings" => self.request("settings", "/settings", None),
                                 "home" => {
                                     self.go(Home)
                                 }

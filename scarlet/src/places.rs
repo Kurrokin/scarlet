@@ -97,15 +97,6 @@ impl Shell {
         };
         self.menus.retain(|m| m.kind == Episodes);
         self.closing = false;
-        if page == Pc {
-            // The PC tab may be the player app.
-            let tab = crate::model::header(get(&self.data, "settings")).items.into_iter().find(|t| t.title == "PC");
-            return match tab {
-                Some(t) if t.action != Go(Pc) => self.act(t.action),
-                _ if self.page != Pc => self.go(Pc),
-                _ => {}
-            };
-        }
         if self.page != page {
             self.go(page)
         }

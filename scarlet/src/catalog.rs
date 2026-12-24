@@ -219,7 +219,11 @@ pub(in crate::shell) struct Hero {
     fade: f32,
     /// It was drawn before: the page is open.
     begun: bool,
+    /// The featured title changed by itself: since when, and the one before.
+    pub(in crate::shell) turn: Option<(Instant, Tile)>,
 }
+/// How long that takes, in seconds.
+const TURN: f32 = 0.3;
 impl Hero {
     /// The address of the picture shown until `url` is there; empty when there was none.
     pub(super) fn before(&self, url: &str) -> &str {
@@ -228,6 +232,37 @@ impl Hero {
             .filter_map(|k| k.strip_suffix("#hero"))
             .find(|k| *k != url)
             .unwrap_or("")
+    }
+    /// How far a change by itself has come, 0 to 1.
+    fn turning(&self) -> Option<f32> {
+        self.turn.as_ref().map(|t| t.0.elapsed().as_secs_f32() / TURN).filter(|t| *t < 1.)
+    }
+    /// The titles whose words are drawn now, and how strong: the one before goes first, then the new one comes.
+    pub(super) fn words<'a>(&'a self, now: &'a Tile) -> impl Iterator<Item = (&'a Tile, f32)> {
+        let both = match (self.turning(), &self.turn) {
+            (Some(t), Some((_, old))) => {
+                let c = ((t - 0.25) / 0.75).clamp(0., 1.);
+                [(old, (1. - t / 0.35).max(0.)), (now, c * (2. - c))]
+            }
+            _ => [(now, 0.), (now, 1.)],
+        };
+        both.into_iter().filter(|w| w.1 > 0.)
+    }
+    /// The picture of the title that is next, once this one stands: text and picture then change together.
+    pub(super) fn ahead(&self, g: &Gpu, images: &mut Images<'_>, row: Option<&Row>) {
+        if self.asked != self.shown || self.fade < 100. {
+            return;
+        }
+        let Some(pips) = row.map(|r| r.items.get(3..).unwrap_or_default()) else { return };
+        let pips: Vec<&Tile> = pips.iter().filter(|t| matches!(t.action, Featured(4..))).collect();
+        let Some(now) = pips.iter().position(|t| t.checked) else { return };
+        let next = &pips[(now + 1) % pips.len()].about;
+        if pips.len() > 1 && !next.is_empty() {
+            let key = format!("{next}#hero");
+            if !g.cached(&key) && !images.failed.contains_key(&key) {
+                images.want(&key, 1280, 720)
+            }
+        }
     }
     pub(super) fn draw(
         &mut self,
@@ -266,7 +301,15 @@ impl Hero {
         } else if !g.cached(&self.shown) {
             images.want(&self.shown, size[0], size[1])
         }
-        moving |= ease(&mut self.fade, 100., dt);
+        match self.turning() {
+            Some(t) => {
+                moving = true;
+                if self.asked == self.shown {
+                    self.fade = 100. * t * t * (3. - 2. * t)
+                }
+            }
+            None => moving |= ease(&mut self.fade, 100., dt),
+        }
         let alpha = g.alpha;
         let picture = |g: &mut Gpu, key: &str| match look {
             Look::Plain(radius) => g.image(key, q, radius, true),
@@ -275,10 +318,9 @@ impl Hero {
             Look::Page => g.hero(key, q, 2.),
         };
         if self.fade < 100. && !self.old.is_empty() {
-            // With no picture to take its place it fades out.
-            if !g.cached(&self.shown) {
-                g.alpha = alpha * (1. - self.fade / 100.)
-            }
+            // With no picture to take its place it fades out. Else it goes at the end: the edges of the new one are see-through.
+            let t = self.fade / 100.;
+            g.alpha = alpha * if g.cached(&self.shown) { 1. - t.powi(4) } else { 1. - t };
             picture(g, &self.old);
             g.alpha = alpha
         }
@@ -391,7 +433,8 @@ pub(super) fn facts(g: &mut Gpu, item: &Value, note: &str, [x, y, w, h]: Rect, s
     let score = item["score"].as_f64().filter(|n| *n > 0.).map(|n| format!("★ {:.1}", n / 10.)).unwrap_or_default();
     let year = year(&item["year"]).map(|n| n.to_string()).unwrap_or_default();
     let genres = if whole { strv(&item["genres"]) } else { "" };
-    let parts = [(score.as_str(), [1., 0.835, 0.443, 1.]), (year.as_str(), color), (strv(&item["format"]), color), (genres, color)];
+    // The episode, for the title watched last.
+    let parts = [(strv(&item["watchedAt"]), WHITE), (score.as_str(), [1., 0.835, 0.443, 1.]), (year.as_str(), color), (strv(&item["format"]), color), (genres, color)];
     if parts.iter().all(|p| p.0.is_empty()) {
         return g.text(note, [x, y, w, h], size, color, false);
     }
@@ -536,7 +579,10 @@ pub(super) fn featured(
         g.glass([88. + dx, 140. + dy, 768., 395.], 34.)
     }
     g.icon("media-trend", [118. + dx, 171. + dy, 27., 27.], theme.accent);
-    let kicker = if row.key == "hero" {
+    if at <= 1 {
+        hero.ahead(g, images, rows.get(1));
+    }
+    let kicker = if row.key == "hero" && row.title != crate::model::LAST_WATCHED {
         "Trending now"
     } else {
         &row.title
@@ -550,41 +596,22 @@ pub(super) fn featured(
             2.6,
         )
     });
-    let name = if layout == "Netflix" {
-        t.title.to_uppercase()
-    } else {
-        t.title.clone()
-    };
     let big = match layout {
         "Netflix" => 70,
         "Prime Video" => 58,
         "Apple TV" => 61,
         _ => 76,
     };
-    headline(
-        g,
-        &name,
-        [117. + dx, 211. + dy, 708., 74.],
-        [big, 54, 39],
-        700.,
-        [203. + dy, 245. + dy],
-    );
-    meta(
-        g,
-        item,
-        &t.note,
-        [118. + dx, 290. + dy, 700., 34.],
-        22,
-        [0.933, 0.929, 0.957, 1.],
-    );
-    paragraph(
-        g,
-        strv(&item["description"]),
-        [118. + dx, 334. + dy, 706., 32.],
-        22,
-        SUB,
-        3,
-    );
+    let alpha = g.alpha;
+    for (t, strength) in hero.words(t) {
+        let Detail(item) = &t.action else { continue };
+        g.alpha = alpha * strength;
+        let name = if layout == "Netflix" { t.title.to_uppercase() } else { t.title.clone() };
+        headline(g, &name, [117. + dx, 211. + dy, 708., 74.], [big, 54, 39], 700., [203. + dy, 245. + dy]);
+        meta(g, item, &t.note, [118. + dx, 290. + dy, 700., 34.], 22, [0.933, 0.929, 0.957, 1.]);
+        paragraph(g, strv(&item["description"]), [118. + dx, 334. + dy, 706., 32.], 22, SUB, 3)
+    }
+    g.alpha = alpha;
     if let Some(row) = rows.get(1).filter(|r| r.key == "hero") {
         actions(
             g,
@@ -654,6 +681,7 @@ pub(super) fn watched(
         Look::Left,
         dt,
     );
+    hero.ahead(g, images, Some(row));
     let dx = if g.midnight {
         0.
     } else {
@@ -661,42 +689,27 @@ pub(super) fn watched(
         38.
     };
     let x = 100. + dx;
-    let logo = strv(&item["logo"]);
-    if logo.is_empty() || images.failed.contains_key(logo) {
-        headline(
-            g,
-            &title.title,
-            [x, y + 178., 700., 110.],
-            [76, 54, 42],
-            690.,
-            [y + 184., y + 234.],
-        );
-    } else if !g.logo(logo, [x, y + 146., 518., 140.]) {
-        images.want(logo, 520, 140);
+    let alpha = g.alpha;
+    for (t, strength) in hero.words(title) {
+        let Detail(item) = &t.action else { continue };
+        g.alpha = alpha * strength;
+        let logo = strv(&item["logo"]);
+        if logo.is_empty() || images.failed.contains_key(logo) {
+            headline(g, &t.title, [x, y + 178., 700., 110.], [76, 54, 42], 690., [y + 184., y + 234.])
+        } else if !g.logo(logo, [x, y + 146., 518., 140.]) {
+            images.want(logo, 520, 140)
+        }
+        meta(g, item, &t.note, [x, y + 300., 692., 44.], 22, [0.933, 0.929, 0.957, 1.]);
+        paragraph(g, strv(&item["description"]), [x, y + 362., 700., 32.], 22, WHITE, 3)
     }
-    meta(
-        g,
-        item,
-        &title.note,
-        [x, y + 300., 692., 44.],
-        22,
-        [0.933, 0.929, 0.957, 1.],
-    );
-    paragraph(
-        g,
-        strv(&item["description"]),
-        [x, y + 362., 700., 32.],
-        22,
-        WHITE,
-        3,
-    );
+    g.alpha = alpha;
     let saved = saved(data, item);
     // My list and Details share a glass capsule (Aurora .duo).
     let duo = [x + 195., y + 491., 137., 65.];
     g.rect(duo, 32.5, [1., 1., 1., 0.2]);
     g.rect(grow(duo, -1.), 31.5, [0.1, 0.105, 0.14, 0.72]);
     g.rect([x + 263., y + 511., 1., 24.], 0., [1., 1., 1., 0.33]);
-    let mut left = 1810. - (row.items.len() - 4) as f32 * 32. - 91.;
+    let mut left = 1810. - row.items.len().saturating_sub(4) as f32 * 32. - 91.;
     for (j, t) in row.items.iter().enumerate() {
         let on = focused && row.at == j;
         let q = match j {

@@ -565,3 +565,22 @@ main,.rail{will-change:scroll-position}
 .wheelItem button:not(.setting){height:3rem;border-radius:.85rem;background:#ffffff14;justify-content:center;font-size:1.38rem}
 .wheelTabs button:focus,.wheelItem button:focus{background:var(--hot);color:var(--bg)}
 .wheelItem .setting:focus small{color:inherit}
+
+/* The player's settings: a small panel in the corner over the episode, not half the screen. */
+#overlay.small:not(:empty){background:none;align-items:flex-end}
+#overlay.small .sheet{width:23rem;max-height:34.44rem;scroll-padding:1rem 0;margin:0 3.4rem 9.6rem 0;padding:1rem;border-radius:1.35rem;background:linear-gradient(155deg,#4a4a4af0,#2c2c2cf4 62%,#232323f6);box-shadow:0 1rem 3rem #0009}
+#overlay.small .sheet .row{margin:0 .3rem .55rem}
+#overlay.small .sheet h1{font-size:1.32rem;letter-spacing:-.02rem;line-height:1.2;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#overlay.small .round{width:2.1rem;height:2.1rem}
+#overlay.small .round svg{width:1.05rem;height:1.05rem}
+#overlay.small .setting{margin:.2rem 0;padding:.52rem .85rem;gap:.8rem;border-radius:.75rem;font-size:1.06rem;line-height:1.3}
+#overlay.small .setting span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#overlay.small .setting small{font-size:.96rem;flex-shrink:0;max-width:55%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#overlay.small p{font-size:.96rem;line-height:1.35;margin:.35rem .3rem .6rem}
+#overlay.small .wheelTabs{margin:0 0 .55rem;padding:.2rem;border-radius:.9rem}
+#overlay.small .wheelTabs button{height:1.95rem;border-radius:.72rem;font-size:1rem}
+#overlay.small .wheelItem{grid-template-columns:minmax(0,1fr) 2.1rem 2.1rem;gap:.35rem}
+#overlay.small .wheelItem .setting{padding:.45rem .75rem;margin:.16rem 0}
+#overlay.small .wheelItem button:not(.setting){height:2.1rem;border-radius:.65rem;font-size:1.05rem}
+#overlay.small .setting svg{width:.95rem;height:.95rem;opacity:.7}
+#overlay.small [data-action^="pick:"]>svg{display:none}

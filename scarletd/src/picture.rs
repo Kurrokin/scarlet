@@ -10,7 +10,7 @@ const SET: &str = "luna://com.webos.settingsservice/setSystemSettings";
 fn range_of(raw: &str) -> &'static str {
     if raw.starts_with("dolbyHdr") { "dolbyHdr" } else if raw.starts_with("hdr") { "hdr" } else { "" }
 }
-fn base(raw: &str) -> String {
+pub fn base(raw: &str) -> String {
     let rest = raw.strip_prefix(range_of(raw)).unwrap_or(raw);
     let mut c = rest.chars();
     let b = if rest.len() < raw.len() { c.next().map_or(String::new(), |f| f.to_lowercase().chain(c).collect()) } else { rest.to_owned() };
@@ -114,7 +114,27 @@ fn set_mode(mode: &str) -> bool {
     *lock(&LIGHT) = None;       // the brightness changes with the mode
     let refused = r["returnValue"] == false;
     log!("picture mode {} -> {name}{}", p["raw"].as_str().unwrap_or(""), if refused { format!(" refused: {}", luna::why(&r)) } else { String::new() });
+    if !refused {
+        eco_light(base(mode) == "eco")
+    }
     !refused
+}
+fn eco_next(now: i64, before: Option<i64>, eco: bool) -> Option<i64> {
+    const DIM: i64 = 15;
+    ((now == DIM) != eco).then(|| if eco { DIM } else { before.unwrap_or(100) })
+}
+/// Eco also turns the menus down to 15 %. Leaving it gives them back what they had, unless the viewer changed them meanwhile.
+pub fn eco_light(eco: bool) {
+    let now = settings::ui_light();
+    let Some(next) = eco_next(now, store::remembered("lightBeforeEco").as_i64(), eco) else { return };
+    if eco {
+        store::remember("lightBeforeEco", json!(now))
+    }
+    crate::base::spawn(move || {
+        crate::keys::light(next);
+        // Scarlet in front reads its settings when it is told to.
+        core::scarlet_press("settings");
+    })
 }
 /// POST /picture. None: the picture on screen does not have that mode.
 pub fn post(b: &Value) -> Option<Value> {
@@ -279,6 +299,12 @@ pub fn screen_on() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn eco_and_the_menus() {
+        assert_eq!([eco_next(100, None, true), eco_next(30, None, true), eco_next(15, Some(30), true)], [Some(15), Some(15), None]);
+        // Back to what it was; a brightness the viewer chose meanwhile stays.
+        assert_eq!([eco_next(15, Some(30), false), eco_next(15, None, false), eco_next(100, Some(30), false)], [Some(30), Some(100), None]);
+    }
     #[test]
     fn names_of_modes() {
         for (r, b) in [("normal", "standard"), ("hdrStandard", "standard"), ("dolbyHdrCinemaBright", "cinemaBright"), ("eco", "eco"), ("hdrFilmMaker", "filmMaker")] {
