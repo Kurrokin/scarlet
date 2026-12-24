@@ -42,31 +42,7 @@ vec4 dither(vec3 c){
 void shade(){
  float r=options.x;
  float mode=options.y;
- // Letters, square fills, images and the full-screen scrim need no rounded edge.
- if(r==0. && options.z==0.){
-  if(mode==0.0){gl_FragColor=color;return;}
-  if(mode==1.0){gl_FragColor=color*texture2D(picture,tex);return;}
-  if(mode==2.0){gl_FragColor=vec4(color.rgb,color.a*texture2D(picture,tex).a);return;}
-  if(mode==3.0){gl_FragColor=vec4(stain(texture2D(glass,vec2(screen.x,1.-screen.y)).rgb*(1.-options.w)+color.rgb,tex.y),color.a);return;}
- }
- if(mode==14.0){
-  vec2 p=tex*2.-1.;
-  float r=length(p);
-  float ring=smoothstep(.70,.78,r)*(1.-smoothstep(.93,1.,r));
-  float arc=smoothstep(.65,.72,dot(p,options.zw)/max(r,.01));
-  gl_FragColor=vec4(color.rgb,ring*mix(.16,1.,arc)*color.a);return;
- }
- if(mode==13.0){
-  float horizontal=.867*(1.-min(1.,tex.x/.92));
-  float vertical=max(0.,(tex.y-.1)/.9);
-  gl_FragColor=vec4(.03,.034,.065,1.-(1.-horizontal)*(1.-vertical));return;
- }
- if(mode==12.0){
-  float a=options.w==3. ? (1.-tex.y*tex.y)*(1.-tex.y*tex.y) : options.w==2. ? .85*tex.x : options.w==1. ?
-    min(min(tex.y*2.22,.533+(tex.y-.24)*1.262),1.) :
-    min(.98-.721*tex.y,1.298*(1.-tex.y));
-  gl_FragColor=vec4(color.rgb,a*color.a);return;
- }
+ // Asked for in the order of how much of a page they cover: the wallpaper, a hero, then the small ones.
  if(mode==11.0){
   float dim=options.w==1.0 ? .22*max(0.,1.-screen.y/.20)+.34*max(0.,(screen.y-.62)/.38)
                             : .30*max(0.,1.-screen.y/.24)+.45*max(0.,(screen.y-.66)/.34);
@@ -87,6 +63,33 @@ void shade(){
    c*=(1.-l)*(1.-t);
   }else if(options.w==1.)a*=smoothstep(0.,.55,p.x);else c*=.5+.5*p.x;
   gl_FragColor=vec4(c,a*color.a);return;
+ }
+ // Letters, square fills, images and the full-screen scrim need no rounded edge.
+ if(r==0. && options.z==0.){
+  if(mode==0.0){gl_FragColor=color;return;}
+  if(mode==1.0){gl_FragColor=color*texture2D(picture,tex);return;}
+  if(mode==2.0){gl_FragColor=vec4(color.rgb,color.a*texture2D(picture,tex).a);return;}
+  if(mode==3.0){gl_FragColor=vec4(stain(texture2D(glass,vec2(screen.x,1.-screen.y)).rgb*(1.-options.w)+color.rgb,tex.y),color.a);return;}
+ }
+ // Rounded shapes, pictures, glass, shadows and outlines are none of these.
+ if(mode>3.5 && mode!=10.0 && mode!=17.0){
+ if(mode==14.0){
+  vec2 p=tex*2.-1.;
+  float r=length(p);
+  float ring=smoothstep(.70,.78,r)*(1.-smoothstep(.93,1.,r));
+  float arc=smoothstep(.65,.72,dot(p,options.zw)/max(r,.01));
+  gl_FragColor=vec4(color.rgb,ring*mix(.16,1.,arc)*color.a);return;
+ }
+ if(mode==13.0){
+  float horizontal=.867*(1.-min(1.,tex.x/.92));
+  float vertical=max(0.,(tex.y-.1)/.9);
+  gl_FragColor=vec4(.03,.034,.065,1.-(1.-horizontal)*(1.-vertical));return;
+ }
+ if(mode==12.0){
+  float a=options.w==3. ? (1.-tex.y*tex.y)*(1.-tex.y*tex.y) : options.w==2. ? .85*tex.x : options.w==1. ?
+    min(min(tex.y*2.22,.533+(tex.y-.24)*1.262),1.) :
+    min(.98-.721*tex.y,1.298*(1.-tex.y));
+  gl_FragColor=vec4(color.rgb,a*color.a);return;
  }
  if(mode==15.0){
   // Aurora's Liquid Glass catalog field: purple at the top left, blue at the bottom right.
@@ -129,6 +132,7 @@ void shade(){
   gl_FragColor=vec4(mix(color.rgb,vec3(1.),hot*.84),a*color.a);return;
  }
  if(mode==7.0){gl_FragColor=texture2D(picture,tex)*color.a;return;}
+ }
  highp vec2 q=abs(shape.xy)-shape.zw+r;
  highp vec2 e=edge(q,r);
  highp float d=e.x;

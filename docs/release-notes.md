@@ -4,6 +4,14 @@
 - **Wallpaper icon** next to the power button in Quick Settings: press OK, then ◀ ▶ or the wheel to change the wallpaper; OK without a change opens the gallery.
 - **TV page tabs** stand at the left edge.
 
+## Scarlet 0.4.3 (2026-12-24)
+
+- **Security.** The picture service serves only real pictures. The service's own files are private (mode 600), and LG's open permissions under `/media/developer` are taken back for them.
+- **Settings.** A damaged `settings.json` falls back to the last good copy.
+- **PC.** Search with "the" and shows with one name work; BACK from a search returns to the first library; focus stays where it was when the libraries arrive.
+- **Speed.** Moving between Home and the TV, Anime or PC takes 14 to 32 % less per frame.
+- **Looks.** Softer drawer, clearer input pills, no duplicate names on loading cards, and other small fixes.
+
 ## Scarlet 0.4.2 (2026-12-24)
 
 - **Smoother round edges** everywhere, most in Quick Settings: soft edge up to 1.8 px on curves, 1 px on straight sides; one border colour and thickness.

@@ -325,9 +325,9 @@ function create(opts) {
   function free() { const w = waiting.shift(); if (w) w(); else active--; }
   function prune() {
     try {
-      const files = fs.readdirSync(CACHE_DIR).filter(function (f) { return /\.jpg$/.test(f); })
-        .map(function (f) { const p = path.join(CACHE_DIR, f); return { p: p, t: fs.statSync(p).mtimeMs }; });
-      if (files.length <= 2500) return;
+      const names = fs.readdirSync(CACHE_DIR).filter(function (f) { return /\.jpg$/.test(f); });
+      if (names.length <= 2500) return;      // before every file is looked at: that holds up the remote's keys
+      const files = names.map(function (f) { const p = path.join(CACHE_DIR, f); return { p: p, t: fs.statSync(p).mtimeMs }; });
       files.sort(function (a, b) { return a.t - b.t; }).slice(0, files.length - 2000).forEach(function (f) { try { fs.unlinkSync(f.p); } catch (e) { /* gone */ } });
     } catch (e) { /* next time */ }
   }
@@ -559,9 +559,11 @@ function create(opts) {
   /* A name searched in every library of films and shows. A show grouped from file names is found by its own name, as its
      library shows it; a title that lies in two libraries comes once. */
   async function search(q) {
-    const words = String(q.query || '').slice(0, 80).split(/\s+/).map(norm).filter(Boolean);
+    // A name is compared without its leading "the", so that word finds nothing by itself.
+    const typed = String(q.query || '').slice(0, 80).split(/\s+/).map(norm).filter(Boolean);
+    const words = typed.some(w => w !== 'the') ? typed.filter(w => w !== 'the') : typed;
     if (!words.length) return { total: 0, items: [] };
-    const found = [], seen = new Set();
+    const found = [], seen = new Set(), shows = new Map();
     const lists = await Promise.all((await sections()).map(async s => {
       try {
         if (/torrent/i.test(s.title) && s.type === 'movie') return (await torrentLibrary(s.key)).cards.map(card => ({ ...card, section: s.key }));
@@ -573,9 +575,18 @@ function create(opts) {
     if (lists.every(list => !list)) throw new Error('The PC did not answer');
     for (const it of lists.flatMap(list => list || [])) {
       const name = norm(it.show || it.title);
-      const once = name + ':' + (it.type === 'torrentShow' || it.type === 'show' ? 'show' : it.year || it.key);
-      if (!words.every(w => name.includes(w)) || seen.has(once)) continue;
-      seen.add(once); found.push(it);
+      if (!words.every(w => name.includes(w))) continue;
+      if (it.type === 'torrentShow' || it.type === 'show') {
+        // The same show unless both say another year: two shows can have one name.
+        const years = shows.get(name) || [];
+        if (years.some(y => !y || !it.year || y === Number(it.year))) continue;
+        shows.set(name, [...years, Number(it.year) || 0]);
+      } else {
+        const once = name + ':' + (it.year || it.key);
+        if (seen.has(once)) continue;
+        seen.add(once);
+      }
+      found.push(it);
     }
     const start = q => norm(q.show || q.title).startsWith(words.join('')) ? 0 : 1;
     found.sort((a, b) => start(a) - start(b));

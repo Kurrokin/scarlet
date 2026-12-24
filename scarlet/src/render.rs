@@ -256,6 +256,8 @@ struct Images<'a> {
     /// How much the next card has grown, and whether its shadow is already drawn.
     scale: f32,
     bare: bool,
+    /// The name stands under the next card: its cover does not show it as well while it loads.
+    named: bool,
 }
 impl Images<'_> {
     fn want(&mut self, key: &str, w: u32, h: u32) {
@@ -299,12 +301,15 @@ impl Images<'_> {
         }
         // A cover hides its plate once it is in.
         if !cover || !g.settled(&t.icon) {
-            g.rect(q, radius, t.background)
+            // Midnight has a surface colour of its own.
+            g.rect(q, radius, if cover && g.midnight { [0.114, 0.118, 0.157, 1.] } else { t.background })
         }
         if !g.image(&t.icon, q, radius, cover || t.icon == "@youtube") {
             self.want(&t.icon, (q[2] * 1.2) as u32, (q[3] * 1.2) as u32);
             if cover {
-                g.text(&t.title, grow(q, -9.), 20, WHITE, true)
+                if !self.named {
+                    g.text(&t.title, grow(q, -9.), 20, WHITE, true)
+                }
             } else if let Some(first) = t.title.chars().next() {
                 g.text(&first.to_uppercase().to_string(), q, 40, WHITE, true)
             }
@@ -359,6 +364,7 @@ impl Shell {
                         failed: &mut self.failed,
                         scale: 1.,
                         bare: false,
+                        named: false,
                     }
                     .want(
                         art,
@@ -421,6 +427,7 @@ impl Shell {
             failed: &mut self.failed,
             scale: 1.,
             bare: false,
+            named: false,
         };
         if !dark && !self.wall.is_empty() && self.loaded != self.wall {
             if self.panel.is_some() {
@@ -612,7 +619,9 @@ impl Shell {
                     };
                     g.title(title, [88.32, 115., 350., 60.], 50, WHITE, false);
                     let text = listed(get(&self.data, "browse")).1;
-                    g.text(text, [455., 118., 1370., 55.], 23, SUB, false);
+                    // Beside the name, however short that is.
+                    let x = if bar_used { 116.32 + g.bold(|g| g.measure(title, 50)).min(350.) } else { 455. };
+                    g.text(text, [x, 118., 1825. - x, 55.], 23, SUB, false);
                 } else if watched {
                     // The hero leaves as the page scrolls; nothing of it passes behind the header.
                     g.alpha = (1. - self.vertical / 350.).clamp(0., 1.);
@@ -944,7 +953,7 @@ impl Shell {
                         } else if waiting {
                             "Loading…"
                         } else {
-                            "No titles available. Select the tab to retry."
+                            "No titles here. Refresh tries again."
                         },
                         [200., 448., 1520., 80.],
                         34,
@@ -958,7 +967,7 @@ impl Shell {
                             g.rect(
                                 [955. + 27. * a.cos(), 391. + 27. * a.sin(), 10., 10.],
                                 5.,
-                                [1., 0.12, 0.18, 0.1 + i as f32 / 16.],
+                                [accent[0], accent[1], accent[2], 0.1 + i as f32 / 16.],
                             )
                         }
                         moving = true
@@ -1106,18 +1115,6 @@ impl Shell {
                     };
                     if rails {
                         g.title(&r.title, [left, y, 1460., 42.], 34, WHITE, false);
-                        if !watched && !ranked {
-                            let count = r.items.len();
-                            let text = format!(
-                                "{} {}",
-                                count,
-                                if count == 1 { "title" } else { "titles" }
-                            );
-                            // Ends where the page does.
-                            let w = g.measure(&text, 21);
-                            let right = if side { 1862.4 } else { 1831.7 };
-                            g.text(&text, [right - w, y, w + 1., 42.], 21, SUB, false);
-                        }
                         top += 55.;
                         r.target = (r.at as f32 * pitch - 710.).clamp(
                             0.,
@@ -1177,6 +1174,7 @@ impl Shell {
                                 )
                             });
                         }
+                        images.named = catalog && !ranked;
                         images.card(
                             g,
                             q,
@@ -1201,6 +1199,7 @@ impl Shell {
                                 16.
                             },
                         );
+                        images.named = false;
                         if catalog {
                             if t.progress > 0. {
                                 let [cx, cy, cw, ch] = q;
@@ -1210,7 +1209,7 @@ impl Shell {
                                     [0., 0., 0., 0.75],
                                 );
                                 g.rect(
-                                    [cx + 8., cy + ch - 14., (cw - 16.) * t.progress, 6.],
+                                    [cx + 8., cy + ch - 14., ((cw - 16.) * t.progress).max(6.), 6.],
                                     3.,
                                     accent,
                                 )
@@ -1363,8 +1362,9 @@ impl Shell {
                             .draw(g, &mut images, &mut self.idle_hits);
                         }
                         Quick => {
-                            // Over another application the glass is see-through: the drawer leaves as its panel comes in.
-                            let stays = if (self.panel.is_some() || self.drawer.deck || self.drawer.card) && !dialog::is(top[0].kind) { 1. - enter } else { 1. };
+                            // Over another application the glass is see-through: the drawer leaves as its panel comes in. So it does
+                            // for the inputs, which are shorter than it is.
+                            let stays = if (self.panel.is_some() || self.drawer.deck || self.drawer.card || matches!(top[0].kind, Inputs | ManageInputs)) && !dialog::is(top[0].kind) { 1. - enter } else { 1. };
                             if stays > 0. {
                                 quick::draw(
                                     g,
@@ -1420,9 +1420,14 @@ impl Shell {
         }
         let top_part = if count > 0 { part_of(&self.menus, count - 1, page_part) } else { page_part };
         let top_cfg = look(&self.data, top_part);
+        // What stepped aside for the one that leaves comes back as it goes.
+        let back = self.leaving.as_ref().map_or(1., |(m, since)| {
+            let aside = self.panel.is_some() || self.drawer.deck || self.drawer.card || matches!(m.kind, Inputs | ManageInputs);
+            if aside && !dialog::is(m.kind) { (since.elapsed().as_secs_f32() / LEAVE).min(1.) } else { 1. }
+        });
         if let Some(m) = self.menus.last_mut() {
             self.hits.clear();
-            let progress = self.slide / 100. * enter;
+            let progress = self.slide / 100. * enter * if matches!(m.kind, Quick | Inputs) { back } else { 1. };
             g.alpha = progress;
             g.own = own(top_part);
             dress(g, top_cfg, layer(m.kind));

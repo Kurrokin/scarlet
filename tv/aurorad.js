@@ -64,7 +64,8 @@ function readObject(file) {
 }
 function writeJSON(file, obj) {
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
+  // Only this service reads its files: a new one must not be open to every app again (private-files.js).
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 const cfg = Object.assign({}, DEFAULTS, readJSON(CFG_FILE, {}));
@@ -188,6 +189,7 @@ try {
 let steadyPicture = null;
 try { steadyPicture = require('./steady-picture')({ luna, log,
   first: was => { if (!state.momentPictureWas) { state.momentPictureWas = was; saveState(); } } }); } catch (err) { log('Steady picture unavailable:', err.message); }
+try { require('./private-files')({ base: BASE, log }).start(uptimeS()); } catch (err) { log('Own files stay open:', err.message); }
 let tvSettings = null;
 try { tvSettings = require('./tv-settings')({ base: BASE, luna, log }); } catch (err) { log('TV settings unavailable:', err.message); }
 // The stream relay (2.6.3, tv/stream-relay.js): progressive streams for both TV players, so seeks keep playing.
@@ -374,7 +376,22 @@ let firstLook = null;
 try { firstLook = require('./first-look')({ base: BASE, log }); } catch (err) { log('Dynamic Default unavailable:', err.message); }
 // New only where the service never ran: state.json comes with its first start, settings.json not before something is chosen.
 const newHere = !!firstLook && !fs.existsSync(SETTINGS_FILE) && !fs.existsSync(path.join(BASE, 'state.json'));
-const settings = newHere ? firstLook.first() : readObject(SETTINGS_FILE);
+/* Written over a file that a power cut damaged, the next change would lose every other choice. The copy of the last good start
+   takes its place, and the damaged file is kept. */
+function storedSettings() {
+  const now = readObject(SETTINGS_FILE), copy = SETTINGS_FILE + '.bak';
+  try {
+    if (Object.keys(now).length) fs.copyFileSync(SETTINGS_FILE, copy);
+    else if (fs.existsSync(SETTINGS_FILE)) {
+      const kept = readObject(copy), found = Object.keys(kept).length > 0;
+      fs.renameSync(SETTINGS_FILE, path.join(BASE, 'settings-damaged.json'));
+      log('settings.json was damaged:', found ? 'the copy of the last start is used' : 'there is no copy yet');
+      if (found) { writeJSON(SETTINGS_FILE, kept); return kept; }
+    }
+  } catch (err) { log('copy of the settings:', err.message); }
+  return now;
+}
+const settings = newHere ? firstLook.first() : storedSettings();
 let refreshBootActivity = () => {};
 if (settings.tvTab === 'watched') settings.tvTab = 'integrated';
 // Explicit choices survive upgrades. Always send the defaults to replace stale launcher caches.
@@ -1682,7 +1699,7 @@ function updateForeground(m) {
   if (previousWindow === PC_PLAYER && actualForeground === SCARLET) tidyPcPlayer();
   // Once the TV has settled on Home's own picture.
   if (actualForeground === SCARLET && (!previousWindow || mediaIdle.isInput(previousWindow))) setTimeout(() => {
-    if (actualForeground === SCARLET) steadyPicture?.();
+    if (actualForeground === SCARLET && !state.momentPictureOff) steadyPicture?.();
   }, 2500);
   if (actualForeground === TV_PLAYER) tvGuard.start();
   if (actualForeground === YOUTUBE) youtube?.start(); else if (actualForeground !== CC_APP) youtube?.stop();
@@ -2373,7 +2390,14 @@ const connections = require('./connectivity')({
 });
 connections.start();
 // On a new TV, once it has settled: the TV's own settings of the Dynamic Default.
-if (firstLook && tvSettings) setTimeout(() => { firstLook.tv(tvSettings.write).catch(err => log('Dynamic Default:', err.message)); }, 60000);
+// Its picture belongs to Home, not to the input that may be in front: it waits for Home.
+if (firstLook?.waiting() && tvSettings) {
+  const settle = () => {
+    if (actualForeground !== SCARLET && actualForeground !== cfg.launcherId) return void setTimeout(settle, 30000).unref();
+    firstLook.tv(tvSettings.write).catch(err => log('Dynamic Default:', err.message));
+  };
+  setTimeout(settle, 60000).unref();
+}
 bluetooth?.open(btOpen(), uptimeS() < 120);
 
 /* ---------------------------------------------------------- Plex library (tv/plex.js) */
@@ -2786,7 +2810,10 @@ const server = http.createServer(async function (req, res) {
       const p = path.normalize(u.searchParams.get('p') || '');
       if (!ICON_ROOTS.some(function (r) { return p.indexOf(r) === 0; }) || !MIME[path.extname(p).toLowerCase()])
         return send(res, 403, { error: 'forbidden' });
-      return sendFile(res, p);
+      // This service is root: a link with a picture's name in an app's folder must not hand out plex.json or any other file.
+      const real = await fs.promises.realpath(p).catch(() => '');
+      if (!MIME[path.extname(real).toLowerCase()]) return send(res, 404, { error: 'not found' });
+      return sendFile(res, real);
     }
     if (u.pathname === '/wallpaper' && req.method === 'POST') {
       const body = await readBody(req) || {};
@@ -2873,10 +2900,20 @@ const server = http.createServer(async function (req, res) {
     // The TV's own settings, drawn by the launchers (tv/tv-settings.js).
     if (u.pathname === '/tv-settings') {
       if (!tvSettings) return send(res, 503, { error: 'TV settings unavailable' });
-      if (req.method === 'GET') return send(res, 200, await tvSettings.read(u.searchParams.get('page') || ''));
+      // The picture mode between two inputs is changed here as well (steady-picture.js): it counts, or Undo would not be offered for it.
+      if (req.method === 'GET') {
+        const page = await tvSettings.read(u.searchParams.get('page') || '');
+        return send(res, 200, state.momentPictureWas ? { ...page, changed: (page.changed || 0) + 1 } : page);
+      }
       if (req.method === 'POST') {
         const b = await readBody(req) || {};
-        try { return send(res, 200, b.undo === true ? await tvSettings.undo() : await tvSettings.write(b.id, b.value)); }
+        try {
+          if (b.undo !== true) return send(res, 200, await tvSettings.write(b.id, b.value));
+          const moment = !!state.momentPictureWas && await steadyPicture?.restore(state.momentPictureWas) === true;
+          if (moment) { delete state.momentPictureWas; state.momentPictureOff = true; saveState(); }
+          const r = await tvSettings.undo();
+          return send(res, 200, moment ? { ...r, done: r.done + 1 } : r);
+        }
         catch (err) { return send(res, 409, { error: err.message }); }
       }
     }

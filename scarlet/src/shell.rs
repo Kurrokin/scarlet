@@ -1598,6 +1598,7 @@ impl Shell {
             self.closing = true
         } else if self.data.contains_key("browse") {
             self.go(self.page)
+        } else if self.page == Pc && self.leave_search() {
         } else if self.page != Home {
             self.go(Home)
         } else {
@@ -3735,6 +3736,9 @@ impl Shell {
                                 }
                             } else {
                                 self.say(&e);
+                            }
+                            if k == "sync" {
+                                self.pc.again = None
                             }
                             continue;
                         }

@@ -556,7 +556,8 @@ fn inputs(data: &Data, home: bool) -> Vec<Tile> {
             t.glyph = glyph;
             let state = input_state(v);
             t.dot = match state {
-                "off" | "no-signal" => Some([0.953, 0.42, 0.455, 1.]),
+                // Quiet: red would look like a fault.
+                "off" | "no-signal" => Some([0.62, 0.62, 0.64, 1.]),
                 "on" | "idle" => Some([0.333, 0.839, 0.541, 1.]),
                 _ => None,
             };

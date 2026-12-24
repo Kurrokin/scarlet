@@ -378,7 +378,7 @@ impl Shell {
                 self.rebuild();
                 if v == "crimson" && all < crate::model::PARTS.len() {
                     self.show(Options(Section::Ask("skin-on")))
-                } else if was && v != "crimson" && all > 0 {
+                } else if was && !matches!(v, "crimson" | "dynamic") && all > 0 {
                     self.show(Options(Section::Ask("skin-off")))
                 }
             }

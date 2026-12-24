@@ -27,3 +27,11 @@ test('one library that fails leaves the others; none at all says so; nothing typ
   await assert.rejects(none.search({ query: 'blue' }), /did not answer/);
   const e = env(); assert.deepEqual(plain(await e.search({ query: '  ' })), { total: 0, items: [] }); assert.equal(e.asked.length, 0);
 });
+test('a leading "the" is no obstacle, and two shows of one name stay two', async () => {
+  const e = env();
+  assert.deepEqual(plain(await e.search({ query: 'the blue river' })).items.map(i => i.key), ['blueriver:', '5', '6']);
+  assert.deepEqual(plain(await e.search({ query: 'the' })).items.map(i => i.key), ['9'], 'by itself it finds names that have it inside: Another film');
+  const two = env({ torrentLibrary: async () => ({ cards: [{ type: 'torrentShow', key: 'g19', title: 'Ghosts', year: 2019 }, { type: 'torrentShow', key: 'g21', title: 'Ghosts', year: 2021 }] }),
+    pms: async p => ({ MediaContainer: { Metadata: p.includes('/sections/2/') ? [{ ratingKey: '7', type: 'show', title: 'Ghosts', year: 2021 }] : [] } }) });
+  assert.deepEqual(plain(await two.search({ query: 'ghosts' })).items.map(i => i.key), ['g19', 'g21']);
+});

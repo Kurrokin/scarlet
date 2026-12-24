@@ -1,6 +1,33 @@
 # Tasks
 
-## Now (Scarlet 0.4.2, service 2.9.2, 2026-12-24; branch `Crimson`; installed, on Crimson and main with this record; 0.4.1 on Crimson and main as e133cf9; details in HANDOFF.md)
+## Now (Scarlet 0.4.3, service 2.9.3, 2026-12-24; branch `Crimson`; installed, on Crimson and main with this record; 0.4.2 on Crimson and main as d890ff0; details in HANDOFF.md)
+
+Stop state: Scarlet 0.4.3 and service 2.9.3 are installed. Checks: native exit 0 on the C4; all JavaScript tests on the PC and on the TV's Node. layouter-2.0 9.6; coder-2.0 9.7.
+
+- [x] 30a. Security: `/icon` on port 7777 served only real pictures (no links followed as root); LG's `chmod -R 777` under `/media/developer` taken back for the service's folder (`tv/private-files.js`, `init.d/aurora`); private files 600. Closes the 0.4.2 finding (confirm on the TV).
+- [x] 30b. Damaged `settings.json`: `settings.json.bak` used; the damaged file kept as `settings-damaged.json`.
+- [x] 30c. PC: search with "the"; two shows of one name; BACK out of a search to the first library; search and focus while the PC is off; focus kept when the libraries arrive; refresh does not repeat its error.
+- [x] 30d. Dynamic Default out of Blue Crimson keeps its layouts; "Undo all changes made here" gives back the picture mode between two inputs; first TV settings of a new installation wait until Home is in front.
+- [x] 30e. Speed: Home to TV, Anime or PC 14 to 32 % less per frame (TV 6.2 to 4.2 ms, Anime 7.0 to 5.1, PC out 7.2 to 5.1; hidden test on the C4). More pictures stay loaded (32 MB, 192). The 18 to 21 ms of 0.4.0 not seen again: closed (27q).
+- [x] 30f. Looks (layouter-2.0): the picker over Quick Settings, drawer comes back softly, no name twice on a loading card, Midnight's empty-card colour, dot instead of an empty progress bar, "Discover" with its filter, larger second line on input pills, grey for an input that is off, loading dots in the page's colour, no title counts beside Anime's shelves.
+- [x] 30g. Blend header mode: the owner's word, good (closed in 0.4.2).
+- [x] 30h. `docs/scarlet-architecture.md`: table of what runs on the TV (Rust 32-bit GPU, Rust 64-bit images, Plyn native 32-bit, Node 32-bit service, Chromium 32-bit only for provider pages and episodes, Aurora fallback not running).
+- [ ] 30i. Owner: layout "Stillwater" (layouter-2.0: inputs as icons under focus, apps on one glass plate at Home's bottom, about 17 % more wallpaper free), or first the small step "Icon inputs".
+- [ ] 30j. Owner: move the service from Node to Rust (`scarletd`)?
+- [ ] 30k. One look on the TV: does a film paused in the PC player and left with Home stay open (`aurorad.js` `tidyPcPlayer`)?
+- [ ] 30l. Coder-2.0's final score for 0.4.3 (filled in by the owner's session).
+- [ ] 29i. The 0.4.2 square and edge looks on the TV's screen (drawn pictures only so far).
+- [ ] 27m. Cold start with 0.4.0 to 0.4.3 not measured.
+- [ ] 27n. A really new installation (Dynamic Default) not tried.
+- [ ] 27o. Going into HDMI 3 passes "eco" for about 0.6 s.
+- [ ] 28f. Look at the new clock switches and the PC settings page with the remote (not done; YouTube was in front).
+- [ ] 26d. Real remote with the Bluetooth switch off, and after standby (from 0.3.7).
+- [ ] 26e. A real headphone or gamepad while the switch is off (from 0.3.7).
+- [ ] 26f. The 0.3.7 pages not yet seen on the TV's screen.
+- [ ] 26g. Default drawer taller than the screen: last row of round buttons cut (older). The owner decides on the Wallpaper tile.
+- [ ] 26i. Older open items: the remote ••• press in a normal session; Settings and ••• open LG's panels until the service is up (about 32 to 49 s); AirPlay page asks for the name again after another page lies over it; a reopened panel shows old switch states briefly; Bluetooth connect and disconnect with the owner's headphones; a phone playing over AirPlay, Cast or Miracast; strong-wind and new-app banners; Privacy page reads (measure first); a TV firmware update (run `node /media/developer/aurora/first-app.js off` first); GitHub release workflow; the PC-focus idea (not built).
+
+## Earlier: round of 2026-12-24, Scarlet 0.4.2 (superseded by the block above; on Crimson and main as d890ff0)
 
 Stop state: Scarlet 0.4.2 and service 2.9.2 are installed. Checks: native exit 0 on the C4; 370 JavaScript tests on the PC. layouter-2.0 9.6; coder-2.0 9.7.
 

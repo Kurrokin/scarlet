@@ -13,7 +13,7 @@ restore_backend() {
       echo "Recovered $name"
     fi
   done
-  for name in config.json tvctl.sh broadcast.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js bluetooth.js steady-picture.js first-look.js dynamic-default.json scarlet-panel.js anime-wheel.js remote.js report.js; do
+  for name in config.json tvctl.sh broadcast.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js bluetooth.js steady-picture.js first-look.js private-files.js dynamic-default.json scarlet-panel.js anime-wheel.js remote.js report.js; do
     if [ ! -s "$BASE/$name" ] && [ -s "$RECOVERY/$name" ]; then
       cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1
       echo "Recovered $name"
@@ -81,6 +81,8 @@ if [ "$1" = --supervise ]; then
   ARG=$2
   while true; do
     if restore_backend; then
+      # LG's developer mode lets every app change these at each boot, and they run as root (private-files.js does the rest).
+      chmod go-w "$BASE" "$BASE"/*.js "$BASE"/*.sh 2>/dev/null
       # 2.6.5 (Codec): two glibc memory pools instead of one per thread. aurorad runs 48 pool threads and a worker,
       # and memory freed in those threads otherwise often stays with the process.
       UV_THREADPOOL_SIZE=48 MALLOC_ARENA_MAX=2 node "$BASE/aurorad.js" "$ARG"

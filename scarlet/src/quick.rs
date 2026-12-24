@@ -247,7 +247,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                         width,
                         if picture { 24. } else { 20. },
                     ],
-                    if picture { 19 } else { 16 },
+                    if picture { 19 } else { 17 },
                     if on { INK } else { SUB },
                     false,
                 );

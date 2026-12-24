@@ -383,18 +383,24 @@ fn header_moves(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
                 for (to, way) in [(page, "in"), (Home, "out")] {
                     for _ in 0..2 {
                         s.go(to);
-                        let mut ms = vec![];
+                        let (mut ms, mut worst) = (vec![], (0., String::new()));
                         for i in 0..22 {
-                            let start = Instant::now();
+                            let (start, before, held) = (Instant::now(), worked(), stalls());
                             fresh();
                             s.present(g, 1. / 60., i == 0);
                             g.flush();
+                            let sent = start.elapsed().as_secs_f32() * 1000.;
                             unsafe { glFinish() };
-                            ms.push(start.elapsed().as_secs_f32() * 1000.)
+                            let took = start.elapsed().as_secs_f32() * 1000.;
+                            if i > 0 && took > worst.0 {
+                                let now = stalls();
+                                worst = (took, format!("picture {i}: handed over {sent:.1}, processor {:.1}, {} page reads, {} waits, {} times pushed aside", worked() - before, now[0] - held[0], now[1] - held[1], now[2] - held[2]))
+                            }
+                            ms.push(took)
                         }
                         let first = ms.remove(0);
                         ms.sort_by(f32::total_cmp);
-                        println!("frame header {on} {short} {way}: first {first:.1}, middle {:.1}, longest {:.1} ms", ms[10], ms[20]);
+                        println!("frame header {on} {short} {way}: first {first:.1}, middle {:.1}, longest {:.1} ms ({})", ms[10], ms[20], worst.1);
                         s.go(if to == Home { page } else { Home });
                         cam.settle(s, g)
                     }
@@ -461,6 +467,25 @@ fn header_moves(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str
             s.data.insert("settings".into(), before.clone());
             crate::model::dress(&mut s.data);
             s.update_clock(true);
+            s.go(Home);
+            // The picker over Quick Settings, a list, and cards whose pictures are still on their way.
+            s.go(Home);
+            s.show(Quick);
+            s.show(Inputs);
+            cam.shot(s, g, "ten-picker");
+            s.menus.clear();
+            for (page, name) in [(Tv, "tv"), (Anime, "anime")] {
+                s.go(page);
+                for row in &mut s.rows {
+                    for t in row.items.iter_mut().skip(2) {
+                        if !t.icon.is_empty() && t.icon.starts_with("http") {
+                            t.icon = "https://example.invalid/none.jpg".into();
+                            t.progress = 0.004
+                        }
+                    }
+                }
+                cam.shot(s, g, &format!("ten-{name}"))
+            }
             s.go(Home);
             // Quick Settings and the picker, round and square.
             for shape in ["", "square"] {

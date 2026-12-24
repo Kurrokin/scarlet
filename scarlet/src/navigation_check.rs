@@ -1090,6 +1090,54 @@ fn check_square(g: &mut Gpu) {
     assert_eq!(crate::settings::current(&b.0.data, "layouts.quick"), "");
     println!("Square corners of Quick Settings and the picker OK")
 }
+/// What the last check of 0.4.2 found: BACK out of a search, a search and a refresh while the PC is off, where the focus goes.
+fn check_pc_ways(g: &mut Gpu) {
+    let open = || {
+        let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
+        b.0.go(Pc);
+        b
+    };
+    let sections = || json!({"sections":[{"key":"3","title":"Torrents"},{"key":"4","title":"Torrent TV"}]});
+    let next = |b: &mut Bench, g: &mut Gpu, v: Result<Value, String>| {
+        let key = b.0.pc.pending.clone();
+        assert!(!key.is_empty());
+        answer(b, g, &key, v)
+    };
+    // The libraries come while the viewer is on a button: it keeps the focus.
+    let mut b = open();
+    let tool = b.0.rows[0].items.iter().position(|t| t.title == "Settings").unwrap();
+    (b.0.at, b.0.rows[0].at) = (0, tool);
+    next(&mut b, g, Ok(sections()));
+    assert_eq!((b.0.at, b.0.rows[0].selected().unwrap().title.as_str()), (0, "Settings"));
+    // BACK on what was found: the first library, and only then Home.
+    b.0.search_pc("blue".into());
+    next(&mut b, g, Ok(json!({"total":1,"items":[{"type":"movie","key":"1","title":"Blue"}]})));
+    b.0.press(Key::Back);
+    assert!(b.0.page == Pc && b.0.pc.query.is_empty());
+    assert!(b.0.pc.pending.starts_with("pc-items-"));
+    b.0.press(Key::Back);
+    assert!(b.0.page == Home);
+    // The PC is off: the note's button has the focus, a search says why it finds nothing.
+    let mut b = open();
+    next(&mut b, g, Err("Service unavailable (502/0)".into()));
+    assert!(b.0.data.contains_key("pc-note") && b.0.at == 1);
+    b.0.notice = None;
+    b.0.search_pc("blue".into());
+    assert!(b.0.notice.is_some() && b.0.data.contains_key("pc-note"));
+    // A refresh that fails is not tried four times more.
+    let mut b = open();
+    next(&mut b, g, Ok(sections()));
+    next(&mut b, g, Ok(json!({"total":1,"items":[{"type":"movie","key":"1","title":"Blue"}]})));
+    b.0.pc_action(PcSync);
+    assert!(b.0.pc.again.is_some());
+    answer(&mut b, g, "sync", Err("Service unavailable (502/0)".into()));
+    assert!(b.0.pc.again.is_none());
+    // Out of Blue Crimson into the Dynamic Default: its layouts are not asked away again.
+    let mut b = bench(json!({"overallTheme":"crimson","layouts":{"tv":"crimson","pc":"crimson"}}));
+    b.0.store("overallTheme", "dynamic");
+    assert!(!b.0.menus.iter().any(|m| m.kind == Options(Section::Ask("skin-off"))));
+    println!("PC: BACK out of a search, the PC switched off, and the focus OK")
+}
 /// The PC page with the dynamic header: libraries as words, a search in all of them, and a look for new files.
 fn check_pc_tools(g: &mut Gpu) {
     let mut b = bench(json!({"dynamicHeader":true,"pcAppearance":"previous"}));
@@ -3683,6 +3731,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_header_mode(g);
     check_clock_parts(g);
     check_square(g);
+    check_pc_ways(g);
     check_pc_tools(g);
     check_default_look();
     check_lists_left(g);

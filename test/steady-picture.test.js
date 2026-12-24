@@ -19,3 +19,7 @@ test('the moment after a game input has Home\'s picture mode, also after Home ge
 test('a TV that does not know that moment, or does not answer, is left alone', async () => {
   for (const [a, b] of [['cinema', ''], ['', 'game'], ['', '']]) { const h = tv(a, b); assert.equal(await h.keep(), false); assert.equal(h.set.length, 0); }
 });
+test('"Undo all changes" gives that moment its own picture mode back', async () => {
+  const h = tv('cinema', 'game'); await h.keep();
+  assert.equal(await h.keep.restore('game'), true); assert.equal(h.sdrALLM, 'game');
+});

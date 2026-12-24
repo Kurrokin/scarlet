@@ -204,17 +204,17 @@ pub(super) fn ports(
         g.text(&t.title, [x + 67., y + 11.5, w - 88., 22.], 18, color, false);
         g.text(
             &t.note,
-            [x + 67., y + 33.5, w - 88., 18.],
-            15,
-            [color[0], color[1], color[2], 0.65],
+            [x + 67., y + 33., w - 88., 20.],
+            17,
+            [color[0], color[1], color[2], 0.8],
             false,
         );
         if let Some(dot) = t.dot {
-            let dx = g.measure(&t.note, 15);
+            let dx = g.measure(&t.note, 17);
             let q = [x + 75. + dx, y + 39.5, 7., 7.];
             let (cx, cy) = (x + w * 0.5, y + 31.);
             let q = [cx + (q[0] - cx) * scale, cy + (q[1] - cy) * scale, 7. * scale, 7. * scale];
-            g.rect(q, 3.5 * scale, [dot[0], dot[1], dot[2], 0.65])
+            g.rect(q, 3.5 * scale, [dot[0], dot[1], dot[2], 1.])
         }
         g.zoom = crate::gl::PLAIN_ZOOM;
         hits.push((q, Focus::Body(i, j)));

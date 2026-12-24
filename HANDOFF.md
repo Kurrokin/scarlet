@@ -1,8 +1,34 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-23 and 2026-12-24 · service 2.9.2, Scarlet 0.4.2 (0.4.1, 0.4.0 and earlier) · branch Crimson · Scarlet only: Aurora is finished_
+_Round of 2026-12-23 and 2026-12-24 · service 2.9.3, Scarlet 0.4.3 (0.4.2, 0.4.1, 0.4.0 and earlier) · branch Crimson · Scarlet only: Aurora is finished_
 
-## Stop point 2026-12-24 · branch Crimson · Scarlet 0.4.2 (service 2.9.2)
+## Stop point 2026-12-24 · branch Crimson · Scarlet 0.4.3 (service 2.9.3)
+
+**On the TV:** Scarlet 0.4.3 and service 2.9.3, installed, on Crimson and main with this record. 0.4.2 is on Crimson and main as d890ff0.
+
+**Owner's last check (debugger, coder-2.0, layouter-2.0 over everything) and what 0.4.3 fixes:**
+1. **Security.** `/icon` on port 7777 followed links as root, so an app on the TV could read any file under a picture's name; now only real pictures are served. LG's developer mode opens everything under `/media/developer` to every app at each boot (`chmod -R 777`); the service takes that back in its own folder (`tv/private-files.js`, and `init.d/aurora` before Node starts). Private files are mode 600.
+2. **A damaged `settings.json`** no longer costs every choice: `settings.json.bak` from the last good start is used; the damaged file is kept as `settings-damaged.json`.
+3. **PC:** search with "the"; two shows of one name; BACK out of a search leads to the first library; search and focus while the PC is off; focus kept when the libraries arrive; refresh does not repeat its error.
+4. **Dynamic Default** chosen out of Blue Crimson keeps its layouts. "Undo all changes made here" also gives back the picture mode between two inputs. The first TV settings of a new installation wait until Home is in front.
+5. **Speed:** moving between Home and TV, Anime or PC costs 14 to 32 % less per frame (middle, hidden test on the C4: TV 6.2 to 4.2 ms, Anime 7.0 to 5.1, PC out 7.2 to 5.1). More pictures stay loaded (32 MB, 192). The 18 to 21 ms seen for 0.4.0 were not seen again: 6 to 8 ms before these changes. Closed.
+6. **Looks (layouter-2.0):** the picker over Quick Settings no longer lies on the drawer, and the drawer comes back softly; no name twice on a card that loads; Midnight's own colour for empty cards; a dot instead of an empty progress bar; "Discover" and its filter stand together; larger second line on the input pills, grey instead of red for an input that is off; loading dots in the page's colour; no title counts beside Anime's shelves.
+
+**Checks.** Native checks exit 0 on the C4. All JavaScript tests on the PC and on the TV's Node. layouter-2.0 9.6; coder-2.0 9.7 (its last patch is in).
+
+**Open, for the owner:**
+- Layout proposal "Stillwater" from layouter-2.0: inputs as icons that open under focus, and the apps on one glass plate at the bottom of Home; about 17 % more of the wallpaper free. Or first the small step "Icon inputs".
+- Whether the service moves from Node to Rust (`scarletd`).
+- One look on the TV whether a film paused in the PC player and left with Home stays open (`aurorad.js` `tidyPcPlayer`).
+- Security finding of 0.4.2 (service files readable and writable by every app; `plex.json`): fixed in 0.4.3 by item 1 above (private files 600); confirm on the TV.
+
+**Not verified on the TV:** the 0.4.3 looks beyond the hidden pictures; the speed numbers are from the hidden test.
+
+**Where to continue, in order** (anything on the TV needs the owner's OK first, RULES 3):
+1. The owner's answers on the open points above.
+2. The older open items in TASKS.md "Now".
+
+## Earlier stop point · 2026-12-24 · Scarlet 0.4.2 (superseded by the stop point above)
 
 **On the TV:** Scarlet 0.4.2 and service 2.9.2, installed, on Crimson and main with this record. 0.4.1 is on Crimson and main as e133cf9. Plyn 0.11.0 stays the PC player; afb4b47 is Plyn's own commit and 5d479ce is ours (settled, not to be reopened).
 

@@ -1,5 +1,19 @@
 # Architecture
 
+## Scarlet 0.4.3 and service 2.9.3 (2026-12-24)
+
+**Security.** `/icon` on port 7777 served files by following links as root; now only real pictures are served. LG's developer mode makes everything under `/media/developer` readable and writable by every app at each boot (`chmod -R 777`). The service takes that back in its own folder at boot (`tv/private-files.js`, `init.d/aurora` before Node starts); its files are mode 600. This closes the `plex.json` finding of 0.4.2.
+
+**Settings.** A damaged `settings.json` is replaced by `settings.json.bak` from the last good start; the damaged file is kept as `settings-damaged.json`.
+
+**PC.** Search with "the"; two shows of one name; BACK out of a search leads to the first library; search and focus while the PC is off; focus kept when the libraries arrive; refresh does not repeat its error.
+
+**Dynamic Default** from Blue Crimson keeps its layouts. "Undo all changes made here" also restores the picture mode between two inputs. The first TV settings of a new installation wait until Home is in front.
+
+**Speed.** Moving between Home and TV, Anime or PC costs 14 to 32 % less per frame (hidden test on the C4: TV 6.2 to 4.2 ms, Anime 7.0 to 5.1, PC out 7.2 to 5.1). More pictures stay loaded (32 MB, 192 pictures).
+
+**Looks** (layouter-2.0): the picker over Quick Settings no longer lies on the drawer; the drawer comes back softly; no name twice on a loading card; Midnight's own colour for empty cards; a dot instead of an empty progress bar; "Discover" and its filter together; larger second line on input pills, grey for an input that is off; loading dots in the page's colour; no title counts beside Anime's shelves.
+
 ## Scarlet 0.4.2 and service 2.9.2 (2026-12-24)
 
 **Round edges** (`scarlet/src/ui.frag` `edge()`, `within()`). The soft edge is up to 1.8 px wide on curves and stays 1 px on straight sides; the glass border has one colour and one thickness all round. The same number of roots per pixel as before.

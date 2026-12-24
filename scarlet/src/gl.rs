@@ -269,6 +269,29 @@ impl Entry {
         (self.w * self.h * 4) as usize
     }
 }
+/// Every letter on screen is looked up three times a frame. The standard hash withstands attacks, which nobody makes on letters, and
+/// takes several times as long as the rest of the lookup.
+#[derive(Default)]
+struct Quick(u64);
+impl std::hash::Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u32((*b).into())
+        }
+    }
+    fn write_u16(&mut self, v: u16) {
+        self.write_u32(v.into())
+    }
+    fn write_u32(&mut self, v: u32) {
+        self.0 = (self.0.rotate_left(5) ^ u64::from(v)).wrapping_mul(0x517c_c1b7_2722_0a95)
+    }
+    fn write_usize(&mut self, v: usize) {
+        self.write_u32(v as u32)
+    }
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(26)
+    }
+}
 /// Glyph atlas size: room for two weights and the large headings without starting over.
 const ATLAS: [usize; 2] = [2048, 1024];
 /// Pictures fade in over this many seconds.
@@ -334,7 +357,7 @@ pub struct Gpu {
     pub lift: f32,
     /// The previous wallpaper while the new one fades in over it.
     wall_old: Option<(Entry, Instant)>,
-    glyphs: HashMap<(char, u16, usize), (Metrics, Rect)>,
+    glyphs: HashMap<(char, u16, usize), (Metrics, Rect), std::hash::BuildHasherDefault<Quick>>,
     pen: [usize; 3],
     images: HashMap<String, Entry>,
     used: usize,
@@ -479,7 +502,7 @@ impl Gpu {
                 fading: false,
                 lift: 0.,
                 wall_old: None,
-                glyphs: HashMap::new(),
+                glyphs: HashMap::default(),
                 pen: [1, 1, 0],
                 images: HashMap::new(),
                 used: 0,
@@ -1054,11 +1077,14 @@ impl Gpu {
             return self.crimson_field();
         }
         if self.midnight {
-            self.rect(
-                [0., 0., 1920., 1080.],
-                0.,
-                [12. / 255., 13. / 255., 19. / 255., 1.],
-            );
+            // One colour over everything: the clear does it and costs nothing. As a layer it was about half of what a catalog page draws.
+            if !self.dry {
+                let [r, g, b] = [12., 13., 19.].map(|v| v / 255. * self.light);
+                unsafe {
+                    glClearColor(r, g, b, 1.);
+                    glClear(0x4000)
+                }
+            }
             return;
         }
         if let Some(wall) = self.wall {
@@ -1332,7 +1358,9 @@ impl Gpu {
             unsafe { glDeleteTextures(1, &old.tex) }
         }
         self.used += e.bytes();
-        while self.used > 20 * 1024 * 1024 || self.images.len() > 96 {
+        // Room for the first screens of Home, TV, Anime and PC (27 MB): going back and forth loads nothing again. Not more: the C4 has
+        // 2 GB and often less than 100 MB free.
+        while self.used > 32 * 1024 * 1024 || self.images.len() > 192 {
             let id = self
                 .images
                 .iter()

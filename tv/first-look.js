@@ -21,6 +21,8 @@ module.exports = function firstLook({ base, log, file = path.join(__dirname, 'dy
       try { fs.writeFileSync(due, ''); } catch (err) { log('TV settings of the Dynamic Default:', err.message); }
       return { ...all.settings, ...over(all.settings, all.look) };
     },
+    /** Whether the TV still waits for its settings. */
+    waiting: () => fs.existsSync(due),
     /** Gives the TV its settings, one after the other, once. What this TV does not have or refuses stays as it is. */
     async tv(write) {
       if (!fs.existsSync(due)) return 0;

@@ -63,7 +63,7 @@ pub(super) fn picker(
     for (i, t) in row.items.iter().enumerate() {
         let q = [x + 25., y, w - 50., height];
         let active = row.at == i;
-        let size = if manage { 18 } else { 16 };
+        let size = 18;
         let note = g.measure(&t.note, size).min(q[2] * 0.52);
         if active {
             g.focus(q, 18.)

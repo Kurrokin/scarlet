@@ -1,0 +1,30 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const posix = process.platform !== 'win32';
+test('what LG opened at the boot is closed again: private files for root alone, the rest cannot be changed', { skip: !posix && 'no such rights here' }, async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'own-')), said = [];
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'other-'));
+  const put = (name, mode) => { fs.mkdirSync(path.dirname(path.join(base, name)), { recursive: true }); fs.writeFileSync(path.join(base, name), 'x'); fs.chmodSync(path.join(base, name), mode); };
+  const mode = name => fs.statSync(path.join(base, name)).mode & 0o777;
+  for (const f of ['plex.json', 'aurorad.js', 'tvctl.sh', 'panel/scarlet-panel', 'backups/tv-settings-2026-12-22.json', 'settings-before-2.8.0.json', 'config.json']) put(f, 0o777);
+  put('app-local-key', 0o600); put('hosts-block.txt', 0o644);
+  for (const d of ['backups', 'panel']) fs.chmodSync(path.join(base, d), 0o777);
+  fs.chmodSync(base, 0o777);
+  fs.writeFileSync(path.join(outside, 'theirs'), 'x'); fs.chmodSync(path.join(outside, 'theirs'), 0o777);
+  fs.symlinkSync(path.join(outside, 'theirs'), path.join(base, 'plex.json.bak')); fs.symlinkSync(outside, path.join(base, 'reports'));
+  const close = require('../tv/private-files')({ base, log: (...a) => said.push(a.join(' ')) });
+  assert.equal(await close(), 9);
+  assert.deepEqual(['plex.json', 'settings-before-2.8.0.json', 'app-local-key', 'backups'].map(mode), [0o700, 0o700, 0o600, 0o700]);
+  assert.deepEqual(['aurorad.js', 'panel', 'panel/scarlet-panel', 'config.json', 'hosts-block.txt', '.'].map(mode), [0o755, 0o755, 0o755, 0o755, 0o644, 0o755]);
+  assert.equal(fs.statSync(path.join(outside, 'theirs')).mode & 0o777, 0o777, 'a link is not followed');
+  assert.equal(await close(), 0);
+  assert.equal(said.length, 1);
+  for (const d of [base, outside]) fs.rmSync(d, { recursive: true });
+});
+test('two calls at once are one, and a missing folder does not stop the service', async () => {
+  const said = [], close = require('../tv/private-files')({ base: path.join(os.tmpdir(), 'nowhere-' + process.pid), log: (...a) => said.push(a.join(' ')) });
+  const both = [close(), close()];
+  assert.equal(both[0], both[1]);
+  assert.equal(await both[0], 0);
+  assert.equal(said.length, 1);
+});

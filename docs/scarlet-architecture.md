@@ -6,6 +6,19 @@ The owner's direction (2026-12-21): Scarlet exists to leave Chromium. Build ever
 64-bit as 64-bit, and draw what can run on the GPU with OpenGL ES, so every screen holds 60 FPS. Keep webOS itself for system
 controls and application management.
 
+## What runs on the TV, read on 2026-12-24 (Scarlet 0.4.3, service 2.9.3)
+
+| Part | Language and target | Where | Size or note |
+|---|---|---|---|
+| Launcher (`com.aurora.scarlet/scarlet`) and the resident panel (`aurora/panel/scarlet-panel`, the same 3.1 MB program) | Rust, 32-bit ARM, drawn by the GPU with OpenGL ES | the screen | about 47 and 41 MB resident. 32-bit because the C4's SDL2, GLES, EGL, Wayland and luna libraries are 32-bit only. |
+| Picture decoding and scaling (`scarlet-images`) | Rust, 64-bit AArch64, static | a worker program, two copies | 0.9 MB |
+| PC player (Plyn 0.11.0, `com.aurora.pcplayer`) | Native, 32-bit, not ours to rewrite here | its own FFmpeg and libass | 32-bit because it needs the TV's video libraries |
+| Service (`aurorad`: settings, apps, inputs, privacy, Plex, catalogs, relay) | JavaScript on the TV's own Node, 32-bit | `/usr/bin/node` | about 47 MB. The one part where rule 17 (build in Rust where possible) is not met yet: `scarletd` (Rust, 64-bit) exists with read-only parts and is not installed. |
+| Hosted provider pages and episodes | Chromium (LG's WebAppMgr), 32-bit | `com.aurora.scarlet.player`, `com.aurora.tvplayer` | a provider's page must run here. YouTube is LG's app. |
+| Aurora's `com.aurora.launcher` and `com.aurora.cc` | Chromium and JavaScript (old launcher) | installed as the fallback, not running | |
+
+The table below is the plan of 2026-12-21, kept as history.
+
 | Layer | Today | Target | Expected benefit |
 |---|---|---|---|
 | Launcher UI, menus, catalogs, settings, Quick Settings | Rust + SDL2 + GLES2 (`scarlet`, ARMv7) | Same; remaining shared screens moved in | Very high (no Chromium compositing) |

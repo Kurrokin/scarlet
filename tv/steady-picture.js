@@ -13,7 +13,14 @@ module.exports = function steadyPicture({ luna, log, first = () => {} }) {
     const r = await luna(GET, { category: 'picture', keys: ['pictureMode'], dimension }, 4000);
     return r.returnValue !== false && typeof r.settings?.pictureMode === 'string' ? r.settings.pictureMode : '';
   };
-  return async function keep() {
+  /* "Undo all changes made here": the moment has its own picture mode again, and keeps it. */
+  keep.restore = async was => {
+    const r = await luna(SET, { category: 'picture', dimension: MOMENT, settings: { pictureMode: was } }, 4000);
+    log('picture between a game input and Home: back to', was, r.returnValue === false ? 'refused' : '');
+    return r.returnValue !== false;
+  };
+  return keep;
+  async function keep() {
     if (busy) return false;
     busy = true;
     try {
@@ -25,5 +32,5 @@ module.exports = function steadyPicture({ luna, log, first = () => {} }) {
       return r.returnValue !== false;
     } catch (err) { log('picture between inputs:', err.message); return false; }
     finally { busy = false; }
-  };
+  }
 };

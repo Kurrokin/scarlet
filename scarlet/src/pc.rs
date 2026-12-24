@@ -21,7 +21,7 @@ pub(super) struct State {
     /// The posters on screen read again, page by page, until there are as many.
     fresh: Vec<Value>,
     /// The PC is looking for new files: when the titles are read again, and how often that is still done.
-    again: Option<(Instant, u8)>,
+    pub(super) again: Option<(Instant, u8)>,
     /// The words that were searched for, while what was found is shown.
     pub query: String,
     /// When to ask again whether the Plex code was entered.
@@ -281,7 +281,9 @@ impl Shell {
         self.pc.again = None;
         let had = self.data.insert("pc-note".into(), json!({"text":text,"act":act})).is_some();
         // The focus stays where the viewer put it, also on the tabs.
-        let (at, tab, button) = (self.at.min(1), self.rows[0].at, self.rows.get(1).map_or(0, |r| r.at));
+        // Nothing stood below the header yet: whoever did not move in it gets the note's button.
+        let below = self.rows.len() == 1 && self.rows[0].at == tab_on(&self.rows[0]);
+        let (at, tab, button) = (if below { 1 } else { self.at.min(1) }, self.rows[0].at, self.rows.get(1).map_or(0, |r| r.at));
         self.rows = crate::model::rows(&self.data, Pc);
         self.rows[0].at = tab.min(self.rows[0].items.len() - 1);
         self.at = at.min(self.rows.len() - 1);
@@ -357,14 +359,26 @@ impl Shell {
     }
     /// What was typed is searched for in every library.
     pub(super) fn search_pc(&mut self, words: String) {
-        if self.page != Pc || self.data.contains_key("pc-note") {
+        if self.page != Pc {
             return;
+        }
+        if self.data.contains_key("pc-note") {
+            return self.say("The PC cannot be searched now");
         }
         self.pc.again = None;
         self.empty_pc(String::new());
         let url = format!("/plex/search?query={}", encode(&words));
         self.pc.query = words;
         self.pc_get("items", &url)
+    }
+    /// BACK on what a search found leads to the first library, not out of the page.
+    pub(super) fn leave_search(&mut self) -> bool {
+        if self.pc.query.is_empty() {
+            return false;
+        }
+        let Some(Library(k)) = libraries(&self.data).into_iter().next().map(|t| t.action) else { return false };
+        self.select_library(k, false);
+        true
     }
     /// Another library: the stage waits for its first title instead of showing one that is not in it.
     fn clear_stage(&mut self) {
@@ -517,6 +531,10 @@ impl Shell {
                 self.say("Could not open this title. The PC or its Plex server did not answer.");
                 return true;
             }
+            if k.starts_with("pc-fresh-") {
+                // Said once, not at each of the next tries.
+                self.pc.again = None
+            }
             self.say(if self.pc.query.is_empty() { "Could not load the PC library. Choose the library to retry." } else { "Could not search the PC. Try again" });
             return true;
         };
@@ -563,13 +581,15 @@ impl Shell {
                     self.read_fresh(false)
                 } else {
                     // The titles come by themselves: whoever is on the tabs stays there.
-                    let (at, tab) = (self.at, self.rows[0].at);
+                    let (at, tab, tool) = (self.at, self.rows[0].at, self.rows[0].selected().map(|t| t.action.clone()));
                     // On the tab that is on they may go into the titles.
                     let on = self.rows[0].selected().is_some_and(|t| t.checked) && crate::model::dynamic(get(&self.data, "settings"));
                     self.select_library(k.clone(), false);
                     if at == 0 && !on {
                         self.at = 0;
-                        self.rows[0].at = tab.min(self.rows[0].items.len().saturating_sub(1))
+                        // The same word or button: the libraries that came stand before it.
+                        let same = self.rows[0].items.iter().position(|t| Some(&t.action) == tool.as_ref());
+                        self.rows[0].at = same.unwrap_or(tab.min(self.rows[0].items.len().saturating_sub(1)))
                     }
                 }
             } else {

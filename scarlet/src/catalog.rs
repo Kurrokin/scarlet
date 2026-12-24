@@ -217,6 +217,8 @@ pub(in crate::shell) struct Hero {
     asked: String,
     rest: f32,
     fade: f32,
+    /// It was drawn before: the page is open.
+    begun: bool,
 }
 impl Hero {
     /// The address of the picture shown until `url` is there; empty when there was none.
@@ -237,6 +239,7 @@ impl Hero {
         look: Look,
         dt: f32,
     ) -> bool {
+        let first = !std::mem::replace(&mut self.begun, true);
         if self.asked.strip_suffix("#hero").unwrap_or("") != url {
             self.asked = if url.is_empty() {
                 String::new()
@@ -253,7 +256,8 @@ impl Hero {
                 || images.failed.contains_key(&self.asked)
             {
                 self.old = std::mem::replace(&mut self.shown, self.asked.clone());
-                self.fade = 0.
+                // The very first one of a page that opens is there at once, like its cards, when its picture is.
+                self.fade = if first && g.settled(&self.shown) { 100. } else { 0. }
             } else if self.rest >= 0.12 || self.shown.is_empty() {
                 images.want(&self.asked, size[0], size[1])
             } else {

@@ -19,7 +19,7 @@ fn marks(g: &mut Gpu, t: &Tile, [x, y, w, h]: Rect) {
     if t.progress > 0. {
         let c = g.accent();
         g.rect([x + 16., y + h - 20., w - 32., 6.], 3., [0., 0., 0., 0.55]);
-        g.rect([x + 16., y + h - 20., (w - 32.) * t.progress, 6.], 3., c)
+        g.rect([x + 16., y + h - 20., ((w - 32.) * t.progress).max(6.), 6.], 3., c)
     }
     if !t.about.is_empty() {
         let wide = g.measure(&t.about, 18) + 22.;
@@ -184,7 +184,9 @@ pub(super) fn tv(
             if r.key == "ranked" {
                 numeral(g, j + 1, [x - inset, cards])
             }
+            images.named = r.key != "ranked";
             images.card(g, q, t, on && !quiet, true, if r.key == "wide" { 18. } else { 16. });
+            images.named = false;
             marks(g, t, q);
             if r.key != "ranked" {
                 // The larger posters of a list reach a little lower under focus.
@@ -439,7 +441,7 @@ pub(super) fn pc(
         if t.progress > 0. {
             let c = g.accent();
             g.rect([96., y + 42., 420., 6.], 3., [0., 0., 0., 0.55]);
-            g.rect([96., y + 42., 420. * t.progress, 6.], 3., c)
+            g.rect([96., y + 42., (420. * t.progress).max(6.), 6.], 3., c)
         }
     }
     const W: f32 = 194.;
