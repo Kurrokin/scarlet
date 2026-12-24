@@ -1,5 +1,19 @@
 # Architecture
 
+## Scarlet 0.6.0 and service 3.1.0 (2026-12-24, final)
+
+**Large title.** TV and Anime turn the large title every 3 s ("Next large title after", 1 to 5 s, in their tab settings > look). It stands still on My list and Details, under the screensaver, and while focus is on a shelf (then it shows that title). Words and picture cross over in 0.3 s; the next picture and logo are fetched ahead; 6 titles take turns in Watched (12 did not fit the picture cache). "Large title" is Featured or Last watched.
+
+**Plex.** The Plex app opens only to play. A series shows its episodes in Scarlet ("Watched", "n min left"). The PC player's own settings are reached only from PC tab settings > PC player settings; BACK leads to Scarlet's PC page. The PC tab no longer opens the player app. A paused film stays when Home is pressed and is reached again by the same film, by PC in Recently opened, or by "Home goes back to where you were"; when it ends, the PC page comes.
+
+**Eco mode.** The menus turn to 15 % and back to their own values; the level follows the picture mode of the app or input on screen; a brightness chosen meanwhile stays.
+
+**Anime player.** The settings behind the gear are a corner panel 442 px wide (was 768) and at most 661 px high; the picture stays in view.
+
+**Hosted episodes.** `scarlet/player/host.js` opens `com.aurora.tvplayer` for titles that only play in their own window; the page guard was tested live ("Leave this episode?", Back to episodes).
+
+**Service.** `scarletd` 3.1.0, 64 of 64 unit tests on the C4.
+
 ## Scarlet 0.5.0, service 3.0.0 and 0.4.4 (2026-12-24)
 
 **The service is `scarletd/`** (Rust, static 64-bit AArch64, musl; 3.9 MB; TLS in Rust with rustls and graviola). It serves Scarlet's whole service: settings, apps, inputs, privacy, Plex, catalogs, pictures and icons, the stream relay and Scarlet's own update. Memory 2 to 8 MB resident. Its files are in `scarletd/src`; the tables it uses are made by `scarletd/tables.cjs` (`tables.json`).
@@ -44,7 +58,7 @@
 
 **Clock in Quick Settings.** Launcher settings > Clock & weather > "Clock in Quick Settings" holds the switches `ccTime`, `ccDate`, `ccTemp` and `ccClockZone` (the alternate clock). With all off, the panel shows its name. Home's large clock (Blue Crimson, Tempest) stays while Quick Settings is open if the time is off there. "Date with the large clock" is `clockDate`. The Quick Settings clock follows its switch at once, also over an app or input.
 
-**PC tab settings.** "All layouts" and "All themes" are gone. Layout, Theme and Header mode stand on the first page with their names. While the PC tab opens the player app they rest dimmed, with the reason. Choice lists are titled for their part ("PC layout", "PC theme").
+**PC tab settings.** "All layouts" and "All themes" are gone. Layout, Theme and Header mode stand on the first page with their names. Since 0.6.0 the PC tab no longer opens the player app, so nothing rests dimmed for that reason. Choice lists are titled for their part ("PC layout", "PC theme").
 
 **Labels.** "Clock and button in one" and "Weather on Home"; dimmed rows in side panels have dimmed words.
 

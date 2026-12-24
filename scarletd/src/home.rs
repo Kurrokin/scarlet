@@ -308,16 +308,28 @@ fn watch_film(mine: u64) {
         }
     }
 }
-/// What the player shows, from the line it writes each second: "loop=61 route=home overlay=settings fps=0 …".
+/// What the player shows, from the line it writes each second: "loop=61 route=home overlay=settings fps=0 …". A film with nothing over it
+/// has "overlay=none".
 #[derive(Debug, PartialEq)]
 enum Shows {
     Page,
     Home,
     Film,
+    /// Choosing a profile, signing in: the viewer is busy there.
+    Other,
 }
 fn shows(log: &str) -> Option<Shows> {
     let line = log.lines().rev().find(|l| l.starts_with("loop=") && l.contains(" fps="))?;
-    Some(if line.contains(" overlay=") { Shows::Page } else if line.contains(" route=home ") { Shows::Home } else { Shows::Film })
+    let has = |word: &str| line.contains(word);
+    Some(if has(" overlay=") && !has(" overlay=none ") {
+        Shows::Page
+    } else if has(" route=home ") {
+        Shows::Home
+    } else if has(" route=player ") {
+        Shows::Film
+    } else {
+        Shows::Other
+    })
 }
 fn player_log() -> String {
     use std::io::{Read, Seek, SeekFrom};
@@ -606,7 +618,8 @@ fn what_the_player_shows() {
     let line = |t: &str| format!("coldopen screen=settings ms=24\n{t}\n[5881] key type=0x301 raw=01\n");
     assert_eq!(shows(&line("loop=61 route=home overlay=settings fps=0 carried=0")), Some(Shows::Page));
     assert_eq!(shows(&line("loop=61 route=home overlay=settings fps=0 carried=0\nloop=62 route=home fps=37 carried=0")), Some(Shows::Home));
-    assert_eq!(shows(&line("loop=60 route=player fps=24 carried=0")), Some(Shows::Film));
+    assert_eq!(shows(&line("loop=60 route=player overlay=none pos=12/3400 fps=24 carried=0")), Some(Shows::Film));
+    assert_eq!(shows(&line("loop=60 route=profiles fps=3 carried=0")), Some(Shows::Other));
     // Cut in the middle: the line before counts.
     assert_eq!(shows("loop=61 route=home overlay=settings fps=0 carried=0\nloop=6"), Some(Shows::Page));
     assert_eq!(shows(""), None);

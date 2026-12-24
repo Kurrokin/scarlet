@@ -7,7 +7,7 @@
 Run from the project folder, with the Rust toolchain and Node on the PC:
 
 - `sh scarletd/build.sh`: builds the binary. It installs nothing; `deploy.ps1` brings it to the TV.
-- `sh scarletd/build.sh --test [tv]`: runs the unit tests on the TV, from a temporary file and folder (62 of 62 in 3.0.0).
+- `sh scarletd/build.sh --test [tv]`: runs the unit tests on the TV, from a temporary file and folder (64 of 64 in 3.1.0).
 - `sh scarletd/build.sh --compare [tv]`: builds, and compares its answers with those of the service that runs on the TV. It only reads.
 - `node scarletd/tables.cjs`: makes `tables.json`; `--check` verifies it (the build runs the check).
 

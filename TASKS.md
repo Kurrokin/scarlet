@@ -1,6 +1,35 @@
 # Tasks
 
-## Now (Scarlet 0.5.0, service 3.0.0 (Rust, `scarletd`), 2026-12-24; branch `Crimson`; commits ab4ccfe, 53c0284, 135c602, de33d69, 243cc8b, 5d75ef2, 4e133ff; not pushed yet (git-pusher follows); main not part of this; details in HANDOFF.md)
+## Scarlet finished 2026-12-24 (Scarlet 0.6.0, service 3.1.0, `scarletd`; branch main, Crimson deleted)
+
+**Final state.** Scarlet is finished in the owner's words ("That it we are finishing scarlet, No new task will be added."). Commits after 6bb04c9: b7239e3, 9cda6c2, 8094482, the coder-2.0 commit after it, 8d7dc12 and the last one with coder-2.0's patch for it. Details in HANDOFF.md.
+
+**The six wishes, done:**
+- [x] 32a. Large title of TV and Anime turns every 3 s ("Next large title after", 1 to 5 s); stands still on My list, Details, under the screensaver and on a shelf focus. "Large title": Featured or Last watched.
+- [x] 32b. Plex app opens only to play; a series shows its episodes in Scarlet; "PC tab: PC player app" and "Open the PC player" are gone; the PC player's settings are reached only from PC tab settings and BACK leads to Scarlet's PC page.
+- [x] 32c. A paused film stays when Home is pressed, is reached again by the same film, by PC in Recently opened, or by "Home goes back to where you were"; when it ends the PC page comes.
+- [x] 32d. Eco mode turns the menus to 15 % and back; follows the picture mode of the app or input on screen; a brightness chosen meanwhile stays.
+- [x] 32e. Anime player settings behind the gear: a small corner panel (442 px wide, at most 661 px high); the picture stays in view.
+
+**Reviews.** Debugger's sweep: 5 findings, all fixed. layouter-2.0: list, turning title and Last watched 9.6. coder-2.0: 9.6 for the PC player, Eco and large title; 9.7 for series and list. BACK out of the player's settings: 9.7 with coder-2.0's patch.
+
+**Checks.** scarletd 64 of 64 unit tests on the C4; native checks exit 0; 380 JavaScript tests on the PC. Frames of a turn 5.5 to 7.9 ms (middle, quiet TV, hidden test).
+
+**Open, small (nobody works on it):**
+- [ ] 33a. Time to the HDMI dots after a cold start: not measured on the screen.
+- [ ] 33b. Recently opened growing out of Stillwater's plate.
+- [ ] 33c. A run of the service over days.
+- [ ] 33d. The fallback `aurorad.js` still closes a paused film.
+- [ ] 33e. Frames of a turn measured hidden, not with the on-screen meter.
+- [x] 33f. The owner's added task: layouter-2.0 went over the list behind the wheel twice: 9.2 HOLD with four changes, all in, then 9.6. Seen over a real episode on the TV.
+- [x] 33g. BACK out of the player's settings (8d7dc12): coder-2.0 9.2 HOLD, 9.7 with its patch, which is in (choosing a profile no longer counts as leaving).
+- [ ] 33h. Standby: the TV needs the owner's hand to turn on (Wake-on-LAN did not wake it in the test; rule 8).
+- [ ] 33i. Never tried, because it takes the owner or their things: a headphone or gamepad connecting while Bluetooth's switch is off; a phone playing over AirPlay, Cast or Miracast; a firmware update of the TV (first run `node /media/developer/aurora/first-app.js off` on the TV); a really new installation.
+- [ ] 33j. Known and small: until the service is up (about 33 s after power-on) the remote's Settings and ••• buttons open LG's own panels; the last row of round buttons in the default Quick Settings is cut and scrolls.
+
+**Every unticked box below this line is history**: repeated from round to round, replaced by later work, or contained in 33a to 33j.
+
+## Earlier: round of 2026-12-24, Scarlet 0.5.0 (superseded by the block above)
 
 Stop state: Scarlet 0.5.0 and `scarletd` 3.0.0 are installed and running on the TV (since 09:47 UTC). Checks: native exit 0 on the C4; 379 JavaScript tests on the PC; 62 of 62 service unit tests on the TV.
 
@@ -12,7 +41,7 @@ Stop state: Scarlet 0.5.0 and `scarletd` 3.0.0 are installed and running on the 
 - [x] 31f. coder-2.0 on Stillwater's Input button (4e133ff): 9.7 with its change, which is in: the second press opens the picker when it has an input that Home does not show.
 - [ ] 31g. Standby and wake: turning off from the service works (3 s) and one start from standby went right (Scarlet opened by itself). The second time Wake-on-LAN did not wake the TV (5 minutes of tries): do not turn it off again from the PC. Open: whether the first start came from Wake-on-LAN or from the remote.
 - [x] 31h. Captions through `scarletd`: three titles, 1,060 to 1,909 lines each; a changed address is refused (404).
-- [x] 31i. The page guard of `com.aurora.tvplayer`: not needed, Scarlet never opens that player. Its own (`com.aurora.scarlet.player`) ran 40 minutes in real use with `scarletd`.
+- [x] 31i. The page guard of `com.aurora.tvplayer`: Scarlet does open that player (`scarlet/player/host.js`) for titles that only play in their own window; the guard was tested live in 0.6.0. Its own (`com.aurora.scarlet.player`) ran 40 minutes in real use with `scarletd`.
 - [x] 31j. A film paused in the PC player and left with Home was closed: the player gives its video back 0.3 s after another app is in front, so the service saw no film. `scarletd` now looks at the moment Home is pressed (`home.rs` `look_for_film`, `tidy_player`). On the TV: the player stays and the film is back, paused, on its spot; without a film the player still closes. The fallback `aurorad.js` still closes it.
 - [x] 31k. Long run: `scarletd` ran 3.5 hours in real use on 2026-12-24 without a restart. A run over days is still to be seen.
 - [ ] 31l. NOT tested: playback in the relay by a real player.

@@ -1,12 +1,12 @@
 # Scarlet architecture: Rust, 64-bit and the GPU
 
-Status 2026-12-24 (Scarlet 0.5.0, service 3.0.0): the service is `scarletd` (Rust, 64-bit), installed; aurorad (Node) is the fallback. Migration steps 2 and 3 are done. Status 2026-12-23: the Magic Remote (`scarlet/src/magic.rs`), Blue Crimson drawing (`crimson.rs`, `crimson_pages.rs`), the first layout Tempest (`tempest.rs`), tints (`tints.rs`), native TV settings (`tv_settings.rs`), kept places (`places.rs`), the system panels (`system.rs`) and the settings with their layouts and themes (`settings.rs` with `scarlet/assets/settings.json`) are in Rust. Scarlet's own web player (`scarlet/player/`) is its only web page, used for hosted episodes. The settings bridge (`tv/scarlet.js`), Bluetooth, the GREEN hold and the TV backend (`tv/`, Node) stay in Node for now.
+Status 2026-12-24 (Scarlet 0.6.0 final, service 3.1.0): the service is `scarletd` (Rust, 64-bit), installed; aurorad (Node) is the fallback. Migration steps 2 and 3 are done. Status 2026-12-23: the Magic Remote (`scarlet/src/magic.rs`), Blue Crimson drawing (`crimson.rs`, `crimson_pages.rs`), the first layout Tempest (`tempest.rs`), tints (`tints.rs`), native TV settings (`tv_settings.rs`), kept places (`places.rs`), the system panels (`system.rs`) and the settings with their layouts and themes (`settings.rs` with `scarlet/assets/settings.json`) are in Rust. Scarlet's own web player (`scarlet/player/`) is its only web page, used for hosted episodes. The settings bridge (`tv/scarlet.js`), Bluetooth, the GREEN hold and the TV backend (`tv/`, Node) stay in Node for now.
 
 The owner's direction (2026-12-21): Scarlet exists to leave Chromium. Build everything that can be Rust in Rust, run what can be
 64-bit as 64-bit, and draw what can run on the GPU with OpenGL ES, so every screen holds 60 FPS. Keep webOS itself for system
 controls and application management.
 
-## What runs on the TV, read on 2026-12-24 (Scarlet 0.5.0, service 3.0.0)
+## What runs on the TV, read on 2026-12-24 (Scarlet 0.6.0, service 3.1.0)
 
 | Part | Language and target | Where | Size or note |
 |---|---|---|---|

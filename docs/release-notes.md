@@ -4,6 +4,15 @@
 - **Wallpaper icon** next to the power button in Quick Settings: press OK, then ◀ ▶ or the wheel to change the wallpaper; OK without a change opens the gallery.
 - **TV page tabs** stand at the left edge.
 
+## Scarlet 0.6.0, service 3.1.0 (2026-12-24, final)
+
+- **Large title** on TV and Anime turns by itself every 3 s ("Next large title after", 1 to 5 s); "Large title" can show Featured or Last watched.
+- **Plex app opens only to play.** A series shows its episodes in Scarlet. The PC player's settings are reached from PC tab settings; the PC tab no longer opens the player app.
+- **A paused film** stays when Home is pressed and is reached again from Recently opened or by "Home goes back to where you were".
+- **Eco mode** dims the menus to 15 % and back; it follows the picture mode of the app on screen.
+- **Anime player settings** are a small corner panel, and the picture stays in view.
+- **Plyn** is the PC player, as before; the "PC" tab's player entry is gone.
+
 ## Scarlet 0.5.0 and service 3.0.0 (2026-12-24)
 
 - **Service in Rust.** The service is now `scarletd`, a 64-bit Rust program of 3.9 MB, using 2 to 8 MB of memory instead of about 47 MB. Panels appear 3 to 10 ms after a request, against 45 to 67 ms before. The Node service stays as the fallback while Aurora is Home or if `scarletd` fails three times in a row.

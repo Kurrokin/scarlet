@@ -1,4 +1,13 @@
-# Scarlet 0.5.0 for webOS
+# Scarlet 0.6.0 for webOS (final)
+
+## Scarlet 0.6.0, service 3.1.0 (2026-12-24, final)
+
+- **Large title** on TV and Anime turns by itself every 3 s ("Next large title after", 1 to 5 s); "Large title" can show Featured or Last watched.
+- **Plex app opens only to play.** A series shows its episodes in Scarlet. The PC player's settings are reached from PC tab settings; the PC tab no longer opens the player app.
+- **A paused film** stays when Home is pressed and is reached again from Recently opened or by "Home goes back to where you were".
+- **Eco mode** dims the menus to 15 % and back; it follows the picture mode of the app on screen.
+- **Anime player settings** are a small corner panel, and the picture stays in view.
+- **Plyn** is the PC player, as before; the "PC" tab's player entry is gone.
 
 ## Scarlet 0.5.0 and service 3.0.0 (2026-12-24)
 
@@ -317,8 +326,8 @@ wallpaper. Hold OK on **Default** to copy the Aurora or Liquid Glass style into 
 * In **Apps**, hold OK to hide a tile or select **Delete app** for an uninstallable app. The **Hidden apps** tile restores
   hidden entries. Deleting an app requires confirmation.
   The PC player (`com.aurora.pcplayer`), LG Input Hook (`org.webosbrew.inputhook`) and Watched 26 (`cx.watched.webos`) have no tile in Apps, the Quick Settings app picker
-  or the app list, and never appear under Hidden apps (2.5.5). They stay installed; the PC player still opens from the PC tab, and its
-  name and icon still show in Recently opened. PlxNative stays installed and visible.
+  or the app list, and never appear under Hidden apps (2.5.5). They stay installed; the PC player opens only to play a film (from the Plex app or a paused film), and its
+  name and icon still show in Recently opened.
 * The first three HDMI shortcuts stay above the Home app bar. Their indicators are green for on or connected and idle,
   red for off or inactive, and absent when unplugged. Hold OK on a shortcut to change its icon.
 * The remote's **Input** button and **Quick Settings → Inputs** open the HDMI picker. It shows available ports, including a

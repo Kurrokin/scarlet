@@ -1,8 +1,36 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-24 · service 3.0.0 (Rust, `scarletd`), Scarlet 0.5.0 (0.4.4, 0.4.3, 0.4.2 and earlier) · branch Crimson · Scarlet only: Aurora is finished_
+_Round of 2026-12-24 · service 3.1.0 (Rust, `scarletd`), Scarlet 0.6.0 (0.5.0, 0.4.4 and earlier) · branch main (Crimson deleted) · Scarlet finished, Aurora finished_
 
-## Stop point 2026-12-24 · branch Crimson · Scarlet 0.5.0 (service 3.0.0)
+## Stop point 2026-12-24 · branch main · Scarlet 0.6.0 (service 3.1.0) · FINISHED
+
+**Scarlet is finished** (owner, 2026-12-24: "That it we are finishing scarlet, No new task will be added."). Only main is used from now on, and Crimson is deleted (owner's word; RULES.md, git-pusher.md, doco.md). Commits after 6bb04c9: b7239e3, 9cda6c2, 8094482, the coder-2.0 commit after it, 8d7dc12 and the last one with coder-2.0's patch for it.
+
+**On the TV:** Scarlet 0.6.0 and service 3.1.0 (`scarletd`, Rust). Standby tested: turning off from Scarlet works (3 s); after the start the service is ready 29 to 33 s after power-on and Scarlet came by itself. Wake-on-LAN did not wake the TV: the TV had been turned off for the test, against rule 8, and the owner had to turn it on. Rule 8 is kept in mind for the next test.
+
+**What 0.6.0 gives:**
+1. **Large title of TV and Anime** turns by itself every 3 s; setting "Next large title after", 1 to 5 s (TV and Anime tab settings > look). It stands still on My list and Details, under the screensaver and while focus is on a shelf (then it shows that title, as before). Words and picture cross over in 0.3 s; the next picture and logo are fetched ahead; 6 titles take turns in Watched (12 did not fit the picture cache). Setting "Large title": Featured or Last watched (the episode, its text, three buttons).
+2. **Plex app opens only to play.** A series shows its episodes in Scarlet ("Watched", "n min left"; opens on the first unwatched one). "PC tab: PC player app" and "Open the PC player" are gone; the only other way in is PC tab settings > PC player settings, which only the player has; BACK out of them leads to Scarlet's PC page. A paused film stays when Home is pressed (it was closed before) and is reached again by the same film, by PC in Recently opened, or by "Home goes back to where you were". When it ends, the PC page comes, not the player's Home.
+3. **Eco mode** turns the menus to 15 % and back to what they were; it follows the picture mode of the app or input on screen; a brightness chosen meanwhile stays.
+4. **Anime player:** the settings behind the gear are a small panel in the corner (442 px wide instead of 768, at most 661 px high); the picture stays in view.
+5. **YouTube thumbnail size:** the owner's word: "found it. its perfect".
+
+**Reviews.** Debugger's sweep: 5 findings, all fixed, plus rules. layouter-2.0: list 9.6, turning title 9.6, Last watched 9.6. coder-2.0: 8.9, then 9.4 HOLD, then with its two patches 9.6 for the PC player, 9.6 Eco, 9.6 large title, 9.7 series and list. BACK out of the player's settings (8d7dc12): 9.2 HOLD, 9.7 with coder-2.0's patch, which is in.
+
+**Checks.** scarletd 64 of 64 unit tests on the C4; native checks exit 0; 380 JavaScript tests on the PC. Frames of a turn 5.5 to 7.9 ms in the middle on the quiet TV (at rest 4.6 to 6.7).
+
+**Live on the TV:** Eco on, YouTube, Home, Eco off; film paused, Home, back, screensaver over it, key, stop, PC page after 1 to 2 s; same film again; player settings with a page inside, BACK twice; the app itself without a film opens the PC page; the title turning in Anime; Last watched in Anime and TV; the small list over a real episode with OK and BACK; captions of three titles; the hosted player (`com.aurora.tvplayer`): guard attached, "Leave this episode?", Back to episodes. Correction to an earlier line: Scarlet does open `com.aurora.tvplayer`; `scarlet/player/host.js` does, for titles that only play in their own window.
+
+**Open, small, nobody works on it:**
+- The time to the HDMI dots after a cold start was not measured on the screen.
+- Recently opened growing out of Stillwater's plate.
+- A run of the service over days.
+- The fallback `aurorad.js` still closes a paused film.
+- Frames of a turn were measured hidden, not with the on-screen meter.
+
+**Where things stand:** Scarlet is finished in the owner's words; no new task is added. The last test pass, the bug sweep and the rules check are done as written above.
+
+## Earlier stop point · 2026-12-24 · Scarlet 0.5.0 (superseded by the stop point above)
 
 **On the TV:** Scarlet 0.5.0 and service 3.0.0 (Rust) installed and running since 2026-12-24 09:47 UTC; the service is `scarletd`. Scarlet 0.4.4 (the dots) went before it. Commits on Crimson: ab4ccfe (0.4.4), 53c0284, 135c602, de33d69, 243cc8b, 5d75ef2, 4e133ff, 2984d61. On Crimson and, on the owner's word ("Update main"), on main with this record. The TV was in use again in the afternoon of 2026-12-24: ask before a test that changes the screen.
 
