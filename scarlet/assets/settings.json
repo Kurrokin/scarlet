@@ -347,8 +347,8 @@
    "media-layers"
   ],
   "screenGlass": [
-   "Screen glass",
-   "A blurred picture of the screen behind panels over HDMI.",
+   "Glass over HDMI and apps",
+   "Panels and settings have the same glass there as on Home.",
    "image"
   ],
   "hdmiStyle": [
@@ -365,11 +365,6 @@
    "Colour of an input that is off",
    "The other one stands there until the TV knows.",
    "dim"
-  ],
-  "hdmiGlass": [
-   "Glass over HDMI",
-   "Quick Settings, inputs and Recently opened show the picture.",
-   "image"
   ],
   "inputPickerSize": [
    "Input picker size",
@@ -1010,6 +1005,16 @@
    "Settings page",
    "How the settings of PC, TV and Anime look.",
    "sliders"
+  ],
+  "settingsGlass": [
+   "Home glass launcher settings page",
+   "Where Home’s wallpaper lies behind the settings.",
+   "picture"
+  ],
+  "hdmiButtons": [
+   "Dynamic HDMI buttons",
+   "Dynamic: only the icon, and the name of the one under focus.",
+   "hdmi"
   ]
  },
  "designs": {

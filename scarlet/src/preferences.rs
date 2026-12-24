@@ -177,8 +177,8 @@ pub(super) fn draw(
     let title = crate::settings::name(data, m.kind);
     let glass = g.liquid;
     let dy = 32. * (1. - progress);
-    // Over another app the darkened picture itself lies behind.
-    if !data.contains_key("as-panel") {
+    // Over another app without glass the darkened picture itself lies behind.
+    if !g.bare {
         veil(g, crate::model::look(data, "settings"), glass);
     }
     if look == "columns" {

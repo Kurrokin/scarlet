@@ -51,7 +51,7 @@ impl Panel {
     }
     fn event(&self) -> Value {
         let Some(s) = &self.current else { return json!({"key":"exit"}) };
-        json!({"key":s.key,"session":s.id,"version":s.version,"glass":s.glass,"data":core::panel_data()})
+        json!({"key":s.key,"session":s.id,"version":s.version,"glass":s.glass,"front":s.origin,"data":core::panel_data()})
     }
     fn finish(&mut self, ready: bool) {
         let Some(mut s) = self.current.take() else { return };

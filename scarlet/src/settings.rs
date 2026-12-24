@@ -143,6 +143,8 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         ],
         "glassTintStrength" => vec![("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
         "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
+        "hdmiButtons" => vec![("", "Dynamic"), ("small", "Always small"), ("open", "Always expanded")],
+        "settingsGlass" => vec![("everywhere", "Everywhere"), ("apps", "Everywhere except HDMI"), ("hdmi", "HDMI and Home"), ("", "Home only")],
         "hdmiMark" => vec![("dot", "A dot"), ("button", "The whole button")],
         "submenuSettings" => vec![
             ("", "Dynamic Default"),
@@ -261,7 +263,7 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "screenGlass" => "30",
         "hdmiMark" => "dot",
         "pcEpisodes" => "side",
-        "submenuSettings" => "",
+        "submenuSettings" | "hdmiButtons" | "settingsGlass" => "",
         "hdmiOff" => "red",
         "tvTab" | "animeTab" => "integrated",
         "fwSpeed" => "slow",
@@ -398,7 +400,12 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 faint(pick("glassTint"), own, "This theme has its own colours."),
                 faint(pick("glassTintStrength"), own || matches!(tint, "" | "none" | "classic"), "Choose a colour under Glass tint first."),
                 pick("glassClear"),
-                pick("screenGlass"),
+                faint(
+                    switch("screenGlass", cfg["screenGlass"] != "0", Save("screenGlass", json!(if cfg["screenGlass"] == "0" { "30" } else { "0" }))),
+                    theme(cfg) == "midnight",
+                    "Midnight has no glass over a picture.",
+                ),
+                faint(pick("settingsGlass"), theme(cfg) == "midnight", "Midnight has no glass over a picture."),
                 faint(
                     switch("hdmiStyle", cfg["hdmiStyle"] == "glass", Save("hdmiStyle", json!(if cfg["hdmiStyle"] == "glass" { "dark" } else { "glass" }))),
                     theme(cfg) == "midnight" || !(standard("home") || layout_of(cfg, "home") == "icons"),
@@ -517,10 +524,10 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                     })
                 })
                 .collect();
+            let closes = matches!(layout_of(cfg, "home"), "stillwater" | "icons");
+            v.push(faint(pick("hdmiButtons"), !closes, "For the Home layouts Stillwater and Icon inputs."));
             v.push(pick("hdmiMark"));
             v.push(pick("hdmiOff"));
-            let glass = cfg["screenGlass"] != "0";
-            v.push(faint(switch("hdmiGlass", glass, Save("screenGlass", json!(if glass { "0" } else { "30" }))), theme(cfg) == "midnight", "Midnight has no glass over a picture."));
             v.push(faint(pick("inputPickerSize"), !standard("picker"), "This picker has one size."));
             v.push(row("preview", Show(Inputs)).note("›"));
             v

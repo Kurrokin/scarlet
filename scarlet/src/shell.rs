@@ -139,6 +139,9 @@ struct Wrapped {
     title: Vec<String>,
     help: Vec<String>,
 }
+fn home_glass_anywhere(cfg: &Value) -> bool {
+    !strv(&cfg["settingsGlass"]).is_empty()
+}
 /// How long a panel, dialog or popup takes to open and to close (Aurora: 0.16 s and 0.14 s).
 const ENTER: f32 = 0.16;
 const LEAVE: f32 = 0.14;
@@ -1474,6 +1477,10 @@ impl Shell {
         self.show(Television)
     }
     fn show(&mut self, p: Panel) {
+        if self.panel_mode() && matches!(p, Launcher | Television) && home_glass_anywhere(get(&self.data, "settings")) {
+            // It may have changed since the panel last asked.
+            self.request("panel-wall", "/wallpaper", None)
+        }
         if p == Launcher {
             let next = self.submenu.take();
             // Those of another place are open: these come instead of them.
@@ -3351,6 +3358,7 @@ impl Shell {
             dirty |= self.update_clock(false);
         } else {
             self.panel_tick();
+            self.panel_wall(g)?;
             // The waiting panel sleeps for hours: panel_event sets the time when it opens, and here it goes on while it is open.
             if !self.panel_parked() {
                 dirty |= self.update_clock(false)
@@ -3379,6 +3387,11 @@ impl Shell {
                     let Some(changed) = self.answered(&k) else { continue };
                     if k == "panel-idle" {
                         self.idle_event(result);
+                        dirty = true;
+                        continue;
+                    }
+                    if k == "panel-wall" {
+                        self.panel_home(strv(&result.as_ref().unwrap_or(&Value::Null)["url"]));
                         dirty = true;
                         continue;
                     }
@@ -4187,12 +4200,21 @@ impl Shell {
                     dirty = true;
                     self.pictures.remove(&k);
                     // A black picture (protected video, no signal) would only darken the glass: the panel keeps its graphite.
+                    let p = p.map(|mut p| {
+                        if k.starts_with("/glass-shot.jpg") {
+                            p.expose()
+                        }
+                        p
+                    });
                     let p = p.filter(|p| self.panel.is_none() || k != self.wall || !p.dark());
                     if let Some(p) = p {
                         let wall = k == self.wall;
                         if wall {
+                            // Where a remembered picture stood in, the new one only takes its place.
+                            let there = self.loaded == panel::KEPT;
                             self.loaded = k.clone();
-                            self.glass_at = self.panel.as_ref().map(|_| Instant::now())
+                            self.glass_at = self.panel.as_ref().filter(|_| !there).map(|_| Instant::now());
+                            self.keep_picture(&p)
                         }
                         if wall || !k.starts_with("/wallpaper.jpg") {
                             g.upload(k, p, wall)?

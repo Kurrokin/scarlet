@@ -59,6 +59,30 @@ Settings of the submenus and the TV player (added by the owner on 2026-12-24):
 - [ ] 38c. TV: the settings behind the wheel of the player have the style of the Anime submenu's, and everything in them works.
 - [ ] 38d. Anime: Server 2 is called Server 1 and the other way round.
 
+The owner's list of 2026-12-25:
+
+- [ ] 39a. HDMI buttons on Home close to the icon (and the dot) when none of them is highlighted, in every layout that can.
+- [ ] 39b. Launcher settings > HDMI: "Dynamic HDMI buttons": always small, dynamic, always expanded.
+- [ ] 39c. Over HDMI 3 the HDMI tab of Launcher settings lacks options that Home has, and the remote can stop answering: find the root cause and fix it.
+- [ ] 39d. "Glass over HDMI" moves to the Glass tab.
+- [ ] 39e. With "Glass over HDMI" on, the active glass look is the same over HDMI, apps and everything, Launcher settings included.
+- [ ] 39f. Launcher settings have glass everywhere, not only from Home.
+- [ ] 39g. Glass tab: "Home glass launcher settings page" (Home's wallpaper behind it): everywhere; everywhere except HDMI; HDMI and Home; Home only.
+- [ ] 39h. The delay before the glass over HDMI shows.
+- [ ] 39i. TV and Anime: the pointer moves the page less violently between titles, with a gentler animation.
+- [ ] 39j. TV title pages: a long press on the season button, and a press on the season above the episodes, open a list of seasons; Anime likewise, with its related titles.
+- [ ] 39k. Scarlet updates itself from GitHub.
+- [ ] 39l. YouTube's thumbnail size affects YouTube's home screen only.
+- [ ] 39m. A switch for the thumbnail size in all of YouTube, with as many in a row as fit, so that no part of the screen stays black.
+- [ ] 39n. In Launcher settings and TV settings the pointer only highlights an option; a press opens it. System: "Pointer navigation", free or pressed.
+- [ ] 39o. Red shows and hides the playback bar (it does not).
+- [ ] 39p. A long press on Blue chooses the highest quality of the stream.
+- [ ] 39q. The coloured buttons work in PC, Anime and TV, YouTube, and streaming apps such as Netflix, Prime Video, Apple TV and Disney+.
+- [ ] 39r. debugger, coder-2.0 and layouter-2.0 go over all of this and the fixes.
+- [ ] 39s. layouter-2.0 goes over Launcher settings and each tab: is everything organized?
+- [ ] 39t. Frame rates of Quick Settings, Recently opened, the input picker and Launcher settings opening over HDMI 3 with the glass on; better where they are low.
+- [ ] 39u. Rules, tests, deploy, documents, push, and the repository becomes public.
+
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 
 Stop state: branch main (the only one). Push to main with these records. Checks: native exit 0 on the C4; scarletd 65 of 65 unit tests; 383 JavaScript tests on the PC; three restarts. Details in HANDOFF.md.

@@ -1,6 +1,8 @@
 //! A separate short-lived process for shortcuts over another application.
 //! No Home listener or home background is permitted in this process.
 use super::*;
+/// Stands for a remembered picture of what is in front, until the new one is there.
+pub(super) const KEPT: &str = "kept";
 #[derive(Default)]
 pub(super) struct Window {
     pub session: String,
@@ -20,8 +22,68 @@ pub(super) struct Window {
     /// The window coming back: since when, its last picture, and how many followed each other in time.
     arriving: Option<(Instant, Instant, u8)>,
     standing: bool,
+    /// The picture of this session, what is in front, and Home's wallpaper.
+    shot: String,
+    front: String,
+    home: String,
+    /// The pictures themselves, small: one for each place, so the glass is there from the first frame on.
+    kept: HashMap<String, crate::decode::Pixels>,
+}
+/// Whether Home's wallpaper lies behind the settings over this app or input.
+pub(super) fn home_glass(cfg: &Value, front: &str) -> bool {
+    let input = front.starts_with("com.webos.app.hdmi");
+    cfg["screenGlass"] != "0" && match strv(&cfg["settingsGlass"]) {
+        "everywhere" => true,
+        "apps" => !input,
+        "hdmi" => input,
+        _ => false,
+    }
 }
 impl Shell {
+    pub(super) fn panel_on_wallpaper(&self) -> bool {
+        self.panel.as_ref().is_some_and(|p| !p.home.is_empty() && self.wall == p.home && self.loaded == p.home)
+    }
+    /// Which picture lies under the glass now: the settings can have Home's wallpaper, everything else the screen.
+    pub(super) fn panel_wall(&mut self, g: &mut Gpu) -> Result<(), String> {
+        let Some(p) = self.panel.as_ref().filter(|p| p.shown && !p.exit) else { return Ok(()) };
+        let settings = self.menus.iter().any(|m| matches!(m.kind, Launcher | Television));
+        let home = settings && home_glass(get(&self.data, "settings"), &p.front);
+        if home && p.home.is_empty() {
+            return Ok(self.request("panel-wall", "/wallpaper", None));
+        }
+        let want = if home { p.home.clone() } else { p.shot.clone() };
+        if want == self.wall {
+            return Ok(());
+        }
+        let first = self.wall.is_empty();
+        self.wall = want;
+        let picture = p.kept.get(if home { "home" } else { &p.front }).cloned();
+        self.glass_at = None;
+        match picture {
+            // The one of this session is the screen as it was when the panel opened; an older one only stands in for it.
+            Some(px) => {
+                self.loaded = if first { KEPT.into() } else { self.wall.clone() };
+                g.upload(self.wall.clone(), px, true)?
+            }
+            None => self.loaded.clear(),
+        }
+        Ok(())
+    }
+    /// A picture for under the glass arrived.
+    pub(super) fn keep_picture(&mut self, px: &crate::decode::Pixels) {
+        let Some(p) = &mut self.panel else { return };
+        let key = if self.wall == p.home { "home" } else { &p.front };
+        if key != "home" && !p.kept.contains_key(key) && p.kept.len() > 6 {
+            p.kept.retain(|k, _| k == "home")
+        }
+        p.kept.insert(key.to_owned(), px.clone());
+    }
+    pub(super) fn panel_home(&mut self, url: &str) {
+        if let Some(p) = self.panel.as_mut().filter(|p| p.home != url) {
+            p.home = url.to_owned();
+            p.kept.remove("home");
+        }
+    }
     pub fn panel_mode(&self) -> bool {
         self.panel.is_some()
     }
@@ -58,7 +120,8 @@ impl Shell {
     }
     /// Back out of sight: the next button starts from a clean panel with the data already read.
     pub fn park(&mut self, g: &mut Gpu) -> Result<(), String> {
-        self.panel = Some(Window { resident: true, ..Window::default() });
+        let (home, kept) = self.panel.take().map(|p| (p.home, p.kept)).unwrap_or_default();
+        self.panel = Some(Window { resident: true, home, kept, ..Window::default() });
         self.cancel_press();
         self.drop_magic();
         self.menus.clear();
@@ -150,6 +213,7 @@ impl Shell {
             ("inputs", "/inputs"),
             ("picture", "/picture"),
             ("status", "/status"),
+            ("panel-wall", "/wallpaper"),
         ] {
             self.request(k, u, None)
         }
@@ -222,8 +286,9 @@ impl Shell {
             state.session = session.to_owned();
             state.version = version;
             state.shown = true;
+            state.front = strv(&event["front"]).to_owned();
             if event["glass"] == true {
-                self.wall = format!("/glass-shot.jpg?panel={session}");
+                state.shot = format!("/glass-shot.jpg?panel={session}")
             }
             self.cancel_press();
             self.menus.clear();
@@ -344,6 +409,7 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
                 .any(|p| p[3] > 180));
             shell.wall = "/glass-shot.jpg?panel=12-3".to_owned();
             shell.loaded = shell.wall.clone();
+            shell.panel.as_mut().unwrap().shot = shell.wall.clone();
             g.upload(
                 shell.wall.clone(),
                 crate::decode::Pixels {
@@ -354,24 +420,26 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
                 true,
             )
             .unwrap();
-            for amount in [10, 30, 50, 100, 0] {
-                shell.data.get_mut("settings").unwrap()["screenGlass"] = json!(amount.to_string());
+            // As clear as the glass on Home, but never so clear that a bright picture takes the text away; off is graphite.
+            let mut before = 2.;
+            for (glass, clear) in [("30", "0"), ("30", "50"), ("30", "100"), ("0", "0")] {
+                let cfg = shell.data.get_mut("settings").unwrap();
+                (cfg["screenGlass"], cfg["glassClear"]) = (json!(glass), json!(clear));
                 shell.glass_at = None;
                 g.drawer_valid = false;
                 shell.frame(g, 0.016);
                 g.flush();
-                let tint = match amount {
-                    10 => 0.70,
-                    30 => 0.45,
-                    50 => 0.28,
-                    100 => 0.10,
-                    _ => 1.,
-                };
-                assert!((g.shade - tint).abs() < 0.001, "{amount}: {}", g.shade);
+                if glass == "0" {
+                    assert_eq!(g.shade, 1.);
+                } else {
+                    assert!((0.42..0.7).contains(&g.shade) && g.shade <= before, "{clear}: {}", g.shade);
+                    before = g.shade
+                }
                 assert_eq!(crate::offscreen::private_pixel(2, 54), [0; 4]);
             }
             // A picture that arrives under the open panel comes in, a black one is left out.
             shell.data.get_mut("settings").unwrap()["screenGlass"] = json!("30");
+            shell.data.get_mut("settings").unwrap()["glassClear"] = json!("0");
             let shot = |v: u8| crate::decode::Pixels { w: 8, h: 8, rgba: [v, v, v, 255].repeat(64) };
             shell.loaded.clear();
             tx.send(Reply::Image(shell.wall.clone(), Some(shot(1)))).unwrap();
@@ -379,10 +447,12 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
             assert!(shell.loaded.is_empty());
             tx.send(Reply::Image(shell.wall.clone(), Some(shot(90)))).unwrap();
             shell.update(g).unwrap();
-            assert!(shell.frame(g, 0.016) && g.shade > 0.45 && g.shade < 1.);
+            assert!(shell.frame(g, 0.016) && g.shade > 0.42 && g.shade < 1.);
+            let coming = g.shade;
             shell.glass_at = Some(Instant::now() - Duration::from_secs(1));
             shell.frame(g, 0.016);
-            assert!((g.shade - 0.45).abs() < 0.001);
+            assert!(g.shade < coming);
+            shell.panel.as_mut().unwrap().shot.clear();
             shell.wall.clear();
             shell.loaded.clear();
             g.clear_wall().unwrap();
@@ -469,4 +539,70 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
     shell.update(g).unwrap();
     assert!(!shell.panel_parked() && shell.menus[0].kind == Inputs);
     println!("Transparent native panel, Quick, Inputs, Recents and Back without Home OK");
+}
+
+/// The glass over an input: there from the first picture on once the input was seen, and Home's wallpaper behind the settings.
+#[cfg(feature = "diagnostics")]
+pub(super) fn check_glass(g: &mut Gpu, d: &Data) {
+    let picture = |v: u8| crate::decode::Pixels { w: 8, h: 8, rgba: [v, v, v / 2, 255].repeat(64) };
+    let mut p = picture(30);
+    p.expose();
+    assert!(p.rgba[0] > 150 && p.rgba[2] < p.rgba[0], "HDR comes out dark and gets its light back");
+    let mut p = picture(180);
+    p.expose();
+    assert_eq!(p.rgba[0], 180);
+    let mut p = picture(1);
+    p.expose();
+    assert!(p.dark(), "a black picture stays black");
+    let (svc, jobs, tx) = Service::isolated();
+    let mut s = Shell::with_data(svc, d.clone());
+    s.data.insert("settings".into(), json!({"overallTheme":"glass","screenGlass":"30"}));
+    s.open_panel();
+    s.keep_panel(true);
+    let open = |s: &mut Shell, g: &mut Gpu, key: &str, n: u32, front: &str| {
+        s.idle_event(Ok(json!({"key":key,"session":format!("20-{n}"),"version":1,"glass":true,"front":front})));
+        s.update(g).unwrap();
+        s.frame(g, 0.016);
+    };
+    let hdmi = "com.webos.app.hdmi3";
+    open(&mut s, g, "quick", 1, hdmi);
+    assert!(s.loaded.is_empty(), "never seen: graphite until its picture is there");
+    tx.send(Reply::Image(s.wall.clone(), Some(picture(120)))).unwrap();
+    s.update(g).unwrap();
+    assert_eq!(s.loaded, s.wall);
+    s.park(g).unwrap();
+    open(&mut s, g, "quick", 2, hdmi);
+    assert!(s.loaded == KEPT && s.glass_at.is_none() && g.shade < 1., "glass from the first picture on");
+    tx.send(Reply::Image(s.wall.clone(), Some(picture(90)))).unwrap();
+    s.update(g).unwrap();
+    assert!(s.loaded == s.wall && s.glass_at.is_none());
+    s.park(g).unwrap();
+    open(&mut s, g, "quick", 3, "youtube.leanback.v4");
+    assert!(s.loaded.is_empty(), "another app has a picture of its own");
+    s.park(g).unwrap();
+    // Home's wallpaper behind the settings, where the viewer wants it.
+    let url = "/wallpaper.jpg?id=2026-12-25";
+    for (n, (v, front, home)) in [("", hdmi, false), ("everywhere", hdmi, true), ("apps", hdmi, false), ("hdmi", hdmi, true), ("apps", "netflix", true), ("hdmi", "netflix", false)].into_iter().enumerate() {
+        s.data.get_mut("settings").unwrap()["settingsGlass"] = json!(v);
+        while jobs.try_recv().is_ok() {}
+        s.wait.clear();
+        open(&mut s, g, "tvsettings", 10 + n as u32, front);
+        tx.send(Reply::Data("panel-wall".into(), Ok(json!({"url":url})))).unwrap();
+        s.wait.insert("panel-wall".into());
+        s.update(g).unwrap();
+        s.update(g).unwrap();
+        assert_eq!(s.wall == url, home, "{v} over {front}");
+        tx.send(Reply::Image(s.wall.clone(), Some(picture(100)))).unwrap();
+        s.update(g).unwrap();
+        s.frame(g, 0.016);
+        assert_eq!(s.panel_on_wallpaper(), home);
+        assert!(!g.bare, "the page has glass of its own over {front}");
+        // Quick Settings over the same app has the picture of the screen again.
+        s.show(Quick);
+        s.menus.retain(|m| m.kind == Quick);
+        s.update(g).unwrap();
+        assert!(s.wall.starts_with("/glass-shot.jpg"));
+        s.park(g).unwrap();
+    }
+    g.clear_wall().unwrap();
 }

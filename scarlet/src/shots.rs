@@ -1095,6 +1095,39 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
     s.context();
     cam.shot(s, g, "anime-hold");
     s.context_menu = None;
+    // The inputs on Home in each of their ways, under focus and not; then the settings over a bright picture of the screen.
+    for home in ["stillwater", "icons"] {
+        for v in ["", "small", "open"] {
+            put(s, json!({"dynamicHeader":true,"hdmiButtons":v,"layouts":{"home":home}}));
+            s.go(Home);
+            let name = if v.is_empty() { "dynamic" } else { v };
+            s.at = s.rows.len() - 1;
+            cam.shot(s, g, &format!("hd-{home}-{name}"));
+            s.at = 1;
+            cam.shot(s, g, &format!("hd-{home}-{name}-on"))
+        }
+    }
+    {
+        let (svc, _jobs, _replies) = Service::isolated();
+        let mut p = Shell::with_data(svc, s.data.clone());
+        p.data.insert("settings".into(), look(json!({"screenGlass":"30","layouts":{"settings":"crimson"}})));
+        p.open_panel();
+        p.keep_panel(true);
+        let bright: Vec<u8> = (0..480 * 270).flat_map(|n| { let (x, y) = (n % 480, n / 480); let v = if (x / 60 + y / 45) % 2 == 0 { 235 } else { 90 }; [v, (v as usize * (270 - y) / 270) as u8, 160, 255] }).collect();
+        for (i, key) in ["quick", "inputs", "recents", "tvsettings"].into_iter().enumerate() {
+            p.idle_event(Ok(json!({"key":key,"session":format!("7-{i}"),"version":1,"glass":true,"front":"com.webos.app.hdmi3"})));
+            p.update(g).unwrap();
+            g.upload(p.wall.clone(), crate::decode::Pixels { w: 480, h: 270, rgba: bright.clone() }, true).unwrap();
+            p.loaded = p.wall.clone();
+            cam.shot(&mut p, g, &format!("hd-over-{key}"));
+            if key == "tvsettings" {
+                p.show(Launcher);
+                cam.shot(&mut p, g, "hd-over-launcher")
+            }
+            p.park(g).unwrap()
+        }
+        g.clear_wall().unwrap()
+    }
     // The settings of PC, TV and Anime: every page of each, then each layout.
     for kind in ["plex", "tv", "anime"] {
         for design in ["", "split", "tiles", "sidebar", "classic", "list"] {

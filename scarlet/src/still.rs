@@ -28,12 +28,17 @@ impl Size {
         ((name + self.name + self.tail).clamp(self.widest[0], self.widest[1]) * 0.5).ceil() * 2.
     }
 }
-/// How wide all inputs are together in this moment. Only the one under focus opens.
-fn settle(r: &mut Row, s: &Size, open: f32, focused: bool, dt: f32) -> (f32, bool) {
+/// How wide all inputs are together in this moment. Only the one under focus opens, unless the viewer wants them all small or open.
+fn settle(r: &mut Row, s: &Size, open: f32, focused: bool, cfg: &Value, dt: f32) -> (f32, bool) {
     r.prepare_zoom();
     let mut moving = false;
     for j in 0..r.items.len() {
-        moving |= ease(&mut r.zoom[j], if focused && j == r.at { 100. } else { 0. }, dt)
+        let wide = match strv(&cfg["hdmiButtons"]) {
+            "small" => false,
+            "open" => true,
+            _ => focused && j == r.at,
+        };
+        moving |= ease(&mut r.zoom[j], if wide { 100. } else { 0. }, dt)
     }
     let n = r.items.len() as f32;
     (n * s.h + (n - 1.) * s.gap + r.zoom.iter().map(|z| (open - s.h) * z / 100.).sum::<f32>(), moving)
@@ -114,7 +119,7 @@ fn surface(g: &mut Gpu, q: Rect, r: f32, on: bool, plated: Option<f32>, cfg: &Va
 /// Icon inputs: in the middle above the dock.
 pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focused): (usize, bool), cfg: &Value, hits: &mut Vec<(Rect, Focus)>, dt: f32) -> bool {
     let open = FREE.open(g, r);
-    let (all, moving) = settle(r, &FREE, open, focused, dt);
+    let (all, moving) = settle(r, &FREE, open, focused, cfg, dt);
     line(g, images, r, &FREE, Line { x: (1920. - all) * 0.5, y: 770., open, row: i, focused, plated: false }, cfg, hits);
     moving
 }
@@ -134,8 +139,13 @@ pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: W
     let ports = dock == 2;
     let focused = w.open && w.at == 1 && ports;
     let (open, all, mut moving) = if ports {
-        let open = PLATE.open(g, &rows[1]);
-        let (all, moving) = settle(&mut rows[1], &PLATE, open, focused, dt);
+        let mut open = PLATE.open(g, &rows[1]);
+        if w.cfg["hdmiButtons"] == "open" {
+            // All of them open: at least half of the dock is left to the apps.
+            let n = rows[1].items.len().max(1) as f32;
+            open = open.min(((820. - (n - 1.) * PLATE.gap) / n).floor())
+        }
+        let (all, moving) = settle(&mut rows[1], &PLATE, open, focused, w.cfg, dt);
         (open, all, moving)
     } else {
         (0., 0., false)
@@ -143,7 +153,12 @@ pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: W
     let n = if ports { rows[1].items.len() as f32 } else { 0. };
     let beside = |all: f32| if ports { ROOM[0] + all + ROOM[1] } else { 0. };
     // The apps never give way while an input opens: its room is kept.
-    let beside = [beside(all), beside(n * PLATE.h + (n - 1.) * PLATE.gap + open - PLATE.h)];
+    let most = match strv(&w.cfg["hdmiButtons"]) {
+        "small" => 0.,
+        "open" => n,
+        _ => 1.,
+    };
+    let beside = [beside(all), beside(n * PLATE.h + (n - 1.) * PLATE.gap + most * (open - PLATE.h))];
     let [x, _, _, cy] = home::dock_place(g, rows[dock].items.len(), beside[1]);
     let focus = home::DockFocus { focused: w.open && w.at == dock, editing: w.editing, named: w.named && w.at == dock, beside };
     moving |= home::dock(g, images, &mut rows[dock], dock, focus, hits, dt);

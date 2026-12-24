@@ -79,19 +79,9 @@ fn surface(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
     };
     (g.tint, g.shade) = match behind {
         Behind::Wallpaper | Behind::Field => material(base, opacity * keep(cfg)),
-        // The new layouts have second lines of text, which a bright picture behind Aurora's light glass would swallow.
-        Behind::Screen if g.own => material(26., screen_shade(cfg)),
-        Behind::Screen => {
-            // Screen glass is how much of the picture shows; the steps are Aurora's (--glass-keep over HDMI). A little of the tint
-            // always stays, so white text can be read over a bright picture.
-            let tint = match strv(&cfg["screenGlass"]) {
-                "10" => 0.70,
-                "50" => 0.28,
-                "100" => 0.10,
-                _ => 0.45,
-            };
-            material(base, tint)
-        }
+        // The same glass as on Home (the owner, 2026-12-25); a bright picture behind it never takes white text away. The layouts
+        // with second lines of text need a little more.
+        Behind::Screen => material(base.min(if g.own { 40. } else { 53. }), (opacity * keep(cfg)).max(if g.own { 0.60 } else { 0.42 })),
         Behind::Nothing => {
             // Aurora's graphite. Glass transparency lets some of the picture through, unblurred.
             let gray = 34. / 255.;
@@ -99,22 +89,13 @@ fn surface(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
         }
     };
 }
-/// How dark the glass over a picture of the screen is, for each step of Screen glass.
-fn screen_shade(cfg: &Value) -> f32 {
-    match strv(&cfg["screenGlass"]) {
-        "10" => 0.84,
-        "50" => 0.64,
-        "100" => 0.60,
-        _ => 0.70,
-    }
-}
 /// Blue Crimson's glass: midnight blue. The tints do not touch it; Glass transparency takes away at most three quarters.
 fn blue_crimson(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
     let ([red, green, blue], shade) = match (behind, kind) {
         (Behind::Wallpaper, Glass::Bar | Glass::Port) => ([22., 24., 58.], 0.52 * keep(cfg)),
         (Behind::Wallpaper, Glass::Drawer) => ([16., 18., 46.], 0.66 * keep(cfg)),
         (Behind::Wallpaper, Glass::Sheet) => ([16., 18., 46.], 0.70 * keep(cfg)),
-        (Behind::Screen, _) => ([16., 18., 46.], screen_shade(cfg)),
+        (Behind::Screen, _) => ([16., 18., 46.], (0.68 * keep(cfg)).max(0.60)),
         (Behind::Nothing, _) => ([17., 18., 44.], 1.),
         (Behind::Field, _) => ([16., 18., 46.], 1.),
     };
@@ -142,12 +123,7 @@ fn stained(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind, tint: tints::T
     g.edge = edge;
     let amount = match behind {
         Behind::Wallpaper | Behind::Field => keep(cfg),
-        Behind::Screen => match strv(&cfg["screenGlass"]) {
-            "10" => 1.4,
-            "50" => 0.55,
-            "100" => 0.2,
-            _ => 0.9,
-        },
+        Behind::Screen => keep(cfg).max(0.8),
         Behind::Nothing => {
             let [red, green, blue] = tint.look.fill;
             (g.tint, g.shade) = ([red, green, blue, 0.72 + 0.22 * keep(cfg)], 1.);
@@ -212,10 +188,12 @@ fn veil(g: &mut Gpu, cfg: &Value, glass: bool) {
         g.rect(screen, 0., [0.047, 0.051, 0.075, 1.])
     } else if glass {
         let tint = tints::of(cfg, 0.42, 0.55, 1.);
+        // Over a picture of the screen, which can be a white page.
+        let least = if g.over_picture { 0.72 } else { 0. };
         let before = g.look;
         let ((color, shade), look) = match tint {
-            Some(tint) => (material(22., 0.50 * keep(cfg)), tint.look),
-            None => (material(20., 0.56 * keep(cfg).max(0.6)), PLAIN),
+            Some(tint) => (material(22., (0.50 * keep(cfg)).max(least)), tint.look),
+            None => (material(20., (0.56 * keep(cfg).max(0.6)).max(least)), PLAIN),
         };
         g.set_look(look);
         g.veil(color, shade);
@@ -389,6 +367,7 @@ impl Shell {
         }
         let mut moving = false;
         let page_part = if self.page.catalog() || self.page == Pc { self.page.kind() } else { "home" };
+        let on_wallpaper = self.panel_on_wallpaper();
         let cfg = look(&self.data, page_part);
         paint_theme(g, cfg);
         let prefs = catalog_prefs(&self.data, self.page);
@@ -463,13 +442,17 @@ impl Shell {
         // A header and pages of their own have Blue Crimson and Tempest.
         let own = |part: &str| matches!(layout_of(cfg, part), "crimson" | "tempest");
         let panel_open = !self.menus.is_empty() && !self.closing;
-        let behind = if self.panel.is_none() {
+        let behind = if self.panel.is_none() || on_wallpaper {
             Behind::Wallpaper
-        } else if self.loaded.is_empty() || self.loaded != self.wall || cfg["screenGlass"] == "0" {
+        } else if self.loaded.is_empty() || self.loaded != self.wall && self.loaded != panel::KEPT || cfg["screenGlass"] == "0" {
             Behind::Nothing
         } else {
             Behind::Screen
         };
+        g.over_picture = behind == Behind::Screen;
+        // With glass the settings have it all over the screen, wherever they open.
+        let backdrop = self.panel.is_some() && behind != Behind::Nothing;
+        g.bare = self.panel.is_some() && !backdrop;
         // The picture of the screen can arrive after the panel: it comes in under the glass within 0.2 s.
         let arrived = match self.glass_at {
             Some(at) if behind == Behind::Screen => (at.elapsed().as_secs_f32() / 0.2).min(1.),
@@ -585,7 +568,8 @@ impl Shell {
             let dims = |k: Panel| match k {
                 Recent => 0.55,
                 // Enough that a page of text behind does not mix with the rows.
-                Launcher | Television => 0.9,
+                // The glass covers all of it: this is only for the moment it comes in.
+                Launcher | Television => if backdrop { 0.6 } else { 0.9 },
                 _ => 0.,
             };
             let under = self.menus.iter().rev().find(|m| dims(m.kind) > 0.);

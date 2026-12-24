@@ -1801,6 +1801,7 @@ fn check_catalogs(g: &mut Gpu) {
 pub fn check_frames(g: &mut Gpu, mut data: Data) {
     // SCARLET_CHECK=submenus: only the settings of PC, TV and Anime.
     if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "submenus") {
+        super::panel::check_glass(g, &data);
         return check_submenu_settings(g);
     }
     let (svc, jobs, replies) = Service::isolated();
@@ -3847,6 +3848,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_hero(g);
     check_first_minute(g);
     check_last_list(g);
+    super::panel::check_glass(g, &s.data);
     check_submenu_settings(g);
     check_series(g);
     check_header_mode(g);

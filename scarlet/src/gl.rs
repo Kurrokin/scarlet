@@ -367,6 +367,10 @@ pub struct Gpu {
     pub liquid: bool,
     /// The part being drawn has a layout of its own, not Aurora's.
     pub own: bool,
+    /// The glass lies over a picture of the screen, not over the wallpaper.
+    pub over_picture: bool,
+    /// Over another app without glass: nothing of its own lies behind the settings.
+    pub bare: bool,
     pub midnight: bool,
     /// "Square corners": whatever is drawn now has none that are round.
     pub square: bool,
@@ -511,6 +515,8 @@ impl Gpu {
                 display,
                 liquid: true,
                 own: false,
+                over_picture: false,
+                bare: false,
                 midnight: false,
                 square: false,
                 crimson: (false, false),

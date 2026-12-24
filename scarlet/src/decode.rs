@@ -30,7 +30,7 @@ pub fn avatar_images() -> std::collections::HashMap<char, Vec<u8>> {
 
 pub const MAX_SOURCE: usize = 12 * 1024 * 1024;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Pixels {
     pub w: u32,
     pub h: u32,
@@ -101,6 +101,27 @@ pub fn valid(w: u32, h: u32) -> bool {
 impl Pixels {
     /// Black, or nearly.
     #[allow(dead_code)]
+    /// A picture of an input with HDR comes out nearly black (values up to about 55 of 255): it gets the light it has on the screen.
+    pub fn expose(&mut self) {
+        let mut count = [0u32; 256];
+        for p in self.rgba.as_chunks::<4>().0 {
+            count[p[0].max(p[1]).max(p[2]) as usize] += 1
+        }
+        let total = self.w * self.h;
+        let mut above = 0;
+        // As bright as its brightest fiftieth.
+        let peak = (0..256).rev().find(|v| {
+            above += count[*v];
+            above * 50 >= total.max(1)
+        });
+        let Some(peak) = peak.filter(|p| (4..110).contains(p)) else { return };
+        let to: Vec<u8> = (0..256).map(|v| ((v as f32 / peak as f32).min(1.2).powf(0.6) * 190.) as u8).collect();
+        for p in self.rgba.as_chunks_mut::<4>().0 {
+            for v in &mut p[..3] {
+                *v = to[*v as usize]
+            }
+        }
+    }
     pub fn dark(&self) -> bool {
         let sum: u64 = self.rgba.as_chunks::<4>().0.iter().map(|p| p[..3].iter().map(|v| *v as u64).sum::<u64>()).sum();
         sum < self.w as u64 * self.h as u64 * 6
