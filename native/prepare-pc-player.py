@@ -2,7 +2,7 @@
 
 Upstream's layouts, media engines, settings, licences and source notices stay. The app gets an identity of its own, so its
 account, profile preferences and runtime files are separate, and pc-player.patch adds what Scarlet's PC page needs: a direct
-link to the settings, language choices kept on this TV, the stop question, the Green key, the return to Scarlet when a film
+link to the settings, language choices kept on this TV, the stop question, the coloured buttons, the return to Scarlet when a film
 ends (or never came up) and Next for episodes the page grouped itself. Dolby Vision remains upstream's Auto.
 """
 import json

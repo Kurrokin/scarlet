@@ -5,6 +5,10 @@ SRC=${AURORA_INSTALL_SOURCE:-/tmp/aurora-dl}
 case "$SRC" in /tmp/aurora-dl|/media/developer/aurora/update-stage.*) ;; *) exit 1 ;; esac
 BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
+# A TV without Scarlet gets YouTube with it (the owner, 2026-12-24): only when installed from the repository, not by an update. Noted until
+# it is there, because Scarlet itself is on the TV by the next run.
+APPS=${AURORA_APPS:-/media/developer/apps/usr/palm/applications}
+[ "$SRC" = /tmp/aurora-dl ] && [ ! -f "$APPS/com.aurora.scarlet/appinfo.json" ] && touch "$BASE/youtube-first"
 INDEPENDENT=0 SKIPPED=
 if [ "${AURORA_BLOCK_STOCK_HOME:-0}" = 1 ] || [ -f "$BASE/home-independent" ]; then INDEPENDENT=1; fi
 
@@ -269,6 +273,28 @@ done
 # the local key and the restart below must always follow. The install then ends with an error, at the very end.
 CLOSED_AURORA=0 UNCOVERED=''
 skip() { echo "Skipped $APPID: $1."; SKIPPED="$SKIPPED $APPID"; }
+# Installs one package and waits for the TV's answer.
+put_ipk() {
+  DONE=2
+  cp "$1" /tmp/aurora.ipk || { rm -f /tmp/aurora.ipk; skip "its package could not be copied to /tmp"; return 1; }
+  rm -f /tmp/aurora-install.log
+  # Keep the subscription alive through "installed", then close it explicitly.
+  luna-send -i luna://com.webos.appInstallService/dev/install "{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/aurora.ipk\",\"subscribe\":true}" > /tmp/aurora-install.log 2>&1 </dev/null &
+  INSTALL_PID=$!
+  WAITED=0
+  while kill -0 "$INSTALL_PID" 2>/dev/null && [ "$WAITED" -lt 180 ]; do
+    grep -Eq '"installed"|failed|errorText' /tmp/aurora-install.log 2>/dev/null && break
+    sleep 1
+    WAITED=$((WAITED + 1))
+  done
+  kill "$INSTALL_PID" 2>/dev/null || true
+  wait "$INSTALL_PID" 2>/dev/null || true
+  rm -f /tmp/aurora.ipk
+  if grep -q '"installed"' /tmp/aurora-install.log 2>/dev/null; then echo "$APPID installed."; DONE=0
+  else tail -n 5 /tmp/aurora-install.log || true; skip "its install failed (above)"; DONE=1; fi
+  rm -f /tmp/aurora-install.log
+  return $DONE
+}
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
   FRONT=$(foreground_app)
@@ -323,28 +349,31 @@ for IPK in "$SRC"/dist/*.ipk; do
     fi
   fi
   echo "Installing $APPID ..."
-  # Keep the subscription alive through "installed", then close it explicitly.
-  cp "$IPK" /tmp/aurora.ipk || { rm -f /tmp/aurora.ipk; skip "its package could not be copied to /tmp"; continue; }
-  rm -f /tmp/aurora-install.log
-  luna-send -i luna://com.webos.appInstallService/dev/install "{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/aurora.ipk\",\"subscribe\":true}" > /tmp/aurora-install.log 2>&1 </dev/null &
-  INSTALL_PID=$!
-  WAITED=0
-  while kill -0 "$INSTALL_PID" 2>/dev/null && [ "$WAITED" -lt 180 ]; do
-    grep -Eq '"installed"|failed|errorText' /tmp/aurora-install.log 2>/dev/null && break
-    sleep 1
-    WAITED=$((WAITED + 1))
-  done
-  kill "$INSTALL_PID" 2>/dev/null || true
-  wait "$INSTALL_PID" 2>/dev/null || true
-  rm -f /tmp/aurora.ipk
-  if grep -q '"installed"' /tmp/aurora-install.log 2>/dev/null; then echo "$APPID installed."
-  else tail -n 5 /tmp/aurora-install.log || true; skip "its install failed (above)"; fi
-  rm -f /tmp/aurora-install.log
+  # When the package cannot be copied nothing was replaced.
+  put_ipk "$IPK" || [ "$DONE" = 1 ] || continue
   # Close the background copies of the page that was replaced.
   case "$APPID" in
     com.aurora.launcher|com.aurora.cc) close_background_aurora "$APPID" ;;
   esac
 done
+
+# YouTube for a TV that was without Scarlet (extras/youtube/README.md). That it could not be installed is said, and is no failure of the rest.
+APPID=youtube.leanback.v4
+if [ -f "$BASE/youtube-first" ] && [ "$SRC" = /tmp/aurora-dl ]; then
+  OTHERS=$(for ROOT in ${AURORA_OTHER_APPS:-/media/cryptofs/apps/usr/palm/applications /usr/palm/applications /mnt/otncabi/usr/palm/applications /mnt/otycabi/usr/palm/applications}; do
+    [ -d "$ROOT/$APPID" ] && echo "$ROOT/$APPID"; done || true)
+  if [ -f "$APPS/$APPID/appinfo.json" ]; then rm -f "$BASE/youtube-first"
+  elif [ -n "$OTHERS" ]; then echo "LG's own YouTube is on this TV and stays. For Scarlet's, delete it in the TV's Apps and deploy again."
+  else
+    for IPK in "$SRC"/dist/first/"$APPID"_*_all.ipk; do
+      [ -f "$IPK" ] || continue
+      echo "Installing YouTube with Scarlet ..."
+      BEFORE=$SKIPPED
+      if put_ipk "$IPK"; then rm -f "$BASE/youtube-first"; else echo "YouTube is tried again with the next deploy."; fi
+      SKIPPED=$BEFORE
+    done
+  fi
+fi
 
 # The updater offers what is newer than release.json. With a package missing the old version stays there, so it offers this one again.
 if [ -n "$SKIPPED" ] && [ -n "$OLD_RELEASE" ]; then

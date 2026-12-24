@@ -116,6 +116,11 @@ JSON
 build $ID "Scarlet Player"
 rm -rf "$W"
 
+# YouTube, for a TV that gets Scarlet for the first time (extras/youtube/README.md). Not in dist/ itself: every deploy installs what lies there.
+rm -rf dist/first
+mkdir -p dist/first
+cp extras/youtube/youtube.leanback.v4_*_all.ipk dist/first/
+
 # Scarlet's service (scarletd/, 64-bit): it runs on the TV while Scarlet is Home.
 rm -rf dist/service
 SERVICE=scarletd/target/aarch64-unknown-linux-musl/release/scarletd

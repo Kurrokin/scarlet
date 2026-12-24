@@ -4,7 +4,7 @@ on:
   # A change to how the player is made builds it. The package and the build's log go to the branch pc-player-build, where git
   # alone can fetch them.
   push:
-    branches: [Crimson]
+    branches: [main]
     paths: ['native/prepare-pc-player.py', 'native/pc-player.patch', '.github/workflows/pc-player.yml']
 permissions:
   contents: write

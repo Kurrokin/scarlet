@@ -106,3 +106,5 @@ Remote button remapping uses **lginputhook** (https://github.com/Simon34545/lgin
 page. Nothing from it is copied into this project.
 
 The native preview includes a static regular instance of the bundled Outfit font. To reproduce it, decompress app/catalog/outfit.woff2 with wawoff2 2.0.1 and use fontTools 4.59 to run `python -m fontTools.varLib.instancer Outfit-variable.ttf wght=400 --update-name-table -o scarlet/assets/Outfit.ttf`. The IPK includes the Outfit license.
+
+A TV that gets Scarlet for the first time from this repository also gets [youtube-webos 0.5.3](https://github.com/webosbrew/youtube-webos/tree/v0.5.3) by the webOS Homebrew Project, GPL-3.0-only. Its unchanged package and its licence are in [extras/youtube](extras/youtube/README.md).

@@ -46,6 +46,10 @@ PC submenu (added by the owner on 2026-12-24):
 - [ ] 36b. All episode list layouts of the TV and Anime submenus are there for PC too.
 - [ ] 36c. layouter-2.0 looks at the present episode list layout.
 
+New installs (added by the owner on 2026-12-24):
+
+- [ ] 37. A TV without Scarlet gets the YouTube app that is on the owner's TV (youtube-webos 0.5.3) with it, only when installed from the repository; its installer is in `extras/youtube`.
+
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 
 Stop state: branch main (the only one). Push to main with these records. Checks: native exit 0 on the C4; scarletd 65 of 65 unit tests; 383 JavaScript tests on the PC; three restarts. Details in HANDOFF.md.

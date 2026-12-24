@@ -118,6 +118,34 @@ test('a complete install over an input ends well and leaves the input alone', t 
   assert.match(tv.read('media/developer/aurora/apply-update.sh'), /update-verified/);
 });
 
+test('a TV without Scarlet gets YouTube with it, once, and never in place of LG\'s own', t => {
+  const YT = 'youtube.leanback.v4', first = 'media/developer/aurora/youtube-first', ipk = 'tmp/aurora-dl/dist/first/' + YT + '_0.5.3_all.ipk';
+  const fresh = env => { const tv = installer(t, env); tv.write(ipk, YT); return tv; };
+  let tv = fresh({ front: HDMI }), r = tv.install({ AURORA_OTHER_APPS: tv.at('none') });
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.installed, [...PACKAGES, YT]);
+  assert.equal(tv.has(first), false);
+  // A TV that has Scarlet: an ordinary deploy.
+  tv = fresh({ front: HDMI }); tv.write(tv.app('com.aurora.scarlet', 'appinfo.json'), '{}');
+  assert.deepEqual(tv.install({ AURORA_OTHER_APPS: tv.at('none') }).installed, PACKAGES);
+  // YouTube is there already.
+  tv = fresh({ front: HDMI }); tv.write(tv.app(YT, 'appinfo.json'), '{}');
+  assert.deepEqual(tv.install({ AURORA_OTHER_APPS: tv.at('none') }).installed, PACKAGES);
+  assert.equal(tv.has(first), false);
+  // LG's own stays, and the installer says what to do; it is tried again although Scarlet is there by then.
+  tv = fresh({ front: HDMI }); tv.write('lg/' + YT + '/appinfo.json', '{}');
+  r = tv.install({ AURORA_OTHER_APPS: tv.at('lg') });
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.installed, PACKAGES);
+  assert.match(r.out, /LG's own YouTube is on this TV and stays/);
+  assert.equal(tv.has(first), true);
+  // One that fails does not spoil the install.
+  tv = fresh({ front: HDMI, fail: [YT] }); r = tv.install({ AURORA_OTHER_APPS: tv.at('none') });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /tried again with the next deploy/);
+  assert.match(tv.read('media/developer/aurora/release.json'), /9\.9\.9/);
+});
+
 test('an app in front is skipped and never closed, and everything else is finished', t => {
   const tv = installer(t, { front: 'com.aurora.scarlet.player' });
   const r = tv.install();
