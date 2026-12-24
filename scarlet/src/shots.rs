@@ -975,6 +975,22 @@ fn homes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str,
         }
     }
 }
+/// Quick Settings as a new installation has them, and with more than fits; Home with an input that is off.
+fn first_minute(s: &mut Shell, g: &mut Gpu, cam: &Camera) {
+    s.data.insert("inputs".into(), json!({"inputs":[{"id":"com.webos.app.hdmi1","port":1,"shown":"ps5","connected":true,"deviceState":"off"},
+        {"id":"com.webos.app.hdmi2","port":2,"shown":"streamer","connected":true,"deviceState":"idle"},{"id":"com.webos.app.hdmi3","port":3,"shown":"pc","connected":true,"deviceState":"on"}]}));
+    let many = json!(["app-0","app-1","app-2","app-3","app-4","app-5","app-6","app-7"]);
+    for (name, cfg) in [("aurora", json!({})), ("square", json!({"layouts":{"quick":"square"}})), ("midnight", json!({"overallTheme":"midnight"})), ("crimson", json!({"layouts":{"quick":"crimson","home":"crimson"}})), ("city", json!({"ccClockZone":"Asia/Tokyo"})), ("many", json!({"ccApps":many})), ("crimson-many", json!({"ccApps":many,"layouts":{"quick":"crimson"}})), ("stillwater", json!({"layouts":{"home":"stillwater"}})), ("icons", json!({"layouts":{"home":"icons"}}))] {
+        s.data.insert("settings".into(), cfg);
+        crate::model::dress(&mut s.data);
+        s.go(Home);
+        cam.shot(s, g, &format!("min-home-{name}"));
+        s.show(Quick);
+        cam.shot(s, g, &format!("min-quick-{name}"));
+        s.press(Key::Back);
+        cam.settle(s, g)
+    }
+}
 /// The large title of TV and Anime: a turn step by step with its frame times, and the title watched last.
 fn heroes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
     for (page, layout, crimson, name) in [(Tv, "Watched", false, "watched"), (Tv, "Cinema", false, "cinema"), (Tv, "Watched", true, "crimson"), (Anime, "Cinema", false, "anime")] {
@@ -1130,6 +1146,9 @@ pub fn shots(g: &mut Gpu, dir: String) {
     }
     if std::env::var("SCARLET_HOMES").is_ok() {
         return homes(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_MINUTE").is_ok() {
+        return first_minute(&mut s, g, &cam);
     }
     if std::env::var("SCARLET_HEROES").is_ok() {
         pictures(g);

@@ -194,6 +194,8 @@ pub enum Reply {
     Image(String, Option<Pixels>),
     /// The HDMI inputs' states, from the TV (ports.rs), and when it told them.
     Ports(Value, std::time::Instant),
+    /// A button of the remote, from the TV itself (early.rs).
+    Button(String),
 }
 // Extract only Aurora's profile pictures from the installed TV font. The large
 // system font is released before the first PNG is handed to the image worker.
@@ -375,6 +377,15 @@ impl Service {
         let to = self.replies.clone();
         crate::ports::listen(move |ports| {
             if to.send(Reply::Ports(ports, std::time::Instant::now())).is_ok() {
+                crate::wake()
+            }
+        })
+    }
+    /// Nor do the remote's buttons.
+    pub fn follow_buttons(&self) {
+        let to = self.replies.clone();
+        crate::early::start(move |word| {
+            if to.send(Reply::Button(word)).is_ok() {
                 crate::wake()
             }
         })

@@ -91,12 +91,14 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             top += 22.5;
         }
     }
+    let whole = g.alpha;
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;
         let q = [x + l, y + t, w, h];
         if q[1] + h < from || q[1] > from + height {
             continue;
         }
+        g.alpha = whole * d.cut(q[1], h, from + height - 1. - pinned);
         let on = d.at == i;
         // The wallpaper icon after OK: ◀ ▶ belong to it now.
         let held = on && d.adjusting && b.id == "wallTop";
@@ -257,6 +259,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             }
         }
     }
+    g.alpha = whole;
     let hint = if d.moving {
         "◀ ▶ ▲ ▼ move it  ·  OK puts it here"
     } else if d.adjusting {

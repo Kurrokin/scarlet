@@ -76,7 +76,7 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, s: &Size, l: Line, cf
             g.text(&t.title, [x + s.name, l.y, room, s.h], s.text, c, false);
             g.alpha = whole
         }
-        if let Some([r, gr, b, _]) = t.dot.filter(|_| live) {
+        if let Some([r, gr, b, _]) = t.dot {
             let k = if on { 0.6 } else { 1. };
             // It rides to the right end as the input opens.
             let [dx, dy, size] = s.dot;

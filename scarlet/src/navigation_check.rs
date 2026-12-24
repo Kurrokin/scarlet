@@ -3827,6 +3827,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_dynamic(g);
     check_still(g);
     check_hero(g);
+    check_first_minute(g);
     check_series(g);
     check_header_mode(g);
     check_clock_parts(g);
@@ -3839,6 +3840,56 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_unseen();
     let mut b = bench(json!({}));
     banners::check(&mut b.0, g);
+}
+/// Quick Settings as a new installation has them fit the screen whole in every look, also with a second city; with more, a row is whole
+/// or a hint. An input that is off has a red dot. The buttons of the remote work while the service is not there yet.
+fn check_first_minute(g: &mut Gpu) {
+    for look in [json!({}), json!({"layouts":{"quick":"crimson"}}), json!({"layouts":{"quick":"square"}}), json!({"layouts":{"quick":"tempest"}}), json!({"ccClockZone":"Asia/Tokyo"}), json!({"profilesOff":true})] {
+        let mut b = bench(look.clone());
+        b.0.go(Home);
+        b.0.show(Quick);
+        b.0.frame(g, 1. / 60.);
+        let d = &b.0.drawer;
+        assert!(d.height <= 1024. && d.buttons.iter().all(|k| k.q[1] + k.q[3] <= d.height - 40. && d.cut(k.q[1], k.q[3], 1023.) == 1.), "{look}: {}", d.height);
+        for (i, a) in d.buttons.iter().enumerate() {
+            for c in &d.buttons[i + 1..] {
+                assert!(a.q[0] + a.q[2] <= c.q[0] || c.q[0] + c.q[2] <= a.q[0] || a.q[1] + a.q[3] <= c.q[1] || c.q[1] + c.q[3] <= a.q[1], "{look}: {} on {}", a.id, c.id)
+            }
+        }
+    }
+    let mut b = bench(json!({"ccApps":["app-1","app-2","a","b","c","d","e","f"]}));
+    b.0.show(Quick);
+    let d = &b.0.drawer;
+    assert!(d.height > 1024. && d.cut(500., 58., 979.) == 1. && d.cut(950., 58., 979.) < 0.25);
+    let mut b = bench(json!({}));
+    b.0.data.insert("inputs".into(), json!({"inputs":[{"id":"com.webos.app.hdmi1","port":1,"connected":true,"deviceState":"off"},{"id":"com.webos.app.hdmi2","port":2,"connected":true,"deviceState":"on"},{"id":"com.webos.app.hdmi3","port":3,"connected":true,"deviceState":"unknown"}]}));
+    b.0.go(Home);
+    let dots: Vec<_> = b.0.rows[1].items.iter().map(|t| t.dot.map(|c| c[0] > c[1])).collect();
+    assert_eq!(dots, [Some(true), Some(false), None]);
+    for (word, open) in [("control-center", Quick), ("inputs", Inputs), ("recents", Recent), ("tv-settings", Television)] {
+        let mut b = bench(json!({}));
+        b.0.go(Home);
+        quiet(&mut b);
+        b.0.reconnect = Some(Instant::now() + Duration::from_secs(600));
+        assert!(b.0.starting());
+        b.2.send(Reply::Button(word.into())).unwrap();
+        b.0.update(g).unwrap();
+        assert_eq!(b.0.menus.last().unwrap().kind, open);
+        b.0.frame(g, 1. / 60.);
+        if open == Television {
+            answer(&mut b, g, "tvset", Err("Offline".into()));
+            assert!(get(&b.0.data, "tvset").is_null() && b.0.menus.len() == 1, "it goes on waiting");
+            quiet(&mut b);
+            answer(&mut b, g, "home", Ok(json!({"id":"x"})));
+            assert!(b.0.answered && b.1.try_iter().any(|j| j.url == "/tv-settings"), "asked again when the service is there")
+        }
+        b.0.press(Key::Back);
+        b.2.send(Reply::Button("launcher".into())).unwrap();
+        b.2.send(Reply::Button("nonsense".into())).unwrap();
+        b.0.update(g).unwrap();
+        assert_eq!(b.0.page, Home)
+    }
+    println!("The first minute: whole Quick Settings, red dots, the remote's buttons OK")
 }
 /// The large title of TV and Anime: it goes on by itself after so many seconds, or it is the title watched last.
 fn check_hero(g: &mut Gpu) {

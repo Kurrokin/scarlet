@@ -6,6 +6,7 @@ mod captions;
 mod check;
 mod customize;
 mod decode;
+mod early;
 mod faces;
 mod filters;
 mod first;

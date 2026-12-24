@@ -29,6 +29,7 @@ HOOK_BOOT=${AURORA_HOOK_BOOT:-/var/lib/webosbrew/init.d/inputhook}
 HOOK_PROC=${AURORA_HOOK_PROC:-/proc}
 HB_FAILSAFE=${AURORA_HB_FAILSAFE:-/var/luna/preferences/webosbrew_failsafe}
 HOOK_POLL=${AURORA_HOOK_POLL:-5}
+HOOK_MARK=${AURORA_HOOK_MARK:-/tmp/inputhook}
 
 hook_log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [aurora boot] $*"; }
 
@@ -38,10 +39,11 @@ inputhook_loaded() {
 }
 
 # ensure_inputhook <tries to load the hook> <tries to wait for the Homebrew startup run>; each try waits HOOK_POLL seconds.
+# Scarlet asks for the hook some 20 s earlier (scarlet/src/early.rs); then it is there already.
 # Returns 0 when the hook is loaded, 1 when it is not, 2 when lginputhook is not installed.
 ensure_inputhook() {
   [ -d "$HOOK_SERVICES/$HOOK_SERVICE" ] || return 2
-  TRIES=$1; STARTED=0
+  TRIES=$1; STARTED=0; MISSED=0
   until inputhook_loaded; do
     if [ "$TRIES" -le 0 ]; then
       hook_log "The remote button hook is not loaded, so Home and Aurora's remote shortcuts cannot reach Aurora."
@@ -50,7 +52,13 @@ ensure_inputhook() {
     # The service injects the hook when it loads. Its /tmp/inputhook marker prevents a second injection.
     if pidof lginput2 >/dev/null &&
        luna-send -n 1 -w 5000 "luna://$HOOK_SERVICE/start" '{}' </dev/null 2>/dev/null | grep -Eq '"returnValue": *true'; then
-      STARTED=1
+      STARTED=1; MISSED=$((MISSED + 1))
+    fi
+    # Its service runs but the hook is not in: it was loaded before the TV's input program, and looks for that only once.
+    if [ "$MISSED" = 3 ] && ! inputhook_loaded; then
+      rm -f "$HOOK_MARK"
+      # A JavaScript service shows by its name, or as node with its folder. Never the program that puts the hook in.
+      pkill -f "^$HOOK_SERVICE|(^|[ /])(node|run-js-service) .*/services/$HOOK_SERVICE/?( |\$)" 2>/dev/null
     fi
     sleep "$HOOK_POLL"
     TRIES=$((TRIES - 1))

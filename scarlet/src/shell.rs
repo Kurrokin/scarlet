@@ -495,6 +495,7 @@ impl Shell {
             s.recall_wind();
             s.recall(crate::first::recall(&crate::first::folder()));
             s.svc.follow_ports();
+            s.svc.follow_buttons();
             s.resume();
         }
         s
@@ -1405,6 +1406,18 @@ impl Shell {
             self.context_menu = None;
             self.show(Recent);
         }
+    }
+    /// A button of the remote that comes by way of the service. False: not one of them.
+    fn service_key(&mut self, key: &str) -> bool {
+        match key {
+            "home" => self.go(Home),
+            "quick" => self.press(Key::Quick),
+            "inputs" => self.press(Key::Inputs),
+            "recents" => self.show_recents(),
+            "tvsettings" => self.show_television(),
+            _ => return false,
+        }
+        true
     }
     /// The ••• button of the remote: the TV's settings, pressed again closed.
     fn show_television(&mut self) {
@@ -3274,6 +3287,15 @@ impl Shell {
                     dirty |= self.player.captions.receive(&k, track);
                 }
                 Reply::Ports(ports, at) => dirty |= self.take_ports(ports, at),
+                Reply::Button(word) => {
+                    let key = match word.as_str() {
+                        "control-center" => "quick",
+                        "launcher" => "home",
+                        "tv-settings" => "tvsettings",
+                        other => other,
+                    };
+                    dirty |= self.stop_saver() | self.service_key(key)
+                }
                 Reply::Data(k, result) => {
                     let Some(changed) = self.answered(&k) else { continue };
                     if k == "panel-idle" {
@@ -3311,12 +3333,14 @@ impl Shell {
                         dirty = true;
                         continue;
                     }
+                    // The page goes on saying that it reads: it is asked for again when the service is there.
+                    if k == "tvset" && result.is_err() && self.starting() {
+                        continue;
+                    }
                     if k == "tvset" && result.is_err() {
                         self.data.insert(k, json!({"failed":true}));
                         self.redraw_menus();
-                        if !self.starting() {
-                            self.ask_lg("The TV did not give its settings to Scarlet.");
-                        }
+                        self.ask_lg("The TV did not give its settings to Scarlet.");
                         dirty = true;
                         continue;
                     }
@@ -3808,15 +3832,9 @@ impl Shell {
                                 }
                                 // Changed by the service itself, as with Eco mode.
                                 "settings" => self.request("settings", "/settings", None),
-                                "home" => {
-                                    self.go(Home)
-                                }
                                 // A submenu chosen in Recently opened over another app.
                                 "page" => self.open_place(strv(&event["page"])),
-                                "quick" => self.press(Key::Quick),
-                                "inputs" => self.press(Key::Inputs),
-                                "recents" => self.show_recents(),
-                                "tvsettings" => self.show_television(),
+                                _ if self.service_key(key) => {}
                                 _ => continue,
                             }
                             dirty = true;
@@ -3885,6 +3903,13 @@ impl Shell {
                         // Asked for before the service was there: again now, not in a minute.
                         self.failed.clear();
                         self.read_saved();
+                        // A page the remote opened before that is filled now.
+                        for p in [Television, Quick, Recent] {
+                            if self.menus.iter().any(|m| m.kind == p) {
+                                self.ask_for(p);
+                                self.read_for(p)
+                            }
+                        }
                         // The titles of the page can have come before Home did: a list opened since then was not asked for yet.
                         let list = get(&self.data, "browse");
                         let late = list.is_object() && list["section"] != "Library" && list["result"].is_null() && list["failed"] != true;

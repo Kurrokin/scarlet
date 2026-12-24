@@ -463,12 +463,14 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
         g.text(&clock.quick_date, [x + 20., y + 72., 224., 26.], 20, WHITE, false);
         g.text(&clock.quick, [x + 20., y + if date { 98. } else { 73. }, if date { 296. } else { 224. }, 24.], 18, faint, false)
     }
+    let whole = g.alpha;
     for (i, b) in d.buttons.iter().enumerate() {
         let [l, t, w, h] = b.q;
         let q = [x + l, y + t, w, h];
         if q[1] + h < from || q[1] > from + height {
             continue;
         }
+        g.alpha = whole * d.cut(q[1], h, from + height - 1. - pinned);
         let on = d.at == i;
         let c = if on { INK } else { WHITE };
         let round = w == h;
@@ -551,6 +553,7 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
             g.text("◀ ▶", [q[0] + w - 69., q[1], 58., h], 20, c, true)
         }
     }
+    g.alpha = whole;
     g.clip(None);
     let line = if d.moving {
         "◀ ▶ ▲ ▼ move it · OK puts it here"

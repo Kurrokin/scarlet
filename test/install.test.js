@@ -271,3 +271,44 @@ test('the update archive holds the packages, Scarlet\'s kit and its panel, and n
   assert.deepEqual(listed.sort(), ['app/appinfo.json', 'tv/install.sh', ...ipks.map(name => 'dist/' + name), 'dist/' + player,
     'dist/optional/com.aurora.scarlet_0.2.0_arm.ipk', 'dist/panel/scarlet-panel', 'dist/panel/scarlet-images', 'dist/panel/OFL.txt'].sort());
 });
+test('right after power-on Scarlet takes the buttons itself; over anything else a panel waits for the service', t => {
+  const press = (command, front, up = '20.31 60.00', online = false) => {
+    const tv = fakeTv(t, { front, settings: { scarletHome: true }, scarlet: true });
+    if (!online) tv.write('fake/offline', '');
+    tv.write('tvctl.sh', tv.moved('tv/tvctl.sh'));
+    tv.write('up', up + '\n');
+    const r = tv.run('tvctl.sh', [command], { AURORA_UPTIME: tv.at('up'), AURORA_EARLY: tv.at('tmp/aurora-key') });
+    return { status: r.status, launched: r.launched, key: tv.has('tmp/aurora-key') ? tv.read('tmp/aurora-key') : '', left: fs.readdirSync(tv.at('tmp')).filter(f => f.startsWith('aurora-key.') && f !== 'aurora-key.wait') };
+  };
+  for (const command of ['control-center', 'inputs', 'recents', 'tv-settings', 'launcher']) {
+    assert.deepEqual(press(command, SCARLET), { status: 0, launched: [], key: command + ' 20.31\n', left: [] }, command);
+  }
+  assert.deepEqual(press('control-center', HDMI), { status: 0, launched: [], key: '', left: [] }, 'nothing of LG and nothing of Aurora opens');
+  assert.equal(press('launcher', HDMI).launched[0].id, SCARLET, 'Home still opens Scarlet');
+  // Later a service that does not answer is a fault, and the old way helps.
+  assert.equal(press('control-center', SCARLET, '61.00 9.00').launched[0].id, 'com.aurora.cc');
+  assert.deepEqual(press('control-center', SCARLET, '20.31 60.00', true), { status: 0, launched: [], key: '', left: [] }, 'the service is there already');
+});
+test('right after power-on a panel is asked for once, also when it takes longer than curl waits', async t => {
+  const tv = fakeTv(t, { front: HDMI, settings: { scarletHome: true }, scarlet: true });
+  tv.write('tvctl.sh', tv.moved('tv/tvctl.sh'));
+  tv.write('up', '20.31 60.00\n');
+  const env = { AURORA_UPTIME: tv.at('up'), AURORA_EARLY: tv.at('tmp/aurora-key') };
+  const curl = body => tv.write('bin/curl', '#!/bin/sh\necho "curl $*" >> "$FAKE/calls"\n' + body, 0o755);
+  // Nobody listens at first; then the service is there, and the panel does not come up in time.
+  curl('case "$*" in */settings*) echo x >> "$FAKE/tries"; [ "$(wc -l < "$FAKE/tries")" -ge 4 ] && exit 0; exit 7 ;; esac\n[ -e "$FAKE/tries" ] && exit 28\nexit 7\n');
+  assert.equal(tv.run('tvctl.sh', ['control-center'], env).status, 0);
+  for (let i = 0; i < 200 && tv.has('tmp/aurora-key.wait'); i++) await new Promise(done => setTimeout(done, 50));
+  assert.ok(!tv.has('tmp/aurora-key.wait'));
+  assert.equal(tv.read('fake/calls').split('\n').filter(l => l.includes('/cmd/control-center')).length, 2, 'the press itself, and once when the service was there');
+  // A service that is slow has the button: Scarlet does not get it a second time.
+  curl('exit 28\n');
+  tv.write('fake/front', SCARLET);
+  tv.run('tvctl.sh', ['control-center'], env);
+  assert.ok(!tv.has('tmp/aurora-key'));
+  // BACK goes by the shortest way.
+  tv.write('fake/calls', '');
+  curl('exit 7\n');
+  tv.run('tvctl.sh', ['back'], env);
+  assert.deepEqual(tv.read('fake/calls').trim().split('\n').map(l => l.split(' ')[0]), ['curl', 'luna']);
+});

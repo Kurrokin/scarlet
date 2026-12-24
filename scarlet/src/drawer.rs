@@ -314,25 +314,27 @@ impl Drawer {
         self.deck = crate::model::tempest(get(data, "settings"), "quick");
         self.card = crate::model::crimson(get(data, "settings"), "quick");
         if self.deck {
-            self.lay(data, true);
+            self.lay(data, 0);
             self.lay_deck();
             self.dirty = true;
             return;
         }
-        self.lay(data, true);
+        self.lay(data, 0);
         if self.card {
             self.lay_card(data);
             return self.reveal();
         }
-        if self.height > 1024. {
-            self.lay(data, false)
+        for dense in 1..4 {
+            if self.height > 1024. {
+                self.lay(data, dense)
+            }
         }
         self.reveal()
     }
-    /// Aurora's own sizes (`roomy`), or smaller ones that let the usual buttons fit exactly, with the line that names the one
-    /// under focus.
-    fn lay(&mut self, data: &Data, roomy: bool) {
-        let [first, tile, large, bar, pitch] = if roomy { [99., 86., 96., 70., 70.] } else { [95., 80., 88., 64., 66.] };
+    /// Aurora's own sizes, or smaller ones when the buttons need more room than the screen has: in the last ones the buttons a new
+    /// installation starts with fit whole, with the line that names the one under focus.
+    fn lay(&mut self, data: &Data, dense: usize) {
+        let [first, tile, large, bar, pitch, gap] = [[99., 86., 96., 70., 70., 12.], [95., 80., 88., 64., 66., 12.], [93., 72., 80., 60., 70., 10.], [93., 72., 80., 60., 64., 10.]][dense];
         let prev = self.buttons.get(self.at).map(|b| b.id.clone());
         let cfg = get(data, "settings");
         let src = spec();
@@ -400,7 +402,7 @@ impl Drawer {
                 _ => matches!(id, "pictureCycle" | "pixelCleaningBig"),
             };
             if wide && half {
-                y += tile + 12.;
+                y += tile + gap;
                 half = false;
             }
             let icon = match id {
@@ -424,16 +426,16 @@ impl Drawer {
                 ],
             ));
             if wide {
-                y += large + 12.;
+                y += large + gap;
             } else {
                 if half {
-                    y += tile + 12.;
+                    y += tile + gap;
                 }
                 half = !half;
             }
         }
         if half {
-            y += tile + 12.;
+            y += tile + gap;
         }
         v.push(button(data, "brightness", "sun", "", [23., y, 394., bar]));
         y += bar + 16.;
@@ -485,6 +487,12 @@ impl Drawer {
             self.goal = y + h - end
         }
         self.goal = self.goal.clamp(0., (self.height - 1024.).max(0.));
+    }
+    /// How strong a button is drawn that starts at `top` of the panel's picture, `h` tall, above `end`: whole, or cut off at the bottom
+    /// a hint that more follows.
+    pub fn cut(&self, top: f32, h: f32, end: f32) -> f32 {
+        let t = (((end - top) / h - 0.9) / 0.1).clamp(0., 1.);
+        if self.height > 1024. { 0.2 + 0.8 * t * t * (3. - 2. * t) } else { 1. }
     }
     pub fn neighbor(&self, k: Key) -> usize {
         let [x, y, w, h] = self.buttons[self.at].q;

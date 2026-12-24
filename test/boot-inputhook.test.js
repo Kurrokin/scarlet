@@ -11,7 +11,7 @@ const path = require('node:path');
 const SCRIPT = path.join(__dirname, '..', 'tv', 'init.d', 'aurora');
 const SERVICE = 'org.webosbrew.inputhook.service';
 
-function fakeTv({ installed = true, lginput2 = true, startWorks = true, loaded = false, bootScript = false } = {}) {
+function fakeTv({ installed = true, lginput2 = true, startWorks = true, loaded = false, bootScript = false, tooEarly = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-hook-'));
   process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, 'bin');
@@ -20,6 +20,8 @@ function fakeTv({ installed = true, lginput2 = true, startWorks = true, loaded =
   if (installed) fs.mkdirSync(path.join(root, 'services', SERVICE), { recursive: true });
   if (lginput2) fs.writeFileSync(path.join(root, 'lginput2'), '');
   if (startWorks) fs.writeFileSync(path.join(root, 'start-works'), '');
+  // Loaded before the input program: the service answers, and the hook goes in only after a new start of it.
+  if (tooEarly) fs.writeFileSync(path.join(root, 'mark'), '');
   if (bootScript) fs.writeFileSync(path.join(root, 'init.d', 'inputhook'), '#!/bin/sh\n');
   if (loaded) {
     fs.mkdirSync(path.join(root, 'proc', '3961'), { recursive: true });
@@ -33,7 +35,8 @@ function fakeTv({ installed = true, lginput2 = true, startWorks = true, loaded =
     'echo "$URI" >> "$FAKE/calls"',
     'case "$URI" in',
     '  */start)',
-    '    if [ -e "$FAKE/start-works" ]; then',
+    '    if [ -e "$AURORA_HOOK_MARK" ]; then echo \'{"returnValue":true,"response":"Started."}\'',
+    '    elif [ -e "$FAKE/start-works" ]; then',
     '      mkdir -p "$FAKE/proc/3961" && echo "f6000000-f6100000 r-xp 0 0 0 /x/libinputhookpp.so" > "$FAKE/proc/3961/maps"',
     '      echo \'{"returnValue":true,"response":"Started."}\'',
     '    else echo \'{"returnValue":false,"errorCode":-1,"errorText":"Service does not exist"}\'; fi ;;',
@@ -41,6 +44,7 @@ function fakeTv({ installed = true, lginput2 = true, startWorks = true, loaded =
     'esac',
     ''
   ].join('\n'), { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'pkill'), '#!/bin/sh\necho "pkill $*" >> "$FAKE/calls"\n', { mode: 0o755 });
   return root;
 }
 
@@ -55,6 +59,7 @@ function run(root) {
       AURORA_HOOK_BOOT: path.join(root, 'init.d', 'inputhook'),
       AURORA_HOOK_PROC: path.join(root, 'proc'),
       AURORA_HB_FAILSAFE: path.join(root, 'failsafe'),
+      AURORA_HOOK_MARK: path.join(root, 'mark'),
       AURORA_HOOK_POLL: '0'
     })
   });
@@ -102,4 +107,15 @@ test('does nothing when lginputhook is not installed', () => {
   assert.equal(r.status, 2, r.out);
   assert.deepEqual(r.calls, []);
   assert.match(r.out, /lginputhook is not installed/);
+});
+
+test('a hook that was asked for before the input program ran is put in by a new start of its service', () => {
+  const r = run(fakeTv({ tooEarly: true, bootScript: true }));
+  assert.equal(r.status, 0, r.out);
+  const [kill, ...more] = r.calls.filter(c => c.startsWith('pkill -f '));
+  assert.equal(more.length, 0);
+  const hit = new RegExp(kill.slice(9)), at = '/media/developer/apps/usr/palm/services/' + SERVICE;
+  assert.ok(hit.test(SERVICE) && hit.test('/usr/bin/node --expose_gc /usr/bin/bootstrap.js ' + at) && hit.test('/bin/sh /usr/bin/run-js-service -n ' + at));
+  assert.ok(!hit.test('luna-send -n 1 luna://' + SERVICE + '/start {}') && !hit.test(at + '/inject 3961 ' + at + '/libinputhookpp.so'));
+  assert.equal(r.calls.at(-1), 'luna://' + SERVICE + '/start');
 });

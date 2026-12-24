@@ -11,6 +11,7 @@ use std::time::Duration;
 pub fn check() {
     crate::ums::check();
     crate::ports::check();
+    crate::early::check();
     // Real C4 network input key-up, including uninitialized SDL padding.
     let mut event = [0; 16];
     event[..7].copy_from_slice(&[769, 4093, 1, 0, -1966080, 79, 1073741903]);
