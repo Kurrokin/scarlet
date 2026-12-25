@@ -17,6 +17,8 @@ struct Session {
     ready: bool,
     started: bool,
     backs: u32,
+    /// When it last asked for the next button.
+    asked: f64,
     pending: Option<Bell>,
     glass: bool,
     news: Option<Value>,
@@ -172,7 +174,13 @@ pub fn back() -> bool {
     let Some(s) = p.current.as_mut() else { return false };
     if !s.ready {
         p.finish(true)
-    } else if !s.pending.take().is_some_and(|b| b.say(json!({"key":"back"}))) {
+    } else if s.pending.is_none() && now() - s.asked > 1500. {
+        // It has not asked for a while: hidden while something opens, or stuck. BACK does not wait for it, it goes to what is on the screen.
+        p.finish(true);
+        return false
+    } else if s.pending.take().is_some_and(|b| b.say(json!({"key":"back"}))) {
+        s.asked = now()
+    } else {
         // Nobody waits, or that wait ended at this moment: the next question gets it.
         s.backs = (s.backs + 1).min(8)
     }
@@ -216,7 +224,7 @@ fn open(key: &str) -> bool {
         p.serial += 1;
         let id = format!("{}-{}", unix_ms(), p.serial);
         p.current = Some(Session { id: id.clone(), origin: origin.clone(), key: key.into(), version: 1, done: Some(tx), claimed: false, ready: false, started: false,
-            backs: 0, pending: None, glass: false, news: None, timer: 0 });
+            backs: 0, asked: now(), pending: None, glass: false, news: None, timer: 0 });
         id
     };
     let glass = settings::screen_glass() && saver::panel_glass(key);
@@ -335,6 +343,7 @@ pub fn poll(r: &Request, stream: &TcpStream) -> Answer {
     });
     let s = p.current.as_mut().unwrap();
     cancel(std::mem::replace(&mut s.timer, beat));
+    s.asked = now();
     let first = !std::mem::replace(&mut s.ready, true);
     if let Some(d) = s.done.take() {
         let _ = d.send(true);
@@ -368,6 +377,7 @@ pub fn poll(r: &Request, stream: &TcpStream) -> Answer {
         let mut p = lock(&PANEL);
         if p.current.as_ref().and_then(|s| s.pending.as_ref()).is_some_and(|b| b.same(&bell)) {
             p.current.as_mut().unwrap().pending = None;
+            p.current.as_mut().unwrap().asked = now();
             if left {
                 p.finish(true)
             }

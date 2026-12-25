@@ -558,8 +558,16 @@ pub fn watch_empty(c: &mut Core, before: &str) {
         if after_film {
             core().film = None
         }
+        // A new Scarlet goes in: it opens itself once it is there.
+        let fresh = crate::apps::INSTALLING.load(Ordering::SeqCst);
+        while crate::apps::INSTALLING.load(Ordering::SeqCst) {
+            sleep(200)
+        }
+        if !still() {
+            return;
+        }
         // Never in a loop when Scarlet itself has just ended.
-        let r = if before == SCARLET { spare(5000) } else if after_film || before == PLAYER || before == tvguard::APP { launch(SCARLET, json!({}), 5000) } else { open(false) };
+        let r = if before == SCARLET && !fresh { spare(5000) } else if after_film || before == PLAYER || before == tvguard::APP { launch(SCARLET, json!({}), 5000) } else { open(false) };
         if !luna::done(&r) {
             log!("nothing opened over the empty screen: {}", luna::why(&r))
         }

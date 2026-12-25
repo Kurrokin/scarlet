@@ -150,6 +150,10 @@ fn fetch_and_apply() -> Result<(), String> {
     run.arg(store::base().join("apply-update.sh")).arg(&archive).stdin(Stdio::null()).stderr(out.try_clone().map_err(|e| e.to_string())?).stdout(out);
     unsafe {
         run.pre_exec(|| {
+            // This service keeps SIGTERM for one thread, and a child inherits that: the installer could not end its own listeners.
+            let mut none: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
             libc::setsid();
             Ok(())
         });
@@ -165,14 +169,20 @@ pub fn start() {
         if was["latest"] == version().as_str() {
             note(json!({"phase":"complete","latest":version(),"at":base::unix_ms()}));
             log!("update: {} is in", version());
-            let home = was["home"] == true;
             spawn(move || {
                 // The installer is still at work on the other apps.
                 sleep(20_000);
+                // Only over Scarlet itself: the viewer may have gone on to an input meanwhile.
+                let home = was["home"] == true && ["", SCARLET].contains(&core::read_front().unwrap_or_else(core::front).as_str()) && !crate::saver::running();
                 match apps::install_scarlet(home) {
                     Ok((true, _)) if home => drop(home::launch(SCARLET, json!({}), 5000)),
                     Ok(_) => {}
-                    Err(e) => log!("update: Scarlet's app did not go in: {e}"),
+                    Err(e) => {
+                        log!("update: Scarlet's app did not go in: {e}");
+                        if home && core::read_front().as_deref() == Some("") {
+                            home::launch(SCARLET, json!({}), 5000);
+                        }
+                    }
                 }
             })
         } else {

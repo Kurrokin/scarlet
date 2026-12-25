@@ -42,14 +42,17 @@ const SUBMENUS: [(&str, Submenu); 3] = [
 fn update(data: &Data) -> Tile {
     let u = get(data, "update");
     let new = strv(&u["latest"]);
+    let own = env!("CARGO_PKG_VERSION");
+    let here = format!("This is Scarlet {own}{}.", u["current"].as_str().map_or(String::new(), |v| format!(" with TV service {v}")));
+    let look = format!("{here} A press looks for a newer one on GitHub.");
     let (note, about) = match strv(&u["phase"]) {
         "downloading" => ("Loading…".to_owned(), "The new version comes from GitHub.".to_owned()),
         "installing" => ("Installing…".to_owned(), "It takes a few minutes. Home opens again by itself.".to_owned()),
-        "checking" => ("Looking…".to_owned(), String::new()),
-        "error" => ("Not done".to_owned(), format!("{}.", strv(&u["error"]))),
-        _ if u["available"] == true => (format!("{new} is there"), "A press installs it. What is on the screen stays until it is done.".to_owned()),
-        "ready" | "complete" => ("Up to date".to_owned(), "A press looks for a newer version on GitHub.".to_owned()),
-        _ => (String::new(), "A press looks for a newer version on GitHub.".to_owned()),
+        "checking" => ("Looking…".to_owned(), here),
+        "error" => ("Not done".to_owned(), format!("{}. {here}", strv(&u["error"]))),
+        _ if u["available"] == true => ("New version".to_owned(), format!("Service {new} is there. {here} A press installs the new one.")),
+        "ready" | "complete" => (format!("{own} · up to date"), look),
+        _ => (own.to_owned(), look),
     };
     let mut t = row("update", Update).note(&note);
     t.about = about;
@@ -161,7 +164,7 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         "glassTintStrength" => vec![("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
         "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
         "pointerNav" => vec![("", "Pressed"), ("free", "Free")],
-        "hdmiButtons" => vec![("", "Dynamic"), ("small", "Always small"), ("open", "Always expanded")],
+        "hdmiButtons" => vec![("small", "Always small"), ("", "Dynamic"), ("open", "Always expanded")],
         "settingsGlass" => vec![("everywhere", "Everywhere"), ("apps", "Everywhere except HDMI"), ("hdmi", "HDMI and Home"), ("", "Home only")],
         "hdmiMark" => vec![("dot", "A dot"), ("button", "The whole button")],
         "submenuSettings" => vec![
@@ -423,7 +426,11 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                     theme(cfg) == "midnight",
                     "Midnight has no glass over a picture.",
                 ),
-                faint(pick("settingsGlass"), theme(cfg) == "midnight", "Midnight has no glass over a picture."),
+                faint(
+                    pick("settingsGlass"),
+                    theme(cfg) == "midnight" || cfg["screenGlass"] == "0",
+                    if theme(cfg) == "midnight" { "Midnight has no glass over a picture." } else { "Turn on Glass over HDMI and apps first." },
+                ),
                 faint(
                     switch("hdmiStyle", cfg["hdmiStyle"] == "glass", Save("hdmiStyle", json!(if cfg["hdmiStyle"] == "glass" { "dark" } else { "glass" }))),
                     theme(cfg) == "midnight" || !(standard("home") || layout_of(cfg, "home") == "icons"),
@@ -614,21 +621,18 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             v
         }
         "privacy" => privacy::page(data, "main").items,
+        "messages" => vec![save("notifications", on("notifications", true)), save("dnd", on("dnd", false))],
         "system" => {
-            let own = env!("CARGO_PKG_VERSION");
-            let service = get(data, "update")["current"].as_str();
             vec![
                 open("remote", Section::Remote),
                 pick("pointerNav"),
                 save("startOnLauncher", on("startOnLauncher", true)),
-                save("notifications", on("notifications", true)),
-                save("dnd", on("dnd", false)),
+                page("messages", "messages").note(if on("dnd", false) { "Do Not Disturb" } else if on("notifications", true) { "On" } else { "Off" }),
                 row("television", Show(Television)).note("›"),
                 page("tvPage", "tv-page"),
                 ask("report", "report"),
                 ask("reset", "appearance"),
                 update(data),
-                row("version", Say(format!("Scarlet {own}{}", service.map_or(String::new(), |v| format!(" · TV service {v}"))))).note(own),
             ]
         }
         "tv-page" => {
@@ -765,6 +769,9 @@ pub fn sub(data: &Data, id: &'static str) -> Row {
 }
 fn make(data: &Data, id: &'static str, title: &str) -> Row {
     let mut items = rows(data, id);
+    // While the TV is asked for its settings one row says so, not several.
+    let mut reading = false;
+    items.retain(|t| !(t.id.is_empty() && t.glyph == "sync" && std::mem::replace(&mut reading, true)));
     if items.is_empty() {
         let mut none = Tile::new("This TV has none of these settings", Say("This TV has none of these settings".into()));
         none.glyph = "media-info";

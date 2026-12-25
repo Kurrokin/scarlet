@@ -369,6 +369,9 @@ pub struct Gpu {
     pub own: bool,
     /// The glass lies over a picture of the screen, not over the wallpaper.
     pub over_picture: bool,
+    /// How bright the picture of the screen is, 0 to 1 (its brightest twentieth).
+    pub picture: f32,
+    fade: Option<Instant>,
     /// Over another app without glass: nothing of its own lies behind the settings.
     pub bare: bool,
     pub midnight: bool,
@@ -517,6 +520,8 @@ impl Gpu {
                 own: false,
                 over_picture: false,
                 bare: false,
+                picture: 0.,
+                fade: None,
                 midnight: false,
                 square: false,
                 crimson: (false, false),
@@ -1258,6 +1263,20 @@ impl Gpu {
         self.selected = self.atlas;
         self.alpha = 1.;
     }
+    /// The picture that just came takes the place of the last one within 0.16 s.
+    pub fn cross_wall(&mut self) {
+        self.fade = Some(Instant::now());
+        let _ = self.bake();
+    }
+    /// Goes on with that. False: nothing moves.
+    pub fn fade_wall(&mut self) -> bool {
+        let Some(at) = self.fade else { return false };
+        if at.elapsed().as_secs_f32() >= 0.16 {
+            self.fade = None
+        }
+        let _ = self.bake();
+        self.fade.is_some()
+    }
     fn bake(&mut self) -> Result<(), String> {
         self.drawer_valid = false;
         unsafe {
@@ -1286,7 +1305,18 @@ impl Gpu {
                     }
                     if let Some(e) = self.wall {
                         // Aurora's bake (app/main.js bakeGlass) stretches the picture 60 px over every side.
-                        self.quad([-60., -60., 2040., 1200.], [0., 0., 1., 1.], WHITE, [0., 1., 0., 0.], e.tex)
+                        let (whole, all) = ([-60., -60., 2040., 1200.], [0., 0., 1., 1.]);
+                        let part = self.fade.map_or(1., |at| at.elapsed().as_secs_f32() / 0.16);
+                        if let (Some((old, _)), true) = (self.wall_old, part < 1.) {
+                            self.quad(whole, all, WHITE, [0., 1., 0., 0.], old.tex);
+                            self.flush();
+                            glEnable(0xbe2);
+                            self.quad(whole, all, [1., 1., 1., part], [0., 1., 0., 0.], e.tex);
+                            self.flush();
+                            glDisable(0xbe2)
+                        } else {
+                            self.quad(whole, all, WHITE, [0., 1., 0., 0.], e.tex)
+                        }
                     } else if self.crimson.1 {
                         self.crimson_field()
                     } else {

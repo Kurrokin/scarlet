@@ -21,7 +21,14 @@
   if (old) return;
   var state = { size: '9', light: 1, all: false }, proto = null, broken = false, style = null, row = null, timer = 0;
 
-  function home() { var h = location.hash.replace(/^#\/?/, ''); return !h || h.charAt(0) === '?' || /^browse\?(.*&)?c=(default|FEtopics|FEwhat_to_watch)(&|$)/.test(h); }
+  var asked = null, answer = false;
+  function home() {
+    if (asked === location.hash) return answer;      // asked with every row that is laid out
+    asked = location.hash;
+    var h = asked.replace(/^#\/?/, '');
+    answer = !h || h.charAt(0) === '?' || /^browse\?(.*&)?c=(default|FEtopics|FEwhat_to_watch)(&|$)/.test(h);
+    return answer;
+  }
   function factor() { return broken || !(state.all || home()) ? 1 : SIZES[state.size] || 1; }
   function fit(p, el) {
     var s = factor();
@@ -56,15 +63,15 @@
     var end = function () {
       for (var i = 0; run && i < run.all.length; i += many) {
         var some = run.all.slice(i, i + many), key = some[0], known = key && typeof key === 'object' && rows.get(key);
-        if (!known || known.many !== many || known.n !== some.length) {
+        if (!known || known.many !== many || known.items.length !== some.length || some.some(function (x, j) { return x !== known.items[j]; })) {
           var s = Object.assign({}, run.like.shelfRenderer), l = Object.assign({}, s.content.horizontalListRenderer, { items: some, visibleItemCount: many });
           if (i && s.headerRenderer) s.headerRenderer = { shelfHeaderRenderer: { title: { simpleText: ' ' } } };
-          known = { many: many, n: some.length, row: Object.assign({}, run.like, { shelfRenderer: Object.assign({}, s, { content: Object.assign({}, s.content, { horizontalListRenderer: l }) }) }) };
+          known = { many: many, items: some, row: Object.assign({}, run.like, { shelfRenderer: Object.assign({}, s, { content: Object.assign({}, s.content, { horizontalListRenderer: l }) }) }) };
           if (key && typeof key === 'object') rows.set(key, known);
         }
         out.push(known.row);
       }
-      if (run && run.alone) { out.pop(); out.push(run.like); }      // nothing to put together: YouTube's own row
+      if (run && run.alone) { if (run.all.length) out.pop(); out.push(run.like); }      // nothing to put together: YouTube's own row
       run = null;
     };
     items.forEach(function (row) {

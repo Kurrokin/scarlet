@@ -19,8 +19,8 @@ struct Size {
     end: [f32; 2],
     widest: [f32; 2],
 }
-const PLATE: Size = Size { h: 72., gap: 12., icon: 36., name: 64., text: 20, dot: [31., 52., 10.], lift: 8., tail: 44., end: [36., 31.], widest: [176., 280.] };
-const FREE: Size = Size { h: 56., gap: 16., icon: 30., name: 52., text: 18, dot: [24., 42., 8.], lift: 6., tail: 38., end: [28., 24.], widest: [160., 260.] };
+const PLATE: Size = Size { h: 72., gap: 12., icon: 36., name: 64., text: 20, dot: [31., 52., 10.], lift: 8., tail: 52., end: [36., 31.], widest: [176., 280.] };
+const FREE: Size = Size { h: 56., gap: 16., icon: 30., name: 52., text: 18, dot: [24., 42., 8.], lift: 6., tail: 44., end: [28., 24.], widest: [160., 260.] };
 impl Size {
     /// How wide the open one is: the same for all of them.
     fn open(&self, g: &mut Gpu, r: &Row) -> f32 {
@@ -92,6 +92,12 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &
             let [dx, dy, size] = s.dot;
             let (dx, dy) = (dx + (l.open - s.end[0] - dx) * z, dy + (s.end[1] - dy) * z);
             g.rect([left + dx, l.y + dy, size, size], size * 0.5, [r * k, gr * k, b * k, 1.])
+        }
+        // Always small: the name of the one under focus stands above it.
+        if on && cfg["hdmiButtons"] == "small" {
+            let w = g.measure(&t.title, 20) + 2.;
+            let up = if l.plated { 82. } else { 36. };
+            g.text(&t.title, [(left + (s.h - w) * 0.5).max(24.), l.y - up, w, 28.], 20, WHITE, true)
         }
         hits.push((q, Focus::Body(l.row, j)));
         x += w + s.gap

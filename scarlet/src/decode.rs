@@ -101,6 +101,18 @@ pub fn valid(w: u32, h: u32) -> bool {
 impl Pixels {
     /// Black, or nearly.
     #[allow(dead_code)]
+    /// How bright the brightest twentieth is, 0 to 1.
+    pub fn brightness(&self) -> f32 {
+        let mut count = [0u32; 256];
+        for p in self.rgba.as_chunks::<4>().0 {
+            count[(p[0] as usize * 54 + p[1] as usize * 183 + p[2] as usize * 19) >> 8] += 1
+        }
+        let mut above = 0;
+        (0..256).rev().find(|v| {
+            above += count[*v];
+            above * 20 >= (self.w * self.h).max(1)
+        }).unwrap_or(0) as f32 / 255.
+    }
     /// A picture of an input with HDR comes out nearly black (values up to about 55 of 255): it gets the light it has on the screen.
     pub fn expose(&mut self) {
         let mut count = [0u32; 256];

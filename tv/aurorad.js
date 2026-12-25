@@ -177,7 +177,7 @@ let youtube = null;
 try {
   youtube = require('./youtube')({
     log, inFront: () => actualForeground === YOUTUBE,
-    want: () => ({ size: settings.youtubeThumbs || '9', light: uiLight() / 100 }),
+    want: () => ({ size: settings.youtubeThumbs || '9', light: uiLight() / 100, all: settings.youtubeThumbsAll === true }),
     save: size => saveSettings({ youtubeThumbs: size })
   });
 } catch (err) { log('YouTube options unavailable:', err.message); }

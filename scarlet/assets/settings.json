@@ -33,7 +33,7 @@
   "inputs": [
    "HDMI inputs",
    "hdmi",
-   "HDMI 1 to 4: where each shows, and its name"
+   "Where each input shows, its name and its button on Home"
   ],
   "media": [
    "TV, Anime & PC",
@@ -58,7 +58,7 @@
   "system": [
    "System",
    "settings",
-   "The remote, start-up, messages and the version"
+   "The remote, start-up, messages and updates"
   ],
   "power": [
    "Power",
@@ -238,7 +238,8 @@
   "soundbar": "Soundbar & receiver",
   "care-saver": "Screensaver",
   "pc-look": "Look",
-  "pc-files": "Files & player"
+  "pc-files": "Files & player",
+  "messages": "Messages"
  },
  "rows": {
   "overallTheme": [
@@ -348,7 +349,7 @@
   ],
   "screenGlass": [
    "Glass over HDMI and apps",
-   "Panels and settings have the same glass there as on Home.",
+   "The same glass there as on Home.",
    "image"
   ],
   "hdmiStyle": [
@@ -389,7 +390,7 @@
   "hidden": [
    "Hidden apps",
    "Bring back apps hidden from Apps.",
-   "apps"
+   "hidden"
   ],
   "walls": [
    "Wallpapers",
@@ -673,7 +674,7 @@
   ],
   "youtubeThumbs": [
    "YouTube thumbnails",
-   "On its home page. A little per step, 100% is YouTube’s own.",
+   "On its home page; 100% is YouTube’s own.",
    "play"
   ],
   "recent.plex": [
@@ -761,15 +762,10 @@
    "Files a bug report on GitHub, with the logs.",
    "media-info"
   ],
-  "version": [
-   "Scarlet version",
-   "The version that runs now.",
-   "media-info"
-  ],
   "screenOff": [
    "Screen off",
    "The sound stays. Any key brings the picture back.",
-   "screenOff"
+   "hidden"
   ],
   "sleep": [
    "Sleep timer",
@@ -1008,22 +1004,22 @@
   ],
   "settingsGlass": [
    "Home glass launcher settings page",
-   "Where Home’s wallpaper lies behind the settings.",
+   "Where Home’s wallpaper is behind it.",
    "picture"
   ],
   "hdmiButtons": [
    "Dynamic HDMI buttons",
-   "Dynamic: only the icon, and the name of the one under focus.",
+   "Closed to the icon unless under focus.",
    "hdmi"
   ],
   "pointerNav": [
    "Pointer navigation",
-   "In settings: Pressed opens a category with a press, Free by passing over it.",
-   "pointer"
+   "A press opens a category, or passing over it.",
+   "remote"
   ],
   "youtubeThumbsAll": [
    "Thumbnail size in all of YouTube",
-   "Also in search and under a video, with more videos in a row.",
+   "Also in search and under a video.",
    "play"
   ],
   "update": [
@@ -1035,6 +1031,11 @@
    "Hidden anime",
    "What you do not want to see, and how it comes back.",
    "hidden"
+  ],
+  "messages": [
+   "Messages",
+   "Banners of Scarlet, and Do Not Disturb.",
+   "media-info"
   ]
  },
  "designs": {

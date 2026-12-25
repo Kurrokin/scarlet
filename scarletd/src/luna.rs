@@ -115,7 +115,7 @@ pub fn subscribe(uri: &'static str, params: Value, start: impl Fn() + Send + 'st
         sleep(3000)
     })
 }
-/// One subscription with an end.
+/// One subscription with an end. luna-send inherits that SIGTERM is blocked here (main.rs): only SIGKILL ends it.
 pub struct Listening(Arc<AtomicU32>);
 impl Drop for Listening {
     fn drop(&mut self) {
@@ -123,7 +123,7 @@ impl Drop for Listening {
         if pid > 1 {
             let heard = lock(&HEARD);
             if heard.contains(&pid) {
-                unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
             }
         }
     }
@@ -140,6 +140,6 @@ pub fn listen(uri: String, params: Value, word: impl Fn(Value) + Send + 'static,
 /// The service ends: nothing it started goes on listening.
 pub fn quiet() {
     for pid in lock(&HEARD).drain(..) {
-        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+        unsafe { libc::kill(pid as i32, libc::SIGKILL) };
     }
 }

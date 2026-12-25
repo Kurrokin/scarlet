@@ -460,6 +460,9 @@ impl Service {
                     if path.ends_with("#wash") {
                         p.wash()
                     }
+                    if path.starts_with("/glass-shot.jpg") {
+                        p.expose()
+                    }
                     p
                 });
                 if tx.send(Reply::Image(path, pic)).is_err() {

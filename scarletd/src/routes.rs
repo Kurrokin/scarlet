@@ -193,6 +193,8 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/update", false) => {
             crate::update::status().into()
         }
+        // Never a page in a frame without an address of its own.
+        ("/update", true) if !trusted(r) => refuse(403, DENIED),
         ("/update", true) => match b["action"].as_str() {
             Some("check") => crate::update::check().into(),
             Some("install") => crate::update::install().into(),

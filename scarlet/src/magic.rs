@@ -88,7 +88,7 @@ impl Shell {
                 }
             }
     }
-    fn settle_pointer(&mut self) {
+    pub(super) fn settle_pointer(&mut self) {
         self.pointer_rest = Some((Instant::now() - HOLD, None))
     }
     pub(super) fn drop_magic(&mut self) {

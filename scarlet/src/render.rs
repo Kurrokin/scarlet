@@ -81,7 +81,10 @@ fn surface(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
         Behind::Wallpaper | Behind::Field => material(base, opacity * keep(cfg)),
         // The same glass as on Home (the owner, 2026-12-25); a bright picture behind it never takes white text away. The layouts
         // with second lines of text need a little more.
-        Behind::Screen => material(base.min(if g.own { 40. } else { 53. }), (opacity * keep(cfg)).max(if g.own { 0.60 } else { 0.42 })),
+        Behind::Screen => {
+            let need = ((g.picture - 0.38) / (g.picture - base / 255.).max(0.01)).clamp(0., 0.8);
+            material(base, (opacity * keep(cfg)).max(if g.own { 0.60 } else { 0.42 }).max(if g.picture > 0.38 { need } else { 0. }))
+        }
         Behind::Nothing => {
             // Aurora's graphite. Glass transparency lets some of the picture through, unblurred.
             let gray = 34. / 255.;
@@ -318,7 +321,12 @@ impl Shell {
         true
     }
     fn page_frame(&mut self, g: &mut Gpu, dt: f32, sky: bool) -> bool {
-        GENTLE.store(self.magic.pointer.is_some(), std::sync::atomic::Ordering::Relaxed);
+        GENTLE.store(self.led, std::sync::atomic::Ordering::Relaxed);
+        let goal = (self.scroll_goal, self.rows.get(self.at).map_or(0., |r| r.target));
+        if std::mem::replace(&mut self.goal_seen, goal) != goal && self.led {
+            // What comes under the resting pointer now does not take the focus: a tremor would move the page on and on.
+            self.settle_pointer()
+        }
         if self.panel.as_ref().is_some_and(|p| p.exit) {
             g.video();
             return false;
@@ -454,6 +462,10 @@ impl Shell {
         // With glass the settings have it all over the screen, wherever they open.
         let backdrop = self.panel.is_some() && behind != Behind::Nothing;
         g.bare = self.panel.is_some() && !backdrop;
+        if self.panel.is_some() && g.fade_wall() {
+            moving = true;
+            g.drawer_valid = false
+        }
         // The picture of the screen can arrive after the panel: it comes in under the glass within 0.2 s.
         let arrived = match self.glass_at {
             Some(at) if behind == Behind::Screen => (at.elapsed().as_secs_f32() / 0.2).min(1.),
@@ -1015,7 +1027,7 @@ impl Shell {
                     }
                     if r.key == "services" {
                         let max = (r.items.len() as f32 * 219. - 1740.).max(0.);
-                        r.target = aim(r, r.at as f32 * 219. - 715., r.at as f32 * 219., 205., 1740.).clamp(0., max);
+                        r.target = aim(r, i == self.at, r.at as f32 * 219. - 715., r.at as f32 * 219., 205., 1740.).clamp(0., max);
                         moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
                         for (j, t) in r.items.iter().enumerate() {
                             let x = (left + j as f32 * 219. - r.scroll).round();
@@ -1132,7 +1144,7 @@ impl Shell {
                     if rails {
                         g.title(&r.title, [left, y, 1460., 42.], 34, WHITE, false);
                         top += 55.;
-                        r.target = aim(r, r.at as f32 * pitch - 710., r.at as f32 * pitch + inset, w, if side { 1482. } else { 1778. }).clamp(
+                        r.target = aim(r, i == self.at, r.at as f32 * pitch - 710., r.at as f32 * pitch + inset, w, if side { 1482. } else { 1778. }).clamp(
                             0.,
                             (r.items.len() as f32 * pitch - if side { 1482. } else { 1778. })
                                 .max(0.),
@@ -1361,6 +1373,7 @@ impl Shell {
                         // Over a playing video the video itself is what lies below.
                         Episodes if !self.player.active() => {
                             moving |= title_page::TitlePage {
+                                chip: self.chip,
                                 menu: m,
                                 data: &self.data,
                                 layout: episode_layout(&self.data, self.page),
@@ -1506,6 +1519,7 @@ impl Shell {
                 )
             } else if title_page {
                 moving |= title_page::TitlePage {
+                                chip: self.chip,
                     menu: m,
                     data: &self.data,
                     layout: episode_layout(&self.data, self.page),

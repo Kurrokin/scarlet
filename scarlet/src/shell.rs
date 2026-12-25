@@ -322,8 +322,9 @@ fn gentle() -> bool {
 }
 /// Where a shelf goes. With the arrows the title under focus comes to the middle (`goal`). Under the pointer a title that shows whole stays
 /// where it is, and one at the edge comes in with a little of the next.
-fn aim(r: &Row, goal: f32, left: f32, w: f32, room: f32) -> f32 {
-    if !gentle() {
+fn aim(r: &Row, on: bool, goal: f32, left: f32, w: f32, room: f32) -> f32 {
+    // A shelf without the focus stays too, or all that the pointer had moved would jump at the first arrow.
+    if on && !gentle() {
         return goal
     }
     const EDGE: f32 = 60.;
@@ -334,7 +335,7 @@ fn glide(pos: &mut f32, speed: &mut f32, to: f32, dt: f32) -> bool {
     if d * *speed > 0. {
         *speed = 0.
     }
-    let w: f32 = if gentle() { 13. } else { 40. };
+    let w: f32 = if gentle() { 15. } else { 40. };
     let c = *speed + w * d;
     let k = (-w * dt).exp();
     let next = to + (d + c * dt) * k;
@@ -439,6 +440,11 @@ pub struct Shell {
     hero_asked: (String, Instant),
     /// The next answer of the Anime page looks for header pictures again.
     headers_again: bool,
+    /// The pointer moves the page, until an arrow does; and where the page was going then.
+    led: bool,
+    /// The pointer is on the season above the episodes.
+    chip: bool,
+    goal_seen: (f32, f32),
     /// When to ask again how far an update is.
     update_at: Option<Instant>,
     /// Whose settings open next: a submenu's instead of the launcher's.
@@ -617,6 +623,9 @@ impl Shell {
             headers_again: false,
             submenu: None,
             update_at: None,
+            led: false,
+            chip: false,
+            goal_seen: (0., 0.),
             pointer_turn: None,
             play_featured: None,
             browse_id: 0,
@@ -1651,7 +1660,12 @@ impl Shell {
             }
         }
         match p {
-            Launcher | Television => self.read_privacy(None),
+            Launcher | Television => {
+                if p == Launcher && self.data.contains_key("update") {
+                    self.request("update", "/update", None)
+                }
+                self.read_privacy(None)
+            }
             Options(Section::Remote) => self.request("remote", "/remote", None),
             // The main privacy page always asks the TV again; the pages opened from it use what it just got.
             Options(Section::Privacy(page)) => {
@@ -2653,6 +2667,9 @@ impl Shell {
     pub fn press(&mut self, k: Key) {
         self.play_featured = None;
         self.hero.turn = None;
+        if matches!(k, Key::Up | Key::Down | Key::Left | Key::Right) {
+            (self.led, self.chip) = (false, false)
+        }
         if self.panel_locked() {
             if matches!(k, Key::Back) {
                 self.panel.as_mut().unwrap().exit = true;
@@ -3110,6 +3127,7 @@ impl Shell {
         }
         self.magic.pointer = Some((x, y));
         self.magic.moved = Some(Instant::now());
+        self.led = true;
         if self.video_front() {
             return self.video_pointer(x, y, click);
         }
@@ -3157,6 +3175,7 @@ impl Shell {
                 self.pc.cancel_choice();
             }
         }
+        self.chip = false;
         let before = self.settings_place();
         // Where the categories stand beside their page, passing over one opens it only when the viewer wants that.
         let free = get(&self.data, "settings")["pointerNav"] == "free" || !self.menus.last().is_some_and(|m| matches!(crate::settings::design(&self.data, m.kind), "sidebar" | "columns"));
@@ -3226,6 +3245,7 @@ impl Shell {
                         return true;
                     }
                     m.side = false;
+                    m.hover = None;
                     if m.kind == Options(Section::Sleep) && j == 0 {
                         self.wheel.column = usize::from(x >= 1672.)
                     }
@@ -3279,7 +3299,11 @@ impl Shell {
                 self.show(Options(Section::Seasons));
                 return true;
             }
-            Focus::Season | Focus::Card => {}
+            Focus::Season => {
+                self.chip = true;
+                return true;
+            }
+            Focus::Card => {}
         }
         self.read_privacy(before);
         if self
@@ -4299,14 +4323,9 @@ impl Shell {
                 }
                 Reply::Image(k, p) => {
                     dirty = true;
+                    let mut crossed = false;
                     self.pictures.remove(&k);
                     // A black picture (protected video, no signal) would only darken the glass: the panel keeps its graphite.
-                    let p = p.map(|mut p| {
-                        if k.starts_with("/glass-shot.jpg") {
-                            p.expose()
-                        }
-                        p
-                    });
                     let p = p.filter(|p| self.panel.is_none() || k != self.wall || !p.dark());
                     if let Some(p) = p {
                         let wall = k == self.wall;
@@ -4315,10 +4334,15 @@ impl Shell {
                             let there = self.loaded == panel::KEPT;
                             self.loaded = k.clone();
                             self.glass_at = self.panel.as_ref().filter(|_| !there).map(|_| Instant::now());
-                            self.keep_picture(&p)
+                            self.keep_picture(&p);
+                            g.picture = p.brightness();
+                            crossed = there
                         }
                         if wall || !k.starts_with("/wallpaper.jpg") {
-                            g.upload(k, p, wall)?
+                            g.upload(k, p, wall)?;
+                            if crossed {
+                                g.cross_wall()
+                            }
                         }
                     } else {
                         self.failed.insert(k, Instant::now());

@@ -48,8 +48,9 @@ case "$BEFORE" in
     REOPEN_AURORA=1 ;;
   com.aurora.cc) echo "Aurora's panel or screensaver is on screen: it closes for the update, what is below it stays." ;;
   ''|com.webos.app.livetv|com.beb.plxnative|airplay|miracast|com.webos.app.miracast)
+    [ "$SELF_UPDATE" = 1 ] || {
     echo "Aurora deployment is waiting for a confirmed foreground it can leave in place."
-    exit 1 ;;
+    exit 1; } ;;
 esac
 
 if [ "$INDEPENDENT" = 1 ] && [ ! -f "$BASE/home-independent" ]; then
@@ -91,7 +92,7 @@ cp "$SRC/tv/picture-presets.js" "$SRC/tv/tv-settings.js" "$SRC/tv/bluetooth.js" 
 for sheet in $(grep -o " /usr/palm/applications/com\.\(palm\.app\.settings\|webos\.app\.[a-z]*settings\)/[^ ]*\.css " /proc/mounts); do umount "$sheet" || umount -l "$sheet" || echo "Left mounted: $sheet"; done
 rm -rf "$BASE/tv-settings-glass" "$BASE/tv-settings-glass.js" "$BASE/tv-settings-glass.css"
 OLD_RELEASE=$(cat "$BASE/release.json" 2>/dev/null || true)
-cp "$SRC/tv/updater.js" "$SRC/tv/updater-worker.js" "$SRC/tv/release.json" "$BASE/"
+cp "$SRC/tv/updater.js" "$SRC/tv/updater-worker.js" "$BASE/"
 # A self-update runs this file right now: a new file beside it, or its shell would read on in the new text.
 cp "$SRC/tv/apply-update.sh" "$BASE/apply-update.sh.new" && mv "$BASE/apply-update.sh.new" "$BASE/apply-update.sh"
 # Remote buttons (Launcher settings > Remote buttons) and bug reports (2.5.3)
@@ -99,6 +100,8 @@ cp "$SRC/tv/remote.js" "$SRC/tv/report.js" "$BASE/"
 cp "$SRC/tv/keybinds.json" "$BASE/keybinds-aurora.json"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
+# A first install has no version yet; an update gets its new one at the end.
+[ -f "$BASE/release.json" ] || cp "$SRC/tv/release.json" "$BASE/"
 for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js first-app.js broadcast.js scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings.js bluetooth.js steady-picture.js first-look.js private-files.js dynamic-default.json updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
@@ -380,6 +383,9 @@ for IPK in "$SRC"/dist/*.ipk; do
   esac
 done
 
+# The version comes last: an update that broke off (no power, no room) keeps the old one here and is offered again.
+cp "$SRC/tv/release.json" "$BASE/release.json"
+cp "$BASE/release.json" "$RECOVERY/release.json"
 # The updater offers what is newer than release.json. With a package missing the old version stays there, so it offers this one again.
 if [ -n "$SKIPPED" ] && [ -n "$OLD_RELEASE" ]; then
   printf '%s\n' "$OLD_RELEASE" > "$BASE/release.json"

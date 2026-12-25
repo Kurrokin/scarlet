@@ -13,6 +13,8 @@ pub(super) struct TitlePage<'a> {
     pub motion: Motion,
     /// The catalog's header; none in the layout with a side bar.
     pub header: Option<(&'a Row, catalog::Theme<'a>)>,
+    /// The pointer is on the season above the episodes.
+    pub chip: bool,
 }
 /// Play with its episode; before the details are in it has none.
 fn whole(t: &Tile) -> &str {
@@ -270,9 +272,13 @@ impl TitlePage<'_> {
             if !words.season.is_empty() && rows > 0 && d["catalog"] != "anime" {
                 let w = g.measure(&words.season, 20) + 40.;
                 let q = [1820. - w, y + 833., w, 44.];
-                g.rect(q, 10., [1., 1., 1., 0.12]);
-                g.rect(grow(q, -1.), 9., [0.06, 0.065, 0.09, 0.9]);
-                g.text(&words.season, q, 20, WHITE, true);
+                if self.chip {
+                    g.focus(q, 10.)
+                } else {
+                    g.rect(q, 10., [1., 1., 1., 0.12]);
+                    g.rect(grow(q, -1.), 9., [0.06, 0.065, 0.09, 0.9])
+                }
+                g.text(&words.season, q, 20, if self.chip { INK } else { WHITE }, true);
                 if q[1] >= 160. && r.items.iter().any(|t| matches!(t.action, Adjust("season"))) {
                     hits.push((q, Focus::Season))
                 }
@@ -409,7 +415,7 @@ impl TitlePage<'_> {
                 g.title(&row.title, [100., top, 1420., 64.], 36, WHITE, false);
                 g.alpha = a;
                 let max = (row.items.len() as f32 * pitch - 1720.).max(0.);
-                row.target = aim(row, row.at as f32 * pitch - 1100., row.at as f32 * pitch, pitch, 1820.).clamp(0., max);
+                row.target = aim(row, true, row.at as f32 * pitch - 1100., row.at as f32 * pitch, pitch, 1820.).clamp(0., max);
                 moving |= glide(&mut row.scroll, &mut row.speed, row.target, self.motion.dt);
                 let edge = if cast { 180. } else { 222. };
                 row.prepare_zoom();

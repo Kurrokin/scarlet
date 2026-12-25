@@ -1614,6 +1614,8 @@ fn check_settings_ways(g: &mut Gpu) {
             if way == 0 {
                 let (x, y) = place(&b, Focus::Category(home));
                 b.0.pointer(x, y, false);
+                // The press that opens the one under the pointer.
+                b.0.take_hover();
             } else {
                 b.0.press(Key::Up)
             }
@@ -1650,6 +1652,7 @@ fn check_settings_ways(g: &mut Gpu) {
                 _ => {
                     let (x, y) = place(&b, Focus::Category(at));
                     b.0.pointer(x, y, false);
+                    b.0.take_hover();
                 }
             }
             assert_eq!((b.0.menus[0].group, reads(&b)), (at, 1), "way {way}");
@@ -2926,7 +2929,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     d.insert("update".into(), json!({"current":"2.7.2"}));
     let system = crate::settings::pages(&d, Launcher).into_iter().find(|r| r.key == "system").unwrap();
     let row = |id: &str| system.items.iter().find(|t| t.id == id).unwrap();
-    assert_eq!((row("version").title.as_str(), row("version").note.as_str()), ("Scarlet version", env!("CARGO_PKG_VERSION")));
+    assert!(row("update").note.starts_with(env!("CARGO_PKG_VERSION")) && row("update").about.contains("TV service 2.7.2"), "{}", row("update").about);
     assert_eq!(row("startOnLauncher").title, "Start on Scarlet at power-on");
     type_keys(&mut s, &[38, 39]);
     assert_eq!(s.notice.as_ref().unwrap().0, "Type a name first");
@@ -3885,6 +3888,13 @@ fn check_pointer_and_seasons(g: &mut Gpu) {
         b.0.pointer(x, y, true);
         b.0.finish_ok(Some(true));
         assert_eq!((b.0.menus[0].group, b.0.menus[0].hover), (3, None), "a press opens it");
+        // Marked, and then on to a setting of the open page: the mark is gone.
+        let (x, y) = place(&b, Focus::Category(6));
+        b.0.pointer(x, y, false);
+        draw(&mut b, g);
+        let (x, y) = place(&b, Focus::Option(3, 0));
+        b.0.pointer(x, y, false);
+        assert_eq!((b.0.menus[0].hover, b.0.menus[0].side, b.0.menus[0].group), (None, false, 3));
         // The arrows go on from the marked one.
         let (x, y) = place(&b, Focus::Category(5));
         b.0.pointer(x, y, false);
@@ -3941,11 +3951,12 @@ fn check_pointer_and_seasons(g: &mut Gpu) {
     GENTLE.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut r = Row::new("x", (0..20).map(|_| Tile::new("t", Say("".into()))).collect());
     r.target = 1000.;
-    assert_eq!(aim(&r, 0., 1400., 200., 1778.), 1000., "a title that shows whole moves nothing");
-    assert_eq!(aim(&r, 0., 2700., 200., 1778.), 1182., "one at the edge comes in");
-    assert_eq!(aim(&r, 0., 900., 200., 1778.), 840.);
+    assert_eq!(aim(&r, true, 0., 1400., 200., 1778.), 1000., "a title that shows whole moves nothing");
+    assert_eq!(aim(&r, true, 0., 2700., 200., 1778.), 1182., "one at the edge comes in");
+    assert_eq!(aim(&r, true, 0., 900., 200., 1778.), 840.);
     GENTLE.store(false, std::sync::atomic::Ordering::Relaxed);
-    assert_eq!(aim(&r, 77., 900., 200., 1778.), 77.);
+    assert_eq!(aim(&r, true, 77., 900., 200., 1778.), 77.);
+    assert_eq!(aim(&r, false, 77., 1400., 200., 1778.), 1000., "the shelves the pointer has left stay");
 }
 /// The settings of PC, TV and Anime: pages of their own from the gear of each, in Dynamic Default or the layout chosen for them.
 fn check_submenu_settings(g: &mut Gpu) {

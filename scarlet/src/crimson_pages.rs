@@ -158,7 +158,7 @@ pub(super) fn tv(
         }
         let total = r.items.len() as f32 * pitch - (pitch - w - inset);
         // Whole cards: the first one lies under the title of its shelf.
-        r.target = aim(r, ((r.at as f32 * pitch - 710.) / pitch).round() * pitch, r.at as f32 * pitch + inset, w, 1824.).clamp(0., (total - 1728.).max(0.));
+        r.target = aim(r, i == at, ((r.at as f32 * pitch - 710.) / pitch).round() * pitch, r.at as f32 * pitch + inset, w, 1824.).clamp(0., (total - 1728.).max(0.));
         moving |= glide(&mut r.scroll, &mut r.speed, r.target, dt);
         r.prepare_zoom();
         let services = r.key == "services";
@@ -246,7 +246,12 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
     }
     // The last two shelves share the screen, in a list with the buttons under them.
     let last = if rows[rows.len() - 1].key == "tools" { 4 } else { 3 };
-    *goal = at.saturating_sub(1).min(rows.len().saturating_sub(last)) as f32 * shelf;
+    let to = at.saturating_sub(1).min(rows.len().saturating_sub(last)) as f32 * shelf;
+    // Under the pointer the page stays while the shelf shows whole.
+    let top = at.saturating_sub(1) as f32 * shelf - *goal;
+    if !gentle() || top < 0. || 132. + top + shelf > 1080. {
+        *goal = to
+    }
     let mut moving = glide(pos, speed, *goal, dt);
     // The plain header of the dark themes starts at the left itself.
     if !theme.plain && list.is_none() {
@@ -275,7 +280,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
             continue;
         }
         r.target = match list {
-            None => r.at.saturating_sub(1) as f32 * 252.,
+            None => aim(r, i == at, r.at.saturating_sub(1) as f32 * 252., r.at as f32 * 252., 660., 1728.).max(0.),
             // A row of a list is as wide as the page; it moves only as far as the open cover needs.
             Some(_) if i == at => (96. + r.at as f32 * pitch + 660. - 1824.).max(0.),
             Some(_) => 0.,

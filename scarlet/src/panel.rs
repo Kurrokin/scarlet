@@ -26,6 +26,9 @@ pub(super) struct Window {
     shot: String,
     front: String,
     home: String,
+    asked: bool,
+    /// The picture of the screen that is kept for this app: which session it is from.
+    seen: String,
     /// The pictures themselves, small: one for each place, so the glass is there from the first frame on.
     kept: HashMap<String, crate::decode::Pixels>,
 }
@@ -48,21 +51,25 @@ impl Shell {
         let Some(p) = self.panel.as_ref().filter(|p| p.shown && !p.exit) else { return Ok(()) };
         let settings = self.menus.iter().any(|m| matches!(m.kind, Launcher | Television));
         let home = settings && home_glass(get(&self.data, "settings"), &p.front);
-        if home && p.home.is_empty() {
-            return Ok(self.request("panel-wall", "/wallpaper", None));
+        if home && p.home.is_empty() && !p.asked {
+            self.panel.as_mut().unwrap().asked = true;
+            self.request("panel-wall", "/wallpaper", None);
+            return Ok(());
         }
+        // Without a wallpaper the picture of the screen has to do.
+        let home = home && !p.home.is_empty();
         let want = if home { p.home.clone() } else { p.shot.clone() };
         if want == self.wall {
             return Ok(());
         }
-        let first = self.wall.is_empty();
         self.wall = want;
         let picture = p.kept.get(if home { "home" } else { &p.front }).cloned();
         self.glass_at = None;
         match picture {
             // The one of this session is the screen as it was when the panel opened; an older one only stands in for it.
             Some(px) => {
-                self.loaded = if first { KEPT.into() } else { self.wall.clone() };
+                g.picture = px.brightness();
+                self.loaded = if home || p.seen == self.wall { self.wall.clone() } else { KEPT.into() };
                 g.upload(self.wall.clone(), px, true)?
             }
             None => self.loaded.clear(),
@@ -73,6 +80,9 @@ impl Shell {
     pub(super) fn keep_picture(&mut self, px: &crate::decode::Pixels) {
         let Some(p) = &mut self.panel else { return };
         let key = if self.wall == p.home { "home" } else { &p.front };
+        if key != "home" {
+            p.seen = self.wall.clone()
+        }
         if key != "home" && !p.kept.contains_key(key) && p.kept.len() > 6 {
             p.kept.retain(|k, _| k == "home")
         }

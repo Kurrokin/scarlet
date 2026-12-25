@@ -140,9 +140,19 @@ test('smaller videos under a playing one fill the row: rows of three become long
   assert.deepEqual([...names], ['', '', '', 'Music', '']);
   assert.deepEqual([...items.flatMap(r => r.shelfRenderer.content.horizontalListRenderer.items.map(i => i.id))], Array.from({ length: 18 }, (_, i) => i), 'no video is lost');
   assert.equal(raw.items[0].shelfRenderer.content.horizontalListRenderer.items.length, 3, 'what YouTube holds stays');
+  // An empty row takes nothing with it, and a video that YouTube exchanged is the new one.
+  const empty = { shelfRenderer: { content: { horizontalListRenderer: { items: [] } } } }, other = row(1);
+  other.shelfRenderer.content.horizontalListRenderer.items[0] = { id: 'new' };
+  p.lists[0].props = { ...raw, items: [row(9, 'A'), empty, row(9, 'B')] };
+  assert.equal(p.lists[0].props.items.length, 2);
+  p.lists[0].props = { ...raw, items: [raw.items[0], other] };
+  assert.equal(p.lists[0].props.items[0].shelfRenderer.content.horizontalListRenderer.items[3].id, 'new');
+  p.lists[0].props = raw;
   // More videos arrive: the rows that are full are the same ones, so the focus stays in them.
   p.lists[0].props = { ...raw, items: raw.items.concat([row(6)]) };
-  assert.equal(p.lists[0].props.items[0], items[0]);
+  const again = p.lists[0].props.items[0];
+  p.lists[0].props = { ...raw, items: raw.items.concat([row(6)]) };
+  assert.equal(p.lists[0].props.items[0], again);
 });
 test('a row YouTube laid out before the script came is laid out once more, and only once', () => {
   const p = page(false), row = p.lists[1];

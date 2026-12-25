@@ -196,6 +196,16 @@ pub fn status() -> Value {
 }
 /// At the start: bindings that were written anew (deploy.ps1 -RemoteButtons) wait again where the viewer chose a hold.
 pub fn start() {
+    // Any change of a button kept the whole preset of then: where Blue and Yellow are still that preset, they get today's.
+    let mut own = settings::get("buttonHolds");
+    if store::remembered("holds33").is_null() {
+        if own["401"] == json!({"very":"player-audio"}) && own["400"].is_null() {
+            let new = preset_holds();
+            (own["400"], own["401"]) = (new["400"].clone(), new["401"].clone());
+            settings::save(&json!({"buttonHolds":own}));
+        }
+        store::remember("holds33", json!(true))
+    }
     // The viewer's own holds, or the preset's: a button that got one with this version waits for it from now on.
     let (all, _one) = (holds(), lock(&ONE));
     let mut f = files();

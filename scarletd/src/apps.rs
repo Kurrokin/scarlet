@@ -176,27 +176,31 @@ pub fn install(id: &str, file: &Path) -> Result<(), String> {
 /// A Scarlet that came while the old one was on the screen: the app on Home and the panels over HDMI would be two versions, each with settings
 /// the other does not know (2026-12-25). It goes in by itself once something else has been in front for a while.
 pub fn catch_up() {
+    static TRIED: Mutex<String> = Mutex::new(String::new());
     static WAIT: Mutex<u64> = Mutex::new(0);
     let mut wait = lock(&WAIT);
     crate::base::cancel(*wait);
     *wait = crate::base::after(20_000, || {
         let front = core::front();
-        if front.is_empty() || front == SCARLET || front == PLAYER || crate::panel::active() || !core::awake() || !scarlet_there() {
+        if front.is_empty() || front == SCARLET || [PLAYER, tvguard::APP, places::PC_PLAYER].contains(&front.as_str()) || crate::saver::running() || crate::panel::active() || !core::awake() || !scarlet_there() {
             return;
         }
         let Some((_, digest)) = kit() else { return };
         // Tried once for each package: one the TV refuses is not tried at every change of the app in front.
-        static TRIED: Mutex<String> = Mutex::new(String::new());
         if store::json("kits/installed.json")["sha256"] == digest.as_str() || std::mem::replace(&mut *lock(&TRIED), digest.clone()) == digest {
             return;
         }
         match install_scarlet(false) {
             Ok((true, _)) => log!("the waiting Scarlet is in"),
+            // It came forward at this moment: the next time then.
+            Ok((false, why)) if !why.is_empty() => lock(&TRIED).clear(),
             Ok(_) => {}
             Err(e) => log!("the waiting Scarlet did not go in: {e}"),
         }
     });
 }
+/// Scarlet is being replaced: the empty screen meanwhile is no reason to open something else.
+pub static INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Installs the package when it is another one than the one that is there. Never while Scarlet is on the screen, unless the viewer
 /// asked for the update there (`now`): then the note says so.
 pub fn install_scarlet(now: bool) -> Result<(bool, &'static str), String> {
@@ -213,12 +217,15 @@ pub fn install_scarlet(now: bool) -> Result<(bool, &'static str), String> {
     if there && (!newer || !now && core::front() == SCARLET) {
         return Ok((false, if newer { "A newer Scarlet is on the TV and was not installed, because Scarlet is on the screen. Open an input or another app and do this again." } else { "" }));
     }
+    use std::sync::atomic::Ordering::SeqCst;
+    INSTALLING.store(true, SeqCst);
     if there {
         // An older one that still runs in the background would come forward instead of the new one.
         core::close(SCARLET, "a newer Scarlet is being installed");
     }
     log!("installing Scarlet from {}", file.file_name().unwrap_or_default().to_string_lossy());
     let r = install(SCARLET, &file);
+    INSTALLING.store(false, SeqCst);
     log!("Scarlet install: {}", r.as_ref().map_or_else(String::as_str, |()| "installed"));
     r?;
     if new {
