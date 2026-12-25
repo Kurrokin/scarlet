@@ -447,6 +447,7 @@ pub struct Shell {
     goal_seen: (f32, f32),
     /// When to ask again how far an update is.
     update_at: Option<Instant>,
+    update_known: Option<Instant>,
     /// Whose settings open next: a submenu's instead of the launcher's.
     submenu: Option<&'static str>,
     /// The pointer is to be shown, or put away.
@@ -623,6 +624,7 @@ impl Shell {
             headers_again: false,
             submenu: None,
             update_at: None,
+            update_known: None,
             led: false,
             chip: false,
             goal_seen: (0., 0.),
@@ -1661,7 +1663,9 @@ impl Shell {
         }
         match p {
             Launcher | Television => {
-                if p == Launcher && self.data.contains_key("update") {
+                // Under way when the settings closed, or known for more than an hour: the panel over HDMI lives for weeks.
+                let busy = matches!(strv(&get(&self.data, "update")["phase"]), "downloading" | "installing" | "checking");
+                if p == Launcher && (busy || self.update_known.is_some_and(|t| t.elapsed() > Duration::from_secs(3600))) {
                     self.request("update", "/update", None)
                 }
                 self.read_privacy(None)
@@ -3907,6 +3911,7 @@ impl Shell {
                         continue;
                     }
                     if k == "update" {
+                        self.update_known = Some(Instant::now());
                         let busy = result.as_ref().is_ok_and(|v| matches!(strv(&v["phase"]), "downloading" | "installing"));
                         self.update_at = busy.then(|| Instant::now() + Duration::from_secs(2))
                     }
