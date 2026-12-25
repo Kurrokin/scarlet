@@ -156,7 +156,8 @@ pub fn child(mut command: Command, end: impl FnOnce(u32, String) + Send + 'stati
         }
         Err(e) => log!("could not start {}: {e}", command.get_program().to_string_lossy()),
     });
-    rx.recv_timeout(Duration::from_secs(2)).ok()
+    // It says its number or gives up: there is no third way.
+    rx.recv().ok()
 }
 /// A program and what it said. It is ended when it takes too long.
 pub fn run(program: &str, args: &[&str], ms: u64) -> Ran {

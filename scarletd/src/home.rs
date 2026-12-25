@@ -50,6 +50,13 @@ pub fn open(pressed: bool) -> Value {
             }
         }
     }
+    // A new Scarlet is going in at this moment: Home waits for it instead of opening what stands in for it.
+    for _ in 0..100 {
+        if !crate::apps::INSTALLING.load(Ordering::SeqCst) {
+            break;
+        }
+        sleep(200)
+    }
     // A question still open from before it was left takes the answer now: Home is then its first picture.
     if !core::deliver_any("home", Value::Null) {
         core().home_due = now()

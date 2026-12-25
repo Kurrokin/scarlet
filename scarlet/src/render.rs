@@ -322,8 +322,10 @@ impl Shell {
     }
     fn page_frame(&mut self, g: &mut Gpu, dt: f32, sky: bool) -> bool {
         GENTLE.store(self.led, std::sync::atomic::Ordering::Relaxed);
-        let goal = (self.scroll_goal, self.rows.get(self.at).map_or(0., |r| r.target));
-        if std::mem::replace(&mut self.goal_seen, goal) != goal && self.led {
+        let goal = (self.scroll_goal, self.at, self.rows.get(self.at).map_or(0., |r| r.target));
+        let old = std::mem::replace(&mut self.goal_seen, goal);
+        // Going to another shelf that stays where it is moves nothing.
+        if self.led && (old.0 != goal.0 || old.1 == goal.1 && old.2 != goal.2) {
             // What comes under the resting pointer now does not take the focus: a tremor would move the page on and on.
             self.settle_pointer()
         }

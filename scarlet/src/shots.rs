@@ -1117,7 +1117,9 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
         for (i, key) in ["quick", "inputs", "recents", "tvsettings"].into_iter().enumerate() {
             p.idle_event(Ok(json!({"key":key,"session":format!("7-{i}"),"version":1,"glass":true,"front":"com.webos.app.hdmi3"})));
             p.update(g).unwrap();
-            g.upload(p.wall.clone(), crate::decode::Pixels { w: 480, h: 270, rgba: bright.clone() }, true).unwrap();
+            let px = crate::decode::Pixels { w: 480, h: 270, rgba: bright.clone() };
+            g.picture = px.brightness();
+            g.upload(p.wall.clone(), px, true).unwrap();
             p.loaded = p.wall.clone();
             cam.shot(&mut p, g, &format!("hd-over-{key}"));
             if key == "tvsettings" {

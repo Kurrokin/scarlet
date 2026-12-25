@@ -444,7 +444,7 @@ pub struct Shell {
     led: bool,
     /// The pointer is on the season above the episodes.
     chip: bool,
-    goal_seen: (f32, f32),
+    goal_seen: (f32, usize, f32),
     /// When to ask again how far an update is.
     update_at: Option<Instant>,
     update_known: Option<Instant>,
@@ -627,7 +627,7 @@ impl Shell {
             update_known: None,
             led: false,
             chip: false,
-            goal_seen: (0., 0.),
+            goal_seen: (0., 0, 0.),
             pointer_turn: None,
             play_featured: None,
             browse_id: 0,
@@ -3132,6 +3132,8 @@ impl Shell {
         self.magic.pointer = Some((x, y));
         self.magic.moved = Some(Instant::now());
         self.led = true;
+        // Off the season again, also into empty space.
+        let lit = std::mem::take(&mut self.chip);
         if self.video_front() {
             return self.video_pointer(x, y, click);
         }
@@ -3151,7 +3153,7 @@ impl Shell {
             if self.held.as_ref().is_some_and(|h| h.pointer) {
                 self.cancel_press();
             }
-            return click && self.click_outside();
+            return click && self.click_outside() || lit;
         };
         if f == Focus::Card {
             // Slid off the pressed button into the gap beside it.
@@ -3179,7 +3181,6 @@ impl Shell {
                 self.pc.cancel_choice();
             }
         }
-        self.chip = false;
         let before = self.settings_place();
         // Where the categories stand beside their page, passing over one opens it only when the viewer wants that.
         let free = get(&self.data, "settings")["pointerNav"] == "free" || !self.menus.last().is_some_and(|m| matches!(crate::settings::design(&self.data, m.kind), "sidebar" | "columns"));
@@ -4328,7 +4329,7 @@ impl Shell {
                 }
                 Reply::Image(k, p) => {
                     dirty = true;
-                    let mut crossed = false;
+                    let mut crossed = None;
                     self.pictures.remove(&k);
                     // A black picture (protected video, no signal) would only darken the glass: the panel keeps its graphite.
                     let p = p.filter(|p| self.panel.is_none() || k != self.wall || !p.dark());
@@ -4340,13 +4341,13 @@ impl Shell {
                             self.loaded = k.clone();
                             self.glass_at = self.panel.as_ref().filter(|_| !there).map(|_| Instant::now());
                             self.keep_picture(&p);
-                            g.picture = p.brightness();
-                            crossed = there
+                            crossed = there.then_some(g.picture);
+                            g.picture = p.brightness()
                         }
                         if wall || !k.starts_with("/wallpaper.jpg") {
                             g.upload(k, p, wall)?;
-                            if crossed {
-                                g.cross_wall()
+                            if let Some(from) = crossed {
+                                g.cross_wall(from)
                             }
                         }
                     } else {

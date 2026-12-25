@@ -188,6 +188,7 @@ pub fn back() -> bool {
 pub fn tell(settings: Value) {
     let mut p = lock(&PANEL);
     let Some(s) = p.current.as_mut() else { return };
+    s.asked = now();
     if !s.pending.take().is_some_and(|b| b.say(json!({"key":"settings","settings":settings.clone()}))) {
         s.news = Some(settings)
     }
@@ -200,6 +201,7 @@ fn toggle(key: &str) -> bool {
         p.finish(true);
         return true;
     }
+    s.asked = now();
     s.backs = 0;
     s.key = key.into();
     s.version += 1;

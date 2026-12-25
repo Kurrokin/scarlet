@@ -372,6 +372,7 @@ pub struct Gpu {
     /// How bright the picture of the screen is, 0 to 1 (its brightest twentieth).
     pub picture: f32,
     fade: Option<Instant>,
+    light_from: (f32, f32),
     /// Over another app without glass: nothing of its own lies behind the settings.
     pub bare: bool,
     pub midnight: bool,
@@ -522,6 +523,7 @@ impl Gpu {
                 bare: false,
                 picture: 0.,
                 fade: None,
+                light_from: (0., 0.),
                 midnight: false,
                 square: false,
                 crimson: (false, false),
@@ -1264,14 +1266,18 @@ impl Gpu {
         self.alpha = 1.;
     }
     /// The picture that just came takes the place of the last one within 0.16 s.
-    pub fn cross_wall(&mut self) {
+    pub fn cross_wall(&mut self, from: f32) {
+        self.light_from = (from, self.picture);
+        self.picture = from;
         self.fade = Some(Instant::now());
         let _ = self.bake();
     }
     /// Goes on with that. False: nothing moves.
     pub fn fade_wall(&mut self) -> bool {
         let Some(at) = self.fade else { return false };
-        if at.elapsed().as_secs_f32() >= 0.16 {
+        let part = (at.elapsed().as_secs_f32() / 0.16).min(1.);
+        self.picture = self.light_from.0 + (self.light_from.1 - self.light_from.0) * part;
+        if part >= 1. {
             self.fade = None
         }
         let _ = self.bake();

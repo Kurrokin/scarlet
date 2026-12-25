@@ -69,9 +69,8 @@ impl TitlePage<'_> {
                 f32::MAX
             };
             // Under the pointer the page stays while the whole row of episodes shows.
-            let top = 919. + line as f32 * step - *self.scroll;
-            if gentle() && top >= 130. && top + step <= 1100. {
-                *self.scroll
+            if gentle() {
+                self.scroll.max((line as f32 + 1.) * step - 141.).min(789. + line as f32 * step)
             } else {
                 (rest + line as f32 * step).min(end)
             }
@@ -309,7 +308,7 @@ impl TitlePage<'_> {
             if py > 1080. {
                 break;
             }
-            let on = focus == 0 && j == r.at;
+            let on = focus == 0 && j == r.at && !self.chip;
             if !stills {
                 let q = [x, py, w, h];
                 let (number, label) = t
@@ -415,7 +414,7 @@ impl TitlePage<'_> {
                 g.title(&row.title, [100., top, 1420., 64.], 36, WHITE, false);
                 g.alpha = a;
                 let max = (row.items.len() as f32 * pitch - 1720.).max(0.);
-                row.target = aim(row, true, row.at as f32 * pitch - 1100., row.at as f32 * pitch, pitch, 1820.).clamp(0., max);
+                row.target = aim(row, current == i + 1, row.at as f32 * pitch - 1100., row.at as f32 * pitch, pitch, 1820.).clamp(0., max);
                 moving |= glide(&mut row.scroll, &mut row.speed, row.target, self.motion.dt);
                 let edge = if cast { 180. } else { 222. };
                 row.prepare_zoom();
