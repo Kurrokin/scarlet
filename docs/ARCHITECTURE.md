@@ -326,7 +326,7 @@ The page script:
 
 **Launcher settings switches (`app/settings-ui.css`).** The design rules' `.rValue` font sizes beat the switch's `font-size: 0`, so "On"/"Off" was printed under the knob; a later rule hides the text.
 
-**Measurements (`tools/measure-aurora.js`).** Memory of Aurora's processes and requestAnimationFrame pacing for Home moves, Quick Settings and the input picker, on the TV.
+**Measurements** (the script was removed on 2026-12-26; it is in Git's history). Memory of Aurora's processes and requestAnimationFrame pacing for Home moves, Quick Settings and the input picker, on the TV.
 
 ## 2.6.2
 
@@ -740,7 +740,7 @@ hash; `native/package-release.cjs` checks it. The IPK is not yet installed on th
 
 **Emulator tooling.** webOS OSE 2.28.0 runs in VirtualBox 7.2.22 as VM `aurora-ose-2.28` (headless start with `VBoxManage startvm`).
 SSH goes to host port 6622; WebAppMgr DevTools to host port 9998 once a developer app runs. `tools/cdp.js` drives a page
-(eval, keys, screenshots) and runs inside the emulator; `tools/measure-inputs.js` times the Input button. The real `tv/install.sh`
+(eval, keys, screenshots) and runs inside the emulator. The real `tv/install.sh`
 installs Aurora there. This image does not play HLS, so playback checks used local MP4 fixtures behind a mocked catalog.
 Evidence: `docs/verification/2.3.0.md`.
 

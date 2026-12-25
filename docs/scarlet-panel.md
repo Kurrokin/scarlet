@@ -27,7 +27,7 @@ Screen glass, when on, captures the screen before the panel opens. That capture 
 - Screen glass off: the panel starts to show 83 to 140 ms after the button, is fully shown at 243 to 300 ms, closes at 16 to 17 ms a frame, and focus moves at 58 to 60 fps.
 - Recently opened loses 1 to 5 frames (2 on average) as it comes in. A test showed this is not caused by its darkening.
 - Screen glass 30 %: 344 to 403 ms to appear.
-- The previous web overlay for comparison (`tools/measure-panels.js`): 104 to 1783 ms to appear, 1.3 to 46 fps in the first second, freezes of 200 to 766 ms.
+- The previous web overlay for comparison: 104 to 1783 ms to appear, 1.3 to 46 fps in the first second, freezes of 200 to 766 ms.
 
 Tested on screen: a frozen process (SIGSTOP) with Home; a killed process; a binary that cannot start; five quick presses; the setting switched off and on; the screensaver (idle and the Movies button); screen off with a panel open.
 

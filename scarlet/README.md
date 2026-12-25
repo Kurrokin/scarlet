@@ -38,7 +38,7 @@ node scarlet/build.cjs      # both programs at the same time, then the packages 
 sh build.sh                 # takes them along in dist/ for the deploy
 ```
 
-`sh scarlet/bundle.sh` and `sh scarlet/bundle.sh --native-preview` make kits to carry elsewhere; `sh scarlet/verify-kits.sh` compares them with the checkout. No build contacts the TV.
+No build contacts the TV.
 
 The icon sheet (`assets/icons.png`, `src/icons.rs`) is made by `node scarlet/icons.cjs`, which needs `@resvg/resvg-wasm` 2.6.2. Ordinary builds only check it.
 
