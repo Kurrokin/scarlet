@@ -142,6 +142,22 @@ pub struct Ran {
     pub out: String,
     pub err: String,
 }
+/// Starts a program that runs on beside this one, and says when it has ended. A program can ask to end with its parent (PR_SET_PDEATHSIG), and
+/// Linux takes the thread that started it for the parent, not this whole program: started by the thread of a button, Scarlet's panel was
+/// killed as soon as that press was answered, at every press (2026-12-25). So the thread that starts it here lives until it ends.
+pub fn child(mut command: Command, end: impl FnOnce(u32, String) + Send + 'static) -> Option<u32> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    spawn(move || match command.spawn() {
+        Ok(mut c) => {
+            let pid = c.id();
+            let _ = tx.send(pid);
+            let status = c.wait().map_or_else(|e| e.to_string(), |s| s.to_string());
+            end(pid, status)
+        }
+        Err(e) => log!("could not start {}: {e}", command.get_program().to_string_lossy()),
+    });
+    rx.recv_timeout(Duration::from_secs(2)).ok()
+}
 /// A program and what it said. It is ended when it takes too long.
 pub fn run(program: &str, args: &[&str], ms: u64) -> Ran {
     let failed = |why: String| Ran { ok: false, out: String::new(), err: why };
@@ -203,6 +219,27 @@ pub fn same_secret(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_child_outlives_the_thread_that_asked_for_it() {
+        use std::os::unix::process::CommandExt;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let pid = std::thread::spawn(move || {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            unsafe {
+                c.pre_exec(|| {
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                    Ok(())
+                });
+            }
+            child(c, move |_, status| drop(tx.send(status))).unwrap()
+        })
+        .join()
+        .unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(400)).is_err(), "it still runs after that thread has ended");
+        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+        assert!(rx.recv_timeout(Duration::from_secs(2)).unwrap().contains("signal"));
+    }
     #[test]
     fn dates_and_timers() {
         assert_eq!(iso(0), "1970-01-01T00:00:00.000Z");

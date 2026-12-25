@@ -1,6 +1,6 @@
 //! The remote's buttons: what the hook writes for each press, BACK short and held, the blue button held, and every input device for the
 //! idle time (parts of tv/aurorad.js).
-use crate::{base::{after, cancel, lock, now, sleep, spawn}, core::{self, core, OVERLAY}, home, log, panel, picture, places::{PC_PLAYER, PLAYER}, remote, saver, settings, store, tvguard};
+use crate::{base::{after, cancel, lock, now, sleep, spawn}, core::{self, core, OVERLAY}, home, log, panel, places::{PC_PLAYER, PLAYER}, remote, saver, settings, store, tvguard};
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, ffi::CString, io::{Read, Seek, SeekFrom}, os::{fd::{AsRawFd, FromRawFd, OwnedFd}, unix::fs::MetadataExt}, sync::Mutex};
 

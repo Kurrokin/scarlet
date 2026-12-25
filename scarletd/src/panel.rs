@@ -1,6 +1,6 @@
 //! Scarlet's panel over other apps and inputs (tv/scarlet-panel.js): one process stays running out of sight and waits here for the next
 //! button. Each opening is a session of its own, so ending an earlier one cannot dismiss a new one.
-use crate::{base::{after, cancel, lock, now, spawn, unix_ms}, core, http::{Answer, Bell, Request}, log, saver, settings, store};
+use crate::{base::{after, cancel, lock, now, unix_ms}, core, http::{Answer, Bell, Request}, log, saver, settings, store};
 use serde_json::{json, Value};
 use std::{net::TcpStream, os::unix::process::CommandExt, process::{Command, Stdio}, sync::{mpsc, Mutex}, time::Duration};
 
@@ -104,30 +104,28 @@ fn start_process(p: &mut Panel) -> bool {
         return true;
     }
     let dir = folder();
-    let child = Command::new(dir.join("scarlet-panel")).current_dir(&dir).env_clear().envs([
+    let mut command = Command::new(dir.join("scarlet-panel"));
+    command.current_dir(&dir).env_clear().envs([
         ("APPID", "com.aurora.scarlet.panel".to_owned()), ("HOME", dir.display().to_string()), ("LANG", "C".into()), ("PATH", "/usr/bin:/bin".into()),
         ("XDG_RUNTIME_DIR", "/tmp/xdg".into()), ("SDL_VIDEODRIVER", "wayland".into()), ("SDL_HINT_WEBOS_REGISTER_APP", "false".into()),
         ("LD_LIBRARY_PATH", "/mnt/bsppart/bsp/lib:/mnt/bsppart/bsp/usr/lib:/usr/lib".into()), ("SCARLET_USER", format!("{} 5000 15,19,29,44,505,509,511,777", user())),
-    ]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) => {
-            log!("native panel: {e}");
-            return false;
-        }
-    };
-    let pid = child.id();
-    p.process = Some(pid);
-    spawn(move || {
-        let status = child.wait();
+    ]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+    // The panel asks to end with its parent (surface.rs): base::child says why that needs a thread of its own.
+    let since = now();
+    p.process = crate::base::child(command, move |pid, status| {
         let mut p = lock(&PANEL);
         if p.process == Some(pid) {
             p.process = None;
-            log!("native panel ended: {}", status.map_or_else(|e| e.to_string(), |s| s.to_string()));
-            gone(&mut p)
+            log!("native panel ended: {status}");
+            gone(&mut p);
+            // The next button finds one that waits, also when nothing else comes in front meanwhile.
+            drop(p);
+            if now() - since > 10_000. {
+                prepare_later()
+            }
         }
     });
-    true
+    p.process.is_some()
 }
 /// Starts the process ahead of the first button. It draws nothing until it is told to.
 fn prepare() {
