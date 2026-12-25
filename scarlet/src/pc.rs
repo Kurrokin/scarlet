@@ -558,6 +558,8 @@ impl Shell {
                     // What the library says about it: the large picture, the text and the year.
                     let own = k.rsplit('/').next().unwrap_or("");
                     let known = list(get(&self.data, "pc-items")).iter().find(|v| number(&v["key"]) == own).cloned().unwrap_or_default();
+                    // Opened without its card: the photo of an episode must not stand in for the poster.
+                    let cover = if cover.is_empty() { strv(&known["poster"]).to_owned() } else { cover };
                     self.data.insert("selection".into(), json!({"catalog":"pc","initialId":k,"title":self.data["pc-title"],"cover":cover,"poster":large_poster(&cover),"banner":known["art"],
                         "description":known["summary"],"year":known["year"],"format":"Series"}));
                     self.data.insert("pc-series".into(), json!(k));

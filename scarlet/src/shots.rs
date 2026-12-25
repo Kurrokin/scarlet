@@ -1044,8 +1044,9 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
         s.data.insert("pc-items".into(), json!(films));
         s.data.insert("pc-library".into(), json!("1"));
         s.rebuild();
-        s.at = 1;
-        s.rows[1].at = 0;
+        // Without the dynamic header the libraries are a row of their own.
+        s.at = s.rows.iter().position(|r| r.items.iter().any(|t| matches!(t.action, PcSeries(..)))).unwrap();
+        s.rows[s.at].at = 0;
         s.act(PcSeries("show/100".into(), "Northbound".into()));
         let k = s.pc.pending.clone();
         s.pc_reply(&k, Ok(json!({"items":episodes,"next":2})));

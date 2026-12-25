@@ -147,7 +147,7 @@ fn corners_of(g: &mut Gpu, bar: Option<&bar::Bar>, cfg: &Value, clock: &clock::C
         return bar.corners(g, cfg, clock);
     }
     let h = if g.liquid { 52. } else { 60. };
-    let w = home::clock_width(g, cfg, clock);
+    let w = home::clock_room(g, cfg, clock);
     // The words are the header's own places, drawn just before.
     let words = hits.iter().filter(|(q, f)| matches!(f, Focus::Body(0, _)) && q[0] + q[2] < 1864. - h).fold([1920f32, 0f32], |[a, b], (q, _)| [a.min(q[0]), b.max(q[0] + q[2])]);
     still::Corners { clock: Some([56., 34., w, h]), button: [1864. - h, 34., h, h], knob: 1864. - h * 0.5, words, middle: 34. + h * 0.5, left: false }
@@ -235,7 +235,9 @@ fn squared(cfg: &Value, part: &str) -> bool {
         _ => false,
     }
 }
-type Picker = fn(&mut Gpu, &mut Menu, Option<&str>, f32, bool, f32, &mut Vec<(Rect, Focus)>) -> bool;
+/// An app's picture, in one size for every place: there is one for each name, so the first who asks would decide for all.
+const APP: (u32, u32) = (336, 189);
+type Picker = fn(&mut Gpu, &mut Images<'_>, &mut Menu, Option<&str>, f32, bool, f32, &mut Vec<(Rect, Focus)>) -> bool;
 fn picker_of(cfg: &Value) -> Picker {
     if storm(cfg, "picker") { tempest::picker } else { crimson::picker }
 }
@@ -302,7 +304,8 @@ impl Images<'_> {
             g.rect(q, radius, if cover && g.midnight { [0.114, 0.118, 0.157, 1.] } else { t.background })
         }
         if !g.image(&t.icon, q, radius, cover || t.icon == "@youtube") {
-            self.want(&t.icon, (q[2] * 1.2) as u32, (q[3] * 1.2) as u32);
+            let (w, h) = if cover { ((q[2] * 1.2) as u32, (q[3] * 1.2) as u32) } else { APP };
+            self.want(&t.icon, w, h);
             if cover {
                 if !self.named {
                     g.text(&t.title, grow(q, -9.), 20, WHITE, true)
@@ -477,17 +480,16 @@ impl Shell {
             && { let cfg = look(&self.data, "settings"); !midnight(cfg) && !skinned(cfg) };
         // The wallpaper comes back with the last menu, once the settings have left, or when the viewer chose another glass or theme.
         if self.page_glass && (self.menus.is_empty() || !own_page && self.leaving.is_none()) {
-            g.glass_from_wall();
-            self.page_glass = false
+            self.page_glass = false;
+            g.drawer_valid = false
         }
+        let settings_at = self.menus.iter().position(|m| matches!(m.kind, Launcher | Television));
         // The frame its picture is taken from has to have the page in it, also where a layer covers it otherwise.
         let take_page = own_page && !self.closing && !self.page_glass && !g.dry;
         // A title page under the settings is what they lie over.
-        let title_under = self.menus.iter().position(|m| matches!(m.kind, Launcher | Television))
+        let title_under = settings_at
             .and_then(|s| self.menus[..s].iter().rposition(|m| m.kind == Episodes));
-        let behind = if self.page_glass {
-            Behind::Screen
-        } else if self.panel.is_none() || on_wallpaper {
+        let behind = if self.panel.is_none() || on_wallpaper {
             Behind::Wallpaper
         } else if self.loaded.is_empty() || self.loaded != self.wall && self.loaded != panel::KEPT || cfg["screenGlass"] == "0" {
             Behind::Nothing
@@ -541,6 +543,13 @@ impl Shell {
             }
         };
         let dress = |g: &mut Gpu, cfg: &Value, kind: Glass| dress_as(g, cfg, kind, over(cfg));
+        // A layer over the page: the settings and what opens over them have the page in their glass, everything else what the page has.
+        let lay = |g: &mut Gpu, page: bool, cfg: &Value, kind: Glass| {
+            g.page_glass(page);
+            g.over_picture = page || behind == Behind::Screen;
+            if page { dress_as(g, cfg, kind, Behind::Screen) } else { dress(g, cfg, kind) }
+        };
+        let over_page = |i: usize| settings_at.is_some_and(|s| i >= s);
         let layer = |kind: Panel| if kind == Quick { Glass::Drawer } else { Glass::Sheet };
         let title_page = (catalog || self.page == Pc) && self.menus.last().is_some_and(|m| m.kind == Episodes);
         // Progress in the catalog's own accent.
@@ -850,7 +859,12 @@ impl Shell {
                     let open = still::open(g, &self.rows[1]);
                     self.port_stand = Some(still::stand(still::spot(cfg), self.rows[1].items.len(), open, strv(&cfg["hdmiButtons"]), &corners, dock))
                 }
-                for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
+                // Beside the dock the name of an input lies over the dock.
+                let last = icons && matches!(still::spot(cfg), still::Spot::Dock { .. });
+                let n = self.rows.len();
+                for k in 1..n {
+                    let i = if last { n - k } else { k };
+                    let r = &mut self.rows[i];
                     dress_as(g, cfg, if r.title == "Inputs" { Glass::Port } else { Glass::Bar }, page);
                     if r.title == "Inputs" {
                         let focus = (i, i == self.at && !panel_open);
@@ -1413,7 +1427,7 @@ impl Shell {
                     g.alpha = slide;
                     let cfg = look(&self.data, parts[i]);
                     g.own = own(parts[i]);
-                    dress(g, cfg, layer(m.kind));
+                    lay(g, self.page_glass && over_page(i), cfg, layer(m.kind));
                     match m.kind {
                         Launcher | Television => {
                             m.pane = 1. - enter;
@@ -1486,7 +1500,7 @@ impl Shell {
                             g.alpha = slide * (1. - enter);
                             if m.kind == Inputs && own("picker") {
                                 let now = get(&self.data, "inputs")["current"].as_str();
-                                moving |= picker_of(cfg)(g, m, now, slide, false, 0., &mut self.idle_hits)
+                                moving |= picker_of(cfg)(g, &mut images, m, now, slide, false, 0., &mut self.idle_hits)
                             } else {
                                 overlays::picker(g, cfg, m, slide, false, &mut self.idle_hits)
                             }
@@ -1497,7 +1511,7 @@ impl Shell {
             }
             g.alpha = slide;
             let below = &mut under[count - 2];
-            dress(g, look(&self.data, parts[count - 2]), Glass::Sheet);
+            lay(g, self.page_glass && over_page(count - 2), look(&self.data, parts[count - 2]), Glass::Sheet);
             // A page of settings steps back behind the list that opened from one of its rows.
             if top[0].beside.is_some() {
                 let a = g.alpha;
@@ -1535,7 +1549,7 @@ impl Shell {
             let progress = self.slide / 100. * enter * if matches!(m.kind, Quick | Inputs) { back } else { 1. };
             g.alpha = progress;
             g.own = own(top_part);
-            dress(g, top_cfg, layer(m.kind));
+            lay(g, self.page_glass && over_page(count - 1), top_cfg, layer(m.kind));
             // The picture of the drawer is kept as long as it looks the same.
             let now = (g.midnight, g.liquid, g.look, g.tint);
             if m.kind == Quick && self.drawer_dress != Some(now) {
@@ -1635,13 +1649,13 @@ impl Shell {
                     &mut self.hits,
                 );
             } else if m.kind == Inputs && own("picker") {
-                dress(g, top_cfg, Glass::Drawer);
+                lay(g, self.page_glass && over_page(count - 1), top_cfg, Glass::Drawer);
                 if self.panel.is_none() && storm(cfg, "picker") {
                     // The page steps back; over another app the cards stand on the picture.
                     g.rect([0., 0., 1920., 1080.], 0., [0.01, 0.015, 0.04, 0.35])
                 }
                 let now = get(&self.data, "inputs")["current"].as_str();
-                moving |= picker_of(cfg)(g, m, now, progress, self.wait.contains("inputs"), dt, &mut self.hits)
+                moving |= picker_of(cfg)(g, &mut images, m, now, progress, self.wait.contains("inputs"), dt, &mut self.hits)
             } else if matches!(m.kind, Inputs | ManageInputs) {
                 overlays::picker(
                     g,
@@ -1677,11 +1691,11 @@ impl Shell {
                     _ => top_part,
                 };
                 let left = look(&self.data, part);
-                dress(g, left, Glass::Sheet);
+                lay(g, self.page_glass, left, Glass::Sheet);
                 self.idle_hits.clear();
                 if m.kind == Inputs && own("picker") {
                     let now = get(&self.data, "inputs")["current"].as_str();
-                    picker_of(cfg)(g, m, now, 1. - 0.7 * t, false, 0., &mut self.idle_hits);
+                    picker_of(cfg)(g, &mut images, m, now, 1. - 0.7 * t, false, 0., &mut self.idle_hits);
                 } else if matches!(m.kind, Inputs | ManageInputs) {
                     overlays::picker(g, left, m, 1. - 0.7 * t, false, &mut self.idle_hits)
                 } else {
@@ -1706,7 +1720,7 @@ impl Shell {
         if let Some((menu, since)) = &self.context_out {
             let t = since.elapsed().as_secs_f32() / LEAVE;
             if t < 1. && self.context_menu.is_none() {
-                dress(g, top_cfg, Glass::Sheet);
+                lay(g, self.page_glass, top_cfg, Glass::Sheet);
                 gallery::context(g, menu, &mut self.idle_hits, 1. - t);
                 moving = true
             } else {
@@ -1716,9 +1730,11 @@ impl Shell {
         if let Some(menu) = &self.context_menu {
             let shown = entered(menu.opened);
             moving |= shown < 1.;
-            dress(g, top_cfg, Glass::Sheet);
+            lay(g, self.page_glass, top_cfg, Glass::Sheet);
             gallery::context(g, menu, &mut self.hits, shown);
         }
+        g.page_glass(false);
+        g.over_picture = behind == Behind::Screen;
         // Blue Crimson's and Tempest's tabs end lower.
         let low = self.panel.is_none() && own(if self.page == Pc { "pc" } else { "home" });
         if self.banner_due() {

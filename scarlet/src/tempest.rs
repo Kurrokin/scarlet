@@ -197,7 +197,7 @@ pub(super) fn horizon(
             }
             // One picture for both sizes, so nothing is sent to the GPU while a tile grows.
             if !g.cached(&t.icon) {
-                images.want(&t.icon, 336, 189)
+                images.want(&t.icon, APP.0, APP.1)
             }
             images.bare = on && editing;
             images.card(g, q, t, on && !editing, false, radius);
@@ -214,7 +214,7 @@ pub(super) fn horizon(
 }
 
 /// The inputs as cards along the bottom.
-pub(super) fn picker(g: &mut Gpu, menu: &mut Menu, current: Option<&str>, progress: f32, waiting: bool, dt: f32, hits: &mut Vec<(Rect, Focus)>) -> bool {
+pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, current: Option<&str>, progress: f32, waiting: bool, dt: f32, hits: &mut Vec<(Rect, Focus)>) -> bool {
     let row = menu.groups.first_mut().unwrap();
     row.prepare_zoom();
     let n = row.items.len();
@@ -255,6 +255,7 @@ pub(super) fn picker(g: &mut Gpu, menu: &mut Menu, current: Option<&str>, progre
         } else {
             let icon = [at(rest[0] + 24.), down(y + 22.), 64. * k, 64. * k];
             if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
+                images.want(&t.icon, 96, 96);
                 g.icon(t.glyph, icon, c)
             }
             // "HDMI 3 · PC" in the list: the name is the card's title, the number goes with its state.

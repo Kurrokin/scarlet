@@ -55,7 +55,7 @@ fn tile(g: &mut Gpu, images: &mut Images<'_>, t: &Tile, q: Rect, (z, on, lifted)
     if t.glyph.is_empty() {
         // One picture for both sizes, so nothing is sent to the GPU while a tile grows.
         if !g.cached(&t.icon) {
-            images.want(&t.icon, 288, 162)
+            images.want(&t.icon, APP.0, APP.1)
         }
         images.bare = true;
         images.card(g, q, t, false, false, r);
@@ -368,7 +368,7 @@ pub(super) fn recents(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, lan
 }
 
 /// The inputs, in the place of the dock.
-pub(super) fn picker(g: &mut Gpu, menu: &mut Menu, current: Option<&str>, progress: f32, waiting: bool, dt: f32, hits: &mut Vec<(Rect, Focus)>) -> bool {
+pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, current: Option<&str>, progress: f32, waiting: bool, dt: f32, hits: &mut Vec<(Rect, Focus)>) -> bool {
     let up = 24. * (1. - progress);
     let row = &mut menu.groups[0];
     row.prepare_zoom();
@@ -416,6 +416,7 @@ pub(super) fn picker(g: &mut Gpu, menu: &mut Menu, current: Option<&str>, progre
         };
         let icon = at([x + 20., top + 16., 44., 44.]);
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
+            images.want(&t.icon, 96, 96);
             g.icon(t.glyph, icon, WHITE)
         }
         if here {
@@ -495,7 +496,7 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
             } else {
                 g.rect(q, 30., [0.094, 0.094, 0.094, 1.]);
                 if !g.image(&b.art, q, 30., true) {
-                    images.want(&b.art, 82, 82);
+                    images.want(&b.art, APP.0, APP.1);
                     if let Some(ch) = b.title.chars().next() {
                         g.text(&ch.to_string(), q, 22, WHITE, true)
                     }

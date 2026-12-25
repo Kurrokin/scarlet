@@ -20,7 +20,9 @@ struct Size {
     widest: [f32; 2],
 }
 const PLATE: Size = Size { h: 72., gap: 12., icon: 36., name: 64., text: 20, dot: [31.5, 57., 9.], lift: 0., tail: 52., end: [36., 31.], widest: [176., 280.] };
-const FREE: Size = Size { h: 56., gap: 16., icon: 32., name: 52., text: 18, dot: [24.5, 46., 7.], lift: 0., tail: 44., end: [28., 24.], widest: [160., 260.] };
+const FREE: Size = Size { h: 56., gap: 16., icon: 32., name: 52., text: 18, dot: [24.5, 44., 7.], lift: 0., tail: 44., end: [28., 24.], widest: [160., 260.] };
+/// In one line with the clock or the button: as high as their glass.
+const LINE: Size = Size { h: 52., gap: 12., icon: 30., name: 50., text: 18, dot: [22.5, 41., 7.], lift: 0., tail: 42., end: [27., 22.5], widest: [156., 256.] };
 impl Size {
     /// How wide the open one is: the same for all of them.
     fn open(&self, g: &mut Gpu, r: &Row) -> f32 {
@@ -55,6 +57,8 @@ struct Line {
     back: bool,
     /// Where the name of a closed one stands when it has the focus: from its own top left corner; none when it opens instead.
     name: Option<[f32; 2]>,
+    /// That name lies over the dock: on a capsule.
+    badge: bool,
 }
 /// The inputs from the left, or from the top.
 fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &Value, hits: &mut Vec<(Rect, Focus)>) {
@@ -108,7 +112,22 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &
             // Around the middle of its circle, whole on the screen; over a column it stands at the column's top.
             let w = g.measure(&t.title, 20) + 2.;
             let top = if l.upright && dy < 0. { l.y } else { y };
-            g.text(&t.title, [(left + dx + (s.h - w) * 0.5).clamp(24., 1896. - w), top + dy, w, 28.], 20, WHITE, true)
+            let q = [(left + dx + (s.h - w) * 0.5).clamp(24., 1896. - w), top + dy, w, 28.];
+            if l.badge {
+                // It belongs to the white circle beside it, and nothing of the app under it shows through.
+                let c = [q[0] - 16., q[1] - 6., w + 32., 40.];
+                g.shadow(c, 20., 4., 16., 0.35);
+                g.rect(c, 20., [0.96, 0.97, 0.97, 1.])
+            } else {
+                // The dock's own shadow under a name: the wallpaper can be a bright sky.
+                for (radius, dark) in [(4., 0.05), (8., 0.03)] {
+                    for i in 0..8 {
+                        let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                        g.text(&t.title, [q[0] + radius * cos, q[1] + 1. + radius * sin, w, 28.], 20, [0., 0., 0., dark], true)
+                    }
+                }
+            }
+            g.text(&t.title, q, 20, if l.badge { INK } else { WHITE }, true)
         }
         hits.push((q, Focus::Body(l.row, j)));
         if l.upright { y += s.h + s.gap } else { x += w + s.gap }
@@ -191,6 +210,13 @@ pub(in crate::shell) struct Stand {
     pub name: Option<[f32; 2]>,
     /// Never open, whatever the setting says: there is no room for a name in the line.
     pub closed: bool,
+    /// In the header's line, with its smaller circles.
+    pub line: bool,
+}
+impl Stand {
+    fn size(&self) -> &'static Size {
+        if self.line { &LINE } else { &FREE }
+    }
 }
 /// The margin of the header: what stands in an empty corner stands on the same line as the clock and the button do in theirs.
 const EDGE: f32 = 56.;
@@ -206,12 +232,12 @@ pub(in crate::shell) fn stand(spot: Spot, n: usize, open: f32, way: &str, c: &Co
     let above = Some([0., -36.]);
     let small = way == "small";
     match spot {
-        Spot::Above => Stand { x: 960., y: 770., upright: false, back: false, name: above.filter(|_| small), closed: false },
+        Spot::Above => Stand { x: 960., y: 770., upright: false, back: false, name: above.filter(|_| small), closed: false, line: false },
         Spot::Dock { left } => {
             let [x, w, high, cy] = dock;
-            // Its last circle ends where the dock ends.
-            let y = cy + high * 0.5 - row;
-            Stand { x: if left { x - 24. - h } else { x + w + 24. }, y: y.round(), upright: true, back: false, name: above, closed: true }
+            // Around the dock's middle; a column higher than the dock ends where the dock ends. The name lies over the dock, beside its circle.
+            let y = if row <= high { cy - row * 0.5 } else { cy + high * 0.5 - row };
+            Stand { x: if left { x - 24. - h } else { x + w + 24. + h }, y: y.round(), upright: true, back: !left, name: Some([0., h * 0.5 - 14.]), closed: true, line: false }
         }
         Spot::Clock { under } | Spot::Button { under } => {
             let clock = matches!(spot, Spot::Clock { .. });
@@ -219,15 +245,17 @@ pub(in crate::shell) fn stand(spot: Spot, n: usize, open: f32, way: &str, c: &Co
             let there = if clock { c.clock } else { Some(c.button) };
             // In one line with it, up to the words; where even closed ones do not fit they go under it.
             if !under {
+                let (h, gap) = (LINE.h, LINE.gap);
+                let row = n * h + (n - 1.) * gap;
                 let from = match there {
                     Some([x, _, w, _]) => if at_left { x + w + gap } else { x - gap },
                     None => if at_left { EDGE } else { 1920. - EDGE },
                 };
-                let room = if at_left { c.words[0] - 24. - from } else { from - c.words[1] - 24. };
+                let room = if at_left { c.words[0] - gap - from } else { from - c.words[1] - gap };
                 if row <= room {
                     let closed = row + more > room;
                     let below = Some([0., h + 8.]);
-                    return Stand { x: from, y: (c.middle - h * 0.5).round(), upright: false, back: !at_left, name: below.filter(|_| closed || small), closed };
+                    return Stand { x: from, y: (c.middle - h * 0.5).round(), upright: false, back: !at_left, name: below.filter(|_| closed || small), closed, line: true };
                 }
             }
             let (x, y) = match there {
@@ -239,7 +267,7 @@ pub(in crate::shell) fn stand(spot: Spot, n: usize, open: f32, way: &str, c: &Co
             };
             let beside = Some([0., h * 0.5 - 14.]);
             // A closed one says its name beside it, towards the middle of the screen.
-            Stand { x, y: y.round(), upright: true, back: !at_left, name: beside.filter(|_| small), closed: false }
+            Stand { x, y: y.round(), upright: true, back: !at_left, name: beside.filter(|_| small), closed: false, line: false }
         }
     }
 }
@@ -249,18 +277,22 @@ pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focus
     let open = FREE.open(g, r);
     let way = strv(&cfg["hdmiButtons"]);
     let s = stand(spot(cfg), r.items.len(), open, way, c, dock);
-    let (all, moving) = settle(r, &FREE, open, focused, if s.closed { "small" } else { way }, dt);
+    let size = s.size();
+    let open = size.open(g, r);
+    let (all, moving) = settle(r, size, open, focused, if s.closed { "small" } else { way }, dt);
     let x = if s.upright || spot(cfg) != Spot::Above { s.x } else { s.x - all * 0.5 };
+    // Over the dock the name has a capsule, which stands clear of the circle.
+    let badge = matches!(spot(cfg), Spot::Dock { .. });
     let name = s.name.map(|[dx, dy]| {
         // Beside a circle of a column: past it, by half the name.
         if s.upright && dy > 0. {
-            let half = r.selected().map_or(0., |t| g.measure(&t.title, 20)) * 0.5 + FREE.h * 0.5 + 12.;
+            let half = r.selected().map_or(0., |t| g.measure(&t.title, 20)) * 0.5 + FREE.h * 0.5 + if badge { 28. } else { 12. };
             [if s.back { -half } else { half }, dy]
         } else {
             [dx, dy]
         }
     });
-    line(g, images, r, &FREE, Line { x, y: s.y, open, row: i, focused, plated: false, upright: s.upright, back: s.back, name }, cfg, hits);
+    line(g, images, r, size, Line { x, y: s.y, open, row: i, focused, plated: false, upright: s.upright, back: s.back, name, badge }, cfg, hits);
     moving
 }
 
@@ -269,10 +301,11 @@ pub(super) fn open(g: &mut Gpu, r: &Row) -> f32 {
 }
 /// The same inputs while they leave: closed where they stood, and nothing to press.
 pub(super) fn leave(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, s: Stand, cfg: &Value, dt: f32) {
-    let open = FREE.open(g, r);
-    let (all, _) = settle(r, &FREE, open, false, "small", dt);
+    let size = s.size();
+    let open = size.open(g, r);
+    let (all, _) = settle(r, size, open, false, "small", dt);
     let x = if s.upright || spot(cfg) != Spot::Above { s.x } else { s.x - all * 0.5 };
-    line(g, images, r, &FREE, Line { x, y: s.y, open, row: 1, focused: false, plated: false, upright: s.upright, back: s.back, name: None }, cfg, &mut vec![]);
+    line(g, images, r, size, Line { x, y: s.y, open, row: 1, focused: false, plated: false, upright: s.upright, back: s.back, name: None, badge: false }, cfg, &mut vec![]);
 }
 /* ---- Stillwater ---- */
 pub(super) struct Water<'a> {
@@ -317,7 +350,7 @@ pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: W
     if ports {
         let name = (w.cfg["hdmiButtons"] == "small").then_some([0., -82.]);
         let from = if right { x + wide + ROOM[1] } else { x - ROOM[1] - all };
-        let l = Line { x: from, y: (cy - PLATE.h * 0.5).round(), open, row: 1, focused, plated: true, upright: false, back: false, name };
+        let l = Line { x: from, y: (cy - PLATE.h * 0.5).round(), open, row: 1, focused, plated: true, upright: false, back: false, name, badge: false };
         line(g, images, &rows[1], &PLATE, l, w.cfg, hits);
         let c = g.line(0.16);
         g.rect([if right { x + wide - 2. } else { x }, (cy - 36.).round(), 2., 72.], 1., c)

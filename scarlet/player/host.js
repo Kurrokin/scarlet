@@ -73,7 +73,7 @@
   function light() {
     var root = frame && frame.contentDocument && frame.contentDocument.documentElement, value = settings.uiLight < 100 ? settings.uiLight / 100 : 1;
     if (!root) return;
-    root.classList.toggle('uiDim', value < 1); root.style.setProperty('--ui-light', value);
+    root.classList.add('scarlet'); root.classList.toggle('uiDim', value < 1); root.style.setProperty('--ui-light', value);
   }
   function drop() {
     clearInterval(pulse); clearTimeout(dropping);

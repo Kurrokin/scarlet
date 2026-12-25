@@ -105,7 +105,7 @@ impl TitlePage<'_> {
             g.alpha = alpha * shown;
             shown > 0.
         };
-        if y > -778. {
+        if y > if words.poster { -900. } else { -778. } {
             let hero = [0., y, 1920., 778.];
             moving |= self
                 .hero
@@ -114,8 +114,8 @@ impl TitlePage<'_> {
                     images,
                     banner,
                     if words.poster { [720, 1080] } else { [1280, 720] },
-                    // A poster stands at the right, half of it visible; over the whole width it would be a narrow strip.
-                    if words.poster { [740., y, 1180., 778.] } else { hero },
+                    // A poster stands at the right, more than half of it visible; over the whole width it would be a narrow strip.
+                    if words.poster { [880., y, 1040., 900.] } else { hero },
                     if words.poster {
                         catalog::Look::Poster
                     } else if stills {

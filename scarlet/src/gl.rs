@@ -375,8 +375,9 @@ pub struct Gpu {
     fade: Option<Instant>,
     /// The page as it was drawn, for the moment its blurred picture is made.
     page: Option<Id>,
-    /// The glass shows a page: a wallpaper that changes is not baked into it.
-    page_held: bool,
+    /// Its blurred picture, beside the wallpaper's: the page itself keeps the wallpaper in its glass, only the settings over it have this one.
+    page_blur: Id,
+    page_on: bool,
     light_from: (f32, f32),
     /// Over another app without glass: nothing of its own lies behind the settings.
     pub bare: bool,
@@ -529,7 +530,8 @@ impl Gpu {
                 picture: 0.,
                 fade: None,
                 page: None,
-                page_held: false,
+                page_blur: texture(320, 180, RGBA, None),
+                page_on: false,
                 light_from: (0., 0.),
                 midnight: false,
                 square: false,
@@ -1183,7 +1185,7 @@ impl Gpu {
         if look == 3. {
             // Faces and names stand in the upper half of a poster, not in its middle.
             let high = ((e.w as f32 / e.h as f32) / (q[2] / q[3])).min(1.);
-            self.quad(q, [0., (1. - high) * 0.2, 1., high], WHITE, [0., 16., 0., 1.], e.tex);
+            self.quad(q, [0., (1. - high) * 0.12, 1., high], WHITE, [0., 16., 0., 3.], e.tex);
             return true;
         }
         self.image_tinted(e, q, WHITE, [0., 16., 0., look]);
@@ -1295,7 +1297,9 @@ impl Gpu {
         self.page = Some(tex);
         let _ = self.bake();
         self.page = None;
-        self.page_held = true;
+        // What was just made becomes the page's; the wallpaper's is made anew in the other one's place.
+        std::mem::swap(&mut self.blur_tex[usize::from(self.crimson.1 && self.wall.is_some())], &mut self.page_blur);
+        let _ = self.bake();
         unsafe { glDeleteTextures(1, &tex) }
         // How bright it is, is not asked: the shade of a page of posters does for all of them.
         self.picture = 0.5
@@ -1310,7 +1314,7 @@ impl Gpu {
         let mut sum = 0;
         unsafe {
             glBindFramebuffer(FB, self.fbo);
-            glFramebufferTexture2D(FB, 0x8ce0, TEX, self.blur_tex[0], 0);
+            glFramebufferTexture2D(FB, 0x8ce0, TEX, self.page_blur, 0);
             for i in 0..64 {
                 let mut p = [0; 4];
                 glReadPixels(4 + i % 8 * 28, 4 + i / 8 * 15, 1, 1, 0x1908, 0x1401, p.as_mut_ptr());
@@ -1320,10 +1324,19 @@ impl Gpu {
         }
         sum as f32 / (64. * 3. * 255.)
     }
-    /// Back to the wallpaper.
-    pub fn glass_from_wall(&mut self) {
-        self.page_held = false;
-        let _ = self.bake();
+    /// Which of the two pictures lies behind the glass of what is drawn next.
+    pub fn page_glass(&mut self, on: bool) {
+        if self.dry || self.page_on == on {
+            return;
+        }
+        self.flush();
+        self.page_on = on;
+        let tex = if on { self.page_blur } else { self.blur_tex[usize::from(self.crimson.1 && self.wall.is_some())] };
+        unsafe {
+            glActiveTexture(0x84c1);
+            glBindTexture(TEX, tex);
+            glActiveTexture(0x84c0)
+        }
     }
     /// The picture that just came takes the place of the last one within 0.16 s.
     pub fn cross_wall(&mut self, from: f32) {
@@ -1344,14 +1357,8 @@ impl Gpu {
         self.fade.is_some()
     }
     fn bake(&mut self) -> Result<(), String> {
-        // A wallpaper that changes meanwhile waits until the settings over the page are closed.
-        if self.page_held {
-            if self.page.is_none() {
-                return Ok(());
-            }
-            self.page_held = false
-        }
         self.drawer_valid = false;
+        self.page_on = false;
         unsafe {
             self.flush();
             let saved = self.alpha;

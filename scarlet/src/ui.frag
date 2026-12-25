@@ -61,6 +61,10 @@ void shade(){
    float t=max(.48-.842*p.y,max(.115+.1176*p.y,.857*p.y-.417));
    a=clamp(min(1.513-1.167*p.y,2.604-2.77*p.y),0.,1.);
    c*=(1.-l)*(1.-t);
+  }else if(options.w==3.){
+   // A poster at the right of a title page: its own shade under the header.
+   a=(1.-smoothstep(.5,1.,p.y))*smoothstep(0.,.55,p.x);
+   c*=1.-.4*(1.-smoothstep(0.,.24,p.y));
   }else if(options.w==1.)a*=smoothstep(0.,.55,p.x);else c*=.5+.5*p.x;
   gl_FragColor=vec4(c,a*color.a);return;
  }

@@ -3369,7 +3369,9 @@ impl Shell {
                     m.side = false;
                     m.hover = None;
                     if m.kind == Options(Section::Sleep) && j == 0 {
-                        self.wheel.column = usize::from(x >= 1672.)
+                        // Between the two columns, wherever the panel stands.
+                        let middle = self.hits.iter().find(|h| h.1 == f).map_or(1672., |(q, _)| q[0] + q[2] / 2.);
+                        self.wheel.column = usize::from(x >= middle)
                     }
                     if matches!(m.kind, Launcher | Television) {
                         m.page_mut().at = j
@@ -4464,9 +4466,7 @@ impl Shell {
                             self.glass_at = self.panel.as_ref().filter(|_| !there).map(|_| Instant::now());
                             self.keep_picture(&p);
                             crossed = there.then_some(g.picture);
-                            if !self.page_glass {
-                                g.picture = p.brightness()
-                            }
+                            g.picture = p.brightness()
                         }
                         if wall || !k.starts_with("/wallpaper.jpg") {
                             g.upload(k, p, wall)?;

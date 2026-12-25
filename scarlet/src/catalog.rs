@@ -859,7 +859,7 @@ impl Words {
             short_date(strv(&meta["released"]))
         };
         let first = if first.is_empty() { year.clone() } else { first };
-        let line = [
+        let mut line = [
             ("media-star", score.clone().unwrap_or_default()),
             ("", if anime { year } else { first.clone() }),
             ("", names("genres", 1)),
@@ -888,11 +888,17 @@ impl Words {
             let all = list(get(data, "pc-episodes"));
             let count = |n: usize| if all.is_empty() { "…".to_owned() } else { n.to_string() };
             let seen = all.iter().filter(|e| e["watched"] == true).count();
-            vec![
+            if !poster.is_empty() {
+                // A card would lie over the face on the poster: under the title there is room for the numbers.
+                let some = |n: usize, one: &str, more: &str| match n { 0 => String::new(), 1 => format!("1 {one}"), n => format!("{n} {more}") };
+                line = [("", first.clone()), ("", some(crate::shell::pc::seasons(data).0.len(), "season", "seasons")), ("", some(all.len(), "episode", "episodes")),
+                    ("", if seen == 0 { String::new() } else if seen == all.len() { "Watched".into() } else { format!("{seen} watched") })];
+                vec![]
+            } else { vec![
                 ("Seasons", count(crate::shell::pc::seasons(data).0.len())),
                 ("Episodes", count(all.len())),
                 ("Watched", if all.is_empty() { "…".into() } else { format!("{seen} of {}", all.len()) }),
-            ]
+            ] }
         } else if anime {
             vec![
                 ("Type", kind.to_owned()),

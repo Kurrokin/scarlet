@@ -290,6 +290,9 @@ impl Shell {
                 None if matches!(k, Key::Up) && !self.in_column() && (self.at <= 1 || self.wall_control.is_some()) => return false,
                 Some(Recent) if self.recent_lane < 2 && !crate::model::tempest(get(&self.data, "settings"), "recents") => k = sideways(k),
                 Some(Options(Section::Volume | Section::TvBar)) => k = louder(k),
+                // The inputs of Blue Crimson and the buttons of a question stand side by side.
+                Some(Inputs) if crate::model::crimson(get(&self.data, "settings"), "picker") => k = sideways(k),
+                Some(kind) if dialog::is(kind) && !matches!(kind, Options(Section::PersonPicture(_))) => k = sideways(k),
                 Some(Quick) if self.over_bar() => k = louder(k),
                 // While the wallpaper is being changed the wheel changes it as well.
                 Some(Quick) if self.drawer.adjusting => k = sideways(k),
@@ -383,7 +386,9 @@ impl Shell {
             }
             // The numbers above and below the chosen time.
             (Options(Section::Sleep), Focus::Option(0, 0)) => {
-                let steps = ((y - 295.) / 68.).round() as i32;
+                // Beside a settings page the panel stands lower: from where its numbers were drawn.
+                let middle = self.hits.iter().find(|h| h.1 == f).map_or(295., |(q, _)| q[1] + 179.);
+                let steps = ((y - middle) / 68.).round() as i32;
                 let k = if steps < 0 { Key::Up } else { Key::Down };
                 for _ in 0..steps.abs() {
                     self.press(k)
@@ -520,6 +525,43 @@ pub(super) fn check(s: &mut Shell, g: &mut Gpu) {
     assert!(s.pointer(1583., 261. + 68. + 34., true));
     assert_eq!(s.wheel.hour, (hour + 1) % 24);
     s.press(Key::Back);
+    draw(s, g);
+    // Beside a settings page it stands lower: its middle is still the chosen time, its right half the minutes.
+    let before = get(&s.data, "settings").clone();
+    for design in ["sidebar", "classic"] {
+        s.data.insert("settings".into(), json!({"settingsDesign":design}));
+        s.show(Launcher);
+        draw(s, g);
+        s.show(Options(Section::Sleep));
+        for _ in 0..12 {
+            draw(s, g)
+        }
+        let q = s.hits.iter().find(|h| h.1 == Focus::Option(0, 0)).unwrap().0;
+        let (hour, minute) = (s.wheel.hour, s.wheel.minute);
+        s.pointer(q[0] + q[2] * 0.75, q[1] + 179., false);
+        assert_eq!(s.wheel.column, 1, "{design}");
+        // A click on the chosen time is OK, which may start the timer; it never moves the numbers.
+        s.pointer(q[0] + q[2] * 0.25, q[1] + 179., true);
+        assert_eq!((s.wheel.hour, s.wheel.minute, s.wheel.column), (hour, minute, 0), "{design}");
+        s.held = None;
+        (s.closing, s.leaving) = (false, None);
+        s.menus.clear();
+        draw(s, g)
+    }
+    // The wheel goes from input to input in Blue Crimson's picker, and between the buttons of a question.
+    s.data.insert("settings".into(), json!({"layouts":{"picker":"crimson"}}));
+    let inputs = s.data.insert("inputs".into(), json!({"inputs":[{"id":"com.webos.app.hdmi1","port":1,"shown":"ps5"},{"id":"com.webos.app.hdmi2","port":2,"shown":"pc"}]}));
+    s.show(Inputs);
+    draw(s, g);
+    let at = s.menus.last().unwrap().current().at;
+    turn(s, if at == 0 { -1 } else { 1 });
+    assert_eq!(s.menus.last().unwrap().current().at, 1 - at);
+    s.menus.clear();
+    match inputs {
+        Some(v) => s.data.insert("inputs".into(), v),
+        None => s.data.remove("inputs"),
+    };
+    s.data.insert("settings".into(), before);
     draw(s, g);
     // The keyboard types the number keys.
     s.data.remove("query");

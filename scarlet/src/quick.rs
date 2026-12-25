@@ -146,7 +146,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
                 }
                 g.rect(r, 32., [0.094, 0.094, 0.094, 1.]);
                 if !g.image(&b.art, r, 32., true) {
-                    images.want(&b.art, 82, 82);
+                    images.want(&b.art, APP.0, APP.1);
                     if let Some(ch) = b.title.chars().next() {
                         g.text(&ch.to_string(), r, 22, WHITE, true);
                     }

@@ -226,7 +226,9 @@ pub(super) fn recent(
             } else {
                 g.rect(q, radius, if glass { [red, green, blue, 1.] } else { t.background })
             }
-            let icon = [cx - 40., top + 22. + h / 2., 80., 80.];
+            // It grows with its tile.
+            let side = 80. * (1. + 2. * k);
+            let icon = [cx - side * 0.5, top + 62. + h / 2. - side * 0.5, side, side];
             if !g.image(&t.icon, icon, 0., false) {
                 images.want(&t.icon, 96, 96);
                 g.icon(t.glyph, icon, WHITE);

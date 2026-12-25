@@ -102,6 +102,15 @@ pub(super) fn clock_width(g: &mut Gpu, cfg: &Value, clock: &clock::Clock) -> f32
     let first = if cfg["profilesOff"] != true { 60. } else { 24. };
     first + 24. + parts.iter().enumerate().map(|(i, (t, size))| g.measure(t, *size) + gap(i)).sum::<f32>()
 }
+/// The widest the clock gets with other digits: what stands beside it must not move with the minutes.
+pub(super) fn clock_room(g: &mut Gpu, cfg: &Value, clock: &clock::Clock) -> f32 {
+    let (parts, _) = clock_parts(clock);
+    let more = parts.iter().map(|(t, size)| {
+        let most = ('0'..='9').map(|c| g.measure(&c.to_string(), *size)).fold(0., f32::max);
+        t.chars().filter(char::is_ascii_digit).map(|c| most - g.measure(&c.to_string(), *size)).sum::<f32>()
+    }).sum::<f32>();
+    (clock_width(g, cfg, clock) + more).ceil()
+}
 /// The clock without its glass, and whose Scarlet it is.
 pub(super) fn clock_in(g: &mut Gpu, cfg: &Value, clock: &clock::Clock, [left, y, h]: [f32; 3]) {
     let (parts, icon) = clock_parts(clock);
@@ -259,8 +268,9 @@ pub(super) fn dock_place(g: &Gpu, n: usize, most: f32) -> [f32; 4] {
     let width = (n as f32 * (w + 22.) + pad * 2. - 20.).clamp(300., max);
     let x = (1920. - width) * 0.5;
     // With many apps the plate would leave the screen: the apps give way.
-    let left = x.max(if most > 0. { 64. + most } else { 0. });
-    let right = (x + width).min(if most < 0. { 1856. + most } else { 1920. });
+    // In line with the header's edges.
+    let left = x.max(if most > 0. { 56. + most } else { 0. });
+    let right = (x + width).min(if most < 0. { 1864. + most } else { 1920. });
     [left, right - left, h, 888. + h * 0.5 - if g.liquid { 0.5 } else { 0. }]
 }
 pub(super) fn dock(
@@ -295,7 +305,7 @@ pub(super) fn dock(
         let on = focused && r.at == j;
         let zoom = &mut r.zoom[j];
         moving |= ease(zoom, if on { 100. } else { 0. }, dt);
-        if l + w + 15. < x || l > x + width {
+        if l + w < x + 8. || l > x + width - 8. {
             continue;
         }
         let scale = 1. + *zoom * 0.0009;
