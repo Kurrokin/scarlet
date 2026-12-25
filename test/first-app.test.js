@@ -168,7 +168,7 @@ test('a Scarlet that runs behind the input just opened is not taken for one that
     const did = [];
     let due;
     const env = { performance: { now: () => 100 }, scarletTrial: null, scarletSeen: -1, scarletMisses: 0, userActivity: 3, actualForeground: SCARLET, settings: { scarletHome: true }, poweringOff: false, tvPower: 'Active', SCARLET,
-      isHome: id => id === SCARLET, isLauncher: () => false, launcherId: () => 'aurora', spareId: () => 'aurora', auroraThere: () => true, log() {}, toast() {}, setTimeout: f => { due = f; }, runningApps: async () => runs === null ? [] : runs ? [HDMI, SCARLET] : [HDMI],
+      isHome: id => id === SCARLET, isLauncher: () => false, launcherId: () => 'aurora', spareId: () => 'aurora', auroraThere: () => true, independentHome: false, HOME_ID: 'lg-home', log() {}, toast() {}, setTimeout: f => { due = f; }, runningApps: async () => runs === null ? [] : runs ? [HDMI, SCARLET] : [HDMI],
       saveSettings() {}, closeApp: async () => { did.push('close'); }, launch: async id => { did.push(id); return {}; } };
     vm.runInNewContext(cut('function watchScarletStart(', '\nasync function openScarletPage(') + '\nwatchScarletStart();', env);
     env.actualForeground = front;

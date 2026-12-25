@@ -152,7 +152,7 @@
     s.reloading = true; s.blockedAt = Date.now();
     if (!src || /^(blob|mediasource):/i.test(src)) {   // a stream the site feeds itself: a seek is all there is
       try { v.currentTime = at; } catch (err) { /* not seekable */ }
-      s.last = at; s.lastAt = Date.now(); s.target = null; play(v); settle(v);
+      s.target = at; s.targetAt = s.lastAt = Date.now(); play(v); settle(v);
       return;
     }
     function go() {
@@ -161,7 +161,7 @@
       // The site moved on (another episode or server) meanwhile: leave that load alone.
       if (!v.isConnected || (v.currentSrc || v.src) !== src) { s.reloading = false; return; }
       try { v.currentTime = at; } catch (err) { /* not seekable */ }
-      s.last = at; s.lastAt = Date.now(); s.target = null; play(v); settle(v);
+      s.target = at; s.targetAt = s.lastAt = Date.now(); play(v); settle(v);
     }
     v.addEventListener('loadedmetadata', go);
     setTimeout(function () { if (!done) { done = true; v.removeEventListener('loadedmetadata', go); s.reloading = false; } }, 15000);

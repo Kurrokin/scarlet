@@ -787,8 +787,10 @@ function create(opts) {
     applyHosts().then(function (r) { log('ad & telemetry blocker:', JSON.stringify(r)); });
     startJailSync();
     learnCountry().catch(function () {});
-    setTimeout(function () { reapplyHolds().catch(function () {}); reapplyRemoved().catch(function () {}); }, 90000);
-    const t = setInterval(function () { reapplyHolds().catch(function () {}); reapplyRemoved().catch(function () {}); }, 30 * 60000);
+    // In the same order as the viewer's changes, never half way through one.
+    const again = function () { acting = acting.then(reapplyHolds).then(reapplyRemoved).catch(function () {}); };
+    setTimeout(again, 90000);
+    const t = setInterval(again, 30 * 60000);
     if (t.unref) t.unref();
   }
 

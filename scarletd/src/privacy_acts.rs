@@ -225,6 +225,7 @@ fn remove_group(group: &str, removed: bool) -> Value {
 }
 /// LG can write its own block list again: what was taken away here goes again.
 fn removed_again() {
+    let _one = lock(&ONE);
     let blocked = blocked_apps();
     for id in object("removed-apps.json").keys().filter(|id| !blocked.contains(*id)) {
         log!("{id} was unblocked by the TV, removing it again");

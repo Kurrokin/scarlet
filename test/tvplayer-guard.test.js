@@ -7,7 +7,7 @@ const { join } = require('node:path');
 const vm = require('node:vm');
 const { parsePath } = require('../tv/tvplayer-guard');
 
-function page(path) {
+function page(path, Date = globalThis.Date) {
   const listeners = {}, sent = [], timers = [];
   const [pathname, search] = path.split('?');
   const video = {
@@ -78,21 +78,21 @@ test('a jump to the end after a seek is stopped and the stream reloads where the
 });
 
 test('a seek that did not take falls back to the position that really played', () => {
-  const p = page('/tv/100001?s=6&e=4');
-  p.fire('timeupdate', { currentTime: 430 });
-  p.fire('seeking', { currentTime: 1281 });
-  for (const t of [431, 432, 433]) p.fire('timeupdate', { currentTime: t });
+  let clock = 1e6;
+  const p = page('/tv/100001?s=6&e=4', { now: () => clock });
+  const pass = (ms, type, currentTime) => { clock += ms; return p.fire(type, { currentTime }); };
+  pass(0, 'seeking', 430); pass(500, 'timeupdate', 430);
+  pass(500, 'seeking', 1281);
+  for (const t of [431, 432, 433]) pass(1000, 'timeupdate', t);
   for (let i = 0; i < 3; i++) {
-    p.fire('pause', { currentTime: 2038.02 });
+    assert.equal(pass(2000, 'pause', 2038.02).stopped, true);
     p.flush();
     for (const fn of p.video.own.loadedmetadata || []) fn();
-    p.video.own.loadedmetadata = [];
     // the settle timer of reloadAt lets the next false end through
+    clock += 1600;
     p.flush();
   }
-  const rescues = p.sent.filter(m => m.type === 'rescue');
-  assert.equal(rescues[0].at, 1281);
-  assert.ok(rescues.length >= 1);
+  assert.deepEqual(p.sent.filter(m => m.type === 'rescue').map(m => m.at), [1281, 1281, 433]);
 });
 
 test('a real end reaches the site', () => {

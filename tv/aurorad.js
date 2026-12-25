@@ -1084,7 +1084,7 @@ function watchScarletStart(chosen) {
     await closeApp(SCARLET, 'it did not start').catch(() => {});
     // Closing can take seconds: the viewer may have opened something else by now.
     if (elsewhere()) return;
-    if (!isLauncher(actualForeground)) await launch(spareId(), { home: true }, 1800).catch(() => {});
+    if (!isLauncher(actualForeground)) await launch(auroraThere() || independentHome ? spareId() : HOME_ID, { home: true }, 1800).catch(() => {});
     toast('Scarlet did not start. ' + (undo ? 'Aurora is Home again' : auroraThere() ? 'Aurora opened instead' : 'Press Home to try again'), true);
   }, 15000);
 }

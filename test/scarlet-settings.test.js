@@ -104,3 +104,8 @@ test('Quick Settings can have square corners, no other part has that name', asyn
   const { body } = await s.post({ layouts: { quick: 'square', recents: 'square', home: 'crimson' } });
   assert.deepEqual(body.layouts, { quick: 'square', home: 'crimson' });
 });
+
+test('the service\'s table is the one made from these lists', { skip: !fs.existsSync(path.join(__dirname, '../scarletd/tables.cjs')) && 'only with the source' }, () => {
+  const r = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '../scarletd/tables.cjs'), '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+});

@@ -1274,7 +1274,7 @@ This is an in-progress **2.2.0 checkpoint**, not a claim that the whole batch is
 
 - ✅ Redeployed Aurora 2.0.4 and reapplied **Watched in Aurora** to the TV tab with HDMI 3 in front.
 - ✅ Verified Home, TV, Movies and Anime catalogs from the deployed backend and fetched media bytes for a TV episode,
-  a movie and Frieren season 1, episode 1.
+  a movie and an anime episode.
 - ✅ Repeated the requested TV deployment and confirmed the three installed packages, streaming file hashes and representative streams.
 - ✅ The 2.0.4 reapplication reproduced the Title A failure when the former Kitsune hostname stopped resolving.
   Aurora 2.1b restored playback through Kitsune's current host.

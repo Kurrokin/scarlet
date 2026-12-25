@@ -882,7 +882,7 @@ The earlier deployment was reversed. The local shared build keeps the full Auror
 
 * **Reapplied the Watched API to the TV tab on December 5.** Reinstalled all three Aurora 2.0.4 packages on the LG C4
   and saved **Watched in Aurora** as the TV tab mode. Home, TV, Movies and Anime loaded from the deployed backend.
-  The TV fetched playable media bytes for a TV episode, a movie and Frieren episode 1. HDMI 3 stayed in front.
+  The TV fetched playable media bytes for a TV episode, a movie and an anime episode. HDMI 3 stayed in front.
   Title A episode 2 still has no source. Watched's Kitsune hostname returned NXDOMAIN, Phoenix returned HTTP 404,
   and the alternative Watched access routes also failed to provide a stream.
 

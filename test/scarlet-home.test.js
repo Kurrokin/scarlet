@@ -6,11 +6,11 @@ const source = require('node:fs').readFileSync(require.resolve('../tv/aurorad.js
 const part = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
 
 /* The Home swap (Launcher settings > System > Home launcher) with the TV replaced by stubs. */
-function harness({ installed = false, mark = '', kit = 'new', refuse = false, there = [], aurora = true } = {}) {
+function harness({ installed = false, mark = '', kit = 'new', refuse = false, there = [], aurora = true, independent = false } = {}) {
   const calls = [], timers = [];
   Object.defineProperty(calls, 'reads', { value: 0, writable: true });
   const scope = {
-    settings: { scarletHome: false }, actualForeground: 'home', overlayVisible: false, userActivity: 0, poweringOff: false, tvPower: 'Active', fwApp: '',
+    HOME_ID: 'lg-home', independentHome: independent, settings: { scarletHome: false }, actualForeground: 'home', overlayVisible: false, userActivity: 0, poweringOff: false, tvPower: 'Active', fwApp: '',
     BASE: '/b', Buffer, performance, log() {}, toast: text => calls.push('toast ' + text), send() {}, noteActivity() {}, appListRevision: 0, appsCache: null, appsRead: null,
     path: require('node:path').posix, isLauncher: id => id === 'home', launcherId: () => 'home',
     setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: id => { if (timers[id - 1]) timers[id - 1].off = true; },
@@ -71,12 +71,14 @@ test('a Scarlet that never asks for its keys gives Home back to Aurora', async (
   assert.equal(h.scope.settings.scarletHome, false);
   assert.deepEqual(h.calls.slice(1), ['close ' + S, 'open home', 'toast Scarlet did not start. Aurora is Home again']);
 });
-test('without Aurora Scarlet stays Home, however often it does not start', async () => {
-  const h = harness({ installed: true, mark: 'sha-new', aurora: false });
-  await h.swap(true);
-  await h.due(15000);
-  assert.equal(h.scope.settings.scarletHome, true);
-  assert.deepEqual(h.calls.slice(1), ['close ' + S, 'open ' + S, 'toast Scarlet did not start. Press Home to try again']);
+test('without Aurora Scarlet stays Home, however often it does not start; LG\'s Home opens where it is not blocked', async () => {
+  for (const independent of [false, true]) {
+    const h = harness({ installed: true, mark: 'sha-new', aurora: false, independent });
+    await h.swap(true);
+    await h.due(15000);
+    assert.equal(h.scope.settings.scarletHome, true);
+    assert.deepEqual(h.calls.slice(1), ['close ' + S, 'open ' + (independent ? S : 'lg-home'), 'toast Scarlet did not start. Press Home to try again']);
+  }
 });
 test('a Scarlet that runs stays Home, and an input in front is left alone', async () => {
   const h = harness({ installed: true, mark: 'sha-new' });
