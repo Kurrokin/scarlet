@@ -375,6 +375,27 @@
       t.click();
     }, 80);
   }
+  function lines(name) {
+    var s = String(name || ''), n = /(\d{3,4})\s*p?/i.exec(s);
+    return /4k|uhd|2160/i.test(s) ? 2160 : /2k|qhd|1440/i.test(s) ? 1440 : /fhd|full ?hd/i.test(s) ? 1080 : n ? +n[1] : /\bhd\b/i.test(s) ? 720 : /\bsd\b/i.test(s) ? 480 : 0;
+  }
+  // The highest quality: chosen in the site's own list, which stays out of sight meanwhile.
+  function best() {
+    if (panel() || !gear()) return;
+    var veil = document.createElement('style'); veil.textContent = ROOT + '{opacity:0!important;pointer-events:none!important}'; document.head.appendChild(veil);
+    var done = function () { if (panel()) gear(); setTimeout(function () { veil.remove(); if (document.activeElement) document.activeElement.blur(); }, 200); };
+    setTimeout(function () {
+      var p = panel(), t = p && Array.from(p.querySelectorAll('button')).filter(function (b) { return /^quality/i.test(b.textContent.trim()); })[0];
+      if (!t) return done();
+      t.click();
+      setTimeout(function () {
+        var q = panel(), rows = q ? Array.from(q.querySelectorAll('[class*="player-settings_listRow__"]')) : [];
+        var top = rows.reduce(function (a, b) { return !a || lines(b.textContent) > lines(a.textContent) ? b : a; }, null);
+        if (top && lines(top.textContent) && !/listRowOn/.test(top.className)) top.click();
+        setTimeout(done, 150);
+      }, 180);
+    }, 120);
+  }
   api.back = function () {
     if (dialog) return stay();
     if (picker) { closePicker(); return 'stay'; }
@@ -428,6 +449,7 @@
       return asleep;
     }
     if (name === 'settings') { closePicker(); openPanel(); return null; }
+    if (name === 'best') { best(); return null; }
     var all = captions(v), now = all.filter(function (t) { return t.mode === 'showing'; })[0];
     if (name === 'subs') {
       if (!all.length) siteKey(406);

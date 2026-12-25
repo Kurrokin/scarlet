@@ -121,7 +121,7 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
             if !tv {
                 let n = list(&get(d, "settings")["animeHidden"]).len();
                 v.insert(1, open("shelves", "anime-rows", "›".into()));
-                v.insert(4, open("hidden", "anime-hidden", if n == 0 { "None".into() } else { n.to_string() }))
+                v.insert(4, open("hiddenAnime", "anime-hidden", if n == 0 { "None".into() } else { n.to_string() }))
             }
             v
         }

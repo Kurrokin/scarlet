@@ -71,7 +71,7 @@ fn command(name: &str) -> Option<Value> {
         // Only says that this service is there: the press and its release come from the hook's log.
         "back" => json!({"ok":true,"taken":keys::back_taken()}),
         "wallpaper-next" => wallpapers::pick(&json!({"direction":1})),
-        "player-bar" | "player-subs" | "player-list" | "player-size" | "player-settings" | "player-audio" => buttons::player(&name[7..]),
+        "player-bar" | "player-subs" | "player-list" | "player-size" | "player-settings" | "player-audio" | "player-best" => buttons::player(&name[7..]),
         _ => match crate::remote::OWN.iter().find(|o| o.1 == name) {
             Some(own) => buttons::send(own.2),
             None => return None,
@@ -191,11 +191,13 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/wallpaper.jpg", _) => wallpapers::file(r.param("id"), r.param("full") == "1").map_or_else(|| refuse(404, "Wallpaper not found"), |f| Answer::File(f, true)),
         ("/glass-shot.jpg", _) => saver::shot(),
         ("/update", false) => {
-            let mut v = json!({"configured":true,"current":version()});
-            v.as_object_mut().unwrap().extend(store::object("update-state.json"));
-            v.into()
+            crate::update::status().into()
         }
-        ("/update", true) => refuse(409, "Scarlet is updated from the PC"),
+        ("/update", true) => match b["action"].as_str() {
+            Some("check") => crate::update::check().into(),
+            Some("install") => crate::update::install().into(),
+            _ => refuse(400, "Unknown update action"),
+        },
         ("/picture", false) => picture::read().into(),
         ("/picture", true) => picture::post(b).map_or_else(|| refuse(409, "Picture mode is unavailable for this picture"), Answer::from),
         // For the old overlay: what is known without asking the TV.
@@ -333,7 +335,7 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/scarlet/home", true) => match b["on"].as_bool() {
             None => refuse(400, "expected { on: true | false }"),
             Some(true) => {
-                let (installed, note) = match apps::install_scarlet() {
+                let (installed, note) = match apps::install_scarlet(false) {
                     Ok(i) => i,
                     Err(e) => return Answer::Json(409, json!({"ok":false,"error":e})),
                 };
@@ -366,9 +368,6 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/health", _) => json!({"ok":true,"version":env!("CARGO_PKG_VERSION"),"residentKb":crate::memory_kb("VmRSS:"),"peakKb":crate::memory_kb("VmHWM:")}).into(),
         _ => refuse(404, "not found"),
     }
-}
-fn version() -> String {
-    store::json("release.json")["version"].as_str().unwrap_or(env!("CARGO_PKG_VERSION")).to_owned()
 }
 /// Which Scarlet is on this TV, and whether it is the one this service came with.
 fn home_status() -> Value {

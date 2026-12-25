@@ -281,3 +281,12 @@ test('Scarlet\'s player hears which episode is on screen, also after it went on 
   assert.match(run('player.innerHTML'),/Episode unavailable/);
   assert.equal(now(),null);
 });
+
+test('Blue held takes the highest quality of the embedded player',async()=>{
+  const {run}=harness();
+  run("var picked=null;refreshWheel=(i,j,q,names)=>{picked=[i,j,names.join()]};watch.menu=[{title:'Subtitles',value:'Off',options:['Off','English'],selected:0},{title:'Quality',value:'Auto',options:['Auto','480p','1080p','720p'],selected:0}]");
+  await run('bestQuality()');
+  assert.equal(run('picked.join()'),'1,2,Quality,1080p');
+  run('picked=null');await run('bestQuality()');
+  assert.equal(run('picked'),null,'it has it already');
+});

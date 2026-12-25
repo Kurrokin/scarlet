@@ -1,6 +1,6 @@
 {
   "id": "com.aurora.scarlet.panel",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "vendor": "Aurora",
   "type": "native",
   "main": "scarlet-panel",

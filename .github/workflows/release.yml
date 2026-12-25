@@ -1,42 +1,59 @@
-name: Release Aurora
+name: Release Scarlet
+# A new version on main (app/appinfo.json and tv/release.json) becomes a release, built here from that source. TVs with Scarlet find it under
+# Launcher settings > System > Update Scarlet (scarletd/src/update.rs).
 on:
   push:
-    tags: ['v[0-9]*']
+    branches: [main]
+    paths: ['app/appinfo.json', 'tv/release.json', '.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: write
-  actions: read
 jobs:
   release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The webOS toolchain that builds Scarlet is published for this kind of machine.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SDK_URL: https://github.com/webosbrew/native-toolchain/releases/download/webos-d7ed7ee.6/arm-webos-linux-gnueabi_sdk-buildroot_linux-aarch64.tar.bz2
+      SDK_SHA256: 45a2d12ff557457d92cde4fddaa77a6f1090fca03adc43bb74397e5e0c379501
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Verify release version and tests
+      - name: Is this a new version?
+        id: version
         run: |
-          node -e 'const a=require("./app/appinfo.json"),r=require("./tv/release.json");if(a.version!==r.version || process.env.GITHUB_REF_NAME!=="v"+a.version)throw Error("Tag and package versions must match")'
-          find app tv -name '*.js' -exec node --check {} \;
+          VERSION=$(node -p 'const a=require("./app/appinfo.json").version,r=require("./tv/release.json").version;if(a!==r)throw Error("app/appinfo.json and tv/release.json have different versions");a')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Tests
+        if: steps.version.outputs.new == 'yes'
+        run: |
+          find app tv scarlet/player -name '*.js' -exec node --check {} \;
           node --test test/*.test.js
-          sh -n tv/install.sh
-          sh -n tv/apply-update.sh
-          sh -n tv/init.d/aurora
-      - name: Build launcher packages
-        run: sh build.sh
-      - name: Fetch the verified PC player build
-        env:
-          GH_TOKEN: ${{ github.token }}
+          sh -n tv/install.sh && sh -n tv/apply-update.sh && sh -n tv/init.d/aurora
+      - name: Toolchain
+        if: steps.version.outputs.new == 'yes'
         run: |
-          RUN=$(gh run list --workflow pc-player.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          test -n "$RUN"
-          gh run download "$RUN" --name pc-player --dir "$RUNNER_TEMP/pc-player"
-          node native/package-release.cjs "$RUNNER_TEMP/pc-player"
-      - name: Publish private release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sdk.tar.bz2" "$SDK_URL"
+          echo "$SDK_SHA256  $RUNNER_TEMP/sdk.tar.bz2" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/sdk" && tar -xjf "$RUNNER_TEMP/sdk.tar.bz2" -C "$RUNNER_TEMP/sdk" --strip-components=1
+          echo "WEBOS_SDK=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add armv7-unknown-linux-gnueabi aarch64-unknown-linux-musl
+      - name: Build
+        if: steps.version.outputs.new == 'yes'
         run: |
-          VERSION=$(node -p 'require("./app/appinfo.json").version')
-          gh release create "v$VERSION" --verify-tag --title "Aurora $VERSION" --notes-file docs/release-notes.md \
-            dist/*.ipk dist/aurora-update.json dist/aurora-update-*.tar.gz dist/pc-player-source.tar.gz dist/pc-player-build.json
+          node scarlet/build.cjs
+          sh scarletd/build.sh
+          sh build.sh
+          node native/package-release.cjs
+      - name: Publish
+        if: steps.version.outputs.new == 'yes'
+        run: |
+          VERSION=${{ steps.version.outputs.version }}
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Scarlet $VERSION" --notes "Built from ${GITHUB_SHA} by .github/workflows/release.yml. TVs with Scarlet install it under Launcher settings > System > Update Scarlet." \
+            dist/aurora-update.json "dist/aurora-update-$VERSION.tar.gz"

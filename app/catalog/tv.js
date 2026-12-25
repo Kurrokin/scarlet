@@ -828,6 +828,7 @@ function playerKey(name){
   else if(name==='list'){if(listed)closeSheet();else captionList()}
   else if(name==='subs')toggleCaptions();
   else if(name==='audio')swapSoundtrack();
+  else if(name==='best')bestQuality();
   else if(name==='size'){
     const [a,b]=choices.size.slice().sort((x,y)=>x-y);
     cfg.size=cfg.size===a?b:a;save('preferences',cfg);
@@ -839,6 +840,16 @@ function captionList(){
   const v=player.querySelector('video');
   if(!v||!subtitleTracks(v).length)return notify('No subtitles for this stream');
   remotePointer.resume();clearTimeout(controlsTimer);clearPreview();wheelGroup('subtitles');
+}
+/* The most lines among the names of a quality: 1080p, 4K, FHD. */
+function lines(name){
+  const s=String(name||''),n=/(\d{3,4})\s*p?/i.exec(s);
+  return /4k|uhd|2160/i.test(s)?2160:/2k|qhd|1440/i.test(s)?1440:/fhd|full ?hd/i.test(s)?1080:n?+n[1]:/\bhd\b/i.test(s)?720:/\bsd\b/i.test(s)?480:0;
+}
+/* The best source in the language that plays; the same server where it has it. */
+function bestQuality(){
+  const w=watch,now=w.source,best=(w.sources||[]).filter(s=>s.language===now.language).sort((a,b)=>lines(b.quality)-lines(a.quality)||(b.name===now.name)-(a.name===now.name))[0];
+  if(best&&lines(best.quality)>lines(now.quality))selectSource(best);
 }
 function togglePlayerMenu(){
   if(!watch||watch.closing||watch.reloading)return;

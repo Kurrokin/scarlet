@@ -1128,6 +1128,21 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
         }
         g.clear_wall().unwrap()
     }
+    // Every tab of Launcher settings.
+    put(s, json!({"dynamicHeader":true,"layouts":{"settings":"crimson","home":"stillwater"}}));
+    s.data.insert("update".into(), json!({"current":"3.3.0","latest":"3.4.0","available":true,"phase":"ready"}));
+    s.go(Home);
+    s.show(Launcher);
+    for i in 0..s.menus[0].groups.len() {
+        s.menus[0].turn_to(i);
+        s.menus[0].side = false;
+        let key = s.menus[0].groups[i].key;
+        if key == "system" {
+            s.menus[0].groups[i].at = s.menus[0].groups[i].items.iter().position(|t| t.id == "update").unwrap_or(0)
+        }
+        cam.shot(s, g, &format!("ls-{i:02}-{key}"))
+    }
+    s.menus.clear();
     // The settings of PC, TV and Anime: every page of each, then each layout.
     for kind in ["plex", "tv", "anime"] {
         for design in ["", "split", "tiles", "sidebar", "classic", "list"] {

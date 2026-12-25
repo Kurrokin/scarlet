@@ -733,7 +733,21 @@ function playerKey(name){
   else if(name==='subs')toggleCaptions();
   else if(name==='size')smallCaptions();
   else if(name==='audio')swapSoundtrack();
+  else if(name==='best')bestQuality();
   return null;
+}
+/* The most lines among the names of a quality: 1080p, 4K, FHD. */
+function lines(name){
+  const s=String(name||''),n=/(\d{3,4})\s*p?/i.exec(s);
+  return /4k|uhd|2160/i.test(s)?2160:/2k|qhd|1440/i.test(s)?1440:/fhd|full ?hd/i.test(s)?1080:n?+n[1]:/\bhd\b/i.test(s)?720:/\bsd\b/i.test(s)?480:0;
+}
+async function bestQuality(){
+  const i=await withMenu(r=>/quality/i.test(r.title));
+  if(i<0)return;
+  const row=watch.menu[i],j=row.options.reduce((b,o,k)=>lines(o)>lines(row.options[b])?k:b,0);
+  if(!lines(row.options[j])||j===row.selected)return;
+  row.selected=j;row.value=row.options[j];
+  refreshWheel(i,j,false,[row.title,row.options[j]]);
 }
 /* The player's own menu is read first when nobody opened it yet. */
 async function withMenu(find){

@@ -305,7 +305,10 @@ pub fn front_is(id: &str) {
         }
     }
     drop(c);
-    panel::prepare_later()
+    panel::prepare_later();
+    if id != SCARLET {
+        crate::apps::catch_up()
+    }
 }
 
 /* ------------------------------------------------------------ Scarlet's questions for its next button */

@@ -50,7 +50,28 @@ fn pc_key(name: &str) -> &'static str {
         "list" => "YELLOW",
         "settings" => "BLUE",
         "size" => "370",
-        _ => "392",
+        "audio" => "392",
+        // It plays the file itself: there is nothing better.
+        _ => "",
+    }
+}
+/// Netflix, Prime Video, Apple TV and Disney+ let nobody into their players. While one of them plays, the buttons are the keys that open the
+/// same things there: an arrow shows the bar (which goes by itself), the keys for subtitles and for sound open the app's own lists.
+const STREAMING: [&str; 6] = ["netflix", "amazon", "com.apple.appletv", "com.disney.disneyplus-prod", "com.hbo.hbomax", "hulu"];
+fn stream_key(name: &str) -> &'static str {
+    match name {
+        "bar" => "UP",
+        "subs" | "list" | "size" => "370",
+        "settings" | "audio" => "392",
+        // They choose the best the line can carry themselves.
+        _ => "",
+    }
+}
+fn key_or_code(key: &str) {
+    if let Ok(code) = key.parse::<i64>() {
+        send_code(code)
+    } else if !key.is_empty() {
+        send(key);
     }
 }
 /// The coloured button an app without any of this gets.
@@ -83,8 +104,15 @@ pub fn player(name: &str) -> Value {
         tube::APP => tube::key(name),
         tvguard::APP => tvguard::key(name),
         PC_PLAYER => {
-            let key = pc_key(name);
-            if let Ok(code) = key.parse::<i64>() { send_code(code) } else { drop(send(key)) }
+            key_or_code(pc_key(name));
+            Ok(Value::Null)
+        }
+        app if STREAMING.contains(&app) && crate::saver::running() => {
+            let (on, at) = *lock(&POINTER);
+            // Red once more: the pointer goes, the bar follows by itself.
+            if name != "bar" || !(on && now() - at < RESTS) {
+                key_or_code(stream_key(name))
+            }
             Ok(Value::Null)
         }
         _ => {

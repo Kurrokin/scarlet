@@ -1451,6 +1451,7 @@ impl Shell {
                 p.toggle_wheel()
             }
             "audio" => self.other_soundtrack(),
+            "best" => self.best_quality(),
             _ => {}
         }
     }
@@ -1542,6 +1543,21 @@ impl Shell {
         {
             p.draft = index;
             self.switch_source();
+        }
+    }
+    /// The most lines there are in the language that plays; the same server where it has them.
+    fn best_quality(&mut self) {
+        let p = &mut self.player;
+        let Some(now) = p.sources.get(p.selected) else { return };
+        let best = p
+            .sources
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v["language"] == now["language"])
+            .max_by_key(|(i, v)| (lines(strv(&v["quality"])), v["name"] == now["name"], std::cmp::Reverse(*i)));
+        if let Some((index, _)) = best.filter(|(_, v)| lines(strv(&v["quality"])) > lines(strv(&now["quality"]))) {
+            p.draft = index;
+            self.switch_source()
         }
     }
     /// Media, channel and number keys while a title plays.
@@ -2256,4 +2272,19 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     s.press(Key::Right);
     s.press(Key::Ok);
     assert!(!s.player.active());
+}
+/// How many lines a quality has by its name: 1080p, 4K, FHD. 0: it does not say.
+fn lines(name: &str) -> u32 {
+    let s = name.to_ascii_lowercase();
+    let has = |all: &[&str]| all.iter().any(|w| s.contains(w));
+    let number = s.split(|c: char| !c.is_ascii_digit()).filter(|n| n.len() == 3 || n.len() == 4).find_map(|n| n.parse().ok());
+    match number {
+        _ if has(&["4k", "uhd", "2160"]) => 2160,
+        _ if has(&["2k", "qhd", "1440"]) => 1440,
+        _ if has(&["fhd", "full hd"]) => 1080,
+        Some(n) => n,
+        _ if has(&["hd"]) => 720,
+        _ if has(&["sd"]) => 480,
+        _ => 0,
+    }
 }

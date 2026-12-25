@@ -689,6 +689,7 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), 
         (Choice(_) | TvOpen(_) | CatalogChange(..), ..) => "OK changes it",
         (Command(_) | StartSaver(_) | Refresh(_) | TvRead | PcSync, ..) => "OK does it now",
         (Shelf(..), false, _) => "OK chooses it",
+        (Update, ..) => if get(data, "update")["available"] == true { "OK installs it" } else { "OK looks for it" },
         _ => "OK opens it",
     };
     g.text(hint, foot, 18, SUB, false)

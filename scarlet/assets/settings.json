@@ -387,9 +387,9 @@
    "apps"
   ],
   "hidden": [
-   "Hidden anime",
-   "What you do not want to see, and how it comes back.",
-   "hidden"
+   "Hidden apps",
+   "Bring back apps hidden from Apps.",
+   "apps"
   ],
   "walls": [
    "Wallpapers",
@@ -1025,6 +1025,16 @@
    "Thumbnail size in all of YouTube",
    "Also in search and under a video, with more videos in a row.",
    "play"
+  ],
+  "update": [
+   "Update Scarlet",
+   "A press looks for a newer version on GitHub.",
+   "sync"
+  ],
+  "hiddenAnime": [
+   "Hidden anime",
+   "What you do not want to see, and how it comes back.",
+   "hidden"
   ]
  },
  "designs": {

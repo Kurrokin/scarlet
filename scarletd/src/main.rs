@@ -42,6 +42,7 @@ mod text;
 mod tube;
 mod tvguard;
 mod tvset;
+mod update;
 mod wallpapers;
 mod wifi;
 use serde_json::Value;
@@ -155,6 +156,7 @@ fn service(cold: bool) -> i32 {
     boot::start(cold);
     first::start();
     remote::start();
+    update::start();
     base::spawn(|| {
         connect::start();
         services::start();

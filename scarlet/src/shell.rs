@@ -439,6 +439,8 @@ pub struct Shell {
     hero_asked: (String, Instant),
     /// The next answer of the Anime page looks for header pictures again.
     headers_again: bool,
+    /// When to ask again how far an update is.
+    update_at: Option<Instant>,
     /// Whose settings open next: a submenu's instead of the launcher's.
     submenu: Option<&'static str>,
     /// The pointer is to be shown, or put away.
@@ -614,6 +616,7 @@ impl Shell {
             hero_asked: (String::new(), now),
             headers_again: false,
             submenu: None,
+            update_at: None,
             pointer_turn: None,
             play_featured: None,
             browse_id: 0,
@@ -2395,6 +2398,18 @@ impl Shell {
                 self.headers_again = true;
                 self.load()
             }
+            Update => {
+                let u = get(&self.data, "update");
+                if matches!(strv(&u["phase"]), "downloading" | "installing" | "checking") {
+                    return;
+                }
+                let action = if u["available"] == true { "install" } else { "check" };
+                self.request("update", "/update", Some(json!({"action":action})));
+                if self.wait.contains("update") {
+                    self.data.entry("update".into()).or_insert_with(|| json!({}))["phase"] = json!(if action == "check" { "checking" } else { "downloading" });
+                    self.redraw_menus()
+                }
+            }
             Submenu(kind) => match crate::settings::at_the_side(&self.data, kind) {
                 Some(page) => self.show(Options(Section::Page(page))),
                 None => {
@@ -3438,6 +3453,9 @@ impl Shell {
         // Workers push an SDL wake when publishing a reply. Several wakes can
         // coalesce before drawing, so recheck once after each texture upload.
         self.drain_replies = false;
+        if self.update_at.take_if(|at| *at <= Instant::now()).is_some() && self.menus.iter().any(|m| m.kind == Launcher) {
+            self.request("update", "/update", None)
+        }
         while let Some(reply) = self.aside_replies.pop_front().or_else(|| self.svc.rx.try_recv().ok()) {
             match reply {
                 Reply::Captions(k, track) => {
@@ -3854,7 +3872,19 @@ impl Shell {
                         continue;
                     }
                     if k == "update" && result.is_err() {
+                        // While the new service starts nobody answers: it is asked again.
+                        if self.update_at.is_some() || strv(&get(&self.data, "update")["phase"]) == "installing" {
+                            self.update_at = Some(Instant::now() + Duration::from_secs(3))
+                        } else if let Some(u) = self.data.get_mut("update").filter(|u| u["phase"] == "checking") {
+                            (u["phase"], u["error"]) = (json!("error"), json!("The service did not answer"));
+                            self.redraw_menus();
+                            dirty = true
+                        }
                         continue;
+                    }
+                    if k == "update" {
+                        let busy = result.as_ref().is_ok_and(|v| matches!(strv(&v["phase"]), "downloading" | "installing"));
+                        self.update_at = busy.then(|| Instant::now() + Duration::from_secs(2))
                     }
                     if let Some(kind) = k.strip_prefix("hero-") {
                         // Without an answer the title stands there without its text.

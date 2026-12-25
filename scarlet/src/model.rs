@@ -77,6 +77,8 @@ pub enum Action {
     /// A season out of the list of them, and a title that is another season (Anime).
     Season(Value),
     Related(Value),
+    /// Looks for a newer Scarlet on GitHub, or installs the one that was found.
+    Update,
     /// The settings of PC, TV or Anime.
     Submenu(&'static str),
     /// A row of the Anime page and what is in it.

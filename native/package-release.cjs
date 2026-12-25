@@ -3,9 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
 const crypto = require('node:crypto');
+const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+// The PC player comes with it when its build is there (node native/package-release.cjs <folder>); without, the one on the TV stays.
+if (process.argv[2]) {
 const artifact = path.resolve(process.argv[2]);
 const metadata = JSON.parse(fs.readFileSync(path.join(artifact, 'pc-player-build.json')));
-const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 if (metadata.source !== 'afb4b4750bee51a1cc5d09d3bbf64498f33b3cea' || metadata.patch !== hash('native/prepare-pc-player.py') ||
     metadata.playerPatch !== hash('native/pc-player.patch') ||
     !/^com\.aurora\.pcplayer_\d+\.\d+\.\d+_arm\.ipk$/.test(metadata.ipk || '')) throw Error('PC player source does not match this release');
@@ -14,6 +16,7 @@ if (hash(ipk) !== metadata.sha256) throw Error('PC player artifact checksum mism
 fs.copyFileSync(ipk, path.join('dist', metadata.ipk));
 fs.copyFileSync(path.join(artifact, 'pc-player-source.tar.gz'), 'dist/pc-player-source.tar.gz');
 fs.copyFileSync(path.join(artifact, 'pc-player-build.json'), 'dist/pc-player-build.json');
+}
 const version = require('../app/appinfo.json').version;
 const file = 'aurora-update-' + version + '.tar.gz';
 // Include only install inputs, never account data or the separately published source bundle.
@@ -24,9 +27,10 @@ for (const id of ['launcher', 'cc', 'tvplayer', 'scarlet.player']) if (!packages
 const files = dir => fs.existsSync(path.join('dist', dir)) ? fs.readdirSync(path.join('dist', dir)) : [];
 const extras = files('optional').filter(name => /^com\.aurora\.scarlet_[\d.]+_arm\.ipk$/.test(name)).map(name => 'optional/' + name)
   .concat(files('first').filter(name => /^youtube\.leanback\.v4_[\d.]+_all\.ipk$/.test(name)).map(name => 'first/' + name))
-  .concat(files('panel').map(name => 'panel/' + name));
-if (!extras.some(name => name.startsWith('optional/')) || !extras.includes('panel/scarlet-panel') || !extras.includes('panel/scarlet-images'))
-  throw Error('dist has no Scarlet kit or panel: run node scarlet/build.cjs, then sh build.sh');
+  .concat(files('panel').map(name => 'panel/' + name))
+  .concat(files('service').filter(name => /^(scarletd|SERVICE-DEPENDENCIES\.txt)$/.test(name)).map(name => 'service/' + name));
+if (!extras.some(name => name.startsWith('optional/')) || !extras.includes('panel/scarlet-panel') || !extras.includes('panel/scarlet-images') || !extras.includes('service/scarletd'))
+  throw Error('dist has no Scarlet kit, panel or service: run node scarlet/build.cjs, then sh build.sh');
 const stage = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aurora-release-'));
 try {
   for (const dir of ['app', 'tv']) fs.cpSync(dir, path.join(stage, dir), { recursive: true, filter: source =>

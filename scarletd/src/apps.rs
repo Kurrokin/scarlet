@@ -173,8 +173,33 @@ pub fn install(id: &str, file: &Path) -> Result<(), String> {
     }
     r
 }
-/// Installs the package when it is another one than the one that is there. Never while Scarlet is on the screen: then the note says so.
-pub fn install_scarlet() -> Result<(bool, &'static str), String> {
+/// A Scarlet that came while the old one was on the screen: the app on Home and the panels over HDMI would be two versions, each with settings
+/// the other does not know (2026-12-25). It goes in by itself once something else has been in front for a while.
+pub fn catch_up() {
+    static WAIT: Mutex<u64> = Mutex::new(0);
+    let mut wait = lock(&WAIT);
+    crate::base::cancel(*wait);
+    *wait = crate::base::after(20_000, || {
+        let front = core::front();
+        if front.is_empty() || front == SCARLET || front == PLAYER || crate::panel::active() || !core::awake() || !scarlet_there() {
+            return;
+        }
+        let Some((_, digest)) = kit() else { return };
+        // Tried once for each package: one the TV refuses is not tried at every change of the app in front.
+        static TRIED: Mutex<String> = Mutex::new(String::new());
+        if store::json("kits/installed.json")["sha256"] == digest.as_str() || std::mem::replace(&mut *lock(&TRIED), digest.clone()) == digest {
+            return;
+        }
+        match install_scarlet(false) {
+            Ok((true, _)) => log!("the waiting Scarlet is in"),
+            Ok(_) => {}
+            Err(e) => log!("the waiting Scarlet did not go in: {e}"),
+        }
+    });
+}
+/// Installs the package when it is another one than the one that is there. Never while Scarlet is on the screen, unless the viewer
+/// asked for the update there (`now`): then the note says so.
+pub fn install_scarlet(now: bool) -> Result<(bool, &'static str), String> {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = lock(&ONE);
     const MARK: &str = "kits/installed.json";
@@ -185,7 +210,7 @@ pub fn install_scarlet() -> Result<(bool, &'static str), String> {
         return if there { Ok((false, "")) } else { Err("The Scarlet package is not on this TV. Deploy it first.".into()) };
     };
     let newer = store::json(MARK)["sha256"] != digest.as_str();
-    if there && (!newer || core::front() == SCARLET) {
+    if there && (!newer || !now && core::front() == SCARLET) {
         return Ok((false, if newer { "A newer Scarlet is on the TV and was not installed, because Scarlet is on the screen. Open an input or another app and do this again." } else { "" }));
     }
     if there {

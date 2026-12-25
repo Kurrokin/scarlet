@@ -38,6 +38,23 @@ const SUBMENUS: [(&str, Submenu); 3] = [
     ("tv", ("tv-tab", "TV tab settings", &["tv-look", "tv-play", "tv-list", "tv-net"])),
     ("anime", ("anime-tab", "Anime settings", &["anime-look", "anime-rows", "anime-play", "anime-hidden", "anime-list", "anime-net"])),
 ];
+/// The row for updates: what is known, and what a press does.
+fn update(data: &Data) -> Tile {
+    let u = get(data, "update");
+    let new = strv(&u["latest"]);
+    let (note, about) = match strv(&u["phase"]) {
+        "downloading" => ("Loading…".to_owned(), "The new version comes from GitHub.".to_owned()),
+        "installing" => ("Installing…".to_owned(), "It takes a few minutes. Home opens again by itself.".to_owned()),
+        "checking" => ("Looking…".to_owned(), String::new()),
+        "error" => ("Not done".to_owned(), format!("{}.", strv(&u["error"]))),
+        _ if u["available"] == true => (format!("{new} is there"), "A press installs it. What is on the screen stays until it is done.".to_owned()),
+        "ready" | "complete" => ("Up to date".to_owned(), "A press looks for a newer version on GitHub.".to_owned()),
+        _ => (String::new(), "A press looks for a newer version on GitHub.".to_owned()),
+    };
+    let mut t = row("update", Update).note(&note);
+    t.about = about;
+    t
+}
 /// Which submenu's settings are open instead of the launcher's.
 fn submenu(data: &Data) -> Option<Submenu> {
     let kind = get(data, "settings-of").as_str()?;
@@ -610,6 +627,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 page("tvPage", "tv-page"),
                 ask("report", "report"),
                 ask("reset", "appearance"),
+                update(data),
                 row("version", Say(format!("Scarlet {own}{}", service.map_or(String::new(), |v| format!(" · TV service {v}"))))).note(own),
             ]
         }

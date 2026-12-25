@@ -120,6 +120,13 @@ test('the arrows stay in the panel over the video, in both players',()=>{
   // Walked through in the real pages on 2026-12-24; the TV player looked behind the panel first.
   for(const name of ['tv','anime'])assert.ok(readFileSync(join(__dirname,'../app/catalog/'+name+'.js'),'utf8').includes('const root=overlay.firstChild?overlay:watch?player:app;'),name);
 });
+test('Blue held takes the highest quality in the language that plays, and only when there is a higher one',()=>{
+  const {run}=wheel("watch.sources=[{name:'One',quality:'720p',language:'English'},{name:'Two',quality:'4K',language:'Japanese'},{name:'Two',quality:'1080p',language:'English'},{name:'One',quality:'FHD',language:'English'}];watch.source=watch.sources[0];");
+  assert.deepEqual(run("['1080p','4K','FHD','HD','SD','Auto','720'].map(lines).join()"),'1080,2160,1080,720,480,0,720');
+  run('bestQuality()');
+  assert.equal(run("watch.source.name+' '+watch.source.quality"),'One FHD','the same server where it has it');
+  run("selectSource=()=>{throw Error('again')};bestQuality()");
+});
 test('Edit of the TV wheel hides and moves settings and brings them back',()=>{
   const {run}=wheel();
   run("action('playerSettings');action('wheel:edit');action('arrange:5:up');action('arrange:0:toggle');action('wheel:return')");

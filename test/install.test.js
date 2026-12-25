@@ -277,7 +277,8 @@ test('the update archive holds the packages, Scarlet\'s kit and its panel, and n
   const run = () => cp.spawnSync(process.execPath, ['native/package-release.cjs', 'built'], { cwd: root, encoding: 'utf8' });
   const without = run();
   assert.notEqual(without.status, 0, 'a release without Scarlet would leave an old one beside the new service');
-  assert.match(without.stderr, /no Scarlet kit or panel/);
+  assert.match(without.stderr, /no Scarlet kit, panel or service/);
+  write('dist/service/scarletd'); write('dist/service/SERVICE-DEPENDENCIES.txt'); write('dist/service/notes.txt');
   write('dist/optional/com.aurora.scarlet_0.2.0_arm.ipk'); write('dist/optional/notes.txt'); write('dist/first/youtube.leanback.v4_0.5.3_all.ipk');
   for (const name of ['scarlet-panel', 'scarlet-images', 'OFL.txt']) write('dist/panel/' + name);
   const r = run();
@@ -286,7 +287,11 @@ test('the update archive holds the packages, Scarlet\'s kit and its panel, and n
   assert.equal(sha256, sha('dist/' + file));
   const listed = cp.spawnSync('tar', ['-tzf', file], { cwd: path.join(root, 'dist'), encoding: 'utf8' }).stdout.split(/\r?\n/).filter(name => name && !name.endsWith('/'));
   assert.deepEqual(listed.sort(), ['app/appinfo.json', 'tv/install.sh', ...ipks.map(name => 'dist/' + name), 'dist/' + player,
-    'dist/optional/com.aurora.scarlet_0.2.0_arm.ipk', 'dist/first/youtube.leanback.v4_0.5.3_all.ipk', 'dist/panel/scarlet-panel', 'dist/panel/scarlet-images', 'dist/panel/OFL.txt'].sort());
+    'dist/optional/com.aurora.scarlet_0.2.0_arm.ipk', 'dist/first/youtube.leanback.v4_0.5.3_all.ipk', 'dist/panel/scarlet-panel', 'dist/panel/scarlet-images', 'dist/panel/OFL.txt',
+    'dist/service/scarletd', 'dist/service/SERVICE-DEPENDENCIES.txt'].sort());
+  // GitHub builds Scarlet without the PC player: then the one on the TV stays.
+  const alone = cp.spawnSync(process.execPath, ['native/package-release.cjs'], { cwd: root, encoding: 'utf8' });
+  assert.equal(alone.status, 0, alone.stderr);
 });
 test('right after power-on Scarlet takes the buttons itself; over anything else a panel waits for the service', t => {
   const press = (command, front, up = '20.31 60.00', online = false) => {

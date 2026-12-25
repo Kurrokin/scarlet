@@ -30,6 +30,7 @@ const ACTIONS: &[(&str, &str)] = &[
     ("player-size", "Subtitle size: the two smallest"),
     ("player-settings", "Playback settings on / off"),
     ("player-audio", "Soundtrack: English / original"),
+    ("player-best", "Highest quality"),
     ("back", "BACK (held: Recently opened)"),
 ];
 const BUTTONS: &[(&str, &str, &str)] = &[
@@ -47,8 +48,8 @@ const BUTTONS: &[(&str, &str, &str)] = &[
     ("994", "AD/SAP (•••)", "Opens TV settings over whatever is on screen; pressed again it closes."),
     ("398", "Red", "Pointer and playback bar."),
     ("399", "Green", "Subtitles. Long press: the two smallest sizes."),
-    ("400", "Yellow", "The list of subtitles."),
-    ("401", "Blue", "Playback settings. Very long press: soundtrack."),
+    ("400", "Yellow", "The list of subtitles. Very long press: soundtrack."),
+    ("401", "Blue", "Playback settings. Long press: the highest quality."),
     ("362", "Guide (LIST)", "The menus, YouTube's too, at 30 % brightness; pressed again, 100 %."),
     ("787", "Channel List", "Does nothing (switched off)."),
     ("428", "Microphone", "Does nothing (switched off)."),
@@ -60,7 +61,7 @@ pub const HOLDS: [(&str, u64); 2] = [("long", 1000), ("very", 1500)];
 pub const OWN: [(&str, &str, &str); 6] = [("398", "own-red", "RED"), ("399", "own-green", "GREEN"), ("400", "own-yellow", "YELLOW"), ("401", "own-blue", "BLUE"),
     ("402", "own-channel-up", "CHANNELUP"), ("403", "own-channel-down", "CHANNELDOWN")];
 fn preset_holds() -> Value {
-    json!({"399":{"long":"player-size"},"401":{"very":"player-audio"}})
+    json!({"399":{"long":"player-size"},"400":{"very":"player-audio"},"401":{"long":"player-best"}})
 }
 /// What is done when a button is held: {code: {long: action}} or {code: {very: action}}.
 fn holds() -> Table {
@@ -195,13 +196,13 @@ pub fn status() -> Value {
 }
 /// At the start: bindings that were written anew (deploy.ps1 -RemoteButtons) wait again where the viewer chose a hold.
 pub fn start() {
-    let chosen = settings::get("buttonHolds");
-    let (Some(all), _one) = (chosen.as_object(), lock(&ONE)) else { return };
+    // The viewer's own holds, or the preset's: a button that got one with this version waits for it from now on.
+    let (all, _one) = (holds(), lock(&ONE));
     let mut f = files();
     let before = f.now.clone();
     for code in all.keys() {
         if action(f.now.get(code)) != "tv" {
-            f.fit(code, all)
+            f.fit(code, &all)
         }
     }
     if f.now != before {

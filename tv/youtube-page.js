@@ -31,7 +31,7 @@
       if (!el || !el.parentElement || el.parentElement.tagName !== SECTION) return p;
       var size = p.getSize;
       var next = Object.assign({}, p, { getSize: function (a, b) { return size(a, b) * s; } });
-      if (s < 1) {
+      if (s < 1 && Array.isArray(p.items)) {
         next.items = together(p.items, Math.ceil(3 / s - 0.2));
         if (next.selectedIndex >= next.items.length) next.selectedIndex = Math.max(0, next.items.length - 1);
       }
@@ -249,6 +249,12 @@
     var to = english(now) ? own && !english(info(own)) ? own : null : en;      // an English original has nothing to go to
     if (to) p.setAudioTrack(to);
   }
+  function best(p) {
+    var all = typeof p.getAvailableQualityLevels === 'function' ? p.getAvailableQualityLevels() : [], top = all.filter(function (q) { return q !== 'auto'; })[0];
+    if (!top) return;
+    if (typeof p.setPlaybackQualityRange === 'function') p.setPlaybackQualityRange(top, top);
+    else if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality(top);
+  }
   /* The bar under a playing video. YouTube shows it at any arrow key and takes it away with BACK. */
   function barShown() {
     var c = document.querySelector('ytlr-watch-page ytlr-progress-bar');
@@ -274,6 +280,7 @@
     else if (name === 'list') captionList(p);
     else if (name === 'size') smaller(p);
     else if (name === 'audio') soundtrack(p);
+    else if (name === 'best') best(p);
     return null;
   }
   // Before the app's own listener, which has its settings on GREEN and "audio only" on BLUE.
