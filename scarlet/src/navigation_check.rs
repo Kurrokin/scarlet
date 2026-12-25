@@ -4272,6 +4272,19 @@ fn check_presses(g: &mut Gpu) {
         quiet(&mut b);
         assert_eq!(ok(&mut b, input), ["app-1"], "{home}: the pointer was put away")
     }
+    // Over the lit item itself the unseen pointer does not decide either: OK on a bar does not set it, and a lit category opens its page.
+    let mut b = bench(json!({}));
+    let draw = |b: &mut Bench, g: &mut Gpu| for _ in 0..50 { b.0.frame(g, 1. / 60.); g.flush() };
+    b.0.data.insert("volume".into(), json!({"volume":20,"muted":false}));
+    b.0.show(Options(Section::Volume));
+    draw(&mut b, g);
+    let bar = b.0.hits.iter().find(|h| matches!(h.1, Focus::Option(..))).map(|([x, y, w, h], _)| (x + w * 0.9, y + h / 2.)).unwrap();
+    b.0.keys_lead();
+    b.0.pointer_awake(bar.0, bar.1, false);
+    b.0.click(bar.0, bar.1);
+    b.0.finish_ok(Some(true));
+    assert_eq!(get(&b.0.data, "volume")["volume"], 20, "the pointer does not set a bar it does not lead");
+    b.0.menus.clear();
     println!("OK as a key and as a click: what is lit opens, or it says why OK")
 }
 /// The settings of PC, TV and Anime: pages of their own from the gear of each, in Dynamic Default or the layout chosen for them.

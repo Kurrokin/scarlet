@@ -3284,21 +3284,11 @@ impl Shell {
     pub(super) fn ports_dark(&self) -> bool {
         self.port_off && self.page == Home && self.rows.get(self.at).is_some_and(|r| r.title == "Inputs")
     }
-    /// What OK acts on now.
-    fn lit(&self) -> Focus {
-        match (&self.context_menu, self.menus.last()) {
-            (Some(menu), _) => Focus::Context(menu.at),
-            (_, Some(m)) if m.kind == Quick => Focus::Control(self.drawer.at),
-            (_, Some(m)) => Focus::Option(m.group, m.current().at),
-            _ => Focus::Body(self.at, self.rows[self.at].at),
-        }
-    }
     /// OK as a click. The TV sends it so as soon as the remote trembled after an arrow, and its pointer can lie anywhere, unseen. Until the
     /// pointer really moved (pointer_rest) the press is for what is lit, not for what happens to be under it (the owner, 2026-12-25).
     pub fn click(&mut self, x: f32, y: f32) -> bool {
         let rests = self.pointer_rest.is_some_and(|(_, from)| from.is_none_or(|(a, b)| (x - a).hypot(y - b) < 24.));
-        let under = self.hits.iter().rev().find(|([l, t, w, h], _)| x >= *l && x < l + w && y >= *t && y < t + h).map(|h| h.1);
-        if rests && (self.video_front() || under != Some(self.lit())) {
+        if rests {
             self.begin_ok(true);
             return true;
         }

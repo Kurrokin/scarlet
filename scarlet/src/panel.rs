@@ -337,6 +337,8 @@ impl Shell {
             // The first picture already has the right time, and the drawer is drawn once.
             self.update_clock(true);
             self.show(target);
+        // A button opened it: the pointer of before lies anywhere, unseen.
+        self.settle_pointer();
             if let Some(front) = new {
                 self.load_ahead(&front)
             }
