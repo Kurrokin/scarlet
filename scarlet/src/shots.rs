@@ -221,7 +221,10 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
     let load = |g: &mut Gpu| {
         for i in list(&images) {
             let size = |k: &str| i[k].as_u64().unwrap() as u32;
-            if let Some(p) = crate::decode::decode(&read(strv(&i["file"])), size("w"), size("h")) {
+            if let Some(mut p) = crate::decode::decode(&read(strv(&i["file"])), size("w"), size("h")) {
+                if strv(&i["key"]).ends_with("#wash") {
+                    p.wash()
+                }
                 g.upload(strv(&i["key"]).into(), p, i["wall"] == true).unwrap()
             }
         }
@@ -237,6 +240,31 @@ fn real(g: &mut Gpu, cam: &Camera, dir: &str) {
     (s.wall, s.loaded) = (wall.clone(), wall);
     s.update_clock(true);
     s.rebuild();
+    // Title pages of PC with the library's own posters.
+    if let Ok(pc) = std::fs::read(format!("{dir}/pc.json")) {
+        let pc: Value = serde_json::from_slice(&pc).unwrap();
+        s.data.insert("pc-sections".into(), json!([{"key":"1","title":"Series"}]));
+        for (n, item) in list(&pc).iter().enumerate() {
+            s.go(Home);
+            s.go(Pc);
+            s.data.insert("pc-library".into(), json!("1"));
+            s.data.insert("pc-items".into(), json!([item["show"]]));
+            s.rebuild();
+            s.at = s.rows.iter().position(|r| r.items.iter().any(|t| matches!(t.action, PcSeries(..)))).unwrap();
+            s.rows[s.at].at = 0;
+            let act = s.rows[s.at].items[0].action.clone();
+            s.act(act);
+            let k = s.pc.pending.clone();
+            s.pc_reply(&k, Ok(item["episodes"].clone()));
+            cam.shot(&mut s, g, &format!("real-pc-{n}"));
+            if n == 0 {
+                s.show(Launcher);
+                cam.shot(&mut s, g, "real-pc-settings")
+            }
+            s.menus.clear()
+        }
+        return;
+    }
     let looks: Value = std::env::var("SCARLET_LOOKS").ok().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or(json!({"own":{}}));
     for (name, change) in looks.as_object().unwrap() {
         let mut cfg = own.clone();
