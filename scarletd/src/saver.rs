@@ -307,11 +307,18 @@ fn capture(method: &str) -> bool {
 pub fn panel_glass(key: &str) -> bool {
     let front = core::front();
     if is_input(&front) || [PC_PLAYER, PLAYER].contains(&front.as_str()) || played_ago() < 8000. {
-        spawn(|| {
+        // Taking it costs the TV its frames for 0.2 s. A panel that has been over this input before starts with the picture it remembers, so
+        // the new one waits until the panel stands (measured 2026-12-25 over HDMI 3).
+        static SEEN: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
+        let known = (front, crate::panel::process());
+        let later = known.1 != 0 && std::mem::replace(&mut *lock(&SEEN), known.clone()) == known;
+        *lock(&SHOT_AT) = 0;
+        spawn(move || {
+            if later {
+                sleep(420)
+            }
             capture("VIDEO");
         });
-        // The capture has begun before the panel asks for its picture.
-        sleep(5);
         return true;
     }
     // That takes a quarter of a second: Recently opened, which a held BACK opens, does not wait for it.
@@ -323,7 +330,8 @@ pub fn shot() -> Answer {
         return refuse(404, "Screen glass off");
     }
     let t = now();
-    while CAPTURE.try_lock().is_err() && now() - t < 1200. {
+    // One that is still to begin counts too.
+    while (*lock(&SHOT_AT) == 0 || CAPTURE.try_lock().is_err()) && now() - t < 1200. {
         sleep(8)
     }
     if unix_ms() - *lock(&SHOT_AT) < 8000 { Answer::File(SHOT.into(), false) } else { refuse(404, "no picture") }

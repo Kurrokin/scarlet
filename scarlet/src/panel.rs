@@ -194,7 +194,7 @@ impl Shell {
         }
         // The entrance takes 0.16 s. Each read costs the TV a process, and those took its frames.
         p.later.retain(|l| l.0 != kind);
-        p.later.push((kind, Instant::now() + Duration::from_millis(300)));
+        p.later.push((kind, Instant::now() + Duration::from_millis(if matches!(kind, Television) { 450 } else { 300 })));
         true
     }
     pub(super) fn panel_tick(&mut self) {

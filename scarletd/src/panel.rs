@@ -43,6 +43,10 @@ fn folder() -> std::path::PathBuf {
 pub fn usable() -> bool {
     lock(&PANEL).misses < 2 && folder().join("scarlet-panel").exists()
 }
+/// Which process waits for the buttons, 0 for none: what it remembers goes with it.
+pub fn process() -> u32 {
+    lock(&PANEL).process.unwrap_or(0)
+}
 pub fn active() -> bool {
     lock(&PANEL).current.is_some()
 }
