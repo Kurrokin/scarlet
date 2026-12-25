@@ -4093,6 +4093,17 @@ fn check_port_places(g: &mut Gpu) {
         b.0.menus.clear();
         draw(&mut b, g);
     }
+    // Another wallpaper does not change the shade of the glass over a page.
+    b.0.data.get_mut("settings").unwrap()["settingsGlass"] = json!("");
+    b.0.go(Tv);
+    b.0.show(Launcher);
+    draw(&mut b, g);
+    let shade = (g.shade, g.tint);
+    g.picture = 0.95;
+    draw(&mut b, g);
+    assert_eq!((g.shade, g.tint), shade);
+    b.0.menus.clear();
+    draw(&mut b, g);
     // Over a title page it is the title page, also when it had come in completely; another glass, theme or the way back to Quick
     // Settings bring the wallpaper back at once.
     b.0.data.get_mut("settings").unwrap()["settingsGlass"] = json!("");

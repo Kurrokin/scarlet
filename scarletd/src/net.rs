@@ -51,7 +51,8 @@ impl Url {
     }
     /// An address in an answer, seen from this one.
     pub fn join(&self, to: &str) -> Option<Self> {
-        if to.contains("://") {
+        // "/in?to=https://…" is a path.
+        if to.split_once("://").is_some_and(|s| !s.0.is_empty() && s.0.bytes().all(|b| b.is_ascii_alphanumeric())) {
             return Self::parse(to);
         }
         if let Some(rest) = to.strip_prefix("//") {
@@ -452,6 +453,7 @@ mod tests {
         assert_eq!((u.https, u.host.as_str(), u.port, u.path.as_str()), (true, "example.com", 8443, "/a%20b?q=%22x%22"));
         assert_eq!(u.join("../c").unwrap().path, "/../c");
         assert_eq!(u.join("https://other.example/x").unwrap().host, "other.example");
+        assert!(u.join("/in?to=https://other.example/x").unwrap().text().ends_with("/in?to=https://other.example/x"));
         assert_eq!(u.join("//cdn.example/x").unwrap().text(), "https://cdn.example/x");
         assert_eq!(Url::parse("http://h?x=1").unwrap().path, "/?x=1");
         assert!(Url::parse("https://a:b@c.example/").unwrap().login);

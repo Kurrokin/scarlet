@@ -48,7 +48,7 @@ const REGIONAL = [
 const EXTRA_ACR = ['acr.alphonso.tv', 'tkacrs.alphonso.tv'];
 const REGION_PREFIXES = ['aic', 'eic', 'kic', 'eu', 'eu7', 'af', 'as', 'la', 'me', 'na'];
 // Until the TV has reported its country: the countries LG is seen using.
-const FALLBACK_COUNTRIES = ['us', 'gb', 'au', 'br', 'ca', 'de', 'fr', 'il', 'in'];
+const FALLBACK_COUNTRIES = ['us', 'gb', 'au', 'br', 'ca', 'de', 'fr'];
 
 // LG Channels (free streaming channels) and its partners Pluto / Xumo. In Glasshouse these sit in the "Everything" tier,
 // because blocking them breaks LG Channels; here that is the point, and only when chosen (adblock-extras.json).

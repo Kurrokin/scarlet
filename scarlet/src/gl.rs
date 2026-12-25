@@ -1295,14 +1295,16 @@ impl Gpu {
         }
         self.selected = tex;
         self.page = Some(tex);
+        // The page's picture stands in the wallpaper's place while it is made; the other of the two is only used on the way.
+        let i = usize::from(self.crimson.1 && self.wall.is_some());
+        std::mem::swap(&mut self.blur_tex[i], &mut self.page_blur);
         let _ = self.bake();
         self.page = None;
-        // What was just made becomes the page's; the wallpaper's is made anew in the other one's place.
-        std::mem::swap(&mut self.blur_tex[usize::from(self.crimson.1 && self.wall.is_some())], &mut self.page_blur);
-        let _ = self.bake();
+        std::mem::swap(&mut self.blur_tex[i], &mut self.page_blur);
+        // The wallpaper's is bound again.
+        self.page_on = true;
+        self.page_glass(false);
         unsafe { glDeleteTextures(1, &tex) }
-        // How bright it is, is not asked: the shade of a page of posters does for all of them.
-        self.picture = 0.5
     }
     /// How bright the picture behind the glass is on average, 0 to 1.
     #[cfg(feature = "diagnostics")]

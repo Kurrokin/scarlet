@@ -379,7 +379,7 @@ fn update(r: &Value) {
     }
     spawn(|| {
         lan::check_route();
-        wallpapers::check_daily();
+        wallpapers::woke();
     });
     if store::config()["launchLauncherOnBoot"] != true {
         return;

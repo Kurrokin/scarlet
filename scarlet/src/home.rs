@@ -106,10 +106,15 @@ pub(super) fn clock_width(g: &mut Gpu, cfg: &Value, clock: &clock::Clock) -> f32
 pub(super) fn clock_room(g: &mut Gpu, cfg: &Value, clock: &clock::Clock) -> f32 {
     let (parts, _) = clock_parts(clock);
     let more = parts.iter().map(|(t, size)| {
-        let most = ('0'..='9').map(|c| g.measure(&c.to_string(), *size)).fold(0., f32::max);
-        t.chars().filter(char::is_ascii_digit).map(|c| most - g.measure(&c.to_string(), *size)).sum::<f32>()
+        let mut most = ('0', 0.);
+        for c in '0'..='9' {
+            let w = g.measure(&c.to_string(), *size);
+            if w > most.1 { most = (c, w) }
+        }
+        let wide: String = t.chars().map(|c| if c.is_ascii_digit() { most.0 } else { c }).collect();
+        g.measure(&wide, *size) - g.measure(t, *size)
     }).sum::<f32>();
-    (clock_width(g, cfg, clock) + more).ceil()
+    clock_width(g, cfg, clock) + more
 }
 /// The clock without its glass, and whose Scarlet it is.
 pub(super) fn clock_in(g: &mut Gpu, cfg: &Value, clock: &clock::Clock, [left, y, h]: [f32; 3]) {

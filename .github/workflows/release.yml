@@ -53,6 +53,13 @@ jobs:
           cargo -V && cc --version | head -n 1
           cargo new --quiet --bin "$RUNNER_TEMP/try"
           (cd "$RUNNER_TEMP/try" && echo 'fn main() {}' > build.rs && cargo build --target armv7-unknown-linux-gnueabi --config 'target.armv7-unknown-linux-gnueabi.linker="true"')
+      - name: Service tests
+        if: steps.version.outputs.new == 'yes'
+        # This machine is of the TV's kind: the service's own tests run here as they do there.
+        run: |
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-lld"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C linker-flavor=ld.lld"
+          cd scarletd && AURORA_BASE="$RUNNER_TEMP/base" cargo test --locked --target aarch64-unknown-linux-musl
       - name: Build
         if: steps.version.outputs.new == 'yes'
         run: |

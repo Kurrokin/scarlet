@@ -547,7 +547,14 @@ impl Shell {
         let lay = |g: &mut Gpu, page: bool, cfg: &Value, kind: Glass| {
             g.page_glass(page);
             g.over_picture = page || behind == Behind::Screen;
-            if page { dress_as(g, cfg, kind, Behind::Screen) } else { dress(g, cfg, kind) }
+            if page {
+                // How bright the page is, is not asked: one shade does for all pages of posters. The wallpaper's own value stays.
+                let light = std::mem::replace(&mut g.picture, 0.5);
+                dress_as(g, cfg, kind, Behind::Screen);
+                g.picture = light
+            } else {
+                dress(g, cfg, kind)
+            }
         };
         let over_page = |i: usize| settings_at.is_some_and(|s| i >= s);
         let layer = |kind: Panel| if kind == Quick { Glass::Drawer } else { Glass::Sheet };
@@ -853,11 +860,11 @@ impl Shell {
                 // The dock gives way only for inputs that stand beside it.
                 let room = if icons && self.rows.len() == 3 { still::spot(cfg).room() } else { 0. };
                 let dock = home::dock_place(g, self.rows[self.rows.len() - 1].items.len(), room);
-                let corners = corners_of(g, bar.map(|b| b.bar), settings, &self.clock, &self.hits);
-                if icons && self.rows.len() == 3 {
+                let corners = if icons { Some(corners_of(g, bar.map(|b| b.bar), settings, &self.clock, &self.hits)) } else { None };
+                if let Some(corners) = corners.as_ref().filter(|_| self.rows.len() == 3) {
                     // For the arrow keys and the way out.
                     let open = still::open(g, &self.rows[1]);
-                    self.port_stand = Some(still::stand(still::spot(cfg), self.rows[1].items.len(), open, strv(&cfg["hdmiButtons"]), &corners, dock))
+                    self.port_stand = Some(still::stand(still::spot(cfg), self.rows[1].items.len(), open, strv(&cfg["hdmiButtons"]), corners, dock))
                 }
                 // Beside the dock the name of an input lies over the dock.
                 let last = icons && matches!(still::spot(cfg), still::Spot::Dock { .. });
@@ -868,8 +875,8 @@ impl Shell {
                     dress_as(g, cfg, if r.title == "Inputs" { Glass::Port } else { Glass::Bar }, page);
                     if r.title == "Inputs" {
                         let focus = (i, i == self.at && !panel_open);
-                        moving |= if icons {
-                            still::ports(g, &mut images, r, focus, cfg, (&corners, dock), &mut self.hits, dt)
+                        moving |= if let Some(corners) = &corners {
+                            still::ports(g, &mut images, r, focus, cfg, (corners, dock), &mut self.hits, dt)
                         } else {
                             home::ports(g, &mut images, r, focus, cfg, &mut self.hits, dt)
                         }

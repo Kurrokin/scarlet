@@ -76,7 +76,7 @@ function parseName(raw) {
   let s = String(raw).replace(/\.(mkv|mp4|m4v|avi|mov|ts|webm)$/i, '');
   s = s.replace(/\[[^\]]*\]|\{[^}]*\}/g, ' ').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
   const tidy = function (t) { t = t.replace(/[\s\-–(]+$/, '').replace(/^[\s\-–]+/, '').trim(); return t && t === t.toLowerCase() ? titleCase(t) : t; };
-  // a show's year often sits between its name and the episode ("Ghosts 2021 S06E02"): kept apart from the name
+  // a show's year often sits between its name and the episode ("Lanterns 2021 S06E02"): kept apart from the name
   const show = function (t, extra) {
     const y = /^(.+?)[\s(]+((?:19|20)\d{2})\)?$/.exec(t.trim());
     const out = { name: tidy(y ? y[1] : t) };
@@ -93,7 +93,7 @@ function parseName(raw) {
   if (m && m.index > 0) return { name: tidy(s.slice(0, m.index)), tv: false };
   return { name: tidy(s), tv: false };
 }
-// "Harbor: Seven Lights" and "Harbor Seven Lights" are the same key; "Ghosts (US)" also answers to "ghosts"
+// "Harbor: Seven Lights" and "Harbor Seven Lights" are the same key; "Lanterns (US)" also answers to "lanterns"
 function norm(t) {
   return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and')
     .replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, '');
@@ -415,8 +415,7 @@ function create(opts) {
       const yearOk = function (m) { return !p.year || !m.year || Math.abs(m.year - p.year) <= 1; };
       // the same title (and year, when the file has one)...
       const same = results.filter(function (r) { return keysFor(r.Metadata.title).indexOf(key) >= 0 && yearOk(r.Metadata); })[0];
-      // ...or a clear winner, as for a show filed under its Japanese name ("Tensei Shitara Slime Datta Ken" -> "That Time I
-      // Got Reincarnated as a Slime", 0.88 against 0.57). Otherwise nothing: a wrong poster is worse than a frame.
+      // ...or a clear winner, as for a show filed under its Japanese name (0.88 against 0.57). Otherwise nothing: a wrong poster is worse than a frame.
       const top = results[0], second = results[1];
       const clear = top && (top.score || 0) >= 0.8 && (top.score || 0) - ((second && second.score) || 0) >= 0.2 && yearOk(top.Metadata);
       hit = same ? same.Metadata : clear ? top.Metadata : null;
@@ -509,7 +508,8 @@ function create(opts) {
       watched: show ? (m.leafCount && m.viewedLeafCount >= m.leafCount) : !!m.viewCount,
       left: show ? Math.max(0, (m.leafCount || 0) - (m.viewedLeafCount || 0)) : undefined,
       poster: imgLink(poster, POSTER_W, POSTER_H),
-      art: imgLink(m.art || m.grandparentArt, 1280, 720)
+      art: imgLink(m.art || m.grandparentArt, 1280, 720),
+      still: ep ? imgLink(m.thumb, 480, 270) : undefined
     };
   }
   let sectionCache = null, sectionAt = 0, sectionRead = null;
@@ -648,7 +648,9 @@ function create(opts) {
     if (!/^\d+$/.test(String(q.show || ''))) throw Object.assign(new Error('show must be a number'), { status: 400 });
     const j = await pms('/library/metadata/' + q.show + '/allLeaves', { timeout: 20000 });
     const list = ((j.MediaContainer && j.MediaContainer.Metadata) || []).map(item);
-    const next = list.findIndex(function (e) { return !e.watched; });
+    // The specials come last.
+    const proper = list.findIndex(function (e) { return !e.watched && e.season > 0; });
+    const next = proper < 0 ? list.findIndex(function (e) { return !e.watched; }) : proper;
     return { items: list, next: next < 0 ? 0 : next };
   }
 

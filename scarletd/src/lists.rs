@@ -85,7 +85,8 @@ fn load(kind: &str) -> Result<Library, String> {
     let name = format!("scarlet-list-{kind}.json");
     let mut state = json!({"revision":0,"items":[],"edits":[],"ready":false}).as_object().unwrap().clone();
     match std::fs::read(store::base().join(&name)) {
-        Ok(b) => state.extend(serde_json::from_slice::<Table>(&b).map_err(|_| "The library could not be read")?),
+        // A damaged file is set aside (store::object), or the library would never open again.
+        Ok(b) => state.extend(serde_json::from_slice::<Table>(&b).unwrap_or_else(|_| store::object(&name))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.to_string()),
     }

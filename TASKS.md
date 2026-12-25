@@ -1732,7 +1732,7 @@ Plex:
 - 🟡 Over the relay: no direct play; HLS at 720p / 2 Mbit/s (the relay carries only a few Mbit/s). A toast says so when playback starts.
 - ✅ Libraries: torrent libraries first (Torrents, TV torrent, Movies, TV Shows, then Continue); the first one opens by default.
 - ✅ Posters, not frames: episodes show their show's poster. The Torrents library has no metadata agent (`tv.plex.agents.none`): file names
-  are read (`quiet.valley.s05e01…` → Quiet Valley S5 E1, `Ghosts 2021 S06E02` → Ghosts), matched to the user's own matched shows and
+  are read (`quiet.valley.s05e01…` → Quiet Valley S5 E1, `Lanterns 2021 S06E02` → Lanterns), matched to the user's own matched shows and
   films, else to Plex's search (`discover.provider.plex.tv`); a frame stays only when neither knows it. Checked on the TV: 80 of the first
   120 Torrents items got posters before the "year in the name" fix (12 misses in that sample were that case).
 - ✅ Posters through aurorad (`/plex/img`), kept in `plex-cache/` (≤ 2500 files): 0.3-0.5 s the first time over the relay, 3 ms after.

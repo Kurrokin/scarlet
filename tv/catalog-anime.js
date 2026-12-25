@@ -7,7 +7,7 @@ const domains = ['reanime.cz','reanime.bz','reanime.wtf','reanime.to'];
 // Parse the data literal from a rendered Svelte page. Never execute site scripts.
 function literal(src, start) {
   let i = start;
-  const token = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[a-zA-Z_$][\w$]*|[{}[\],:]/y;
+  const token = /"(?:[^"\\]|\\.)*"|-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?|[a-zA-Z_$][\w$]*|[{}[\],:]/y;
   function next(){
     while (/\s/.test(src[i] || '')) i++;
     token.lastIndex = i;
@@ -36,7 +36,8 @@ function literal(src, start) {
     }
     if(t==='void' && next()==='0')return null;
     if(t==='undefined') return null;
-    return JSON.parse(t);
+    // SvelteKit writes 0.5 as ".5".
+    return JSON.parse(t.replace(/^(-?)\./,(_,minus)=>minus+'0.'));
   }
   return parse(next(),0);
 }
@@ -84,7 +85,7 @@ function route(q){
     case 'home': case 'schedule': case 'news': case 'community': return '/'+q.kind;
     case 'search':{
       const p=new URLSearchParams();
-      for(const key of ['q','genre','season','year','audio','sort','format','status','country','offset','playable'])
+      for(const key of ['q','genre','season','year','audio','sort','format','status','country','offset','playable','studio'])
         if(q[key])p.set(key,String(q[key]).slice(0,110));
       return '/search?'+p;
     }

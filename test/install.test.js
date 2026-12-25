@@ -65,7 +65,7 @@ case "$*" in
   --check*) exit 0 ;;
   *getForegroundAppInfo*) cat "$FAKE/front"; exit 0 ;;
   *privacy.js*block*) echo "0.0.0.0 ads.example"; exit 0 ;;
-  *home.js*block-stock*) exit 0 ;;
+  *home.js*block-stock*) [ -f "$FAKE/no-launcher" ] && exit 1; exit 0 ;;
 esac
 exec "$REAL_NODE" "$@"
 `, 0o755);
@@ -116,6 +116,17 @@ test('a complete install over an input ends well and leaves the input alone', t 
   assert.match(tv.read('media/developer/aurora/release.json'), /9\.9\.9/);
   assert.equal(tv.read('running-update'), 'the running update\n', 'the update that runs now keeps its own text');
   assert.match(tv.read('media/developer/aurora/apply-update.sh'), /update-verified/);
+});
+
+test('an LG Home that cannot be blocked is said at the end, and everything else is finished', t => {
+  const tv = installer(t, { front: HDMI });
+  tv.write('media/developer/aurora/home-independent', '');
+  tv.write('fake/no-launcher', '');
+  const r = tv.install();
+  assert.equal(r.status, 1);
+  assert.match(r.out, /Not finished: LG-Home\./);
+  assert.deepEqual(r.installed, PACKAGES);
+  assert.ok(restarted(r));
 });
 
 test('YouTube is kept for a first Scarlet and never installed by a deploy; Aurora does not come back once Scarlet took its place', t => {

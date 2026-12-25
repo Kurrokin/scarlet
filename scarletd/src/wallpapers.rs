@@ -477,6 +477,12 @@ fn schedule() {
     });
     with(|g| g.timer = timer)
 }
+/// The TV woke up. The timer stands still in a suspend, the time of the next picture does not.
+pub fn woke() {
+    check_daily();
+    let _one = lock(&CHANGE);
+    schedule()
+}
 /// The time to the next one begins again.
 fn wind() {
     let on = with(|g| {

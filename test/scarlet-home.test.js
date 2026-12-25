@@ -6,7 +6,7 @@ const source = require('node:fs').readFileSync(require.resolve('../tv/aurorad.js
 const part = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
 
 /* The Home swap (Launcher settings > System > Home launcher) with the TV replaced by stubs. */
-function harness({ installed = false, mark = '', kit = 'new', refuse = false, there = [] } = {}) {
+function harness({ installed = false, mark = '', kit = 'new', refuse = false, there = [], aurora = true } = {}) {
   const calls = [], timers = [];
   Object.defineProperty(calls, 'reads', { value: 0, writable: true });
   const scope = {
@@ -17,7 +17,7 @@ function harness({ installed = false, mark = '', kit = 'new', refuse = false, th
     settingsResponse: () => ({ ...scope.settings }), saveSettings: s => Object.assign(scope.settings, s),
     readJSON: (f, d) => mark ? { sha256: mark } : d, writeJSON: (f, v) => { mark = v.sha256; },
     process: { pid: 7, kill: (pid, signal) => calls.push('end ' + pid + ' ' + signal) },
-    fs: { existsSync: f => there.includes(f), readdirSync: () => kit ? ['com.aurora.scarlet_0.2.0_arm.ipk', 'installed.json'] : [], readFileSync: () => { calls.reads++; return kit; }, statSync: () => ({ size: 1, mtimeMs: 1 }), copyFileSync() {}, unlink() {} },
+    fs: { existsSync: f => f.includes('/com.aurora.launcher/') ? aurora : there.includes(f), readdirSync: () => kit ? ['com.aurora.scarlet_0.2.0_arm.ipk', 'installed.json'] : [], readFileSync: () => { calls.reads++; return kit; }, statSync: () => ({ size: 1, mtimeMs: 1 }), copyFileSync() {}, unlink() {} },
     require: name => name === 'crypto' ? { createHash: () => ({ update: v => ({ digest: () => 'sha-' + v }) }) } : { spawn: () => {
       calls.push('install'); installed = true;
       return { kill() {}, on() {}, stdout: { on: (e, f) => queueMicrotask(() => f('{"state":"installed"}')) } };
@@ -70,6 +70,13 @@ test('a Scarlet that never asks for its keys gives Home back to Aurora', async (
   await h.due(15000);
   assert.equal(h.scope.settings.scarletHome, false);
   assert.deepEqual(h.calls.slice(1), ['close ' + S, 'open home', 'toast Scarlet did not start. Aurora is Home again']);
+});
+test('without Aurora Scarlet stays Home, however often it does not start', async () => {
+  const h = harness({ installed: true, mark: 'sha-new', aurora: false });
+  await h.swap(true);
+  await h.due(15000);
+  assert.equal(h.scope.settings.scarletHome, true);
+  assert.deepEqual(h.calls.slice(1), ['close ' + S, 'open ' + S, 'toast Scarlet did not start. Press Home to try again']);
 });
 test('a Scarlet that runs stays Home, and an input in front is left alone', async () => {
   const h = harness({ installed: true, mark: 'sha-new' });

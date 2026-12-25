@@ -476,7 +476,7 @@ The player has its own webOS storage. Phone approval from a different browser or
 
 ### Search and Cinema Mode setup
 Both need your own free TMDB key: see `tv/TMDB_KEY.txt`. The key stays on your PC and TV. Set `tmdbRegion` in `config.json`
-(default `IL`). Nothing is streamed by Aurora: **Open Netflix** (and so on) opens the official app, not necessarily on that title.
+(default `US`). Nothing is streamed by Aurora: **Open Netflix** (and so on) opens the official app, not necessarily on that title.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. Where-to-watch data comes from JustWatch.
 

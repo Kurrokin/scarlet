@@ -208,10 +208,9 @@ function create(opts) {
   // A separate installed Aurora lets SAM block LG Home even before Homebrew
   // runs. Keep the old bind-mounted setup available for rollback.
   async function blockStock() {
-    const app = await luna('luna://com.webos.applicationManager/getAppInfo', { id: AURORA });
-    if (!app?.appInfo || app.appInfo.id !== AURORA || app.appInfo.type !== 'web') {
-      return { ok: false, error: 'The independent Aurora launcher is missing' };
-    }
+    // Aurora goes when Scarlet comes to a TV (scarletd/src/first.rs): then Scarlet is what stands in for LG's Home.
+    const there = async (id) => (await luna('luna://com.webos.applicationManager/getAppInfo', { id }))?.appInfo?.id === id;
+    if (!await there(AURORA) && !await there('com.aurora.scarlet')) return { ok: false, error: 'Neither Scarlet nor Aurora is installed' };
     const wasMounted = mounted();
     if (wasMounted && !(await unmount())) return { ok: false, error: 'Could not detach the old Aurora mount' };
     if (wasMounted) await luna('luna://com.palm.webappmanager/killApp', { appId: LG_HOME });

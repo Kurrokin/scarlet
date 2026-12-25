@@ -366,8 +366,11 @@ fn set_lg(id: &str, yes: bool) -> Value {
     hold(id, !yes);
     json!({"ok":true,"id":id,"on":yes})
 }
+/// One change after the other, in the order they came; the half-hourly look does not undo one that is just being made.
+static ONE: Mutex<()> = Mutex::new(());
 /// Some TVs switch these on again at each start or after an update.
 fn held_again() {
+    let _one = lock(&ONE);
     let holds = object(HOLDS);
     if holds.is_empty() {
         return;
@@ -407,9 +410,7 @@ fn lockdown() -> Value {
     }
     steps(all)
 }
-/// One change after the other, in the order they came.
 pub fn act(b: &Value) -> Value {
-    static ONE: Mutex<()> = Mutex::new(());
     let _one = lock(&ONE);
     let (yes, id) = (b["on"] == true, b["id"].as_str().unwrap_or(""));
     match b["action"].as_str().unwrap_or("") {

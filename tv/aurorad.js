@@ -979,6 +979,9 @@ let homeRequest = null, tvPower = '';
 // Scarlet owns no global keys. A waiting foreground window may take the
 // next shortcut. Otherwise the established overlay and BACK routes apply.
 const SCARLET = 'com.aurora.scarlet';
+// Aurora goes when Scarlet comes to a TV for the first time: then Scarlet itself is all there is.
+const auroraThere = () => fs.existsSync('/media/developer/apps/usr/palm/applications/com.aurora.launcher/appinfo.json');
+const spareId = () => auroraThere() ? launcherId() : SCARLET;
 let scarletWaiter, scarletSeen = -1, scarletTrial = null, scarletMisses = 0;
 function scarletKey(key, payload) {
   if (actualForeground !== SCARLET || overlayVisible || !scarletWaiter) return false;
@@ -1075,14 +1078,14 @@ function watchScarletStart(chosen) {
       const running = await runningApps();
       if (!running.length || running.includes(SCARLET)) return;
     }
-    const undo = trial.chosen || ++scarletMisses >= 2;
-    log('Scarlet did not start: Aurora ' + (undo ? 'is Home again' : 'opens this time'));
+    const undo = (trial.chosen || ++scarletMisses >= 2) && auroraThere();
+    log('Scarlet did not start: ' + (undo ? 'Aurora is Home again' : auroraThere() ? 'Aurora opens this time' : 'it is tried again'));
     if (undo) { scarletMisses = 0; saveSettings({ scarletHome: false }); }
     await closeApp(SCARLET, 'it did not start').catch(() => {});
     // Closing can take seconds: the viewer may have opened something else by now.
     if (elsewhere()) return;
-    if (!isLauncher(actualForeground)) await launch(launcherId(), { home: true }, 1800).catch(() => {});
-    toast('Scarlet did not start. Aurora ' + (undo ? 'is Home again' : 'opened instead'), true);
+    if (!isLauncher(actualForeground)) await launch(spareId(), { home: true }, 1800).catch(() => {});
+    toast('Scarlet did not start. ' + (undo ? 'Aurora is Home again' : auroraThere() ? 'Aurora opened instead' : 'Press Home to try again'), true);
   }, 15000);
 }
 // Something else than the web player is in front. An empty screen and our own panel do not count.
@@ -1109,7 +1112,7 @@ async function launchHome(pressed) {
     const result = await launch(SCARLET, {}, 1800).catch(() => null);
     if (result && result.returnValue) { watchScarletStart(); return result; }
   }
-  return launch(launcherId(), { home: true }, 1800);
+  return launch(spareId(), { home: true }, 1800);
 }
 function openHome() {
   if (homeRequest) return homeRequest;
@@ -3263,7 +3266,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
       }, 900);
     };
     if (reason === 'boot' && fs.existsSync(bootMarker)) return;
-    if (cfg.homeTakeover && !independentHome && !homeTaken) return retry();
+    if (cfg.homeTakeover && !independentHome && !homeTaken && auroraThere()) return retry();
     const [power, foreground] = await Promise.all([luna(POWER_URI, {}, 3000), readForeground()]);
     if (tvPower !== 'Active') return;
     if (power.state !== 'Active' || foreground === null) return retry();

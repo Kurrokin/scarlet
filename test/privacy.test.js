@@ -65,7 +65,7 @@ test('status asks the TV its questions together and answers as before', async fu
 test('block list: names, regional variants, no duplicates', function () {
   const l = P.adsList('');
   ['alphonso.tv', 'acr.alphonso.tv', 'tkacrs.alphonso.tv', 'prov-lg.alphonso.tv', 'lgsmartad.com', 'rone-tv-eic.lge.com',
-    'us.info.lgsmartad.com', 'il.ad.lgsmartad.com', 'in.ad.lgsmartad.com', 'eu7.info.lgsmartad.com', 'aic.cdpbeacon.lgtvcommon.com'
+    'us.info.lgsmartad.com', 'de.ad.lgsmartad.com', 'br.ad.lgsmartad.com', 'eu7.info.lgsmartad.com', 'aic.cdpbeacon.lgtvcommon.com'
   ].forEach(function (n) { assert.ok(l.indexOf(n) >= 0, 'missing ' + n); });
   assert.strictEqual(l.length, new Set(l).size);
   assert.ok(l.length > 150 && l.length < 600, 'unexpected size ' + l.length);

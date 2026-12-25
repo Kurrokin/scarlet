@@ -193,7 +193,11 @@ impl Shell {
                 self.ask_idle()
             }
             "ahead" => {
-                self.load_ahead(strv(&event["front"]));
+                // One taken hours ago is only for an input this panel has no picture of; an older service always took it just now.
+                let front = strv(&event["front"]);
+                if event["fresh"] != false || !state.kept.contains_key(front) {
+                    self.load_ahead(front)
+                }
                 self.ask_idle()
             }
             "exit" => {

@@ -426,9 +426,9 @@ if [ "$INDEPENDENT" = 1 ]; then
   if node "$BASE/home.js" block-stock; then
     touch "$BASE/home-independent"
   else
+    # The rest goes on: everything else is installed, and the end says what is missing.
+    SKIPPED="$SKIPPED LG-Home"
     echo "LG Home could not be blocked. The previous launcher mode remains configured."
-    sh /var/lib/webosbrew/init.d/aurora --deploy
-    exit 1
   fi
 fi
 sh /var/lib/webosbrew/init.d/aurora --deploy

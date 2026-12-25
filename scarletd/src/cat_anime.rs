@@ -29,7 +29,7 @@ impl<'a> Literal<'a> {
                 }
                 self.i += 1
             }
-            c if c == b'-' || c.is_ascii_digit() => while self.b.get(self.i).is_some_and(|c| c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.' | b'e' | b'E')) { self.i += 1 },
+            c if c == b'-' || c == b'.' || c.is_ascii_digit() => while self.b.get(self.i).is_some_and(|c| c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.' | b'e' | b'E')) { self.i += 1 },
             c if name(c) => while self.b.get(self.i).copied().is_some_and(name) { self.i += 1 },
             _ => return Err(wrong()),
         }
@@ -68,7 +68,8 @@ impl<'a> Literal<'a> {
             }
             "void" if self.next()? == "0" => Ok(Value::Null),
             "undefined" => Ok(Value::Null),
-            // JavaScript leaves out the zero: ".5" never starts a token here, "1e3" is fine.
+            // JavaScript leaves out the zero.
+            t if t.starts_with('.') || t.starts_with("-.") => serde_json::from_str(&t.replacen('.', "0.", 1)).map_err(|_| shape()),
             t => serde_json::from_str(t).map_err(|_| shape()),
         }
     }
@@ -310,7 +311,7 @@ pub fn headers(v: &mut Value, again: bool, ms: u64) {
     let mut all = vec![];
     titles(v, &mut all);
     let ids: Vec<i64> = all.iter().filter(|t| bare(t)).filter_map(|t| anilist(t)).collect::<HashSet<_>>().into_iter().collect();
-    let new: Vec<i64> = known(|k| ids.into_iter().filter(|id| k.get(id).is_none_or(|h| h.0.is_empty() && (again || unix_ms() - h.1 > 7 * 86_400_000))).collect());
+    let new: Vec<i64> = known(|k| ids.into_iter().filter(|id| k.get(id).is_none_or(|h| h.0.is_empty() && (again || unix_ms() - h.1 > WEEK))).collect());
     if !new.is_empty() {
         let (tx, rx) = std::sync::mpsc::channel();
         let asked = unix_ms();
@@ -361,9 +362,17 @@ fn look(ids: &[i64], asked: i64, page: std::sync::mpsc::Sender<()>) {
     // The page goes on: what Kitsu has is there the next time.
     let _ = page.send(());
     let _kitsu = lock(&KITSU);
+    // Not asked, or no answer: again in an hour, not in a week.
+    let later = |id: i64| known(|k| k.insert(id, (String::new(), unix_ms() - WEEK + 3_600_000)));
+    for id in left.iter().skip(20) {
+        later(*id);
+    }
     for id in left.iter().take(20) {
         let path = format!("/api/edge/mappings?filter%5BexternalSite%5D=anilist/anime&filter%5BexternalId%5D={id}&include=item&fields%5Banime%5D=coverImage");
-        let Ok(d) = json_from("kitsu.io", &path, None) else { continue };
+        let Ok(d) = json_from("kitsu.io", &path, None) else {
+            later(*id);
+            continue;
+        };
         if let Some(u) = list(&d["included"]).iter().find_map(|i| still(&i["attributes"]["coverImage"]["large"]).or(still(&i["attributes"]["coverImage"]["original"]))) {
             known(|k| k.insert(*id, (u.to_owned(), unix_ms())));
         }
@@ -372,6 +381,8 @@ fn look(ids: &[i64], asked: i64, page: std::sync::mpsc::Sender<()>) {
         keep()
     }
 }
+/// So long a title without a picture is not asked for again.
+const WEEK: i64 = 7 * 86_400_000;
 fn keep() {
     let text = known(|k| {
         if k.len() > 6000 {
@@ -436,8 +447,8 @@ mod tests {
     use super::*;
     #[test]
     fn literals_are_read_and_never_run() {
-        assert_eq!(literal(r#"[null,{type:"data",n:-1.5e2,$a:[1,2,],b:void 0,"c d":"x\"y",e:undefined,f:true}] rest"#).unwrap(),
-            json!([null, {"type":"data","n":-150.0,"$a":[1, 2],"b":null,"c d":"x\"y","e":null,"f":true}]));
+        assert_eq!(literal(r#"[null,{type:"data",n:-1.5e2,$a:[1,2,],b:void 0,"c d":"x\"y",e:undefined,f:true,g:.5,h:-.25}] rest"#).unwrap(),
+            json!([null, {"type":"data","n":-150.0,"$a":[1, 2],"b":null,"c d":"x\"y","e":null,"f":true,"g":0.5,"h":-0.25}]));
         for bad in ["{a:alert(1)}", "[1 2]", "{a 1}", "{\"a\":\"b", "[é]", "", "{a:[1}"] {
             assert!(literal(bad).is_err(), "{bad}");
         }

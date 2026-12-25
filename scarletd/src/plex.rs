@@ -77,7 +77,7 @@ fn norm(t: &str) -> String {
     let t = t.strip_prefix("the").filter(|r| r.starts_with(char::is_whitespace)).map_or(t.as_str(), str::trim_start);
     t.chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).collect()
 }
-/// "Ghosts (US)" also answers to "ghosts".
+/// "Lanterns (US)" also answers to "lanterns".
 fn keys_for(title: &str) -> Vec<String> {
     let bare = re!(r"\s*\((?:\d{4}|[A-Za-z]{2,3})\)\s*$").replace(title, "");
     let mut all = vec![norm(title)];
@@ -952,14 +952,14 @@ mod tests {
         let n = |t: &str| parse_name(t).unwrap();
         let a = n("quiet.valley.s05e01.1080p.web.h264-abc[site.to].mkv");
         assert_eq!((a.name.as_str(), a.season, a.episode, a.tv), ("Quiet Valley", Some(5), Some(1), true));
-        let g = n("Ghosts 2021 S06E02");
-        assert_eq!((g.name.as_str(), g.year, g.season), ("Ghosts", Some(2021), Some(6)));
+        let g = n("Lanterns 2021 S06E02");
+        assert_eq!((g.name.as_str(), g.year, g.season), ("Lanterns", Some(2021), Some(6)));
         assert_eq!(n("Show 2x03"), Name { name: "Show".into(), season: Some(2), episode: Some(3), tv: true, year: None });
         assert_eq!(n("The.Matrix.1999.2160p"), Name { name: "The Matrix".into(), year: Some(1999), ..Name::default() });
         assert_eq!((n("Dune 1080p WEB-DL").name.as_str(), n("plain name").name.as_str()), ("Dune", "Plain Name"));
         assert_eq!(n("Show Season 2 Complete").season, Some(2));
         assert_eq!((norm("The Pokémon & Friends!"), norm("Theatre")), ("pokemonandfriends".into(), "theatre".into()));
-        assert_eq!(keys_for("Ghosts (US)"), ["ghostsus", "ghosts"]);
+        assert_eq!(keys_for("Lanterns (US)"), ["lanternsus", "lanterns"]);
     }
     #[test]
     fn libraries_and_groups() {

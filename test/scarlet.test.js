@@ -87,7 +87,7 @@ test('Home choice is opt-in and falls back when Scarlet is unavailable', async (
   const calls = [];
   const env = { nativePanelOn: () => false, cfg:{}, homeRequest: null, settings: {}, panelRequest: false, tvPower: '', performance,
     noteActivity() {}, log() {}, setTimeout: () => 0, userActivity: 0, scarletSeen: -1, scarletWaiter: null, scarletHomeDue: 0, scarletTrial: null, scarletMisses: 0, isPictureOff: () => false, scarletKey: () => false, scarletPress: async () => false,
-    SCARLET: 'scarlet', launcherId: () => 'aurora', launch: async id => {
+    SCARLET: 'scarlet', launcherId: () => 'aurora', spareId: () => 'aurora', auroraThere: () => true, launch: async id => {
       calls.push(id);
       return { returnValue: id === 'aurora' };
     } };

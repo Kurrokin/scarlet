@@ -304,7 +304,7 @@ The page script:
 
 **Launcher settings switches (`app/settings-ui.css`).** The design rules' `.rValue` font sizes beat the switch's `font-size: 0`, so "On"/"Off" was printed under the knob; a later rule hides the text.
 
-**Preview (`tools/catalog-preview.html`).** The TV catalog with recorded watched.cx data in a desktop browser (serve the repository root). **Measurements (`tools/measure-aurora.js`).** Memory of Aurora's processes and requestAnimationFrame pacing for Home moves, Quick Settings and the input picker, on the TV.
+**Measurements (`tools/measure-aurora.js`).** Memory of Aurora's processes and requestAnimationFrame pacing for Home moves, Quick Settings and the input picker, on the TV.
 
 ## 2.6.2
 

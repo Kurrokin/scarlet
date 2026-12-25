@@ -351,7 +351,7 @@ pub fn take_ahead(id: &str) {
                 }
             }
             *lock(&SEEN) = (id.clone(), crate::panel::process());
-            crate::panel::tell_ahead(&id)
+            crate::panel::tell_ahead(&id, !there)
         })
     })
 }

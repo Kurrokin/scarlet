@@ -124,9 +124,12 @@ pub fn key(name: &str) -> Result<Value, String> {
 }
 /// A setting changed. A change made in the page itself changes nothing here.
 pub fn update() {
+    // One after the other: two quick changes would both take the same old script away.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = lock(&ONE);
     let (page, script, wish) = {
-        let mut s = lock(&STATE);
-        let Some(x) = s.session.as_mut() else {
+        let s = lock(&STATE);
+        let Some(x) = s.session.as_ref() else {
             drop(s);
             return behind();
         };
@@ -134,13 +137,13 @@ pub fn update() {
         if x.sent == wish {
             return;
         }
-        x.sent = wish.clone();
         (Arc::clone(&x.page), x.script.clone(), wish)
     };
     match page.run(&apply(&wish), 4000).and_then(|_| boot(&page, &script, &wish)) {
         Ok(new) => {
             if let Some(x) = lock(&STATE).session.as_mut().filter(|x| Arc::ptr_eq(&x.page, &page)) {
-                x.script = new
+                // Only now: a page that did not answer gets it with the next change.
+                (x.script, x.sent) = (new, wish)
             }
         }
         Err(e) => log!("YouTube options: {e}"),

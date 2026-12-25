@@ -18,12 +18,12 @@ test('episode file in title case keeps its capitals', function () {
   assert.strictEqual(r.name, 'Harbor Seven Lights'); assert.strictEqual(r.season, 1); assert.strictEqual(r.episode, 3);
 });
 test('1x05 episode numbering', function () {
-  const r = p('Ghosts.US.2x05.720p.HDTV');
-  assert.strictEqual(r.name, 'Ghosts US'); assert.strictEqual(r.season, 2); assert.strictEqual(r.episode, 5);
+  const r = p('Lanterns.US.2x05.720p.HDTV');
+  assert.strictEqual(r.name, 'Lanterns US'); assert.strictEqual(r.season, 2); assert.strictEqual(r.episode, 5);
 });
 test('a show year before the episode is kept apart from the name', function () {
-  assert.deepStrictEqual(p('Ghosts 2021 S06E02 1080p AMZN WEB-DL DDP5 1 H 264 DUAL-GHI[site.to]'),
-    { name: 'Ghosts', year: 2021, season: 6, episode: 2, tv: true });
+  assert.deepStrictEqual(p('Lanterns 2021 S06E02 1080p AMZN WEB-DL DDP5 1 H 264 DUAL-GHI[site.to]'),
+    { name: 'Lanterns', year: 2021, season: 6, episode: 2, tv: true });
   assert.strictEqual(p('Winds.Rising.Restless.Journey.2021.S03E01.REPACK.1080p.CR.WEB-DL').name, 'Winds Rising Restless Journey');
   assert.strictEqual(n('Winds Rising Restless Journey'), n('Winds Rising: Restless Journey'));
 });
@@ -44,7 +44,7 @@ test('titles match across punctuation, "The" and country tags', function () {
   assert.strictEqual(n('Harbor: Seven Lights'), n('Harbor Seven Lights'));
   assert.strictEqual(n("It's Always Sunny in Philadelphia"), n('Its Always Sunny in Philadelphia'));
   assert.strictEqual(n('The Office'), n('Office'));
-  assert.strictEqual(n('Ghosts (US)'), n('Ghosts US'));
+  assert.strictEqual(n('Lanterns (US)'), n('Lanterns US'));
 });
 test('item(): an episode shows its show poster, not a frame of the episode', function () {
   const it = plex({ base: require('os').tmpdir(), fs: {

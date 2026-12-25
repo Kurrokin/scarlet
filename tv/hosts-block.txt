@@ -16,10 +16,6 @@
 0.0.0.0 us.info.lgsmartad.com
 0.0.0.0 eu.ad.lgsmartad.com
 0.0.0.0 eu.info.lgsmartad.com
-0.0.0.0 in.ad.lgsmartad.com
-0.0.0.0 in.info.lgsmartad.com
-0.0.0.0 il.ad.lgsmartad.com
-0.0.0.0 il.info.lgsmartad.com
 0.0.0.0 ad.lgappstv.com
 0.0.0.0 ibs.lgappstv.com
 0.0.0.0 rdx.lgtvcommon.com
