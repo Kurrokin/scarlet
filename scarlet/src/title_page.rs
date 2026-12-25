@@ -113,7 +113,7 @@ impl TitlePage<'_> {
                     g,
                     images,
                     banner,
-                    if words.poster { [780, 1170] } else { [1280, 720] },
+                    if words.poster { [720, 1080] } else { [1280, 720] },
                     // A poster stands at the right, half of it visible; over the whole width it would be a narrow strip.
                     if words.poster { [740., y, 1180., 778.] } else { hero },
                     if words.poster {

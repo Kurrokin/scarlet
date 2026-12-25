@@ -15,7 +15,7 @@ const GENRES = {   // [movie genre id, tv genre id]
 module.exports = function (opts) {
   const keyFile = path.join(opts.base, 'tmdb.key');
   const api = opts.apiBase || 'https://api.themoviedb.org/3';
-  const region = /^[A-Z]{2}$/.test(opts.region || '') ? opts.region : 'IL';
+  const region = /^[A-Z]{2}$/.test(opts.region || '') ? opts.region : 'US';
   const cache = new Map();
 
   function key() {

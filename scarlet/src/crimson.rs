@@ -61,7 +61,8 @@ fn tile(g: &mut Gpu, images: &mut Images<'_>, t: &Tile, q: Rect, (z, on, lifted)
         images.card(g, q, t, false, false, r);
         images.bare = false
     } else {
-        let c = solid(g);
+        // The PlayStation has its own blue.
+        let c = if t.glyph == "playstation" { t.background } else { solid(g) };
         g.rect(q, r, c);
         let k = 64. * (1. + 0.06 * z);
         let icon = [q[0] + (q[2] - k) * 0.5, q[1] + (q[3] - k) * 0.5, k, k];

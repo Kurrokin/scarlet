@@ -232,10 +232,11 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
         out.push(Row::new("", iter.by_ref().take(cols).collect()))
     }
 }
-/// A series' poster, large enough for the picture behind its title page. The service makes the size the address asks for.
+/// A series' poster, large enough for the picture behind its title page. The service makes the size the address asks for;
+/// the decoder takes none higher than 1080.
 pub(crate) fn large_poster(url: &str) -> String {
     match url.split_once("&w=") {
-        Some((start, _)) if url.starts_with("/plex/img?") => format!("{start}&w=780&h=1170"),
+        Some((start, _)) if url.starts_with("/plex/img?") => format!("{start}&w=720&h=1080"),
         _ => url.to_owned(),
     }
 }

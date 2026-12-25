@@ -347,11 +347,13 @@ pub(super) fn recents(
             images.card(g, tile, t, false, false, 14.);
             images.bare = false
         } else {
-            g.rect(tile, 14., if on { [0., 0., 0., 0.10] } else { [1., 1., 1., 0.08] });
+            // The PlayStation has its own blue.
+            let own = t.glyph == "playstation";
+            g.rect(tile, 14., if own { t.background } else if on { [0., 0., 0., 0.10] } else { [1., 1., 1., 0.08] });
             let icon = [tile[0] + 40., tile[1] + 12., 48., 48.];
             if !g.image(&t.icon, icon, 0., false) {
                 images.want(&t.icon, 96, 96);
-                g.icon(t.glyph, icon, if on { INK } else { WHITE })
+                g.icon(t.glyph, icon, if on && !own { INK } else { WHITE })
             }
         }
         let name = if t.icon == "@youtube" { "YouTube" } else { &t.title };

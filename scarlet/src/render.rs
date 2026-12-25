@@ -276,6 +276,9 @@ impl Images<'_> {
         }
         // Only the middle of this picture is shown (Gpu::image).
         let zoom = if key == "@youtube" { 5 } else { 2 };
+        // The decoder refuses a larger one, and the picture would never come.
+        #[cfg(feature = "diagnostics")]
+        assert!(crate::decode::valid(w * zoom / 2, h * zoom / 2), "{key}: {w} x {h}");
         if self.svc.image(key, w * zoom / 2, h * zoom / 2) {
             self.waiting.insert(key.into());
         }
@@ -464,10 +467,24 @@ impl Shell {
         // A header and pages of their own have Blue Crimson and Tempest.
         let own = |part: &str| matches!(layout_of(cfg, part), "crimson" | "tempest");
         let panel_open = !self.menus.is_empty() && !self.closing;
-        if self.page_glass && self.menus.is_empty() {
+        // Settings over PC, TV or Anime: their glass shows that page, not Home's wallpaper, unless the viewer wants that there too.
+        // Over a playing video there is no page to show.
+        let own_page = self.panel.is_none()
+            && !self.player.active()
+            && matches!(self.page, Pc | Tv | Anime)
+            && self.menus.iter().any(|m| matches!(m.kind, Launcher | Television))
+            && !matches!(strv(&settings["settingsGlass"]), "everywhere" | "apps" | "menus")
+            && { let cfg = look(&self.data, "settings"); !midnight(cfg) && !skinned(cfg) };
+        // The wallpaper comes back with the last menu, once the settings have left, or when the viewer chose another glass or theme.
+        if self.page_glass && (self.menus.is_empty() || !own_page && self.leaving.is_none()) {
             g.glass_from_wall();
             self.page_glass = false
         }
+        // The frame its picture is taken from has to have the page in it, also where a layer covers it otherwise.
+        let take_page = own_page && !self.closing && !self.page_glass && !g.dry;
+        // A title page under the settings is what they lie over.
+        let title_under = self.menus.iter().position(|m| matches!(m.kind, Launcher | Television))
+            .and_then(|s| self.menus[..s].iter().rposition(|m| m.kind == Episodes));
         let behind = if self.page_glass {
             Behind::Screen
         } else if self.panel.is_none() || on_wallpaper {
@@ -594,7 +611,8 @@ impl Shell {
             .menus
             .iter()
             .enumerate()
-            .any(|(i, m)| hides(m.kind, cfg) && (i == 0 || entered(m.opened) >= 1.));
+            .any(|(i, m)| hides(m.kind, cfg) && (i == 0 || entered(m.opened) >= 1.))
+            && !(take_page && title_under.is_none());
         if self.panel.is_some() {
             // Recently opened and the settings darken what is on screen; the other panels leave it as it is.
             let dims = |k: Panel| match k {
@@ -1366,14 +1384,7 @@ impl Shell {
                 self.ports_out = Some((row, at))
             }
         }
-        // Settings over PC, TV or Anime: their glass shows that page, not Home's wallpaper, unless the viewer wants that there too.
-        let own_page = self.panel.is_none()
-            && matches!(self.page, Pc | Tv | Anime)
-            && !self.closing
-            && self.menus.iter().any(|m| matches!(m.kind, Launcher | Television))
-            && !matches!(strv(&settings["settingsGlass"]), "everywhere" | "apps" | "menus")
-            && { let cfg = look(&self.data, "settings"); !midnight(cfg) && !skinned(cfg) };
-        if !g.dry && own_page && !self.page_glass {
+        if take_page && title_under.is_none() {
             g.glass_from_page();
             self.page_glass = true;
             moving = true
@@ -1391,8 +1402,12 @@ impl Shell {
             g.alpha = slide;
             self.idle_hits.clear();
             // A page that covers the screen only needs what is below it while it comes in.
-            let from = under.iter().rposition(|m| hides(m.kind, cfg)).unwrap_or(0);
-            if !hides(top[0].kind, cfg) || enter < 1. {
+            let mut from = under.iter().rposition(|m| hides(m.kind, cfg)).unwrap_or(0);
+            let title_under = title_under.filter(|_| take_page);
+            if let Some(i) = title_under {
+                from = from.min(i)
+            }
+            if !hides(top[0].kind, cfg) || enter < 1. || title_under.is_some() {
                 for (i, m) in under.iter_mut().enumerate().skip(from) {
                     g.alpha = slide;
                     let cfg = look(&self.data, parts[i]);
@@ -1444,6 +1459,11 @@ impl Shell {
                                 header: (!side && (catalog || bar_used)).then_some((&self.rows[0], title_theme)),
                             }
                             .draw(g, &mut images, &mut self.idle_hits);
+                            if title_under == Some(i) {
+                                g.glass_from_page();
+                                self.page_glass = true;
+                                moving = true
+                            }
                         }
                         Quick => {
                             // Over another application the glass is see-through: the drawer leaves as its panel comes in. So it does

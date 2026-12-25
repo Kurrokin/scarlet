@@ -4464,7 +4464,9 @@ impl Shell {
                             self.glass_at = self.panel.as_ref().filter(|_| !there).map(|_| Instant::now());
                             self.keep_picture(&p);
                             crossed = there.then_some(g.picture);
-                            g.picture = p.brightness()
+                            if !self.page_glass {
+                                g.picture = p.brightness()
+                            }
                         }
                         if wall || !k.starts_with("/wallpaper.jpg") {
                             g.upload(k, p, wall)?;

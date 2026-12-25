@@ -4088,6 +4088,37 @@ fn check_port_places(g: &mut Gpu) {
         b.0.menus.clear();
         draw(&mut b, g);
     }
+    // Over a title page it is the title page, also when it had come in completely; another glass, theme or the way back to Quick
+    // Settings bring the wallpaper back at once.
+    b.0.data.get_mut("settings").unwrap()["settingsGlass"] = json!("");
+    b.0.go(Tv);
+    b.0.show(Episodes);
+    draw(&mut b, g);
+    b.0.show(Launcher);
+    b.0.frame(g, 1. / 60.);
+    assert!(b.0.page_glass, "over a title page");
+    assert!(g.glass_light() > 0.004, "the title page is in it, not black: {}", g.glass_light());
+    draw(&mut b, g);
+    for (key, value, own) in [("settingsGlass", "everywhere", false), ("settingsGlass", "", true), ("overallTheme", "midnight", false), ("overallTheme", "glass", true)] {
+        b.0.data.get_mut("settings").unwrap()[key] = json!(value);
+        crate::model::dress(&mut b.0.data);
+        draw(&mut b, g);
+        assert_eq!(b.0.page_glass, own, "{key} {value}");
+        assert!(!own || g.glass_light() > 0.004, "{key} {value}: black")
+    }
+    b.0.menus.clear();
+    draw(&mut b, g);
+    b.0.show(Quick);
+    draw(&mut b, g);
+    b.0.show(Launcher);
+    draw(&mut b, g);
+    assert!(b.0.page_glass);
+    b.0.press(Key::Back);
+    std::thread::sleep(Duration::from_millis(480));
+    draw(&mut b, g);
+    assert_eq!((b.0.menus.last().map(|m| m.kind), b.0.page_glass), (Some(Quick), false));
+    b.0.menus.clear();
+    draw(&mut b, g);
 }
 /// The settings of PC, TV and Anime: pages of their own from the gear of each, in Dynamic Default or the layout chosen for them.
 fn check_submenu_settings(g: &mut Gpu) {
@@ -4281,7 +4312,7 @@ fn check_last_list(g: &mut Gpu) {
     b.0.press(Key::Back);
     assert!(b.0.closing && b.0.page == Pc);
     // "Title page" stands before the series' poster, the other ways to show episodes before the library's art.
-    for (view, large) in [("page", "/plex/img?src=p&w=780&h=1170"), ("thumbs", "/plex/img?src=frame&w=1280&h=720")] {
+    for (view, large) in [("page", "/plex/img?src=p&w=720&h=1080"), ("thumbs", "/plex/img?src=frame&w=1280&h=720")] {
         let mut b = bench(json!({"dynamicHeader":true,"pcEpisodes":view}));
         b.0.data.insert("pc-sections".into(), json!([{"key":"1","title":"A"}]));
         b.0.data.insert("pc-library".into(), json!("1"));

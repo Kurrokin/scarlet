@@ -375,6 +375,8 @@ pub struct Gpu {
     fade: Option<Instant>,
     /// The page as it was drawn, for the moment its blurred picture is made.
     page: Option<Id>,
+    /// The glass shows a page: a wallpaper that changes is not baked into it.
+    page_held: bool,
     light_from: (f32, f32),
     /// Over another app without glass: nothing of its own lies behind the settings.
     pub bare: bool,
@@ -527,6 +529,7 @@ impl Gpu {
                 picture: 0.,
                 fade: None,
                 page: None,
+                page_held: false,
                 light_from: (0., 0.),
                 midnight: false,
                 square: false,
@@ -1292,12 +1295,34 @@ impl Gpu {
         self.page = Some(tex);
         let _ = self.bake();
         self.page = None;
+        self.page_held = true;
         unsafe { glDeleteTextures(1, &tex) }
         // How bright it is, is not asked: the shade of a page of posters does for all of them.
         self.picture = 0.5
     }
+    /// How bright the picture behind the glass is on average, 0 to 1.
+    #[cfg(feature = "diagnostics")]
+    pub fn glass_light(&mut self) -> f32 {
+        extern "C" {
+            fn glReadPixels(x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, p: *mut u8);
+        }
+        self.flush();
+        let mut sum = 0;
+        unsafe {
+            glBindFramebuffer(FB, self.fbo);
+            glFramebufferTexture2D(FB, 0x8ce0, TEX, self.blur_tex[0], 0);
+            for i in 0..64 {
+                let mut p = [0; 4];
+                glReadPixels(4 + i % 8 * 28, 4 + i / 8 * 15, 1, 1, 0x1908, 0x1401, p.as_mut_ptr());
+                sum += p[0] as u32 + p[1] as u32 + p[2] as u32
+            }
+            glBindFramebuffer(FB, 0)
+        }
+        sum as f32 / (64. * 3. * 255.)
+    }
     /// Back to the wallpaper.
     pub fn glass_from_wall(&mut self) {
+        self.page_held = false;
         let _ = self.bake();
     }
     /// The picture that just came takes the place of the last one within 0.16 s.
@@ -1319,6 +1344,13 @@ impl Gpu {
         self.fade.is_some()
     }
     fn bake(&mut self) -> Result<(), String> {
+        // A wallpaper that changes meanwhile waits until the settings over the page are closed.
+        if self.page_held {
+            if self.page.is_none() {
+                return Ok(());
+            }
+            self.page_held = false
+        }
         self.drawer_valid = false;
         unsafe {
             self.flush();

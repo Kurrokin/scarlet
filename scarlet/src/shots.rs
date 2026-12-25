@@ -1057,6 +1057,17 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
         }
         s.menus.clear();
     }
+    // The PlayStation in Recently opened: Scarlet's own look and the two others.
+    for look in ["", "crimson", "tempest"] {
+        put(s, json!({"layouts":{"recents":look}}));
+        s.go(Home);
+        s.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi1","com.webos.app.hdmi3","com.webos.app.hdmi2"]}));
+        s.show(Recent);
+        cam.shot(s, g, &format!("pc-recents-{look}"));
+        s.press(Key::Right);
+        cam.shot(s, g, &format!("pc-recents-{look}-next"));
+        s.menus.clear()
+    }
     // Two rows of the Anime page by genre and by studio, one off; no arrow in the header.
     let some = |n: usize| (n..n + 14).map(|i| title(i, "TV")).collect::<Vec<_>>();
     s.data.insert("shelf-latest_aired".into(), json!({"result":{"by":"genre","of":["Action","Drama"],"items":some(3)}}));
@@ -1377,7 +1388,7 @@ pub fn shots(g: &mut Gpu, dir: String) {
             art(g, &format!("https://art/c{i}"), 276, 405, i + 7, false);
         }
         art(g, "https://art/p0", 276, 405, 9, false);
-        art(g, "https://art/p0#hero", 780, 1170, 9, false);
+        art(g, "https://art/p0#hero", 720, 1080, 9, false);
         art(g, "https://art/p0#wash", 64, 36, 9, false);
         for i in [0, 1, 3] {
             art(g, &format!("https://art/b{i}#hero"), 1280, 720, i, false);
