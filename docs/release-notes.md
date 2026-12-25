@@ -1,3 +1,7 @@
+## Service 3.4.2, Scarlet 0.9.2 (2026-12-25 night)
+
+- The saved Default theme has another internal name (`mylook`, file `mylook-theme.json`). Nothing changes on the screen.
+
 ## Service 3.4.1 (2026-12-25 evening; Scarlet app 0.9.1)
 
 - **YouTube no longer closes by itself** in the middle of a video. Cause: after each standby LG restarts its uploader, and Scarlet's periodic check then reloaded systemd, which restarted the web engine. The reload now happens only for a new service mask, and waits until Scarlet or an input is in front.

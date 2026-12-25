@@ -24,6 +24,11 @@
 - [ ] Fallback service (`tv/*.js`) without the Anime rows by genre and without coloured buttons.
 - [ ] Owner decides about deleting `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools (`tools/check-launcher.js`, `tools/measure-*.js`).
 
+## Service 3.4.2, Scarlet 0.9.2 (2026-12-25 night)
+
+- [x] 43a. The saved Default theme's internal name is `mylook` everywhere. A TV with the older name needs its files renamed once by hand (`mylook-theme.json`, `wallpaper/mylook.*`); only the owner's TV has them.
+- [ ] 43b. On the TV.
+
 ## Service 3.4.1 (2026-12-25 evening; Scarlet app unchanged, 0.9.1)
 
 - [x] 42a. YouTube closed by itself in the middle of a video. Not the thumbnail size (that was at 9, YouTube's own).
@@ -37,7 +42,7 @@
 - [x] 41a. HDMI buttons on Home are lit only while the pointer is over them; arrows or OK bring the light back; OK opens nothing that is not lit.
 - [x] 41b. Home sometimes did not react to OK: a trembling remote sent OK as a click at the unseen pointer, and the press was lost. Now a click while the pointer rests is OK for what is lit (`shell.rs` `click()`); Home, Quick Settings and Input over the service put the pointer to rest; a click on an empty place of a page opens what is lit; a second launch says "The TV is still opening the last one"; a press while the screensaver is only being asked for counts. `check_presses` fails on the old behaviour and passes now.
 - [x] 41c. The owner's launcher settings and dock are what a first installation starts with (`tv/dynamic-default.json`, new part "dock"; no weather place, profile, input names or the two private apps). An update keeps what is there.
-- [ ] 41d. Not verified live: the click case with the real remote (the owner had the screen off; proven off-screen on the TV).
+- [x] 41d. The click case with the real remote: tested by the owner, works (2026-12-25).
 - Deployed to the TV 2026-12-25 16:25; pushed to main (coordinator). Checks: native exit 0; 75 service tests; 378 and 23 JavaScript tests; no failures.
 
 ## Scarlet 0.9.0, service 3.4.0 (2026-12-25)

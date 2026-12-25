@@ -16,7 +16,12 @@ _Round of 2026-12-25 · service 3.4.1 (Rust, `scarletd`), Scarlet 0.9.1 on the T
 
 **Release build.** v3.4.1 is published. Its first build failed: two cargos started at once on a machine without `scarlet/target`, and one replaced the other's folder. `scarlet/build.cjs` now makes `target/wide` first. A push that replaces the history starts no build; the next ordinary push must change one of the paths in `.github/workflows/release.yml`.
 
-**Where to continue.** 1. "Now" and "Open after Scarlet 0.9.0" in TASKS.md. 2. See YouTube play through a standby, and OK on Home with the real remote. 3. The next version shows the first real update from GitHub on the TV (3.4.1 was installed directly).
+**PC player: three open bugs, for its next build on GitHub** (`native/pc-player.patch`; found by reading the code, not fixed, not seen live).
+1. *The curtain hides a profile picker or sign-in and quits.* `deeplink.rs` `curtain()`: for a film Scarlet started, every frame that is not the player is black, and after `CURTAIN_MS` (12 s) `AURORA_QUIT` ends the app. To do: lift the curtain and do not quit while a picker or sign-in is the route.
+2. *Next is lost after a resume.* `deeplink.rs` `note_aurora()`: a launch with `{"aurora":{"resume":true}}` has no `ratingKey`, so it counts as "any other launch": `AURORA_RETURN` is cleared and `aurora_next_set("", None, [])` forgets the following episodes. The film then also does not return to Scarlet when it ends. To do: return early for a resume.
+3. *Language preferences replaced by empty ones.* `load_pc()`: when plex.tv fails or times out, `AudioPreferences::default()` is used and saved by `persist_profile_audio`. To do: use the default for this run only, never save it, and ask again next time.
+
+**Where to continue.** 0. The three PC player bugs above. 1. "Now" and "Open after Scarlet 0.9.0" in TASKS.md. 2. See YouTube play through a standby. OK on Home with the real remote is tested by the owner: works. 3. The next version shows the first real update from GitHub on the TV (3.4.1 was installed directly).
 
 ## Earlier stop point · 2026-12-25 · Scarlet 0.9.1 (service 3.4.0) (superseded by the stop point above)
 
@@ -24,7 +29,7 @@ _Round of 2026-12-25 · service 3.4.1 (Rust, `scarletd`), Scarlet 0.9.1 on the T
 
 **What 0.9.1 changed.** HDMI buttons on Home are lit only under the pointer. A trembling remote's OK-as-click at the unseen pointer no longer loses presses (`shell.rs` `click()`). Launcher settings and dock of a first installation come from `tv/dynamic-default.json` (part "dock"). Details in TASKS.md, "Scarlet 0.9.1".
 
-**Not verified live.** The click case with the real remote (screen was off; proven off-screen on the TV).
+**Verified live.** OK on Home with the real remote (the owner, 2026-12-25).
 
 **Verified.** Native checks exit 0; 75 service tests; 378 and 23 JavaScript tests; no failures.
 
