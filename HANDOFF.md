@@ -1,6 +1,6 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.1 on the TV (0.9.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
+_Round of 2026-12-25 · service 3.4.1 (Rust, `scarletd`), Scarlet 0.9.1 on the TV · branch main (the only one) · Scarlet and Aurora finished_
 
 ## Stop point 2026-12-25 evening · branch main · Scarlet 0.9.1 · service 3.4.1
 
@@ -8,11 +8,15 @@ _Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.1 on the T
 
 **What 3.4.1 fixes.** YouTube closed by itself mid-video. Cause: after every standby LG starts `uploadd` again although its unit is masked; Scarlet's 5-minute check then ran `systemctl daemon-reload`, which makes `lsm-ready.service` restart `webapp-mgr.service` and ends every web app. Now `enforce` in `scarletd/src/services.rs` reloads only for a new mask; a reload waits until Scarlet or an input is in front (`core::web_free()`); `tv/services.js` does not reload when the mask exists. Rule: never call `systemctl daemon-reload` without need; it restarts the web engine (in ARCHITECTURE.md).
 
-**Verified.** scarletd 76 of 76 on the TV; all JavaScript tests pass; a new test in each (the JavaScript one fails on the old code).
+**Verified.** scarletd 76 of 76 on the TV; all JavaScript tests pass; a new test in each (the JavaScript one fails on the old code). Live on the TV: a stand-in process named `uploadd` was ended by the 5-minute check at uptime 81588; the web engine kept running and HDMI 3 stayed in front.
 
 **Not verified / open.** Switching an LG service or AirPlay/Chromecast on or off still reloads (paused web app ends). Not seen with a real YouTube session after a standby.
 
-**GitHub.** The cleaned histories are pushed (done 2026-12-25 with the owner's yes). Old commit numbers in the records no longer exist on GitHub; clone again, never push from another clone. The four old releases with details (aurora-tv-os 2.4.0, 2.5.6, 2.6.0 and scarlet-0.1.0) were deleted on 2026-12-25 with the owner's yes. Release v3.4.1 is published by GitHub. Still open: old commits open by their direct link until GitHub Support clears them (request sent on 2026-12-25; the answer comes to the owner).
+**GitHub.** Main is the cleaned history (replaced 2026-12-25 with the owner's yes). Commit numbers in older records no longer exist; clone again and never push from an older clone. Four old releases were deleted with the owner's yes (aurora-tv-os 2.4.0, 2.5.6, 2.6.0 and scarlet-0.1.0); the tag v2.5.6 of aurora-tv-os went with them. A clean-up request is with GitHub Support; the answer comes to the owner. The owner's email is private there and pushes that show it are blocked: commit with the noreply address.
+
+**Release build.** v3.4.1 is published. Its first build failed: two cargos started at once on a machine without `scarlet/target`, and one replaced the other's folder. `scarlet/build.cjs` now makes `target/wide` first. A push that replaces the history starts no build; the next ordinary push must change one of the paths in `.github/workflows/release.yml`.
+
+**Where to continue.** 1. "Now" and "Open after Scarlet 0.9.0" in TASKS.md. 2. See YouTube play through a standby, and OK on Home with the real remote. 3. The next version shows the first real update from GitHub on the TV (3.4.1 was installed directly).
 
 ## Earlier stop point · 2026-12-25 · Scarlet 0.9.1 (service 3.4.0) (superseded by the stop point above)
 
