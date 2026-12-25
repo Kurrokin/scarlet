@@ -103,7 +103,7 @@ impl Client {
                 } else if path == "/connection-features" {
                     // While the TV starts, systemctl alone can take 12 s.
                     45000 as c_long
-                } else if matches!(path, "/plex/refresh" | "/privacy") {
+                } else if path == "/privacy" {
                     26000 as c_long
                 } else if path == "/wifi/power" {
                     // Switching on joins the saved network, a refused switch tries a second way: up to 95 s in aurorad.

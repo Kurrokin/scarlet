@@ -841,7 +841,8 @@ impl Shell {
             } else if home {
                 g.alpha *= aside;
                 let icons = layout_of(cfg, "home") == "icons";
-                let room = still::spot(cfg).room();
+                // The dock gives way only for inputs that stand beside it.
+                let room = if icons && self.rows.len() == 3 { still::spot(cfg).room() } else { 0. };
                 let dock = home::dock_place(g, self.rows[self.rows.len() - 1].items.len(), room);
                 let corners = corners_of(g, bar.map(|b| b.bar), settings, &self.clock, &self.hits);
                 if icons && self.rows.len() == 3 {

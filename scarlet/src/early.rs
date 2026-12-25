@@ -54,14 +54,17 @@ extern "C" fn told(_: Raw, msg: Raw, user: Raw) -> bool {
     }
     true
 }
-/// Loads the hook's service; that alone puts the hook in.
-fn load_hook() -> bool {
+/// One connection for all tries.
+fn connect() -> Option<(Raw, Raw)> {
     unsafe {
         let context = g_main_context_new();
         let mut bus: Raw = ptr::null_mut();
-        if context.is_null() || !checked(|e| LSRegister(ptr::null(), &mut bus, e)) || bus.is_null() || !checked(|e| LSGmainContextAttach(bus, context, e)) {
-            return false;
-        }
+        (!context.is_null() && checked(|e| LSRegister(ptr::null(), &mut bus, e)) && !bus.is_null() && checked(|e| LSGmainContextAttach(bus, context, e))).then_some((bus, context))
+    }
+}
+/// Loads the hook's service; that alone puts the hook in.
+fn load_hook((bus, context): (Raw, Raw)) -> bool {
+    unsafe {
         // Never freed: an answer that comes late still has a place to go.
         let said: *mut Option<bool> = Box::into_raw(Box::new(None));
         let mut token = 0;
@@ -110,7 +113,12 @@ fn hook() {
     if keep(&tried, &note).is_err() {
         return;
     }
-    while !load_hook() && uptime() < 28. {
+    let mut line = None;
+    loop {
+        line = line.or_else(connect);
+        if line.is_some_and(load_hook) || uptime() >= 28. {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(700))
     }
     std::thread::sleep(Duration::from_secs(40));

@@ -438,8 +438,9 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 ),
                 faint(
                     pick("settingsGlass"),
-                    theme(cfg) == "midnight" || cfg["screenGlass"] == "0",
-                    if theme(cfg) == "midnight" { "Midnight has no glass over a picture." } else { "Turn on Glass over HDMI and apps first." },
+                    // It also chooses the glass over PC, TV and Anime, which needs no glass over HDMI.
+                    theme(cfg) == "midnight",
+                    "Midnight has no glass over a picture.",
                 ),
                 faint(
                     switch("hdmiStyle", cfg["hdmiStyle"] == "glass", Save("hdmiStyle", json!(if cfg["hdmiStyle"] == "glass" { "dark" } else { "glass" }))),

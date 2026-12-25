@@ -4062,6 +4062,11 @@ fn check_port_places(g: &mut Gpu) {
         b.0.press(back);
         assert_eq!((b.0.at, b.0.rows[2].at), (2, app));
     }
+    // Glass under the settings can be chosen without glass over HDMI: it is also the one over PC, TV and Anime.
+    let mut b = bench(json!({"screenGlass":"0"}));
+    b.0.show(Launcher);
+    let free = b.0.menus[0].groups.iter().flat_map(|r| &r.items).find(|t| t.action == Choice("settingsGlass")).map(|t| t.dim);
+    assert_eq!(free, Some(false));
     // The last column: into the list, on the choice that was pressed; and the settings over a submenu have that page's glass.
     let mut b = bench(json!({"overallTheme":"glass","layouts":{"settings":"crimson"}}));
     b.0.go(Tv);

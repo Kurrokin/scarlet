@@ -49,6 +49,10 @@ jobs:
           LLD="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-lld"
           [ -x "$LLD" ] || rustup component add llvm-tools
           "$LLD" -flavor gnu --version
+          # Both kinds of program this machine has to build: one of its own (build scripts) and one for the TV.
+          cargo -V && cc --version | head -n 1
+          cargo new --quiet --bin "$RUNNER_TEMP/try"
+          (cd "$RUNNER_TEMP/try" && echo 'fn main() {}' > build.rs && cargo build --target armv7-unknown-linux-gnueabi --config 'target.armv7-unknown-linux-gnueabi.linker="true"')
       - name: Build
         if: steps.version.outputs.new == 'yes'
         run: |

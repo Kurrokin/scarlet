@@ -359,21 +359,6 @@ for IPK in "$SRC"/dist/*.ipk; do
        esac ;;
   esac
   if [ -f "$BASE/home-standalone" ] && [ "$INDEPENDENT" = 0 ] && [ "$APPID" = com.aurora.launcher ]; then continue; fi
-  if [ "$APPID" = com.beb.plxnative ]; then
-    NATIVE_INFO=/media/developer/apps/usr/palm/applications/com.beb.plxnative/appinfo.json
-    if [ "$(basename "$IPK")" = com.beb.plxnative_0.10.1_arm.ipk ] && [ -r "$NATIVE_INFO" ]; then
-      NATIVE_STATE=$(node -e '
-        const app = require(process.argv[1]);
-        if (app.version !== "0.10.1") console.log("different version");
-        else if (app.noSplashOnLaunch === true && app.spinnerOnLaunch === false && !app.splashBackground)
-          console.log("launch flags already applied");
-      ' "$NATIVE_INFO" 2>/dev/null) || NATIVE_STATE=
-      if [ -n "$NATIVE_STATE" ]; then
-        echo "Keeping installed PlxNative ($NATIVE_STATE)."
-        continue
-      fi
-    fi
-  fi
   echo "Installing $APPID ..."
   # When the package cannot be copied nothing was replaced.
   put_ipk "$IPK" || [ "$DONE" = 1 ] || continue

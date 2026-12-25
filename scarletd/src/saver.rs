@@ -336,20 +336,40 @@ pub fn take_ahead(id: &str) {
     let id = id.to_owned();
     *wait = after(3000, move || {
         spawn(move || {
-            if core::front() != id || !settings::screen_glass() || crate::panel::active() || !core::awake() || !capture("VIDEO") {
+            if core::front() != id || !settings::screen_glass() || crate::panel::active() || !core::awake() {
                 return;
             }
-            // Another input may have come in front while the picture was taken: it would be filed under the wrong one.
-            if core::front() != id {
-                return;
+            // A picture costs the video 0.2 s: coming back to an input within six hours uses the one there is.
+            let file = ahead(&id);
+            let there = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() < 6 * 3600);
+            if !there {
+                // Another input may have come in front while it was taken: it would be filed under the wrong one. And a device that still
+                // wakes up gives a black one, which the panel does not use.
+                let new = ahead(&id) + ".new";
+                if !capture("VIDEO") || core::front() != id || black(std::path::Path::new(SHOT)) || std::fs::copy(SHOT, &new).and_then(|_| std::fs::rename(&new, &file)).is_err() {
+                    return;
+                }
             }
-            let (file, new) = (ahead(&id), ahead(&id) + ".new");
-            if std::fs::copy(SHOT, &new).and_then(|_| std::fs::rename(&new, &file)).is_ok() {
-                *lock(&SEEN) = (id.clone(), crate::panel::process());
-                crate::panel::tell_ahead(&id)
-            }
+            *lock(&SEEN) = (id.clone(), crate::panel::process());
+            crate::panel::tell_ahead(&id)
         })
     })
+}
+/// Nearly black, as the panel measures it (scarlet/src/decode.rs); or no picture at all.
+fn black(file: &std::path::Path) -> bool {
+    let Some(p) = std::fs::read(file).ok().and_then(|b| image::load_from_memory(&b).ok()).map(|p| p.into_rgb8()) else { return true };
+    p.as_raw().iter().map(|v| u64::from(*v)).sum::<u64>() < u64::from(p.width()) * u64::from(p.height()) * 6
+}
+#[cfg(test)]
+#[test]
+fn a_black_picture_is_none() {
+    let file = std::env::temp_dir().join("scarletd-test-black.jpg");
+    for (light, is) in [(0, true), (1, true), (40, false)] {
+        image::RgbImage::from_pixel(48, 27, image::Rgb([light; 3])).save(&file).unwrap();
+        assert_eq!(black(&file), is, "{light}")
+    }
+    let _ = std::fs::remove_file(&file);
+    assert!(black(&file))
 }
 /// Over which input, and for which process of the panel, there is a picture that can stand in.
 static SEEN: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
