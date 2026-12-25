@@ -275,9 +275,9 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | Guide (LIST) | 362 | menu brightness 30 %, again 100 % (2.7.1; it is left of 0 and prints LIST on the owner's remote) |
 | Channel List | 787 | switched off (`ignore`) |
 | Blue | 401 | While something plays: a press shows the playback settings, held for a second it takes the highest quality. In other apps it stays their own blue button. |
-| Green | — | Not a binding. In the players: a press shows and hides the subtitles; held, the subtitle size |
-| Yellow | — | Not a binding. In the players: a press shows and hides the list of subtitles; very long press, the soundtrack |
-| Red | 398 | In the TV and Anime players and streaming apps: a press shows and hides the pointer and the playback bar. Otherwise Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
+| Green | 399 | While something plays: a press shows and hides the subtitles, held for a second it goes between the two smallest sizes. In other apps their own green button. |
+| Yellow | 400 | While something plays: a press shows and hides the list of subtitles, held for a second and a half it changes the soundtrack between English and the original. In other apps their own yellow button. |
+| Red | 398 | The pointer, and while something plays the playback bar with it: a press shows them, the next hides them. |
 
 Long press is 1 s and very long press 1.5 s. A long press never disturbs a short press, and a button has a long or a very long action, not both.
 
