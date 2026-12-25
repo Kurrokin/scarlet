@@ -1,8 +1,27 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-25 · service 3.3.0 (Rust, `scarletd`), Scarlet 0.8.0 (0.7.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
+_Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.0 on the TV (0.8.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
 
-## Stop point 2026-12-25 · branch main · Scarlet 0.8.0 (service 3.3.0)
+## Stop point 2026-12-25 · branch main · Scarlet 0.9.0 (service 3.4.0)
+
+**Date, branch, TV.** 2026-12-25, branch main (the only one). Scarlet 0.9.0 and service 3.4.0 are deployed to the TV (2026-12-25). Committed locally up to 7692c65. Not pushed.
+
+**Where work stopped.** Items 40a to 40o in TASKS.md. 40b to 40k are done and on the TV. 40a is ready on the PC: cleaned copies of all seven repositories exist, nothing is pushed. 40l is open on the points under "Open after Scarlet 0.9.0" in TASKS.md. Nothing in the code is half-done.
+
+**Where to continue, in this order.**
+1. Ask the owner whether Dynamic Default is saved again. The push needs the owner's yes.
+2. With the owner's yes, push to main with git-pusher. The push replaces the history by the cleaned one, for all seven repositories. Old releases are deleted by the owner, signed in on GitHub.
+3. Check the GitHub "Release Scarlet" build after the push: Rust pinned to 1.100.1, toolchain tried first, service tests there, errors as a readable note. Whether it builds shows only after the push. Until then there is no self-update.
+4. Next PC player build on GitHub: fix the curtain (`deeplink.rs`), Next after `{"aurora":{"resume":true}}` (`note_aurora`), and the account language preferences (`load_pc`), as listed in TASKS.md.
+5. Fallback service `tv/*.js`: the Anime rows by genre and the coloured buttons are missing there.
+6. Owner decides on deleting `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools.
+7. Live checks not yet seen: glass over a visible HDMI picture; coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays; YouTube Subscriptions signed in; removal of old YouTube apps on a first install.
+
+**What was verified and how.** Native checks exit 0 on the TV. 75 service tests (scarletd). 396 JavaScript tests. Every tv/player/catalog script passes `node --check` on the TV. Quick Settings and Recently opened opened and closed live over HDMI 3 (29 and 6 ms); the input stayed in front; the viewer's settings unchanged. Coder-2.0 and debugger read every line of scarlet/src, scarletd/src, tv/, the player and the installers (partly read: tv.css, anime.css, some old test files); all findings fixed. Last scores: layouter inputs 9.6, page glass 9.6, PC title page 9.5, PS5 tile 9.6. Coder: all points of the last reviews (9.2 to 9.3) applied, by its word a pass with them. The PC player with the coloured buttons is installed (sha256 f388cf93...).
+
+**What was not verified.** Glass over a visible HDMI picture. Coloured buttons in the streaming apps while something plays. YouTube Subscriptions signed in. A real update from GitHub. Removal of old YouTube apps on a first install. The GitHub release build (only after the push). The next PC player build.
+
+## Earlier stop point · 2026-12-25 · Scarlet 0.8.0 (service 3.3.0) (superseded by the stop point above)
 
 **Date, branch, TV.** 2026-12-25, branch main (the only one). Scarlet 0.8.0 and service 3.3.0 are in the code and committed locally; they are not on the TV yet. The TV last had Scarlet 0.6.1 on Home, with the panels of 0.7.0 (root cause 1 below).
 

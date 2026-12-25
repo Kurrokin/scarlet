@@ -1,3 +1,15 @@
+## Scarlet 0.9.0, service 3.4.0 (2026-12-25)
+
+- **Inputs on Home** sit in line with the header, at its height and in one place whatever the clock says.
+- **PC title page:** the series' poster is the large picture at the right, with the numbers under the title; the episode list keeps the series' poster, not the episode's photo.
+- **Recently opened:** the PS5 (HDMI 1) has its blue tile in all three looks.
+- **Glass under the settings** has its own texture, also over a title page. The picture under it is taken at most once in six hours, never black.
+- **Sleep timer** is under the pointer; the wheel works in pickers and questions; **Dim menus** for the player's wheel.
+- **TV player:** after a skip that failed, the video goes back to where it was. **Anime pages** show numbers like .5.
+- **Wallpaper** changes on time after standby. An install goes on where LG's Home cannot be blocked.
+- **Coloured buttons:** the PC player with them is installed on the TV.
+- Debugger's findings are fixed (among them a second world clock's name, a picture taken ahead that was filed under the wrong input, and a held press that slid onto the settings' last column).
+
 ## Scarlet 0.8.0, service 3.3.0 (2026-12-25)
 
 - **HDMI buttons on Home** are small, dynamic or always open (Launcher settings > HDMI > Dynamic HDMI buttons). Stillwater and Icon inputs stay closed unless highlighted. HDR inputs come out dark in the TV's screenshot and get their light back.

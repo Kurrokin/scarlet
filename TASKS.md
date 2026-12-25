@@ -2,17 +2,28 @@
 
 ## Now (2026-12-25)
 
-- [ ] Deploy Scarlet 0.8.0 and service 3.3.0 to the TV, after asking the owner (TV in use). `deploy.ps1`
-- [ ] Push to main with git-pusher, then check the PC player build GitHub makes from it. `.github/workflows/release.yml`
+- [ ] Ask the owner whether Dynamic Default is saved again before the push (the owner's word). `HANDOFF.md`
+- [ ] Push to main after the owner's yes: the push replaces the history by the cleaned one, for all seven repositories (git-pusher). `.github/workflows/release.yml`
+- [ ] Check the GitHub "Release Scarlet" build after the push (Rust 1.100.1, service tests there, errors as a readable note). `.github/workflows/release.yml`
+- [ ] Owner: delete the old releases on GitHub, signed in.
 - [ ] Make the repository public only after the owner has confirmed what the push shows. `README.md`
 
-## Open after Scarlet 0.8.0 (2026-12-25, not proven)
+## Open after Scarlet 0.9.0 (2026-12-25, not proven)
 
-- [ ] Coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays (39q).
+- [ ] Coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays (39q). Not seen live.
+- [ ] Glass over a visible HDMI picture (40f, 39e): not seen live; the computer on HDMI 3 showed black then.
 - [ ] Subscriptions of YouTube seen signed in (39v).
 - [ ] A real update from GitHub (39k; needs a public repository and a release). `scarletd/src/update.rs`
 - [ ] Removal of old YouTube apps on a first install, run on a TV (37a). `extras/youtube`
-- [ ] PC player with the coloured buttons: install the build from GitHub (39q).
+- [ ] PC player, next build on GitHub: the curtain hides a profile picker or sign-in and quits after 12 s (`deeplink.rs` curtain); Next is lost when a waiting film is brought back with `{"aurora":{"resume":true}}` (`note_aurora`); account language preferences are replaced by empty ones when plex.tv does not answer (`load_pc`).
+- [ ] Fallback service (`tv/*.js`) without the Anime rows by genre and without coloured buttons.
+- [ ] Owner decides about deleting `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools (`tools/check-launcher.js`, `tools/measure-*.js`).
+
+## Scarlet 0.9.0, service 3.4.0 (2026-12-25)
+
+- Deployed to the TV 2026-12-25; committed locally up to 7692c65; not pushed.
+- What came with it (`git log 8ac5b59..HEAD`): inputs in line with the header; PC "Title page" before the series' poster at the right, with the numbers under the title (checked with six real posters off-screen on the TV); the PS5's blue tile in Recently opened in all three looks; the glass of the page under the settings has its own texture (`gl.rs` `page_blur`), also over a title page; the picture under the glass taken ahead at most once in six hours, never black; sleep timer under the pointer; wheel in pickers and questions; TV player goes back to where the video was after a skip that failed; anime pages with numbers like .5; wallpaper on time after standby; an install goes on where LG's Home cannot be blocked; Dim menus for the player's wheel; PC player with the coloured buttons installed (sha256 f388cf93...).
+- Checks: native checks exit 0 on the TV; 75 service tests; 396 JavaScript tests; every tv/player/catalog script passes `node --check` on the TV; Quick Settings and Recently opened opened and closed live over HDMI 3 (29 and 6 ms), input stayed in front; settings of the viewer unchanged.
 
 ## Scarlet 0.8.0, service 3.3.0 (2026-12-25)
 
@@ -108,28 +119,26 @@ The owner's list of 2026-12-25:
 The owner's list of 2026-12-25, second:
 
 - [ ] 40a. Clean the owner's GitHub from personal data that people can see. Nothing is pushed before the owner says so.
-- [ ] 40b. Icon inputs on Home: icons and circles as large as they were before, the icon in the middle; the dot a little smaller if it has to be, under the icon.
-- [ ] 40c. Stillwater: a switch for the side of the dock on which the HDMI inputs stand.
-- [ ] 40d. Icon inputs: choose the place of the inputs: either side of the dock, under or beside the clock, under or beside the Quick Settings button, or where they are now; neatly in the corner when that corner is empty or holds clock and button in one; they leave elegantly when a submenu opens.
-- [ ] 40e. PC, TV and Anime without the arrow back to Home: Home pressed on the submenu's own Home leads to Scarlet's Home. A switch in Launcher settings brings the arrow back.
-- [ ] 40f. The glass over HDMI 3 still comes with a delay.
-- [ ] 40g. "Home glass launcher settings page": "Home only" without the submenus, and a new choice Home and submenus.
-- [ ] 40h. Test and deploy. No push yet.
-- [ ] 40i. Settings with the list at the side: a press on the last list, where the setting itself is changed, enters it, without a press on the setting's row first.
-- [ ] 40j. PC, episodes as "Title page": the large picture behind a series is its poster, not the photo of the episode.
-- [ ] 40k. Recently opened: HDMI 1, the PS5, has the blue PlayStation 5 icon.
+- [x] 40b. Icon inputs on Home: icons and circles as large as they were before, the icon in the middle; the dot a little smaller if it has to be, under the icon.
+- [x] 40c. Stillwater: a switch for the side of the dock on which the HDMI inputs stand.
+- [x] 40d. Icon inputs: choose the place of the inputs: either side of the dock, under or beside the clock, under or beside the Quick Settings button, or where they are now; neatly in the corner when that corner is empty or holds clock and button in one; they leave elegantly when a submenu opens.
+- [x] 40e. PC, TV and Anime without the arrow back to Home: Home pressed on the submenu's own Home leads to Scarlet's Home. A switch in Launcher settings brings the arrow back.
+- [x] 40f. The glass over HDMI 3 still comes with a delay.
+- [x] 40g. "Home glass launcher settings page": "Home only" without the submenus, and a new choice Home and submenus.
+- [x] 40h. Test and deploy. No push yet.
+- [x] 40i. Settings with the list at the side: a press on the last list, where the setting itself is changed, enters it, without a press on the setting's row first.
+- [x] 40j. PC, episodes as "Title page": the large picture behind a series is its poster, not the photo of the episode.
+- [x] 40k. Recently opened: HDMI 1, the PS5, has the blue PlayStation 5 icon.
 - [ ] 40l. Everything completely finished; everything on par with the rules.
-- [ ] 40m. coder-2.0 sweeps every line of Scarlet and of what was made for it.
-- [ ] 40n. debugger sweeps every line of Scarlet.
-- [ ] 40o. Deploy. No push: before a push the owner is asked whether Dynamic Default is saved again.
+- [x] 40m. coder-2.0 sweeps every line of Scarlet and of what was made for it.
+- [x] 40n. debugger sweeps every line of Scarlet.
+- [x] 40o. Deploy. No push: before a push the owner is asked whether Dynamic Default is saved again. Done: deployed 2026-12-25; not pushed.
 
-State of 40, 2026-12-25 (0.9.0, service 3.4.0; committed locally, not deployed, not pushed):
-- Built, not yet run on the TV (it was off): 40a-40k, and the debugger's findings on the world clock's second "London", a picture taken ahead that was filed under the wrong input, and a held press that slid onto the settings' last column.
-- Still to fix (debugger, traced): `render.rs` own_page takes a black picture when settings open over a title page (Episodes covers the page, only begin_opaque was drawn); `page_glass` goes back to the wallpaper only when every menu is closed, not when the glass setting or theme changes, and a later `bake()` puts the wallpaper under the settings.
-- 40m, 40n: coder-2.0 had not reported; debugger still has to read gl.rs, still.rs, intro.rs, the end of player.rs, checks, most tv/*.js, app/catalog, test/, tools/.
-- GitHub's "Release Scarlet" fails 6 s into Build with 101; a clean copy of 8ac5b59 passes cargo check on the PC and no included file is missing in Git. Next: hand the log over as pc-player.yml does.
-- The PC player with the coloured buttons is built (refs/tmp/pcb2, sha256 f388cf93...); not yet in dist/ or on the TV.
-- Then: nc.sh, dt.sh, JavaScript with install.test.js, node --check on the TV, reviews to 9.5, deploy, records.
+State of 40, 2026-12-25 (0.9.0, service 3.4.0; deployed to the TV 2026-12-25, committed locally up to 7692c65, NOT pushed):
+- On the TV: Scarlet 0.9.0 and service 3.4.0. Done: 40b to 40k. 40l done except the open points under "Open after Scarlet 0.9.0".
+- Reviews: coder-2.0 and debugger read every line of scarlet/src, scarletd/src, tv/, the player and the installers (partly read: tv.css, anime.css, some old test files); all findings fixed. Last scores: layouter inputs 9.6, page glass 9.6, PC title page 9.5, PS5 tile 9.6; coder: all points of the last reviews (9.2 to 9.3) applied, by its word a pass with them.
+- 40a: cleaned copies of all 7 repositories are ready on the PC; nothing pushed.
+- Checks: native checks exit 0 on the TV; 75 service tests; 396 JavaScript tests; every tv/player/catalog script passes `node --check` on the TV.
 
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 

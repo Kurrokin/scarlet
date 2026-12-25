@@ -1,5 +1,12 @@
 # Scarlet 0.8.0 for webOS
 
+## Scarlet 0.9.0, service 3.4.0 (2026-12-25)
+
+- **Inputs on Home** sit in line with the header. The series' poster is the large picture of a PC title page, with its numbers under the title.
+- **The glass under the settings** has its own texture, also over a title page; it is refreshed at most once in six hours and is never black.
+- **Sleep timer** sits under the pointer, and the wheel works in pickers and questions.
+- **TV player:** after a failed skip the video goes back to where it was.
+
 ## Scarlet 0.8.0, service 3.3.0 (2026-12-25)
 
 - **HDMI buttons on Home** are small, dynamic or always open (Launcher settings > HDMI > Dynamic HDMI buttons). Stillwater and Icon inputs stay closed unless highlighted.
