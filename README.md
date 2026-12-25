@@ -1,5 +1,9 @@
 # Scarlet 0.8.0 for webOS
 
+## Service 3.4.1 (2026-12-25 evening; Scarlet app 0.9.1)
+
+- **YouTube no longer closes by itself** in the middle of a video. A background check had restarted the TV's web engine after each standby; it now reloads only when a service mask is new.
+
 ## Scarlet 0.9.1, service 3.4.0 (2026-12-25)
 
 - **HDMI buttons on Home** are lit only while the pointer is over them; arrows or OK bring the light back.

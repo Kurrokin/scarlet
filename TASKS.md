@@ -4,7 +4,8 @@
 
 - [x] Dynamic Default: settled by the owner; the first installation starts with the owner's look (`tv/dynamic-default.json`).
 - [x] Push of main with 0.9.1 (coordinator, 2026-12-25 after the deploy).
-- [ ] Force push of the cleaned history to main, all seven repositories: needs the owner's yes. `.github/workflows/release.yml`
+- [x] Force push of the cleaned history, all seven repositories: done 2026-12-25 with the owner's yes. Old commit numbers no longer exist on GitHub; other clones must be cloned again, never pushed from. Originals kept only on the PC, outside Git. For the owner: old release files of aurora-tv-os (2.4.0, 2.5.6, 2.6.0) and scarlet-0.1.0, and pull request 1 of aurora-tv-os, still hold the old history until GitHub Support removes them.
+- [ ] Still open: switching an LG service or AirPlay/Chromecast on or off in the settings still reloads systemd, so a web app paused in the background ends; not yet seen with a real YouTube session after a standby.
 - [x] GitHub builds Scarlet: release v3.4.0 with Scarlet 0.9.1 is published (2026-12-25). The build machine had no working linker for Rust's build scripts; `.github/workflows/release.yml` installs one, `.github/note.sh` makes errors readable. The TV finds the release and says it is up to date. A real update is seen with the next version (raise `app/appinfo.json` and `tv/release.json`).
 - [ ] Owner: delete the old releases on GitHub, signed in.
 - [ ] Make the repository public only after the owner has confirmed what the push shows. `README.md`
@@ -19,6 +20,14 @@
 - [ ] PC player, next build on GitHub: the curtain hides a profile picker or sign-in and quits after 12 s (`deeplink.rs` curtain); Next is lost when a waiting film is brought back with `{"aurora":{"resume":true}}` (`note_aurora`); account language preferences are replaced by empty ones when plex.tv does not answer (`load_pc`).
 - [ ] Fallback service (`tv/*.js`) without the Anime rows by genre and without coloured buttons.
 - [ ] Owner decides about deleting `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools (`tools/check-launcher.js`, `tools/measure-*.js`).
+
+## Service 3.4.1 (2026-12-25 evening; Scarlet app unchanged, 0.9.1)
+
+- [x] 42a. YouTube closed by itself in the middle of a video. Not the thumbnail size (that was at 9, YouTube's own).
+- [x] 42b. Cause: LG starts its uploader (uploadd) again after every standby although its unit is masked. Scarlet's 5-minute check (`scarletd/src/services.rs`, `tv/services.js`) then ran `systemctl daemon-reload`; after a reload lsm-ready.path starts lsm-ready.service, which stops and starts webapp-mgr.service, so every web app ends. Evidence on the TV: YouTube gone at uptime 66117.14 with no key pressed, the same second as the check; again at 69128.9.
+- [x] 42c. Fix: `enforce` in `services.rs` reloads only for a new mask (or one systemd has not read yet); a masked service that runs again only gets its process ended. `core::web_free()`: without the viewer's own switch, a reload (`services.rs`, `connect.rs`) waits until Scarlet or an input is in front. `tv/services.js`: no reload when the mask exists.
+- [x] 42d. Tests: scarletd 76 of 76 on the TV; all JavaScript tests pass; a new test in each (the JavaScript one fails with the old code).
+- [ ] 42e. Still open: switching an LG service or AirPlay/Chromecast on or off still reloads, so a paused web app in the background ends then. Not seen with a real YouTube session after a standby.
 
 ## Scarlet 0.9.1, service 3.4.0 (2026-12-25)
 

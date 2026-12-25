@@ -1,5 +1,9 @@
 # Architecture
 
+## Service 3.4.1 (2026-12-25 evening)
+
+**Rule: never call `systemctl daemon-reload` without need.** A reload makes `lsm-ready.path` start `lsm-ready.service`, which restarts `webapp-mgr.service`, and every web app ends. `enforce` in `scarletd/src/services.rs` reloads only for a new mask (or one systemd has not read yet); `core::web_free()` delays a reload until Scarlet or an input is in front; `tv/services.js` does not reload when the mask exists. Still open: switching an LG service or AirPlay/Chromecast on or off reloads.
+
 ## Scarlet 0.8.0 and service 3.3.0 (2026-12-25)
 
 - **Self-update.** `scarletd/src/update.rs` asks GitHub for the newest release and shows it in Launcher settings > System > Update Scarlet. The release is built by `.github/workflows/release.yml` when `app/appinfo.json` and `tv/release.json` get a new version. Not yet run from a real release.

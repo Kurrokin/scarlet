@@ -2,7 +2,19 @@
 
 _Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.1 on the TV (0.9.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
 
-## Stop point 2026-12-25 · branch main · Scarlet 0.9.1 (service 3.4.0)
+## Stop point 2026-12-25 evening · branch main · Scarlet 0.9.1 · service 3.4.1
+
+**Date, branch, TV.** 2026-12-25 evening, branch main. Service 3.4.1 is on the TV since 18:12; the Scarlet app is unchanged (0.9.1).
+
+**What 3.4.1 fixes.** YouTube closed by itself mid-video. Cause: after every standby LG starts `uploadd` again although its unit is masked; Scarlet's 5-minute check then ran `systemctl daemon-reload`, which makes `lsm-ready.service` restart `webapp-mgr.service` and ends every web app. Now `enforce` in `scarletd/src/services.rs` reloads only for a new mask; a reload waits until Scarlet or an input is in front (`core::web_free()`); `tv/services.js` does not reload when the mask exists. Rule: never call `systemctl daemon-reload` without need; it restarts the web engine (in ARCHITECTURE.md).
+
+**Verified.** scarletd 76 of 76 on the TV; all JavaScript tests pass; a new test in each (the JavaScript one fails on the old code).
+
+**Not verified / open.** Switching an LG service or AirPlay/Chromecast on or off still reloads (paused web app ends). Not seen with a real YouTube session after a standby.
+
+**GitHub.** The cleaned histories are pushed (done 2026-12-25 with the owner's yes). Old commit numbers in the records no longer exist on GitHub; clone again, never push from another clone. Still for the owner: old release files of aurora-tv-os and scarlet-0.1.0, and PR 1 of aurora-tv-os.
+
+## Earlier stop point · 2026-12-25 · Scarlet 0.9.1 (service 3.4.0) (superseded by the stop point above)
 
 **Date, branch, TV.** 2026-12-25, branch main (the only one). Scarlet 0.9.1 and service 3.4.0 are on the TV since 16:25. Main is pushed with 0.9.1 (coordinator). The force push of the cleaned history (seven repositories) is not done; it needs the owner's yes.
 
