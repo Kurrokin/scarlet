@@ -232,6 +232,13 @@ pub(crate) fn rows(d: &Data, out: &mut Vec<Row>) {
         out.push(Row::new("", iter.by_ref().take(cols).collect()))
     }
 }
+/// A series' poster, large enough for the picture behind its title page. The service makes the size the address asks for.
+pub(crate) fn large_poster(url: &str) -> String {
+    match url.split_once("&w=") {
+        Some((start, _)) if url.starts_with("/plex/img?") => format!("{start}&w=780&h=1170"),
+        _ => url.to_owned(),
+    }
+}
 /// How a series shows its episodes: the list at the side, or one of the title pages of TV and Anime.
 pub(crate) fn episode_view(d: &Data) -> &'static str {
     match strv(&get(d, "settings")["pcEpisodes"]) {
@@ -550,7 +557,7 @@ impl Shell {
                     // What the library says about it: the large picture, the text and the year.
                     let own = k.rsplit('/').next().unwrap_or("");
                     let known = list(get(&self.data, "pc-items")).iter().find(|v| number(&v["key"]) == own).cloned().unwrap_or_default();
-                    self.data.insert("selection".into(), json!({"catalog":"pc","initialId":k,"title":self.data["pc-title"],"cover":cover,"banner":known["art"],
+                    self.data.insert("selection".into(), json!({"catalog":"pc","initialId":k,"title":self.data["pc-title"],"cover":cover,"poster":large_poster(&cover),"banner":known["art"],
                         "description":known["summary"],"year":known["year"],"format":"Series"}));
                     self.data.insert("pc-series".into(), json!(k));
                     for old in ["detail", "pending-season", "still-page"] {

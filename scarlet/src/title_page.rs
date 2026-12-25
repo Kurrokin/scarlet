@@ -113,9 +113,12 @@ impl TitlePage<'_> {
                     g,
                     images,
                     banner,
-                    [1280, 720],
-                    hero,
-                    if stills {
+                    if words.poster { [780, 1170] } else { [1280, 720] },
+                    // A poster stands at the right, half of it visible; over the whole width it would be a narrow strip.
+                    if words.poster { [740., y, 1180., 778.] } else { hero },
+                    if words.poster {
+                        catalog::Look::Poster
+                    } else if stills {
                         catalog::Look::Page
                     } else {
                         catalog::Look::Plain(0.)

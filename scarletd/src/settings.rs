@@ -386,7 +386,7 @@ pub fn post(b: &Value) -> Result<(), (u16, &'static str)> {
     if b["overallTheme"] == "mylook" || b.get("mylookSource").is_some() {
         let mylook = with(|k| k.mylook.clone());
         if !mylook.is_object() {
-            return Err((404, "The Default theme (Default) is not saved on this TV"));
+            return Err((404, "The Default theme is not saved on this TV"));
         }
         let source = b.get("mylookSource");
         if source.is_some_and(|s| !word_of(s, &["aurora", "glass", "midnight"])) {

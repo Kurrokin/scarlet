@@ -333,7 +333,7 @@ function create(opts) {
   }
   function num(v, lo, hi, d) { v = parseInt(v, 10); return isNaN(v) ? d : Math.max(lo, Math.min(hi, v)); }
   async function image(q) {
-    const src = String(q.src || ''), w = num(q.w, 40, 1920, POSTER_W), h = num(q.h, 40, 1080, POSTER_H);
+    const src = String(q.src || ''), w = num(q.w, 40, 1920, POSTER_W), h = num(q.h, 40, 1200, POSTER_H);
     const kind = IMG_SERVER.test(src) ? 'server' : IMG_TMDB.test(src) ? 'tmdb' : IMG_PLEX.test(src) ? 'plex' : '';
     if (!kind) throw Object.assign(new Error('not a picture Aurora fetches'), { status: 400 });
     const key = crypto.createHash('sha1').update(src + '|' + w + 'x' + h).digest('hex');

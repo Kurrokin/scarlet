@@ -1170,13 +1170,19 @@ impl Gpu {
         self.quad(q, uv, [color[0], color[1], color[2], 1.], options, e.tex)
     }
     /// Hero art, melting into the page. True when it was ready.
-    /// `look`: 0 darker on the left, 1 fading out to the left, 2 a title page's shades.
+    /// `look`: 0 darker on the left, 1 fading out to the left, 2 a title page's shades, 3 a poster: as 1, its upper part.
     pub fn hero(&mut self, key: &str, q: Rect, look: f32) -> bool {
         let Some(e) = self.images.get_mut(key) else {
             return false;
         };
         e.used = self.serial;
         let e = *e;
+        if look == 3. {
+            // Faces and names stand in the upper half of a poster, not in its middle.
+            let high = ((e.w as f32 / e.h as f32) / (q[2] / q[3])).min(1.);
+            self.quad(q, [0., (1. - high) * 0.2, 1., high], WHITE, [0., 16., 0., 1.], e.tex);
+            return true;
+        }
         self.image_tinted(e, q, WHITE, [0., 16., 0., look]);
         true
     }

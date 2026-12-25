@@ -414,7 +414,7 @@ fn prune() {
 static FETCHING: (Mutex<Vec<String>>, Condvar) = (Mutex::new(vec![]), Condvar::new());
 pub fn image(src: &str, w: &str, h: &str) -> Said<PathBuf> {
     let size = |v: &str, most: u32, other: u32| v.parse::<i64>().map_or(other, |v| v.clamp(40, i64::from(most)) as u32);
-    let (w, h) = (size(w, 1920, W), size(h, 1080, H));
+    let (w, h) = (size(w, 1920, W), size(h, 1200, H));
     let ours = re!(r"^/library/[\w/.:-]+$").is_match(src);
     let tmdb = re!(r"^https://image\.tmdb\.org/t/p/[a-z0-9]+/[\w.-]+$").is_match(src);
     if !ours && !tmdb && !re!(r"^https://(metadata-static\.plex\.tv|images\.plex\.tv)/[\w/.%-]+$").is_match(src) {

@@ -116,6 +116,20 @@ The owner's list of 2026-12-25, second:
 - [ ] 40g. "Home glass launcher settings page": "Home only" without the submenus, and a new choice Home and submenus.
 - [ ] 40h. Test and deploy. No push yet.
 - [ ] 40i. Settings with the list at the side: a press on the last list, where the setting itself is changed, enters it, without a press on the setting's row first.
+- [ ] 40j. PC, episodes as "Title page": the large picture behind a series is its poster, not the photo of the episode.
+- [ ] 40k. Recently opened: HDMI 1, the PS5, has the blue PlayStation 5 icon.
+- [ ] 40l. Everything completely finished; everything on par with the rules.
+- [ ] 40m. coder-2.0 sweeps every line of Scarlet and of what was made for it.
+- [ ] 40n. debugger sweeps every line of Scarlet.
+- [ ] 40o. Deploy. No push: before a push the owner is asked whether Dynamic Default is saved again.
+
+State of 40, 2026-12-25 (0.9.0, service 3.4.0; committed locally, not deployed, not pushed):
+- Built, not yet run on the TV (it was off): 40a-40k, and the debugger's findings on the world clock's second "London", a picture taken ahead that was filed under the wrong input, and a held press that slid onto the settings' last column.
+- Still to fix (debugger, traced): `render.rs` own_page takes a black picture when settings open over a title page (Episodes covers the page, only begin_opaque was drawn); `page_glass` goes back to the wallpaper only when every menu is closed, not when the glass setting or theme changes, and a later `bake()` puts the wallpaper under the settings.
+- 40m, 40n: coder-2.0 had not reported; debugger still has to read gl.rs, still.rs, intro.rs, the end of player.rs, checks, most tv/*.js, app/catalog, test/, tools/.
+- GitHub's "Release Scarlet" fails 6 s into Build with 101; a clean copy of 8ac5b59 passes cargo check on the PC and no included file is missing in Git. Next: hand the log over as pc-player.yml does.
+- The PC player with the coloured buttons is built (refs/tmp/pcb2, sha256 f388cf93...); not yet in dist/ or on the TV.
+- Then: nc.sh, dt.sh, JavaScript with install.test.js, node --check on the TV, reviews to 9.5, deploy, records.
 
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 

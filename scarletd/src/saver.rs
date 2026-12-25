@@ -339,6 +339,10 @@ pub fn take_ahead(id: &str) {
             if core::front() != id || !settings::screen_glass() || crate::panel::active() || !core::awake() || !capture("VIDEO") {
                 return;
             }
+            // Another input may have come in front while the picture was taken: it would be filed under the wrong one.
+            if core::front() != id {
+                return;
+            }
             let (file, new) = (ahead(&id), ahead(&id) + ".new");
             if std::fs::copy(SHOT, &new).and_then(|_| std::fs::rename(&new, &file)).is_ok() {
                 *lock(&SEEN) = (id.clone(), crate::panel::process());

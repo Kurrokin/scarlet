@@ -3279,6 +3279,10 @@ impl Shell {
             return false;
         }
         if let Focus::Detail(i) = f {
+            // Slid off the pressed row onto the last column: that press is over.
+            if self.held.as_ref().is_some_and(|h| h.pointer) {
+                self.cancel_press();
+            }
             if click {
                 self.press_detail(i)
             }

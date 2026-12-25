@@ -216,7 +216,9 @@ pub(super) fn recent(
             }
             // The inputs' own dark grey is the panel's: the tile would have no shape.
             let [red, green, blue, _] = g.tint.map(|v| v + 0.09);
-            if g.look.on.is_some() {
+            if t.glyph == "playstation" {
+                g.rect(q, radius, t.background)
+            } else if g.look.on.is_some() {
                 // Opaque first: under focus a white ring lies behind it.
                 let [red, green, blue] = g.look.fill;
                 g.rect(q, radius, [red, green, blue, 1.]);

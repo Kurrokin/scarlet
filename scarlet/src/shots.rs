@@ -1029,6 +1029,7 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
         crate::model::dress(&mut s.data)
     };
     let mut films: Vec<_> = (0..24).map(|i| json!({"key":format!("{}", 100 + i),"type":if i == 0 { "show" } else { "movie" },"title":title(i, "")["title"]["english"],"year":2012 + i % 14,"poster":format!("https://art/c{}", i % 8)})).collect();
+    films[0]["poster"] = json!("https://art/p0");
     films[0]["art"] = json!("https://art/b1");
     films[0]["summary"] = title(0, "")["description"].clone();
     s.data.insert("pc-sections".into(), json!([{"key":"1","title":"Series"},{"key":"2","title":"Films"}]));
@@ -1375,6 +1376,9 @@ pub fn shots(g: &mut Gpu, dir: String) {
         for i in 0..8 {
             art(g, &format!("https://art/c{i}"), 276, 405, i + 7, false);
         }
+        art(g, "https://art/p0", 276, 405, 9, false);
+        art(g, "https://art/p0#hero", 780, 1170, 9, false);
+        art(g, "https://art/p0#wash", 64, 36, 9, false);
         for i in [0, 1, 3] {
             art(g, &format!("https://art/b{i}#hero"), 1280, 720, i, false);
             art(g, &format!("https://art/b{i}#wash"), 64, 36, i, false);

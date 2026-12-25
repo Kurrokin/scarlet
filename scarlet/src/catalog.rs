@@ -209,6 +209,8 @@ pub(super) enum Look {
     Bottom,
     Left,
     Page,
+    /// A poster, higher than its place: the upper part of it, melting into the page on the left and below.
+    Poster,
 }
 #[derive(Default)]
 pub(in crate::shell) struct Hero {
@@ -319,6 +321,7 @@ impl Hero {
             Look::Left => g.hero(key, q, 1.),
             Look::Bottom => g.hero(key, q, 0.),
             Look::Page => g.hero(key, q, 2.),
+            Look::Poster => g.hero(key, q, 3.),
         };
         if self.fade < 100. && !self.old.is_empty() {
             // With no picture to take its place it fades out. Else it goes at the end: the edges of the new one are see-through.
@@ -778,7 +781,9 @@ pub(super) fn watched(
 }
 /// The text of a title page above its episodes (title_page.rs).
 pub(in crate::shell) struct Words {
-    pub(super) banner: String,
+    pub(in crate::shell) banner: String,
+    /// The large picture is the title's poster (PC, "Title page").
+    pub(in crate::shell) poster: bool,
     /// The key of the title's own colours.
     pub(super) wash: String,
     pub(super) logo: String,
@@ -825,6 +830,9 @@ impl Words {
         .unwrap_or("")
         // The size the shelves use: an original can be a 4K file.
         .replace("/t/p/original/", "/t/p/w1280/");
+        // PC's art is often a frame of an episode: its title page stands before the poster.
+        let poster = if d["catalog"] == "pc" && crate::shell::pc::episode_view(data) == "Title page" { strv(&d["poster"]) } else { "" };
+        let banner = if poster.is_empty() { banner } else { poster.to_owned() };
         let logo = if meta["logo"].is_string() { &meta["logo"] } else { artwork("clearart") };
         let score = meta["average_score"]
             .as_f64()
@@ -932,6 +940,7 @@ impl Words {
         let about = if strv(&meta["description"]).is_empty() { &d["description"] } else { &meta["description"] };
         Self {
             wash: format!("{banner}#wash"),
+            poster: !poster.is_empty(),
             banner,
             logo: strv(logo).into(),
             line,

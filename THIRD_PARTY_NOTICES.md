@@ -8,6 +8,8 @@ The Watched webOS tile uses the Watched logo from the owner-supplied Watched And
 
 Scarlet embeds [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) under the [SIL Open Font License 1.1](scarlet/assets/OFL.txt). LG fonts are read from the TV at runtime. The native package includes license files and a dependency list generated from the locked Cargo graph, including image, fontdue, serde_json and libc. The shell uses the installed SDL2, OpenGL ES and libcurl libraries. The webOS SDK is a build dependency and is excluded from the package.
 
+The mark on the PS5's tile in Recently opened follows the drawing in [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0). “PlayStation” and its mark are trademarks of Sony Interactive Entertainment Inc.; they name the console on the input and nothing else.
+
 ## scarletd (the Rust service, 3.0.0)
 
 `scarletd/` uses the crates below (versions from `scarletd/Cargo.lock`). Licences are as the crates state them in their own `Cargo.toml`. Direct dependencies: rustls, rustls-graviola, webpki-roots, regex-lite, sha2, image, libc, serde, serde_json.

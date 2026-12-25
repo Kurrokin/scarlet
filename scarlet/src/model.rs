@@ -527,6 +527,8 @@ pub fn app(a: &Value) -> Tile {
 }
 pub const GREEN: [f32; 4] = [0.333, 0.839, 0.541, 1.];
 pub const RED: [f32; 4] = [0.953, 0.42, 0.455, 1.];
+/// The blue of the PlayStation's own icon (#0070D1).
+pub const PLAYSTATION: [f32; 4] = [0., 0.439, 0.82, 1.];
 pub const GREY: [f32; 4] = [0.62, 0.62, 0.64, 1.];
 fn input_state(v: &Value) -> &str {
     match strv(&v["deviceState"]) {
@@ -1384,6 +1386,13 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
                         .iter()
                         .find(|p| matches!(&p.action,Launch(k) if k==id))
                         .cloned()
+                        // The PlayStation goes by its own blue tile, like an app; a picture of the owner's own stays.
+                        .map(|mut t| {
+                            if t.glyph == "ps5" && t.icon.is_empty() {
+                                (t.glyph, t.background) = ("playstation", PLAYSTATION)
+                            }
+                            t
+                        })
                         .or_else(|| apps.iter().find(|a| a["id"] == id).map(app))
                         .unwrap_or_else(|| Tile::new(id, Launch(id.into())))
                 })

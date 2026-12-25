@@ -2962,7 +2962,7 @@ const server = http.createServer(async function (req, res) {
       const b = await readBody(req);
       if (!b || typeof b !== 'object') return send(res, 400, { error: 'expected an object' });
       if (b.overallTheme === 'mylook' || 'mylookSource' in b) {
-        if (!mylookTheme) return send(res, 404, { error: 'The Default theme (Default) is not saved on this TV' });
+        if (!mylookTheme) return send(res, 404, { error: 'The Default theme is not saved on this TV' });
         if ('mylookSource' in b && !['aurora', 'glass', 'midnight'].includes(b.mylookSource))
           return send(res, 400, { error: 'Choose Aurora or Liquid Glass as the source' });
         // Scarlet's "Restore the default look" names everything it changes: nothing else saved with the theme comes back then.

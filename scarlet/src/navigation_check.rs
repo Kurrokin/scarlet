@@ -4280,6 +4280,36 @@ fn check_last_list(g: &mut Gpu) {
     assert_eq!((b.0.menus[0].current().at, b.0.menus[0].current().items[0].about.as_str()), (at, "Resume S1 E3"));
     b.0.press(Key::Back);
     assert!(b.0.closing && b.0.page == Pc);
+    // "Title page" stands before the series' poster, the other ways to show episodes before the library's art.
+    for (view, large) in [("page", "/plex/img?src=p&w=780&h=1170"), ("thumbs", "/plex/img?src=frame&w=1280&h=720")] {
+        let mut b = bench(json!({"dynamicHeader":true,"pcEpisodes":view}));
+        b.0.data.insert("pc-sections".into(), json!([{"key":"1","title":"A"}]));
+        b.0.data.insert("pc-library".into(), json!("1"));
+        b.0.data.insert("pc-items".into(), json!([{"key":"7","type":"show","title":"Series","poster":"/plex/img?src=p&w=300&h=450","art":"/plex/img?src=frame&w=1280&h=720"}]));
+        b.0.go(Pc);
+        let at = b.0.rows.iter().position(|r| r.items.iter().any(|t| matches!(t.action, PcSeries(..)))).unwrap();
+        b.0.at = at;
+        b.0.rows[at].at = b.0.rows[at].items.iter().position(|t| matches!(t.action, PcSeries(..))).unwrap();
+        b.0.pc.pending.clear();
+        b.0.act(b.0.rows[at].selected().unwrap().action.clone());
+        let picture = |b: &Bench| b.0.menus.last().unwrap().words.as_ref().map(|w| (w.banner.clone(), w.poster));
+        frame_of(&mut b, g);
+        assert_eq!(picture(&b), Some((large.to_owned(), view == "page")), "before the episodes are in");
+        let key = b.0.pc.pending.clone();
+        answer(&mut b, g, &key, Ok(json!({"items":[{"key":"1","season":1,"episode":1,"title":"E1","art":"/plex/img?src=frame&w=1280&h=720","still":"/plex/img?src=s&w=480&h=270"}],"next":0})));
+        frame_of(&mut b, g);
+        assert_eq!(picture(&b), Some((large.to_owned(), view == "page")), "and after")
+    }
+    // Recently opened: the PlayStation has its own blue tile, unless the owner gave it a picture.
+    for logo in ["", "/icon?p=own"] {
+        let mut b = bench(json!({}));
+        b.0.data.insert("inputs".into(), json!({"logos":{"ps5":logo},"inputs":[{"id":"com.webos.app.hdmi1","port":1,"shown":"ps5","connected":true},{"id":"com.webos.app.hdmi3","port":3,"shown":"pc","connected":true}]}));
+        b.0.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi1","com.webos.app.hdmi3"]}));
+        b.0.show(Recent);
+        let r = b.0.menus.last().unwrap().current();
+        assert_eq!((r.items[0].glyph, r.items[1].glyph), (if logo.is_empty() { "playstation" } else { "ps5" }, "pc"));
+        assert_eq!(r.items[0].background == crate::model::PLAYSTATION, logo.is_empty())
+    }
     // YouTube's thumbnails: a bar of ten, sent when the hand rests.
     let mut b = bench(json!({"youtubeThumbs":"2"}));
     b.0.show(Launcher);
