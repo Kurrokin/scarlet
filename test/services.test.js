@@ -84,6 +84,17 @@ function setup() {
   assert.strictEqual(scans, 2, 'one new process snapshot for all the masked services');
   console.log('ok one process scan per status or background check');
 
+  // 2026-12-25: LG starts its uploader again after every standby. A reload would restart WebAppMgr and end YouTube in the middle of a video.
+  let alive = true;
+  const ended = [], kill = process.kill;
+  batch.fs.readdirSync = function () { return alive ? ['32'] : []; };
+  process.kill = function (pid, signal) { ended.push(pid + ' ' + signal); alive = false; };
+  calls.length = 0;
+  try { assert.deepStrictEqual(await batched.apply(), ['uploadd']); } finally { process.kill = kill; }
+  assert.deepStrictEqual(ended, ['32 SIGTERM']);
+  assert.deepStrictEqual(calls, [], 'the mask is there: no reload and no stop');
+  console.log('ok a masked service that LG started again is ended without a systemd reload');
+
   // LG Sports: on-demand Luna services are held down with a stub bind-mounted over the program, and put back by unmounting
   const sport = setup(), mounts = new Set(), sportCalls = [], killed = [];
   sport.files['/usr/sbin/sportsalarm'] = 'ELF';

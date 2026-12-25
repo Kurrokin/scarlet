@@ -135,10 +135,27 @@ fn end(items: &[&Value], signal: i32) -> bool {
     }
     any
 }
-/// All masks first, then one reload and one stop for all: each reload takes the busy TV seconds.
-fn hold_down(items: Vec<&'static Value>) -> Vec<&'static Value> {
-    let ctl = |a: &[&str]| run("systemctl", a, 12_000);
-    let (mut units, mut held) = (vec![], vec![]);
+/// Masks into force: one reload and one stop for all the new ones. Never without need: after each reload LG's lsm-ready.service stops
+/// and starts the web engine, and YouTube, or any other web app, ends in the middle of a video (2026-12-25). LG starts its uploader
+/// again after every standby although it is masked; then only its process is ended.
+fn enforce(new: &[&str], old: &[&str], may: bool, mut ctl: impl FnMut(&[&str]) -> String) {
+    let mut units = new.to_vec();
+    if may && !old.is_empty() {
+        // A mask from before that systemd has not read yet: the service was cut off between the two.
+        let told = ctl(&[&["show", "--no-pager", "--property=Id,LoadState"], old].concat());
+        units.extend(old.iter().filter(|u| {
+            told.split("\n\n").any(|b| b.lines().any(|l| l.strip_prefix("Id=") == Some(**u)) && b.lines().any(|l| l == "LoadState=loaded"))
+        }))
+    }
+    if !units.is_empty() {
+        ctl(&["daemon-reload"]);
+        units.insert(0, "stop");
+        ctl(&units);
+    }
+}
+/// `may`: a reload is allowed now.
+fn hold_down(items: Vec<&'static Value>, may: bool) -> Vec<&'static Value> {
+    let (mut new, mut old, mut held) = (vec![], vec![], vec![]);
     for i in items {
         if let Some(p) = i["stub"].as_str() {
             if stub(i, p) {
@@ -149,19 +166,18 @@ fn hold_down(items: Vec<&'static Value>) -> Vec<&'static Value> {
         if let Some(u) = i["unit"].as_str() {
             let mask = Path::new(MASKS).join(u);
             let _ = fs::create_dir_all(MASKS);
-            if fs::symlink_metadata(&mask).is_err() && std::os::unix::fs::symlink("/dev/null", &mask).is_err() {
+            if fs::symlink_metadata(&mask).is_ok() {
+                old.push(u)
+            } else if std::os::unix::fs::symlink("/dev/null", &mask).is_ok() {
+                new.push(u)
+            } else {
                 log!("could not mask {}", name(i));
                 continue;
             }
-            units.push(u)
         }
         held.push(i)
     }
-    if !units.is_empty() {
-        ctl(&["daemon-reload"]);
-        units.insert(0, "stop");
-        ctl(&units);
-    }
+    enforce(&new, &old, may, |a| run("systemctl", a, 12_000).out);
     for job in held.iter().filter_map(|i| i["upstart"].as_str()) {
         run("/sbin/initctl", &["stop", job], 8000);
     }
@@ -204,7 +220,7 @@ pub fn set(id: &str, on: bool) -> Value {
     off.retain(|h| h != id);
     let done = if on { release(i) } else {
         off.push(id.into());
-        hold_down(vec![i]).len() == 1
+        hold_down(vec![i], true).len() == 1
     };
     if !done {
         return no(&i["title"], "could not change it");
@@ -218,7 +234,7 @@ pub fn set(id: &str, on: bool) -> Value {
 pub fn recommended() -> Vec<Value> {
     let _one = lock(&ONE);
     let items: Vec<&Value> = list(&tables()["services"]).iter().filter(|i| i["recommended"] == true && exists(i)).collect();
-    let held: Vec<&str> = hold_down(items.clone()).into_iter().map(name).collect();
+    let held: Vec<&str> = hold_down(items.clone(), true).into_iter().map(name).collect();
     let mut off = held_list();
     off.retain(|h| !held.contains(&h.as_str()));
     off.extend(held.iter().map(|h| (*h).to_owned()));
@@ -238,8 +254,10 @@ pub fn recommended() -> Vec<Value> {
 fn apply() -> Vec<&'static str> {
     let _one = lock(&ONE);
     let running = running();
-    let todo = held_list().iter().filter_map(|id| item(id)).filter(|i| exists(i) && (!masked(i) || running.contains(name(i)))).collect();
-    hold_down(todo).into_iter().map(name).collect()
+    let may = crate::core::web_free();
+    // One that needs a new mask waits for the next look when a web app may be in front.
+    let todo = held_list().iter().filter_map(|id| item(id)).filter(|i| exists(i) && if masked(i) { running.contains(name(i)) } else { may || i["stub"].is_string() || !i["unit"].is_string() }).collect();
+    hold_down(todo, may).into_iter().map(name).collect()
 }
 /// LG Sports is held down from the beginning. Each is added once: letting it run again later is respected.
 fn seed() {
@@ -266,6 +284,13 @@ fn seed() {
 pub fn start() {
     crate::base::spawn(|| {
         seed();
+        // Which app is in front is known a moment after the start; new masks wait for that.
+        for _ in 0..20 {
+            if crate::core::web_free() {
+                break;
+            }
+            crate::base::sleep(1000)
+        }
         let held = apply();
         if !held.is_empty() {
             log!("held down at start: {}", held.join(", "))
@@ -275,4 +300,31 @@ pub fn start() {
             apply();
         }
     })
+}
+#[cfg(test)]
+#[test]
+fn no_reload_without_a_new_mask() {
+    let look = |new: &[&str], old: &[&str], may: bool, answer: &str| {
+        let mut calls = vec![];
+        enforce(new, old, may, |a| {
+            calls.push(a.join(" "));
+            answer.into()
+        });
+        calls
+    };
+    let told = |new: &[&str], old: &[&str], answer: &str| look(new, old, true, answer);
+    let ask = "show --no-pager --property=Id,LoadState";
+    let (a, b) = ("uploadd.service", "rdxd.service");
+    let masked = "Id=uploadd.service\nLoadState=masked\n\nId=rdxd.service\nLoadState=masked\n";
+    // After a standby LG's uploader runs again: no reload, which would end YouTube.
+    assert_eq!(told(&[], &[a, b], masked), [format!("{ask} {a} {b}")]);
+    // systemctl did not answer in time: no reload either.
+    assert_eq!(told(&[], &[a], ""), [format!("{ask} {a}")]);
+    assert_eq!(told(&[a, b], &[], ""), ["daemon-reload".to_owned(), format!("stop {a} {b}")]);
+    // Masked, but systemd has not read it yet.
+    let half = "LoadState=loaded\nId=uploadd.service\n\nId=rdxd.service\nLoadState=masked\n";
+    assert_eq!(told(&[], &[a, b], half), [format!("{ask} {a} {b}"), "daemon-reload".into(), format!("stop {a}")]);
+    // The same while a web app may be in front: it waits.
+    assert!(look(&[], &[a, b], false, half).is_empty());
+    assert!(told(&[], &[], "").is_empty());
 }

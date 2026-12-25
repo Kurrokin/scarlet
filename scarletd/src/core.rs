@@ -116,6 +116,12 @@ pub fn up() -> bool {
     let c = core();
     c.power == "Active" || is_dark(&c.power) || c.power.eq_ignore_ascii_case("screen saver")
 }
+/// After a systemd reload LG's lsm-ready.service stops and starts the web engine. Without the viewer's wish that waits until Scarlet or an
+/// input is in front: any other app can be a web app, and would end with it.
+pub fn web_free() -> bool {
+    let c = core();
+    c.front == SCARLET || is_input(&c.front)
+}
 pub fn is_home(id: &str) -> bool {
     id == SCARLET || id == LAUNCHER
 }

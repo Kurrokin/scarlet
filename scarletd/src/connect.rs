@@ -137,7 +137,9 @@ fn direct(pause: bool) {
 fn is_null(file: &Path) -> bool {
     fs::read_link(file).is_ok_and(|t| t == Path::new("/dev/null"))
 }
-fn apply() -> Value {
+/// `asked`: the viewer switched something. Otherwise a reload waits (core::web_free).
+fn apply(asked: bool) -> Value {
+    let may = asked || core::web_free();
     let mut wrong = hold_all();
     if wanted("miracast") {
         direct(false)
@@ -183,6 +185,10 @@ fn apply() -> Value {
             let masked = unit_files.get(unit).is_some_and(|s| s.starts_with("masked"));
             if !wanted(id) {
                 if fs::symlink_metadata(&file).is_err() && !masked {
+                    if !may {
+                        wrong.insert(id);
+                        continue;
+                    }
                     // Whose mask it is is written down first, so a cut in between can be repaired.
                     let was = running.contains(unit) || owned.get(unit).is_some_and(|v| *v == true);
                     owned.insert(unit.into(), json!(was));
@@ -219,8 +225,9 @@ fn apply() -> Value {
         let all: Vec<&str> = first.iter().copied().chain(units.iter().map(String::as_str)).collect();
         systemctl(&all)
     };
-    let reload_failed = *reload && systemctl(&["daemon-reload"]).is_none();
-    if !reload_failed {
+    // One that was cut off after 12 s is asked for again every two minutes: not under a web app either.
+    let reload_failed = *reload && may && systemctl(&["daemon-reload"]).is_none();
+    if may && !reload_failed {
         *reload = false
     }
     let stop_failed = !stop.is_empty() && many(&["stop", "--no-block"], &stop).is_none();
@@ -266,7 +273,7 @@ fn apply() -> Value {
 }
 fn refresh() {
     let _one = lock(&ONE);
-    apply();
+    apply(false);
 }
 pub fn cached() -> Value {
     lock(&STATUS).clone()
@@ -278,13 +285,13 @@ pub fn status() -> Value {
     }
     let _one = lock(&ONE);
     let now = cached();
-    if now.is_null() { apply() } else { now }
+    if now.is_null() { apply(false) } else { now }
 }
 pub fn set(id: &str, on: bool) -> Value {
     let _one = lock(&ONE);
     let all: Map<String, Value> = IDS.iter().map(|i| ((*i).to_owned(), json!(if *i == id { on } else { wanted(i) }))).collect();
     store::save(FILE, &Value::Object(all));
-    let r = apply();
+    let r = apply(true);
     // LG's bus starts a receiver when it is asked something.
     let ask: &[&'static str] = match id {
         "airplay" => &["luna://airplay.service/getStatus"],

@@ -163,7 +163,9 @@ function create(opts) {
   /* Holds these services down together (2.5.5): every mask first, then one systemd reload and one stop for all of them.
      On the C4 each reload during the TV's start took about 6 s, and each mask-reload-stop round was followed by systemd
      restarting WebAppMgr, which ended Aurora's page: with five services held one by one, Aurora was closed and reopened
-     four times between 70 s and 100 s after power-on (2026-12-12). Returns the services held down. */
+     four times between 70 s and 100 s after power-on (2026-12-12). A mask that is there already needs no reload: after each one LG's
+     lsm-ready.service stops and starts WebAppMgr, and YouTube ends in the middle of a video (2026-12-25: LG starts its uploader
+     again after every standby, masked or not). Returns the services held down. */
   async function holdDownAll(items) {
     if (!items.length) return [];
     const sc = systemctl(), ic = initctl(), units = [], held = [];
@@ -176,9 +178,8 @@ function create(opts) {
         try {
           fs.mkdirSync(transient, { recursive: true });
           const m = maskFile(it);
-          if (!fs.existsSync(m)) fs.symlinkSync('/dev/null', m);
+          if (!fs.existsSync(m)) { fs.symlinkSync('/dev/null', m); units.push(it.unit); }
         } catch (e) { log('could not mask', it.id, e.message); continue; }
-        units.push(it.unit);
       }
       held.push(it);
     }
