@@ -271,6 +271,10 @@ pub fn load() {
         let mut s = dynamic()["settings"].as_object().cloned().unwrap_or_default();
         s.extend(look(&s));
         s.insert("scarletHome".into(), json!(true));
+        // The dock too; what this TV does not have is not shown. A TV that has Scarlet already keeps its own.
+        if !store::base().join("dock.json").exists() {
+            store::save("dock.json", &dynamic()["dock"]);
+        }
         s
     } else {
         stored(&file)
@@ -485,6 +489,11 @@ mod tests {
                 assert!(k == "hideInactiveInputs" || [TEXT, FLAG, NUMBER, OBJECT].iter().any(|t| t.contains(&k.as_str())), "{k}");
             }
         }
+        // Nobody's place, name or profile: this file is public.
+        for own in ["weather", "profiles", "animeApp", "tvApp"] {
+            assert!(dynamic()["settings"][own].is_null() && dynamic()["look"][own].is_null(), "{own}")
+        }
+        assert!(dynamic()["dock"].as_array().is_some_and(|d| !d.is_empty()));
         let l = look(json!({"scarletTvPrefs":{"mine":1}}).as_object().unwrap());
         assert_eq!(l["scarletTvPrefs"]["mine"], 1);
     }

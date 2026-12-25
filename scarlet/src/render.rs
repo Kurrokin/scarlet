@@ -432,6 +432,7 @@ impl Shell {
         self.hits.clear();
         let taken = self.clock_taken();
         let starting = self.starting();
+        let ports_dark = self.ports_dark();
         let mut images = Images {
             svc: &self.svc,
             waiting: &mut self.pictures,
@@ -826,7 +827,7 @@ impl Shell {
                 let storm = storm(cfg, "home");
                 g.alpha *= aside;
                 for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
-                    let focused = i == self.at && !panel_open;
+                    let focused = i == self.at && !panel_open && !ports_dark;
                     moving |= if r.title == "Inputs" {
                         dress_as(g, cfg, Glass::Port, page);
                         let draw = if storm { tempest::ports } else { crimson::ports };
@@ -847,7 +848,7 @@ impl Shell {
                 g.alpha *= aside;
                 dress_as(g, cfg, Glass::Bar, page);
                 let water = still::Water {
-                    at: self.at,
+                    at: if ports_dark { usize::MAX } else { self.at },
                     open: !panel_open,
                     editing: self.moving_dock,
                     named: self.menus.len() == 1 && self.menus[0].kind == Quick,
@@ -874,7 +875,7 @@ impl Shell {
                     let r = &mut self.rows[i];
                     dress_as(g, cfg, if r.title == "Inputs" { Glass::Port } else { Glass::Bar }, page);
                     if r.title == "Inputs" {
-                        let focus = (i, i == self.at && !panel_open);
+                        let focus = (i, i == self.at && !panel_open && !ports_dark);
                         moving |= if let Some(corners) = &corners {
                             still::ports(g, &mut images, r, focus, cfg, (corners, dock), &mut self.hits, dt)
                         } else {

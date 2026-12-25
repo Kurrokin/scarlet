@@ -449,6 +449,9 @@ pub struct Shell {
     headers_again: bool,
     /// The pointer moves the page, until an arrow does; and where the page was going then.
     led: bool,
+    /// An input on Home has the focus because the pointer was over it; and the pointer has left the inputs since, so none is lit.
+    port_led: bool,
+    port_off: bool,
     /// The pointer is on the season above the episodes.
     chip: bool,
     goal_seen: (f32, usize, f32),
@@ -633,6 +636,8 @@ impl Shell {
             update_at: None,
             update_known: None,
             led: false,
+            port_led: false,
+            port_off: false,
             chip: false,
             goal_seen: (0., 0, 0.),
             pointer_turn: None,
@@ -827,7 +832,8 @@ impl Shell {
             return;
         }
         if k == "launch" && self.wait.contains(k) {
-            return;
+            // webOS opens one at a time, for up to 5 s: a press meanwhile is not lost without a word.
+            return self.say("The TV is still opening the last one");
         }
         let writing = b.is_some() || u.starts_with("/cmd/");
         if self.svc.request(k, u, b) {
@@ -1308,7 +1314,6 @@ impl Shell {
         });
         self.wall_poll = None;
         self.scroll_goal = 0.;
-        self.pointer_rest = None;
         self.vertical = 0.;
         let tab = self.rows[0].at;
         self.rows = rows(&self.data, p);
@@ -1503,6 +1508,10 @@ impl Shell {
     }
     /// A button of the remote that comes by way of the service. False: not one of them.
     fn service_key(&mut self, key: &str) -> bool {
+        // Keys as well, though they come another way: the pointer rests until it really moves.
+        if matches!(key, "home" | "quick" | "inputs" | "recents" | "tvsettings") {
+            self.keys_lead()
+        }
         match key {
             "home" => self.go(Home),
             "quick" => self.press(Key::Quick),
@@ -2627,6 +2636,7 @@ impl Shell {
             || self.moving_dock
             || self.wall_control.is_some()
             || get(&self.data, "picking") == true
+            || self.ports_dark()
         {
             return None;
         }
@@ -2676,6 +2686,8 @@ impl Shell {
         }
         self.cancel_press();
         self.drop_magic();
+        // In the other app the pointer went anywhere.
+        self.settle_pointer();
         self.pc.cancel_choice();
         self.drop_episodes()
     }
@@ -2771,7 +2783,13 @@ impl Shell {
         self.play_featured = None;
         self.hero.turn = None;
         if matches!(k, Key::Up | Key::Down | Key::Left | Key::Right) {
-            (self.led, self.chip) = (false, false)
+            (self.led, self.chip) = (false, false);
+            (self.port_led, self.port_off) = (false, false)
+        }
+        // Nothing is opened that is not lit: OK and Blue show first which input it would be.
+        if matches!(k, Key::Ok | Key::Full) && (self.menus.is_empty() || self.closing) && self.context_menu.is_none() && self.ports_dark() {
+            (self.port_led, self.port_off) = (false, false);
+            return;
         }
         if self.panel_locked() {
             if matches!(k, Key::Back) {
@@ -2836,9 +2854,11 @@ impl Shell {
                     && self.page == Home
                     && self.rows.len() == 3
                     && crate::model::layout_of(get(&self.data, "settings"), "home") == "stillwater"
-                    && (self.at != 1 || !crate::model::only_in_picker(&self.data)) =>
+                    && (self.at != 1 || self.ports_dark() || !crate::model::only_in_picker(&self.data)) =>
             {
-                self.at = if self.at == 1 { 2 } else { 1 };
+                // Inputs that are not lit are not reached yet.
+                self.at = if self.at == 1 && !self.ports_dark() { 2 } else { 1 };
+                (self.port_led, self.port_off) = (false, false);
                 return;
             }
             Key::Inputs => return self.show(Inputs),
@@ -3229,6 +3249,73 @@ impl Shell {
         }
         true
     }
+    /// An input of Home stays lit only as long as the pointer is over the inputs (the owner, 2026-12-25). The arrows and OK bring the
+    /// light back; a focus they gave stays. True when something changed.
+    fn leave_ports(&mut self, (x, y): (f32, f32), over: Option<Focus>) -> bool {
+        if self.page != Home || self.moving_dock || self.context_menu.is_some() {
+            return false;
+        }
+        let ports = |i: usize| self.rows.get(i).is_some_and(|r| r.title == "Inputs");
+        if !self.menus.is_empty() {
+            // Over a panel it is not over the inputs: none is lit when the panel goes.
+            let gone = self.port_led && ports(self.at);
+            self.port_off |= gone;
+            return false;
+        }
+        if let Some(Focus::Body(i, _)) = over {
+            self.port_led = ports(i);
+            return std::mem::take(&mut self.port_off);
+        }
+        if self.port_off || !self.port_led || !ports(self.at) {
+            return false;
+        }
+        // The gap between two of them is no way out.
+        let near = self.hits.iter().filter(|h| matches!(h.1, Focus::Body(i, _) if i == self.at)).map(|h| h.0)
+            .reduce(|a, b| {
+                let (l, t) = (a[0].min(b[0]), a[1].min(b[1]));
+                [l, t, (a[0] + a[2]).max(b[0] + b[2]) - l, (a[1] + a[3]).max(b[1] + b[3]) - t]
+            })
+            // Between two pictures nothing is known.
+            .is_none_or(|[l, t, w, h]| x >= l && x < l + w && y >= t && y < t + h);
+        self.port_off = !near;
+        self.port_off
+    }
+    /// No input of Home is lit, although one of them has the focus.
+    pub(super) fn ports_dark(&self) -> bool {
+        self.port_off && self.page == Home && self.rows.get(self.at).is_some_and(|r| r.title == "Inputs")
+    }
+    /// What OK acts on now.
+    fn lit(&self) -> Focus {
+        match (&self.context_menu, self.menus.last()) {
+            (Some(menu), _) => Focus::Context(menu.at),
+            (_, Some(m)) if m.kind == Quick => Focus::Control(self.drawer.at),
+            (_, Some(m)) => Focus::Option(m.group, m.current().at),
+            _ => Focus::Body(self.at, self.rows[self.at].at),
+        }
+    }
+    /// OK as a click. The TV sends it so as soon as the remote trembled after an arrow, and its pointer can lie anywhere, unseen. Until the
+    /// pointer really moved (pointer_rest) the press is for what is lit, not for what happens to be under it (the owner, 2026-12-25).
+    pub fn click(&mut self, x: f32, y: f32) -> bool {
+        let rests = self.pointer_rest.is_some_and(|(_, from)| from.is_none_or(|(a, b)| (x - a).hypot(y - b) < 24.));
+        let under = self.hits.iter().rev().find(|([l, t, w, h], _)| x >= *l && x < l + w && y >= *t && y < t + h).map(|h| h.1);
+        if rests && (self.video_front() || under != Some(self.lit())) {
+            self.begin_ok(true);
+            return true;
+        }
+        self.pointer_awake(x, y, true) && self.pointer(x, y, true)
+    }
+    /// A click on an empty place of a page is for what is lit as well: a press is never lost without a sign. An input that went dark is lit
+    /// again first, and goes dark again when the pointer moves on.
+    fn click_beside(&mut self) -> bool {
+        if !self.menus.is_empty() || self.context_menu.is_some() {
+            return false;
+        }
+        let dark = self.ports_dark();
+        self.begin_ok(true);
+        self.port_led |= dark;
+        self.settle_pointer();
+        true
+    }
     pub fn pointer(&mut self, x: f32, y: f32, click: bool) -> bool {
         if click {
             self.play_featured = None;
@@ -3260,14 +3347,16 @@ impl Shell {
             if self.held.as_ref().is_some_and(|h| h.pointer) {
                 self.cancel_press();
             }
-            return click && self.click_outside() || lit;
+            let left = self.leave_ports((x, y), None);
+            return click && (self.click_outside() || self.click_beside()) || lit || left;
         };
+        let left = self.leave_ports((x, y), Some(f));
         if f == Focus::Card {
             // Slid off the pressed button into the gap beside it.
             if self.held.as_ref().is_some_and(|h| h.pointer) {
                 self.cancel_press();
             }
-            return false;
+            return left;
         }
         if self.moving_dock {
             if click {

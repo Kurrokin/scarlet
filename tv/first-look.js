@@ -19,6 +19,8 @@ module.exports = function firstLook({ base, log, file = path.join(__dirname, 'dy
     /** The settings of a TV on which nothing was ever stored. */
     first() {
       try { fs.writeFileSync(due, ''); } catch (err) { log('TV settings of the Dynamic Default:', err.message); }
+      const dock = path.join(base, 'dock.json');
+      try { if (all.dock && !fs.existsSync(dock)) fs.writeFileSync(dock, JSON.stringify(all.dock)); } catch (err) { log('Dock of the Dynamic Default:', err.message); }
       return { ...all.settings, ...over(all.settings, all.look) };
     },
     /** Whether the TV still waits for its settings. */

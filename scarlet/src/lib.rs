@@ -186,7 +186,7 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
             let v = &ev.0;
             if visible
                 && (matches!(v[0], 0x401 | 0x403) || (v[0] == 0x300 && !matches!(v[5], 484 | 485)))
-                && (app.stop_saver() || app.dismiss_intro())
+                && (app.wake() || app.dismiss_intro())
             {
                 draw = true;
                 ready = SDL_PollEvent(&mut ev) > 0;
@@ -271,9 +271,10 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
                 0x400 | 0x401 if visible && !app.sleeping() => {
                     let x = v[5] as f32 * 1920. / ww as f32;
                     let y = v[6] as f32 * 1080. / wh as f32;
-                    let click = v[0] == 0x401;
-                    if app.pointer_awake(x, y, click) {
-                        draw |= app.pointer(x, y, click);
+                    if v[0] == 0x401 {
+                        draw |= app.click(x, y)
+                    } else if app.pointer_awake(x, y, false) {
+                        draw |= app.pointer(x, y, false);
                     } else if app.pointer_locked() && put_away.is_none_or(|at| at.elapsed().as_millis() > 250) {
                         // The player's controls are away (GREEN, or nobody moved): the pointer does not stay over the film either.
                         put_away = Some(Instant::now());

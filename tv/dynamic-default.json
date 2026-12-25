@@ -2,44 +2,43 @@
  "look": {
   "theme": "glass",
   "themes": {
-   "quick": "aurora",
    "tv": "midnight",
    "anime": "midnight",
    "pc": "midnight"
   },
   "layouts": {
+   "home": "icons",
    "recents": "crimson",
-   "tv": "crimson",
    "pc": "crimson",
    "settings": "crimson"
   },
   "glassTint": "classic",
   "glassTintStrength": "light",
   "glassClear": "0",
-  "screenGlass": "0",
+  "screenGlass": "30",
   "hdmiStyle": "glass",
   "inputPickerTheme": "overall",
   "inputPickerSize": "medium",
   "settingsDesign": "sidebar",
-  "pcTheme": "cinema",
+  "pcTheme": "showcase",
   "overallTheme": "dynamic",
   "dynamicHeader": true,
-  "clockMerged": true,
+  "clockMerged": false,
   "barSide": "right",
   "scarletTvPrefs": {
-   "layout": "Watched",
+   "layout": "Apple TV",
    "episodeLayout": "Watched",
    "font": "DM Sans"
   },
   "scarletAnimePrefs": {
-   "layout": "Cinema",
-   "episodeLayout": "Classic"
+   "layout": "Apple TV",
+   "episodeLayout": "Title page"
   },
   "headerModes": {
-   "home": "glass",
-   "pc": "glass",
-   "tv": "glass",
-   "anime": "glass"
+   "home": "blend",
+   "pc": "blend",
+   "tv": "blend",
+   "anime": "blend"
   }
  },
  "settings": {
@@ -87,7 +86,9 @@
    "game",
    "plexSync",
    "uiDim",
-   "pixelCleaning"
+   "pixelCleaning",
+   "thumbs",
+   "airplay"
   ],
   "ccCastTilesManaged": true,
   "ccDimButtonManaged": true,
@@ -154,7 +155,7 @@
    "remote"
   ],
   "uiLight": 100,
-  "youtubeThumbs": "normal",
+  "youtubeThumbs": "9",
   "wheel": {
    "anime": {
     "order": [
@@ -199,6 +200,7 @@
    "com.webos.app.storagemanager",
    "com.webos.app.browser",
    "org.webosbrew.safeupdate",
+   "youtube.leanback.v4",
    "com.webos.app.multiviewsettings"
   ],
   "scarletTvPrefs": {
@@ -208,31 +210,51 @@
    "bar": "Hide both",
    "episodeLayout": "Watched",
    "font": "DM Sans",
+   "hero": "Featured",
+   "heroEvery": "2 seconds",
    "host": "watched.cx",
    "lang": "dub",
-   "layout": "Watched",
+   "layout": "Apple TV",
    "player": "Automatic",
    "showAnime": false,
    "showFallback": false,
    "showLive": false,
    "size": 50,
    "skip": true,
+   "theme": "Midnight",
    "titles": "English"
   },
   "scarletAnimePrefs": {
    "auto": true,
    "autoplay": true,
-   "episodeLayout": "Classic",
+   "episodeLayout": "Title page",
+   "hero": "Featured",
+   "heroEvery": "2 seconds",
    "host": "reanime.cz",
    "lang": "dub",
-   "layout": "Cinema",
+   "layout": "Apple TV",
    "nextSeason": true,
    "showFallback": false,
    "size": 50,
    "skip": true,
+   "theme": "Midnight",
    "titles": "English"
-  }
+  },
+  "profilesOff": true,
+  "plexPlayer": "auto",
+  "clockTemp": false,
+  "btOpen": false,
+  "hdmiMark": "dot",
+  "homeReturns": false,
+  "pcEpisodes": "page",
+  "hdmiSide": "right"
  },
+ "dock": [
+  "youtube.leanback.v4",
+  "netflix",
+  "amazon",
+  "com.apple.appletv"
+ ],
  "tv": {
   "picture.pictureMode": "cinema",
   "picture.backlight": 45,

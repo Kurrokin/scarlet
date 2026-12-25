@@ -279,7 +279,8 @@ impl Shell {
         } else if self.context_menu.is_none() {
             match self.menus.last().map(|m| m.kind) {
                 None if self.page == Home => {
-                    if self.at == 0 {
+                    // From the header, and from inputs that are not lit, it goes to the apps.
+                    if self.at == 0 || self.ports_dark() {
                         self.at = self.rows.len() - 1;
                         self.settle_pointer();
                         return true;
@@ -299,7 +300,10 @@ impl Shell {
                 _ => {}
             }
         }
+        // The hand that turns it is the one that points: an input it goes to leaves its light with the pointer as well.
+        let led = self.port_led;
         self.press(k);
+        self.port_led = led;
         // What moved under a resting pointer must not take the focus back.
         self.settle_pointer();
         true

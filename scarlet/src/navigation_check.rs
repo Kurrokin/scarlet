@@ -3867,6 +3867,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_submenu_settings(g);
     check_pointer_and_seasons(g);
     check_port_places(g);
+    check_presses(g);
     check_series(g);
     check_header_mode(g);
     check_clock_parts(g);
@@ -4062,6 +4063,44 @@ fn check_port_places(g: &mut Gpu) {
         b.0.press(back);
         assert_eq!((b.0.at, b.0.rows[2].at), (2, app));
     }
+    // An input is lit only while the pointer is over the inputs; keys bring the light back, and OK opens nothing that is not lit.
+    for (home, place) in [("", ""), ("stillwater", ""), ("crimson", ""), ("tempest", ""), ("icons", ""), ("icons", "dock-left"), ("icons", "clock-beside"), ("icons", "button-under")] {
+        let mut b = bench(json!({"layouts":{"home":home},"hdmiPlace":place}));
+        b.0.go(Home);
+        let draw = |b: &mut Bench, g: &mut Gpu| for _ in 0..50 { b.0.frame(g, 1. / 60.); g.flush() };
+        draw(&mut b, g);
+        let row = b.0.rows.iter().position(|r| r.title == "Inputs").unwrap();
+        let ports = |b: &Bench| b.0.hits.iter().filter(|h| matches!(h.1, Focus::Body(i, _) if i == row)).map(|h| h.0).collect::<Vec<Rect>>();
+        let mid = |q: Rect| (q[0] + q[2] / 2., q[1] + q[3] / 2.);
+        let zoom = |b: &Bench| b.0.rows[row].zoom.iter().fold(0f32, |a, z| a.max(*z));
+        let at = mid(ports(&b)[0]);
+        assert!(b.0.pointer(at.0, at.1, false) && !b.0.ports_dark(), "{home} {place}");
+        draw(&mut b, g);
+        let lit = zoom(&b);
+        // Between two of them it stays; away from them it goes, and nothing keeps moving.
+        let (p, q) = (ports(&b)[0], ports(&b)[1]);
+        let gap = ((p[0] + p[2] / 2. + q[0] + q[2] / 2.) / 2., (p[1] + p[3] / 2. + q[1] + q[3] / 2.) / 2.);
+        b.0.pointer(gap.0, gap.1, false);
+        assert!(!b.0.ports_dark(), "{home} {place}: gap");
+        b.0.pointer(at.0, at.1, false);
+        assert!(b.0.pointer(1000., 420., false) && b.0.ports_dark(), "{home} {place}");
+        assert!(!b.0.pointer(1002., 424., false), "once");
+        draw(&mut b, g);
+        assert!(zoom(&b) < 1. && (lit > 90. || zoom(&b) == lit), "{home} {place}: {lit} {}", zoom(&b));
+        while b.1.try_recv().is_ok() {}
+        b.0.begin_ok(false);
+        b.0.finish_ok(Some(true));
+        assert!(!b.0.ports_dark() && b.0.at == row && !b.1.try_iter().any(|j| j.url.contains("launch")), "{home} {place}: only lit");
+        // The keys' own focus does not go with the pointer.
+        b.0.pointer(1000., 420., false);
+        assert!(!b.0.ports_dark());
+        let at = mid(ports(&b)[0]);
+        b.0.pointer(at.0, at.1, false);
+        b.0.pointer(1000., 420., false);
+        assert!(b.0.ports_dark());
+        b.0.press(Key::Down);
+        assert!(!b.0.ports_dark(), "{home} {place}: the arrows lead again")
+    }
     // Glass under the settings can be chosen without glass over HDMI: it is also the one over PC, TV and Anime.
     let mut b = bench(json!({"screenGlass":"0"}));
     b.0.show(Launcher);
@@ -4135,6 +4174,105 @@ fn check_port_places(g: &mut Gpu) {
     assert_eq!((b.0.menus.last().map(|m| m.kind), b.0.page_glass), (Some(Quick), false));
     b.0.menus.clear();
     draw(&mut b, g);
+}
+/// A press of OK is never lost without a sign, whether the TV sends it as a key or as a click (the owner, 2026-12-25): what is lit opens.
+fn check_presses(g: &mut Gpu) {
+    let empty = (1000., 420.);
+    for home in ["", "icons", "stillwater", "crimson", "tempest"] {
+        let mut b = bench(json!({"layouts":{"home":home}}));
+        let draw = |b: &mut Bench, g: &mut Gpu| for _ in 0..50 { b.0.frame(g, 1. / 60.); g.flush() };
+        let fresh = |b: &mut Bench, g: &mut Gpu| {
+            b.0.go(Home);
+            b.0.writes.clear();
+            b.0.pointer_rest = None;
+            b.0.notice = None;
+            draw(b, g);
+            quiet(b)
+        };
+        let opened = |b: &Bench| b.1.try_iter().filter(|j| j.url == "/launch").map(|j| strv(&j.body.unwrap()["id"]).to_owned()).collect::<Vec<_>>();
+        let ok = |b: &mut Bench, (x, y): (f32, f32)| {
+            assert!(b.0.click(x, y));
+            b.0.finish_ok(Some(true));
+            opened(b)
+        };
+        fresh(&mut b, g);
+        let row = b.0.rows.iter().position(|r| r.title == "Inputs").unwrap();
+        let input = b.0.hits.iter().find(|h| h.1 == Focus::Body(row, 0)).map(|([x, y, w, h], _)| (x + w / 2., y + h / 2.)).unwrap();
+        // After an arrow the remote trembles, and OK comes as a click: with the pointer over nothing, and over an input.
+        for at in [empty, input] {
+            fresh(&mut b, g);
+            b.0.keys_lead();
+            assert!(!b.0.pointer_awake(at.0, at.1, false) && !b.0.pointer_awake(at.0 + 9., at.1, false));
+            assert_eq!(ok(&mut b, (at.0 + 9., at.1)), ["app-1"], "{home} {at:?}: what is lit, not what lies under the pointer")
+        }
+        // It moved away over nothing: the same. Home, pressed on the remote, comes by way of the service.
+        fresh(&mut b, g);
+        b.0.pointer(empty.0, empty.1, false);
+        assert_eq!(ok(&mut b, empty), ["app-1"], "{home}: over nothing");
+        fresh(&mut b, g);
+        b.0.service_key("home");
+        draw(&mut b, g);
+        b.0.pointer_awake(input.0, input.1, false);
+        assert_eq!(ok(&mut b, input), ["app-1"], "{home}: after Home");
+        // Really moved to an input: that one.
+        fresh(&mut b, g);
+        b.0.keys_lead();
+        b.0.pointer_awake(empty.0, empty.1, false);
+        assert!(b.0.pointer_awake(input.0, input.1, false));
+        b.0.pointer(input.0, input.1, false);
+        assert_eq!(ok(&mut b, input), ["com.webos.app.hdmi1"], "{home}");
+        // Once more while the TV is still at it: not a second time, and it says why.
+        b.0.notice = None;
+        assert!(ok(&mut b, input).is_empty() && b.0.notice.is_some(), "{home}: lost without a word");
+        // An input that went dark is lit first, and goes dark again with the pointer.
+        fresh(&mut b, g);
+        b.0.pointer(input.0, input.1, false);
+        b.0.pointer(empty.0, empty.1, false);
+        assert!(b.0.ports_dark());
+        assert!(ok(&mut b, empty).is_empty() && !b.0.ports_dark(), "{home}: lit first");
+        b.0.pointer(empty.0, empty.1 + 40., false);
+        assert!(b.0.ports_dark(), "{home}: and dark again");
+        b.0.press(Key::Full);
+        assert!(b.0.context_menu.is_none() && !b.0.ports_dark(), "{home}: Blue shows it first");
+        // The wheel goes on from the input under the pointer; its light leaves with the pointer too. From dark inputs it goes to the apps.
+        fresh(&mut b, g);
+        b.0.pointer(input.0, input.1, false);
+        assert!(b.0.wheel(0, -1) && (b.0.at, b.0.rows[row].at) == (row, 1), "{home}");
+        b.0.pointer(empty.0, empty.1, false);
+        assert!(b.0.ports_dark(), "{home}: after the wheel");
+        std::thread::sleep(Duration::from_millis(90));
+        assert!(b.0.wheel(0, -1) && b.0.at == b.0.rows.len() - 1);
+        // Over a panel the pointer is not over the inputs.
+        fresh(&mut b, g);
+        b.0.pointer(input.0, input.1, false);
+        b.0.show(Quick);
+        draw(&mut b, g);
+        b.0.pointer(300., 300., false);
+        b.0.press(Key::Back);
+        assert!(b.0.closing && b.0.ports_dark(), "{home}: none is lit as Quick Settings leave");
+        b.0.menus.clear();
+        b.0.closing = false;
+        if home == "stillwater" {
+            fresh(&mut b, g);
+            b.0.pointer(input.0, input.1, false);
+            b.0.pointer(empty.0, empty.1, false);
+            for at in [row, row + 1, row] {
+                b.0.press(Key::Inputs);
+                assert!(b.0.at == at && !b.0.ports_dark(), "the Input button lights them")
+            }
+        }
+        // The fireworks were asked for and are not there yet: the press counts. On the dark screen it only brings the page back.
+        fresh(&mut b, g);
+        let token = "0123456789abcdef";
+        b.0.start_saver(&json!({"token":token,"speed":"off"}));
+        assert!(!b.0.wake() && b.0.sky.is_none(), "{home}: nothing was dark");
+        b.0.start_saver(&json!({"token":token,"speed":"off"}));
+        answer(&mut b, g, &format!("saver-{token}"), Ok(json!({"accepted":true})));
+        assert!(b.0.wake());
+        quiet(&mut b);
+        assert_eq!(ok(&mut b, input), ["app-1"], "{home}: the pointer was put away")
+    }
+    println!("OK as a key and as a click: what is lit opens, or it says why OK")
 }
 /// The settings of PC, TV and Anime: pages of their own from the gear of each, in Dynamic Default or the layout chosen for them.
 fn check_submenu_settings(g: &mut Gpu) {

@@ -214,6 +214,17 @@ impl Shell {
         );
         true
     }
+    /// A press on the dark screen only brings the page back. One that comes while the fireworks are still on their way is a press like any
+    /// other: nothing on the screen would say that it was lost.
+    pub fn wake(&mut self) -> bool {
+        let dark = self.sleeping();
+        self.stop_saver();
+        if dark {
+            // The pointer was put away with the page.
+            self.settle_pointer()
+        }
+        dark
+    }
     pub(super) fn start_saver(&mut self, v: &Value) {
         let token = strv(&v["token"]);
         if token.len() != 16 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
