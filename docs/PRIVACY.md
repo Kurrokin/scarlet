@@ -84,6 +84,10 @@ and a few system shells. Hiding some of those leaves launches that "succeed" and
 
 Scarlet 0.4.0 translates the captions of wallpapers that only other editions name, with MyMemory (`tv/wallpapers.js`). Only the caption text (up to 450 characters) and its language pair go out, nothing else: no device, network or account data. Nothing is sent for English captions.
 
+### 6. Recorded bugs (Scarlet 0.10.0)
+
+A bug recorded with the wheel button (held 4.5 s) or "Record a bug" in Quick Settings keeps a picture of the whole screen, the titles of what is on it, and the end of the log. It stays on the TV, in its own folder, at most 30 of them. Nothing sends it to GitHub or anywhere else. `tools/get-bugs.ps1` copies them to the PC when you run it; the folder `bugs/` on the PC is not in Git.
+
 ## Command line (ssh as root)
 ```sh
 /media/developer/aurora/privacyctl.sh status                 # everything, as JSON

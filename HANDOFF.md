@@ -1,8 +1,25 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-25 · service 3.4.1 (Rust, `scarletd`), Scarlet 0.9.1 on the TV · branch main (the only one) · Scarlet and Aurora finished_
+_Round of 2026-12-26 · service 3.5.0 (Rust, `scarletd`), Scarlet 0.10.0 on the TV (app still waiting, see below) · branch main (the only one) · Scarlet and Aurora finished_
 
-## Stop point 2026-12-25 evening · branch main · Scarlet 0.9.1 · service 3.4.1
+## Stop point 2026-12-26 · branch main · Scarlet 0.10.0 · service 3.5.0
+
+**Date, branch, TV.** 2026-12-26, branch main. Local commit bb4f872, not pushed yet; the push follows this record. Deployed at 00:23 local with an episode in front, which stayed. On the TV: service 3.5.0 (`scarletd`), with the panel, launcher, overlay, TV player and scripts of 0.10.0. Still waiting on the TV: the Scarlet app 0.10.0 (0.9.3 runs; it goes in by itself when something other than Scarlet and its players has been in front for 20 s), and `com.aurora.scarlet.player` 3.5.0 (it was on screen and was skipped).
+
+**What 0.10.0 adds.** Bug capture: holding the wheel button (OK) for 4.5 s, or "Record a bug" in Quick Settings, records a bug (`scarletd/src/capture.rs`, `scarlet/src/bug.rs`). Restart Scarlet: in Quick Settings, a row under Power, and the ••• button held 2 s. Coloured buttons control the video while one is open. Light only under the pointer. Settings say what they work with, and a grey one says why it cannot be used. Left and right with the playback bar hidden move the video 10 s in the players. Switching AirPlay, Chromecast or an LG service off no longer ends a web app that waits in the background (switching one on, whose mask systemd has read, still reloads: open). PC player fixes are in `native/pc-player.patch`. Tasks 44a to 44l, 46a to 46c, 47, 48 and 34d are in TASKS.md. Facts for users: docs/release-notes.md; for the code: docs/ARCHITECTURE.md, "Scarlet 0.10.0".
+
+**Verified and how.** Native checks exit 0 on the TV (hidden). 80 service tests on the TV. 401 JavaScript tests on the PC, 0 failed; 52 test files on the TV's Node. Debugger: 7 findings, all fixed. Layouter over the remote page: 6.8, then 9.2, final 9.6. Coder-2.0 over the bug capture: 7.9, then 9.4, then 9.6 with its last patch, which is in. Live on the TV: one bug recorded through the service in 0.65 s and fetched with `tools/get-bugs.ps1`. Left and right with the bar hidden were seen on the TV, the Anime web players and Scarlet's TV player (bar shown, time bar lit, 10 s). The hosted site page `com.aurora.tvplayer` keeps the site's own keys.
+
+**Not verified live.** Holding the real wheel for 4.5 s; ••• held 2 s; Restart Scarlet; coloured buttons with their own shortcuts; the highlight setting; left and right in the players (except as above); the new pages on the real screen. The PC player's own tests were not run; its package comes from GitHub's build after the push and must then be installed.
+
+**Where to continue, in order.**
+1. Run `.\deploy.ps1` again when `com.aurora.scarlet.player` is not in front (3.5.0). Check that the Scarlet app shows 0.10.0 once it goes in by itself.
+2. Push main (the push follows this record). Then install the PC player package that GitHub builds for it (branch `pc-player-build-<run>`), and check its sha256 before installing. It holds the three PC player fixes of `native/pc-player.patch`, not yet seen live.
+3. Live checks on the real screen, with the owner present: the real wheel held 4.5 s; ••• held 2 s; Restart Scarlet; coloured buttons with own shortcuts; the highlight setting; left and right in the players; the new pages.
+4. When the owner says bugs were recorded: run `tools\get-bugs.ps1`, read `bugs\`, find the cause in the code, fix it.
+5. The open list in TASKS.md ("Open after Scarlet 0.9.0", 33j). Nothing else is waiting.
+
+## Earlier stop point 2026-12-25 evening · branch main · Scarlet 0.9.1 · service 3.4.1 (superseded by the stop point above)
 
 **Date, branch, TV.** 2026-12-25 evening, branch main. Service 3.4.1 is on the TV since 18:12; the Scarlet app is unchanged (0.9.1).
 

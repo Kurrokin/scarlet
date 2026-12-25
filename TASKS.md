@@ -1,6 +1,16 @@
 # Tasks
 
-## Now (2026-12-25)
+## Now (2026-12-26)
+
+- [ ] Scarlet app 0.10.0 waits on the TV (`kits/`); it goes in by itself when something other than Scarlet and its players was in front for 20 s. Then check that it shows 0.10.0.
+- [ ] `com.aurora.scarlet.player` 3.5.0 waits on the TV (`scarlet/player/`): run `.\deploy.ps1` again when it is not in front.
+- [ ] PC player: GitHub builds the package after the push (branch `pc-player-build-<run>`); check its sha256 and install it (`native/pc-player.patch`; the three fixes are not seen live, its own tests were not run).
+- [x] 45d. Theme files with the old name on the TV: the same pictures as under the new name, moved to `backups/old-theme-name` (2026-12-26).
+- [ ] Live checks, with the owner present, not yet seen on the real screen: the real wheel held 4.5 s (`scarletd/src/capture.rs`); ••• held 2 s and Restart Scarlet (`scarletd/src/home.rs`, `scarletd/src/remote.rs`); coloured buttons with their own shortcuts (`scarletd/src/remote.rs`); the highlight setting (`pointerLeaves`); left and right in the players (`scarlet/player/`); the new pages (`scarlet/src/bug.rs`, the remote page).
+- [ ] Bugs: when the owner says bugs were recorded, run `tools\get-bugs.ps1`, read `bugs\`, find the cause, fix (46c).
+- [ ] Still open, unchanged (see "Open after Scarlet 0.9.0" below and 33j): GitHub Support answer; coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while playing; glass over a visible HDMI picture; Subscriptions signed in; a real update from GitHub; old YouTube apps on a first install; the owner's decision about `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools; LG's panels in the first 16 s after power-on; switching an LG service on whose mask systemd has read still reloads (`scarletd/src/core.rs` `web_waits`, 42e).
+
+## Now (2026-12-25, history)
 
 - [x] Dynamic Default: settled by the owner; the first installation starts with the owner's look (`tv/dynamic-default.json`).
 - [x] Push of main with 0.9.1 (coordinator, 2026-12-25 after the deploy).
@@ -9,37 +19,37 @@
 - [x] GitHub's two email privacy settings are on (2026-12-25).
 - [x] GitHub's build of v3.4.1: `scarlet/build.cjs` makes `target/wide` before both builds start; published (2026-12-25).
 - [ ] Answer of GitHub Support to the clean-up request (sent 2026-12-25); then check it.
-- [ ] Still open: switching an LG service or AirPlay/Chromecast on or off in the settings still reloads systemd, so a web app paused in the background ends; not yet seen with a real YouTube session after a standby.
+- [x] Off fixed 2026-12-26 (`core.rs` `web_waits`); on still reloads where systemd has read the mask. Was: switching an LG service or AirPlay/Chromecast on or off in the settings still reloads systemd, so a web app paused in the background ends; not yet seen with a real YouTube session after a standby.
 - [x] GitHub builds Scarlet: release v3.4.0 with Scarlet 0.9.1 is published (2026-12-25). The build machine had no working linker for Rust's build scripts; `.github/workflows/release.yml` installs one, `.github/note.sh` makes errors readable. The TV finds the release and says it is up to date. A real update is seen with the next version (raise `app/appinfo.json` and `tv/release.json`).
 - [x] The repository is public.
 
-## New from the owner (2026-12-25 night, not started)
+## New from the owner (2026-12-25 night and 2026-12-26; done in code)
 
-- [ ] 44a. Quick Settings: a button that restarts the launcher.
-- [ ] 44b. Remote: a very long press (2 seconds) on the button to the right of 0 restarts the launcher.
-- [ ] 44c. Launcher settings: every setting says what it does and what it works with (which layout, page or feature).
-- [ ] 44d. `layouter-2.0` goes over the remote remapping: its page, the list in it, and the way a button is remapped.
-- [ ] 44e. Coloured buttons while media plays: the owner's own shortcuts on them are bypassed then. Make it so, say it in the settings, and explain what the coloured buttons do in the player. A toggle turns this off.
-- [ ] 44f. While 44e is on, the remapping page does not show the coloured buttons as mapped: it shows nothing, or their original function. A toggle chooses which.
-- [ ] 44g. Remapping explains the delayed (long) presses, and that each button can be mapped twice, with the restrictions.
-- [ ] 44h. Launcher settings: settings that cannot be used now (wrong layout and so on) are grey.
-- [ ] 44i. The launcher menu is easy to understand.
-- [ ] 44j. The settings of the PC, Anime and TV pages are easy to understand, and grey where they cannot be used.
-- [ ] 44k. A toggle in Launcher settings and in Quick Settings: the pointer's highlight does not stick. When the pointer leaves an item, icon or setting, it is no longer lit.
-- [ ] 46a. (2026-12-25, later) Capture a bug by a button: holding the wheel button (OK) for 4.5 seconds records the bug, for the coder to go over together with the code.
-- [ ] 46b. A Quick Settings button that does the same.
-- [ ] 46c. `coder-2.0` goes over this code and how it works, and says whether it can be made better.
-- [ ] 47. (2026-12-26) Remote buttons: the button "VIVO go" is called "Movies", and the button "Apps" (1038) "Prime Video".
-- [ ] 48. (2026-12-26) PC, TV and Anime, while something plays: LEFT or RIGHT with the playback bar off the screen shows the bar and moves the playback 10 seconds that way.
-- [ ] 48. (2026-12-26) Players of PC, TV and Anime: while a video plays and the playback bar is off the screen, left and right show the bar and move the video 10 seconds in that direction; the time bar is highlighted until the bar goes.
-- [ ] 44l. Afterwards: test on the TV (the owner allows full control), document, deploy, push.
+- [x] 44a. Quick Settings: a button that restarts the launcher. Done 2026-12-26 (Restart Scarlet); in code and in hidden checks; not yet pressed on the TV.
+- [x] 44b. Remote: a very long press (2 seconds) on the button to the right of 0 restarts the launcher. Done 2026-12-26; in code and tested; not yet pressed on the real remote.
+- [x] 44c. Launcher settings: every setting says what it does and what it works with (which layout, page or feature). Done 2026-12-26 (fourth field "works with" in `settings.json`).
+- [x] 44d. `layouter-2.0` goes over the remote remapping: its page, the list in it, and the way a button is remapped. Done 2026-12-26: 6.8, then 9.2, final 9.6.
+- [x] 44e. Coloured buttons while media plays: the owner's own shortcuts on them are bypassed then. Make it so, say it in the settings, and explain what the coloured buttons do in the player. A toggle turns this off. Done 2026-12-26 (setting `mediaColours`); in code, unit tests and hidden checks, not yet with own shortcuts on the real remote.
+- [x] 44f. While 44e is on, the remapping page does not show the coloured buttons as mapped: it shows nothing, or their original function. A toggle chooses which. Done 2026-12-26 (setting `coloursShow`).
+- [x] 44g. Remapping explains the delayed (long) presses, and that each button can be mapped twice, with the restrictions. Done 2026-12-26.
+- [x] 44h. Launcher settings: settings that cannot be used now (wrong layout and so on) are grey. Done 2026-12-26, with the reason shown.
+- [x] 44i. The launcher menu is easy to understand. Done 2026-12-26 (layouter-2.0 went over it with 44d and 44j).
+- [x] 44j. The settings of the PC, Anime and TV pages are easy to understand, and grey where they cannot be used. Done 2026-12-26.
+- [x] 44k. A toggle in Launcher settings and in Quick Settings: the pointer's highlight does not stick. When the pointer leaves an item, icon or setting, it is no longer lit. Done 2026-12-26 (setting `pointerLeaves`, off until switched on); the highlight setting not yet seen on the real screen.
+- [x] 46a. (2026-12-25, later) Capture a bug by a button: holding the wheel button (OK) for 4.5 seconds records the bug, for the coder to go over together with the code. Done 2026-12-26 (`scarletd/src/capture.rs`); one bug recorded live in 0.65 s through the service; the real wheel hold not yet tried.
+- [x] 46b. A Quick Settings button that does the same. Done 2026-12-26 ("Record a bug").
+- [x] 46c. `coder-2.0` goes over this code and how it works, and says whether it can be made better. Done 2026-12-26: 7.9, then 9.4, 9.6 with its last patch, which is in.
+- [x] 47. (2026-12-26) Remote buttons: the button "VIVO go" is called "Movies", and the button "Apps" (1038) "Prime Video". Done 2026-12-26.
+- [x] 48. (2026-12-26) PC, TV and Anime, while something plays: LEFT or RIGHT with the playback bar off the screen shows the bar and moves the playback 10 seconds that way. Done 2026-12-26: TV, Anime web players and Scarlet's TV player on the TV; PC player with its next build.
+- [x] 48. (2026-12-26) Players of PC, TV and Anime: while a video plays and the playback bar is off the screen, left and right show the bar and move the video 10 seconds in that direction; the time bar is highlighted until the bar goes. Same as the line above (done 2026-12-26).
+- [x] 44l. Afterwards: test on the TV (the owner allows full control), document, deploy, push. Done 2026-12-26: tested, documented, deployed except the two packages that wait on the TV (see Now); push follows the record.
 
 ## Lost OK on Home (2026-12-25 night)
 
 - [x] 45a. OK did nothing although an app was lit. Seen live by the owner; on the TV all five lost presses came while the pointer was awake (kernel log of the cursor against the remote's log). Cause: such an OK is a mouse click, and when the hand moved the pointer by 24 px before letting go, `pointer()` gave the press up. Pressing HOME put the pointer away, so OK worked again.
 - [x] 45b. Fix (`scarlet/src/shell.rs`: `ok_down`, `HomePress.from`, `pointer_awake`): until OK is let go the press keeps what it began on; on an item under the pointer it is given up only 80 px away.
 - [x] 45c. Test in `check_presses` (`SCARLET_CHECK=presses` runs it alone): fails with the old code on the TV, passes with the new.
-- [ ] 45d. 0.9.3 waits on the TV (`kits/`); the service installs it when an app or input other than Scarlet and its players was in front for 20 s. Then the owner tries OK. Not pushed; the release 3.4.2 on GitHub does not have this fix, the next one needs a new service version. After 0.9.3 runs: delete the theme files with the old name on the TV.
+- [x] 45d. (0.9.3 went in on 2026-12-26 at 00:17; the files are in the backups.) 0.9.3 waits on the TV (`kits/`); the service installs it when an app or input other than Scarlet and its players was in front for 20 s. Then the owner tries OK. Not pushed; the release 3.4.2 on GitHub does not have this fix, the next one needs a new service version. After 0.9.3 runs: delete the theme files with the old name on the TV.
 
 ## Open after Scarlet 0.9.0 (2026-12-25, not proven)
 
@@ -49,7 +59,7 @@
 - [ ] A real update from GitHub (39k; the release is there, seen with the version after 3.4.1). `scarletd/src/update.rs`
 - [ ] Removal of old YouTube apps on a first install, run on a TV (37a). `extras/youtube`
 - [ ] PC player, next build on GitHub: the curtain hides a profile picker or sign-in and quits after 12 s (`deeplink.rs` curtain); Next is lost when a waiting film is brought back with `{"aurora":{"resume":true}}` (`note_aurora`); account language preferences are replaced by empty ones when plex.tv does not answer (`load_pc`).
-- [ ] Fallback service (`tv/*.js`) without the Anime rows by genre and without coloured buttons.
+- [x] Fallback service (`tv/*.js`) without the Anime rows by genre and without coloured buttons. Done 2026-12-26 (`tv/player-keys.js`, shelf in `tv/catalog-anime.js`).
 - [ ] Owner decides about deleting `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools (`tools/check-launcher.js`, `tools/measure-*.js`).
 
 ## Service 3.4.2, Scarlet 0.9.2 (2026-12-25 night)
@@ -63,7 +73,7 @@
 - [x] 42b. Cause: LG starts its uploader (uploadd) again after every standby although its unit is masked. Scarlet's 5-minute check (`scarletd/src/services.rs`, `tv/services.js`) then ran `systemctl daemon-reload`; after a reload lsm-ready.path starts lsm-ready.service, which stops and starts webapp-mgr.service, so every web app ends. Evidence on the TV: YouTube gone at uptime 66117.14 with no key pressed, the same second as the check; again at 69128.9.
 - [x] 42c. Fix: `enforce` in `services.rs` reloads only for a new mask (or one systemd has not read yet); a masked service that runs again only gets its process ended. `core::web_free()`: without the viewer's own switch, a reload (`services.rs`, `connect.rs`) waits until Scarlet or an input is in front. `tv/services.js`: no reload when the mask exists.
 - [x] 42d. Tests: scarletd 76 of 76 on the TV; all JavaScript tests pass; a new test in each (the JavaScript one fails with the old code). Live: a stand-in `uploadd` was ended by the check, the web engine kept running.
-- [ ] 42e. Still open: switching an LG service or AirPlay/Chromecast on or off still reloads, so a paused web app in the background ends then. Not seen with a real YouTube session after a standby.
+- [x] 42e. Switching OFF an LG service or AirPlay/Chromecast no longer reloads systemd while a web app is open (done 2026-12-26, 0.10.0). Still open: switching ON one whose mask systemd has read still reloads. Not seen with a real YouTube session after a standby.
 
 ## Scarlet 0.9.1, service 3.4.0 (2026-12-25)
 
@@ -201,7 +211,7 @@ Stop state: branch main (the only one). Push to main with these records. Checks:
 - [x] 34a. Red dot for an input that is off (no signal, nothing plugged in) on Home, the picker, Stillwater and Icon inputs (`model.rs`, `still.rs`). It was grey since 0.4.3. Reviewed: layouter 9.6, coder 9.8.
 - [x] 34b. Quick Settings: buttons of a new installation fit whole (1012 of 1024 px) in every look; with more buttons, a cut row is a faint hint until scrolled to (`drawer.rs` `lay`, `cut`). Reviewed: layouter 9.4 HOLD, then 9.6; hint 9.6; coder 9.7.
 - [x] 34c. Settings and ••• buttons: Scarlet asks lginputhook for the hook itself once the TV's input program has run 3 s (`scarlet/src/early.rs`); hook in at about 16 s (15.7 and 16.0 s in two restarts). Over an input the panel waits for the service and opens once. Safety note `hook-tried`, `hook_went_well` after a minute up (`boot.rs`), `tv/init.d/aurora` repair. Reviewed: coder 8.9 HOLD, then 9.6 with its patch.
-- [ ] 34d. `hook_went_well` and the `tvctl.sh` input (`tv/tvctl.sh` writes `/tmp/aurora-key`): in review with coder-2.0, not yet reviewed.
+- [x] 34d. `hook_went_well` and the `tvctl.sh` input (`tv/tvctl.sh` writes `/tmp/aurora-key`): reviewed by coder-2.0 2026-12-26 (hook_went_well and tvctl.sh input 9.6), in with the 0.10.0 work.
 - [ ] 33j. Settings and ••• buttons in the first 16 s after power-on still open LG's panels (open); from about 16 s Scarlet's hook is in. Before the service is there (27 to 34 s) Scarlet in front takes the button itself.
 - [ ] 33a. Time to the HDMI dots after a cold start: not measured on the screen.
 - [ ] 35a. NOT tested: a real remote press between 16 and 30 s after power-on (the presses in tests were made by the script the hook runs).

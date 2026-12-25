@@ -1,6 +1,24 @@
 # Architecture
 
-## Service 3.4.1 (2026-12-25 evening)
+## Scarlet 0.10.0 and service 3.5.0 (2026-12-26)
+
+**Bug capture (`scarletd/src/capture.rs`).** The service reads the wheel codes 272 and 28 from the remote hook's log and times the hold: 4.5 s records a bug. A bug is a folder `/media/developer/aurora/bugs/bug-<ms>/` with `screen.jpg` (the whole screen), `state.json`, `service.log` (the end of the log) and `buttons.log` (the last buttons). Files are mode 600, at most 30 are kept, and digits are left out of the text kept. Scarlet, or its panel, describes itself through its key question "bug" and posts to `POST /bugs` (`scarlet/src/bug.rs`), so the page in front says what it knows. `GET /bugs` lists them. `/cmd/bug` and `/cmd/bug-later` come from the button hook; Quick Settings has "Record a bug". `tools/get-bugs.ps1` copies them to the PC, into `bugs/`, which is not in Git.
+
+**Restart.** `scarletd/src/home.rs` restarts Scarlet from Quick Settings, a row under Power, and the ••• button held 2 s. The app or input in front stays there. `/cmd/restart-launcher` is the button's command.
+
+**Holds.** `scarletd/src/remote.rs` has HOLDS: long 1 s, very long 1.5 s, longest 2 s, one held press per button. `player()` and `taken()` tell it whether a video is open, so the coloured buttons (setting `mediaColours`) belong to the video while one is open; `coloursShow` shows them on the remote's page and `pointerLeaves` (setting) turns the pointer's light off when the pointer leaves an item.
+
+**Web apps.** `scarletd/src/core.rs` `web_waits`: switching an LG service, AirPlay or Chromecast off no longer reloads systemd while a web app waits in the background. Switching on one whose mask systemd has read still reloads (open).
+
+**Settings.** `scarlet/assets/settings.json` rows have a fourth field, "works with", which names the layout, page or feature a setting needs. A setting that has no effect now is grey and says why (`scarlet/src/settings.rs`).
+
+**Players.** Left and right with the playback bar hidden show the bar, move 10 s and keep the time bar lit until the bar goes. Done in the TV and Anime web players, in Scarlet's TV player (`scarlet/player/`), and in the fallback service (`tv/player-keys.js`). The PC player does it in `native/pc-player.patch`, built by GitHub.
+
+**Fallback service.** `tv/player-keys.js` carries the coloured buttons; the Anime rows by genre or studio are in `tv/catalog-anime.js`.
+
+**PC player.** `native/pc-player.patch` fixes three things: the curtain no longer covers a profile picker or sign-in and quits (`deeplink.rs` `curtain()`); a resume launch keeps Next (`note_aurora()`); language preferences are not replaced by empty ones when plex.tv does not answer (`load_pc()`). Not yet built or seen live.
+
+**Service.** `scarletd` 3.5.0; 80 tests on the TV.
 
 **Rule: never call `systemctl daemon-reload` without need.** A reload makes `lsm-ready.path` start `lsm-ready.service`, which restarts `webapp-mgr.service`, and every web app ends. `enforce` in `scarletd/src/services.rs` reloads only for a new mask (or one systemd has not read yet); `core::web_free()` delays a reload until Scarlet or an input is in front; `tv/services.js` does not reload when the mask exists. Still open: switching an LG service or AirPlay/Chromecast on or off reloads.
 

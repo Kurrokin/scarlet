@@ -1,4 +1,17 @@
-# Scarlet 0.9.3 for webOS
+# Scarlet 0.10.0 for webOS
+
+## Scarlet 0.10.0, service 3.5.0 (2026-12-26)
+
+- **Record a bug.** Hold the wheel button (OK) for 4.5 seconds, or press "Record a bug" in Quick Settings. The TV keeps a picture of the screen, what the page in front knew of itself, the last buttons and the end of the log. At most 30 are kept, on the TV only. `tools/get-bugs.ps1` brings them to the PC.
+- **Left and right in a video** with the playback bar hidden show the bar and move the video 10 seconds; the time bar stays lit until the bar goes.
+- **Restart Scarlet**: in Quick Settings, a row under Power, and the ••• button held 2 seconds.
+- **Coloured buttons control the video** while one is open, whatever they are mapped to. Your own shortcuts work everywhere else; a switch turns this off.
+- **Remote buttons** explain presses and held presses (1, 1.5 or 2 seconds), that a button can have two shortcuts, and where that is not possible. "VIVO go" is now "Movies", and "Apps" (1038) is "Prime Video".
+- **Light only under the pointer** (Launcher settings > System > Remote & pointer, and Quick Settings).
+- **Settings** say what each one does and what it works with; one that cannot be used now is grey.
+- **Switching off** AirPlay, Chromecast or an LG service no longer ends a web app, such as YouTube, that waits in the background.
+- **PC player** (its own build): a profile picker or sign-in is not covered and closed; Next knows the following episodes after a resume; language choices are kept when plex.tv does not answer.
+- The fallback service has the Anime rows by genre or studio and the coloured buttons in its players.
 
 ## Service 3.4.1 (2026-12-25 evening; Scarlet app 0.9.1)
 
@@ -284,19 +297,19 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | LG Channels | 1043 | Eco, pressed again Cinema (`eco`) |
 | Movies | 1083 | fireworks on / off (`screensaver`) |
 | Prime Video | 1038 | the TV's own (can be remapped in Launcher settings > Remote buttons) |
-| ••• (AD/SAP, right of 0) | 994 | TV settings, in Scarlet's own look |
+| ••• (AD/SAP, right of 0) | 994 | TV settings, in Scarlet's own look. Held 2 s: restart Scarlet (0.10.0) |
 | Home | 773 | Aurora's Home tab (`launcher`; Aurora is also LG Home) |
 | Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
 | Input | 241 | Aurora's HDMI picker over whatever is on screen (`inputs`) |
 | BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
 | Guide (LIST) | 362 | menu brightness 30 %, again 100 % (2.7.1; it is left of 0 and prints LIST on the owner's remote) |
 | Channel List | 787 | switched off (`ignore`) |
-| Blue | 401 | While something plays: a press shows the playback settings, held for a second it takes the highest quality. In other apps it stays their own blue button. |
-| Green | 399 | While something plays: a press shows and hides the subtitles, held for a second it goes between the two smallest sizes. In other apps their own green button. |
-| Yellow | 400 | While something plays: a press shows and hides the list of subtitles, held for a second and a half it changes the soundtrack between English and the original. In other apps their own yellow button. |
+| Blue | 401 | While a video is open (0.10.0): a press shows the playback settings, held for a second it takes the highest quality. Elsewhere it is your own shortcut, if you set one. |
+| Green | 399 | While a video is open (0.10.0): a press shows and hides the subtitles, held for a second it goes between the two smallest sizes. Elsewhere it is your own shortcut, if you set one. |
+| Yellow | 400 | While a video is open (0.10.0): a press shows and hides the list of subtitles, held for a second and a half it changes the soundtrack between English and the original. Elsewhere it is your own shortcut, if you set one. |
 | Red | 398 | The pointer, and while something plays the playback bar with it: a press shows them, the next hides them. |
 
-Long press is 1 s and very long press 1.5 s. A long press never disturbs a short press, and a button has a long or a very long action, not both.
+Long press is 1 s and very long press 1.5 s; the ••• button held 2 s restarts Scarlet. A long press never disturbs a short press, and a button has one held press (1, 1.5 or 2 s). Holding OK (the wheel) for 4.5 s records a bug (0.10.0); `tools/get-bugs.ps1` brings the recorded bugs to the PC.
 
 `deploy.ps1` preserves the TV's current remote bindings. To apply Aurora's button layout, run `.\deploy.ps1 -RemoteButtons`.
 Use `.\deploy.ps1 -SoundbarButton` to update just the red button.
