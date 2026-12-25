@@ -12,7 +12,7 @@ _Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.1 on the T
 
 **Not verified / open.** Switching an LG service or AirPlay/Chromecast on or off still reloads (paused web app ends). Not seen with a real YouTube session after a standby.
 
-**GitHub.** The cleaned histories are pushed (done 2026-12-25 with the owner's yes). Old commit numbers in the records no longer exist on GitHub; clone again, never push from another clone. Still for the owner: old release files of aurora-tv-os and scarlet-0.1.0, and PR 1 of aurora-tv-os.
+**GitHub.** The cleaned histories are pushed (done 2026-12-25 with the owner's yes). Old commit numbers in the records no longer exist on GitHub; clone again, never push from another clone. The four old releases with details (aurora-tv-os 2.4.0, 2.5.6, 2.6.0 and scarlet-0.1.0) were deleted on 2026-12-25 with the owner's yes. Release v3.4.1 is published by GitHub. Still open: old commits open by their direct link until GitHub Support clears them (request prepared, the owner sends it).
 
 ## Earlier stop point · 2026-12-25 · Scarlet 0.9.1 (service 3.4.0) (superseded by the stop point above)
 
