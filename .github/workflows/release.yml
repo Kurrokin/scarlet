@@ -5,7 +5,7 @@ name: Release Scarlet
 on:
   push:
     branches: [main]
-    paths: ['app/appinfo.json', 'tv/release.json', '.github/workflows/release.yml', '.github/note.sh']
+    paths: ['app/appinfo.json', 'tv/release.json', 'scarlet/build.cjs', '.github/workflows/release.yml', '.github/note.sh']
   workflow_dispatch:
 permissions:
   contents: write

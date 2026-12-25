@@ -23,6 +23,8 @@ const binary=out+(diagnostics?'/scarlet-check':meter?'/scarlet-meter':'/scarlet'
 const cargo=(args,env)=>new Promise(done=>cp.spawn('cargo',['build',...args,'--release','--locked'],{stdio:'inherit',env:{...process.env,...env}})
   .on('error',e=>{throw e}).on('exit',code=>code===0?done():process.exit(code||1)));
 (async()=>{
+// Made here: on a machine that never built, each cargo makes `target` itself, and one put its own over the other's (GitHub, 2026-12-25).
+fs.mkdirSync('target/wide',{recursive:true});
 await Promise.all([
   cargo(['--bin','scarlet-images','--target',wide,'--target-dir','target/wide'],{CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER:lld,CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS:'-C linker-flavor=ld.lld -C strip=symbols'}),
   cargo(['--lib',...(diagnostics?['--features','diagnostics']:meter?['--features','frame-meter']:[]),'--target',target],{CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_RUSTFLAGS:'-C target-cpu=cortex-a9 -C relocation-model=pic'})]);
