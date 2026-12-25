@@ -2,13 +2,20 @@
 
 ## Now (2026-12-26)
 
-- [ ] Scarlet app 0.10.0 waits on the TV (`kits/`); it goes in by itself when something other than Scarlet and its players was in front for 20 s. Then check that it shows 0.10.0.
-- [ ] `com.aurora.scarlet.player` 3.5.0 waits on the TV (`scarlet/player/`): run `.\deploy.ps1` again when it is not in front.
-- [ ] PC player: GitHub builds the package after the push (branch `pc-player-build-<run>`); check its sha256 and install it (`native/pc-player.patch`; the three fixes are not seen live, its own tests were not run).
-- [x] 45d. Theme files with the old name on the TV: the same pictures as under the new name, moved to `backups/old-theme-name` (2026-12-26).
-- [ ] Live checks, with the owner present, not yet seen on the real screen: the real wheel held 4.5 s (`scarletd/src/capture.rs`); ••• held 2 s and Restart Scarlet (`scarletd/src/home.rs`, `scarletd/src/remote.rs`); coloured buttons with their own shortcuts (`scarletd/src/remote.rs`); the highlight setting (`pointerLeaves`); left and right in the players (`scarlet/player/`); the new pages (`scarlet/src/bug.rs`, the remote page).
+- [x] Scarlet app 0.10.0, web player 3.5.0 and then 3.5.1, and the PC player of GitHub's build (`pc-player-build-3`, sha256 checked) are on the TV.
+- [x] A real update from GitHub: the TV found 3.5.0, installed it in about 20 s and showed "complete".
+- [x] Seen on the TV: 4.5 s hold (simulated in the hook's log) records a bug; ••• 2 s restarts Scarlet; left and right with the bar hidden in the Anime player (787 to 797, back 813 to 803); Subscriptions signed in with small thumbnails; the four coloured buttons in YouTube; an LG service switched off while YouTube plays (the video went on).
+- [x] Coloured buttons in Prime Video and Apple TV (`scarletd/src/buttons.rs` `stream`): each opens its list, a second press closes it.
+- [x] The last lines of YouTube's extended settings hung out of the panel (`tv/youtube-page.js`).
+- [x] Aurora's measuring tools, `scarlet/bundle.sh` and `scarlet/verify-kits.sh` are gone.
+- [ ] Netflix: the walk is DOWN, DOWN, found by hand on the TV; not yet pressed with the coloured buttons of 3.5.1. Prime Video: once more BACK, an arrow, then green (changed after the last test there). The last review fixes (each sent key counts once, always a clean start) are unit-tested, not yet pressed on the TV; review 9.6 with them in.
+- [ ] PC player: a film from the PC page, resume, Next, left and right with the bar hidden, back to the PC page. Its own tests were not run.
+- [ ] Quick Settings: press "Record a bug" and "Restart Scarlet" there. A coloured button with an own shortcut outside a video. Left and right in Scarlet's TV player with 3.5.1.
+- [ ] Glass over a visible HDMI picture.
+- [ ] With the owner's hand: the pointer highlight (`pointerLeaves`), the real wheel held 4.5 s, the real ••• held 2 s.
+- [ ] Disney+: skipped by the owner; green, yellow and blue do nothing known there.
 - [ ] Bugs: when the owner says bugs were recorded, run `tools\get-bugs.ps1`, read `bugs\`, find the cause, fix (46c).
-- [ ] Still open, unchanged (see "Open after Scarlet 0.9.0" below and 33j): GitHub Support answer; coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while playing; glass over a visible HDMI picture; Subscriptions signed in; a real update from GitHub; old YouTube apps on a first install; the owner's decision about `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools; LG's panels in the first 16 s after power-on; switching an LG service on whose mask systemd has read still reloads (`scarletd/src/core.rs` `web_waits`, 42e).
+- [ ] GitHub Support answer; old YouTube apps on a first install (unit tests only); LG's panels in the first 16 s after power-on (33j); switching an LG service on whose mask systemd has read still reloads (42e).
 
 ## Now (2026-12-25, history)
 

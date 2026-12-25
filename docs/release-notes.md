@@ -1,3 +1,8 @@
+## Service 3.5.1 (2026-12-26)
+
+- **Green, yellow and blue in Netflix, Prime Video and Apple TV** open the app's own list of subtitles or sound while a title is open; in Prime Video and Apple TV the same button closes it again. They did nothing there before.
+- **YouTube's extended settings** (blue button): the last lines no longer hang out below the panel.
+
 ## Scarlet 0.10.0, service 3.5.0 (2026-12-26)
 
 - **Record a bug.** Hold the wheel button (OK) for 4.5 seconds in any app or input, or press "Record a bug" in Quick Settings. The TV keeps a picture of the whole screen, what Scarlet or the page in front knew of itself, the last buttons and the end of the log. It stays on the TV, at most 30, and is never sent anywhere; `tools/get-bugs.ps1` brings it to the PC.

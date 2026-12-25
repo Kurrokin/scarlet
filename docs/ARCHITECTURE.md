@@ -1,6 +1,8 @@
 # Architecture
 
-## Scarlet 0.10.0 and service 3.5.0 (2026-12-26)
+## Scarlet 0.10.0 and service 3.5.1 (2026-12-26)
+
+**Streaming apps (`scarletd/src/buttons.rs` `stream`).** The coloured buttons walk to the subtitle and sound lists with arrow keys. `way` decides whether to close the list a button opened or to begin with UP and BACK (three times in Prime Video, once in Apple TV, not in Netflix).
 
 **Bug capture (`scarletd/src/capture.rs`).** The service reads the wheel codes 272 and 28 from the remote hook's log and times the hold: 4.5 s records a bug. A bug is a folder `/media/developer/aurora/bugs/bug-<ms>/` with `screen.jpg` (the whole screen), `state.json`, `service.log` (the end of the log) and `buttons.log` (the last buttons). Files are mode 600, at most 30 are kept, and digits are left out of the text kept. Scarlet, or its panel, describes itself through its key question "bug" and posts to `POST /bugs` (`scarlet/src/bug.rs`), so the page in front says what it knows. `GET /bugs` lists them. `/cmd/bug` and `/cmd/bug-later` come from the button hook; Quick Settings has "Record a bug". `tools/get-bugs.ps1` copies them to the PC, into `bugs/`, which is not in Git.
 
@@ -18,7 +20,7 @@
 
 **PC player.** `native/pc-player.patch` fixes three things: the curtain no longer covers a profile picker or sign-in and quits (`deeplink.rs` `curtain()`); a resume launch keeps Next (`note_aurora()`); language preferences are not replaced by empty ones when plex.tv does not answer (`load_pc()`). Not yet built or seen live.
 
-**Service.** `scarletd` 3.5.0; 80 tests on the TV.
+**Service.** `scarletd` 3.5.1; 82 tests on the TV.
 
 **Rule: never call `systemctl daemon-reload` without need.** A reload makes `lsm-ready.path` start `lsm-ready.service`, which restarts `webapp-mgr.service`, and every web app ends. `enforce` in `scarletd/src/services.rs` reloads only for a new mask (or one systemd has not read yet); `core::web_free()` delays a reload until Scarlet or an input is in front; `tv/services.js` does not reload when the mask exists. Still open: switching an LG service or AirPlay/Chromecast on or off reloads.
 

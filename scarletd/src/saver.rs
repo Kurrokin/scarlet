@@ -112,6 +112,10 @@ static PAUSED: Mutex<String> = Mutex::new(String::new());
 pub fn title_open(front: &str) -> bool {
     plays() || !front.is_empty() && *lock(&PAUSED) == front
 }
+/// The same without the moments after the end: for keys that must not reach the app's own pages.
+pub fn title_now(front: &str) -> bool {
+    running() || !front.is_empty() && *lock(&PAUSED) == front
+}
 pub fn plays() -> bool {
     lock(&WAIT).runs || played_ago() < 8000.
 }

@@ -1,6 +1,6 @@
 # Scarlet 0.10.0 for webOS
 
-## Scarlet 0.10.0, service 3.5.0 (2026-12-26)
+## Scarlet 0.10.0, service 3.5.1 (2026-12-26)
 
 - **Record a bug.** Hold the wheel button (OK) for 4.5 seconds, or press "Record a bug" in Quick Settings. The TV keeps a picture of the screen, what the page in front knew of itself, the last buttons and the end of the log. At most 30 are kept, on the TV only. `tools/get-bugs.ps1` brings them to the PC.
 - **Left and right in a video** with the playback bar hidden show the bar and move the video 10 seconds; the time bar stays lit until the bar goes.

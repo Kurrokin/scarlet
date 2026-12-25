@@ -1,6 +1,6 @@
 [package]
 name = "scarletd"
-version = "3.5.0"
+version = "3.5.1"
 edition = "2021"
 publish = false
 description = "Scarlet's service for webOS: settings, apps, inputs, remote buttons, Plex and catalogs in one static 64-bit binary"

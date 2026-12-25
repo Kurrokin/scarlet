@@ -1,8 +1,16 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-26 · service 3.5.0 (Rust, `scarletd`), Scarlet 0.10.0 on the TV (app still waiting, see below) · branch main (the only one) · Scarlet and Aurora finished_
+_Round of 2026-12-26 · service 3.5.1 (Rust, `scarletd`), Scarlet 0.10.0, both on the TV · branch main (the only one)_
 
-## Stop point 2026-12-26 · branch main · Scarlet 0.10.0 · service 3.5.0
+## Stop point 2026-12-26, 01:15 · branch main · Scarlet 0.10.0 · service 3.5.1
+
+**On the TV:** everything of 3.5.1, Scarlet 0.10.0, the PC player of `pc-player-build-3`. The owner took the TV over at 01:10, so the live checks stopped there; the last two review fixes in `buttons.rs` went in after that.
+
+**What 3.5.1 changes.** Netflix, Prime Video and Apple TV know no keys for subtitles or sound. `stream` in `scarletd/src/buttons.rs` walks to the lists with arrow keys. UP before every BACK, so BACK never meets a hidden bar and leaves the film; a walk stops when the viewer presses something. Keys the service sends arrive on /dev/input like the remote's (`OURS`).
+
+**Where to continue:** the open points of "Now (2026-12-26)" in TASKS.md, first Netflix and the PC player. In streaming apps look at the screen before each OK: their front pages change by themselves.
+
+## Earlier stop point 2026-12-26 · Scarlet 0.10.0 · service 3.5.0 (superseded)
 
 **Date, branch, TV.** 2026-12-26, branch main. Local commit bb4f872, not pushed yet; the push follows this record. Deployed at 00:23 local with an episode in front, which stayed. On the TV: service 3.5.0 (`scarletd`), with the panel, launcher, overlay, TV player and scripts of 0.10.0. Still waiting on the TV: the Scarlet app 0.10.0 (0.9.3 runs; it goes in by itself when something other than Scarlet and its players has been in front for 20 s), and `com.aurora.scarlet.player` 3.5.0 (it was on screen and was skipped).
 

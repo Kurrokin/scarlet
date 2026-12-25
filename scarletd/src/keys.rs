@@ -342,6 +342,7 @@ fn read_devices() {
                         match kind {
                             1 if value == 1 => {
                                 press = true;
+                                crate::buttons::key_pressed(code);
                                 if (103..=108).contains(&code) {
                                     crate::buttons::keys_lead()
                                 }

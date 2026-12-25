@@ -133,7 +133,9 @@
     }
     t += '.scarletList{position:fixed;right:3rem;bottom:8rem;width:26rem;padding:1.4rem;border-radius:1.4rem;background:rgba(16,18,27,.96);color:#fff;z-index:2147483646;font:1.5rem/1 sans-serif}.scarletList b{display:block;padding:.4rem .9rem 1rem;font-size:1.7rem}.scarletList div{padding:.95rem;border-radius:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.scarletList .on{background:#fff;color:#111}' +
       '.scarletSize{display:block;margin:0 0 .4em;padding:.25em .6em;border:0;border-radius:.3em;background:rgba(255,255,255,.14);color:inherit;font:inherit}' +
-      '.scarletSize:focus{outline:0;background:#fff;color:#111}';
+      '.scarletSize:focus{outline:0;background:#fff;color:#111}' +
+      // Our line makes the panel longer than the app made room for: its last lines hung out below.
+      '.ytaf-ui-container{top:3%!important;bottom:3%!important}.ytaf-ui-container h1{margin-bottom:.4em!important}';
     if (!style || !style.isConnected) {
       if (!document.head) return;
       style = document.createElement('style');
