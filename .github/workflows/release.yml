@@ -4,7 +4,7 @@ name: Release Scarlet
 on:
   push:
     branches: [main]
-    paths: ['app/appinfo.json', 'tv/release.json', '.github/workflows/release.yml']
+    paths: ['app/appinfo.json', 'tv/release.json', '.github/workflows/release.yml', '.github/note.sh']
   workflow_dispatch:
 permissions:
   contents: write
@@ -43,39 +43,37 @@ jobs:
           echo "$SDK_SHA256  $RUNNER_TEMP/sdk.tar.bz2" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/sdk" && tar -xjf "$RUNNER_TEMP/sdk.tar.bz2" -C "$RUNNER_TEMP/sdk" --strip-components=1
           echo "WEBOS_SDK=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
-          rustup toolchain install "$RUST" --profile minimal
-          rustup default "$RUST"
-          rustup target add armv7-unknown-linux-gnueabi aarch64-unknown-linux-musl
+          # Rust's build scripts are programs of this machine and need its C linker.
+          bash .github/note.sh sudo sh -c 'apt-get update -q && apt-get install -y -q gcc libc6-dev'
+          bash .github/note.sh rustup toolchain install "$RUST" --profile minimal
+          bash .github/note.sh rustup default "$RUST"
+          bash .github/note.sh rustup target add armv7-unknown-linux-gnueabi aarch64-unknown-linux-musl
           LLD="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-lld"
           [ -x "$LLD" ] || rustup component add llvm-tools
-          "$LLD" -flavor gnu --version
-          # Both kinds of program this machine has to build: one of its own (build scripts) and one for the TV.
-          cargo -V && cc --version | head -n 1
-          cargo new --quiet --bin "$RUNNER_TEMP/try"
-          (cd "$RUNNER_TEMP/try" && echo 'fn main() {}' > build.rs && cargo build --target armv7-unknown-linux-gnueabi --config 'target.armv7-unknown-linux-gnueabi.linker="true"')
+          bash .github/note.sh "$LLD" -flavor gnu --version
+      - name: A small program first
+        if: steps.version.outputs.new == 'yes'
+        # Both kinds of program this machine has to build: one of its own (build scripts) and one for the TV.
+        run: |
+          mkdir -p "$RUNNER_TEMP/try/src" && cd "$RUNNER_TEMP/try"
+          printf '[package]\nname = "try"\nversion = "0.1.0"\nedition = "2021"\n[lib]\ncrate-type = ["staticlib"]\n' > Cargo.toml
+          echo 'pub fn one() -> i32 { 1 }' > src/lib.rs
+          echo 'fn main() {}' > build.rs
+          bash "$GITHUB_WORKSPACE/.github/note.sh" sh -c 'command -v cargo rustc cc; rustup show; cargo build --target armv7-unknown-linux-gnueabi'
       - name: Service tests
         if: steps.version.outputs.new == 'yes'
         # This machine is of the TV's kind: the service's own tests run here as they do there.
         run: |
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-lld"
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C linker-flavor=ld.lld"
-          cd scarletd && AURORA_BASE="$RUNNER_TEMP/base" cargo test --locked --target aarch64-unknown-linux-musl
+          cd scarletd && AURORA_BASE="$RUNNER_TEMP/base" bash ../.github/note.sh cargo test --locked --target aarch64-unknown-linux-musl
       - name: Build
         if: steps.version.outputs.new == 'yes'
         run: |
-          # What went wrong stands beside the run as a note, which everyone can read; the log needs a sign-in.
-          build() {
-            "$@" > build.log 2>&1 && { tail -n 5 build.log; return 0; }
-            cat build.log
-            NOTE=$(grep -A12 -m3 -E '^error|panicked|cannot|not found' build.log | tail -n 40)
-            [ -n "$NOTE" ] || NOTE=$(tail -n 20 build.log)
-            printf '::error title=%s::%s\n' "$*" "$(printf '%s' "$NOTE" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-            return 1
-          }
-          build node scarlet/build.cjs
-          build sh scarletd/build.sh
-          build sh build.sh
-          build node native/package-release.cjs
+          bash .github/note.sh node scarlet/build.cjs
+          bash .github/note.sh sh scarletd/build.sh
+          bash .github/note.sh sh build.sh
+          bash .github/note.sh node native/package-release.cjs
       - name: Publish
         if: steps.version.outputs.new == 'yes'
         run: |
