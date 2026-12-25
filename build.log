@@ -1,0 +1,400 @@
+  ok — fonts/subs/NotoSansArabic-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansArmenian-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansBengali-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansCanadianAboriginal-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansDevanagari-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansEthiopic-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansGeorgian-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansGujarati-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansGurmukhi-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansHebrew-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansKannada-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansKhmer-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansLao-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansMalayalam-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansMyanmar-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansOriya-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansSinhala-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansTamil-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansTelugu-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansThaana-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansThai-Bold.ttf carries no build-machine path
+  ok — fonts/subs/NotoSansTibetan-Bold.ttf carries no build-machine path
+  ok — fonts/subs/manifest.json carries no build-machine path
+  ok — icon.png carries no build-machine path
+  ok — largeIcon.png carries no build-machine path
+  ok — le-roots.pem carries no build-machine path
+  ok — libass-plx.so.0 carries no build-machine path
+  ok — libavcodec-plx.so.63 carries no build-machine path
+  ok — libavformat-plx.so.63 carries no build-machine path
+  ok — libavutil-plx.so.61 carries no build-machine path
+  ok — licenses/Apache-2.0.txt carries no build-machine path
+  ok — licenses/FreeType.txt carries no build-machine path
+  ok — licenses/GCC-exception-3.1.txt carries no build-machine path
+  ok — licenses/HarfBuzz-Old-MIT.txt carries no build-machine path
+  ok — licenses/ICU4X.txt carries no build-machine path
+  ok — licenses/LGPL-2.1.txt carries no build-machine path
+  ok — licenses/LICENSE carries no build-machine path
+  ok — licenses/LICENSING.md carries no build-machine path
+  ok — licenses/LLVM-exception.txt carries no build-machine path
+  ok — licenses/MIT.txt carries no build-machine path
+  ok — licenses/PlxNative-historical-MIT.txt carries no build-machine path
+  ok — licenses/TRADEMARKS.md carries no build-machine path
+  ok — licenses/Unicode-3.0.txt carries no build-machine path
+  ok — licenses/WHATWG-BSD-3-Clause.txt carries no build-machine path
+  ok — licenses/Zlib.txt carries no build-machine path
+  ok — licenses/jsmpeg.txt carries no build-machine path
+  ok — licenses/libass-ISC.txt carries no build-machine path
+  ok — licenses/libm.txt carries no build-machine path
+  ok — licenses/libunibreak-Zlib.txt carries no build-machine path
+  ok — licenses/qrcodegen.txt carries no build-machine path
+  ok — plxnative carries no build-machine path
+  ok — resources/be/appinfo.json carries no build-machine path
+  ok — resources/ca/appinfo.json carries no build-machine path
+  ok — resources/de/appinfo.json carries no build-machine path
+  ok — resources/es/appinfo.json carries no build-machine path
+  ok — resources/fr/appinfo.json carries no build-machine path
+  ok — resources/hr/appinfo.json carries no build-machine path
+  ok — resources/hu/appinfo.json carries no build-machine path
+  ok — resources/it/appinfo.json carries no build-machine path
+  ok — resources/ja/appinfo.json carries no build-machine path
+  ok — resources/ko/appinfo.json carries no build-machine path
+  ok — resources/nl/appinfo.json carries no build-machine path
+  ok — resources/pl/appinfo.json carries no build-machine path
+  ok — resources/pt/appinfo.json carries no build-machine path
+  ok — resources/ru/appinfo.json carries no build-machine path
+  ok — resources/sq/appinfo.json carries no build-machine path
+  ok — resources/sv/appinfo.json carries no build-machine path
+  ok — resources/tr/appinfo.json carries no build-machine path
+  ok — resources/zh/appinfo.json carries no build-machine path
+  ok — sentry-crash carries no build-machine path
+  ok — splash.png carries no build-machine path
+  ok — subfont-arimo-bold.ttf carries no build-machine path
+  ok — subscene-day.jpg carries no build-machine path
+  ok — subscene-dusk.jpg carries no build-machine path
+  ok — subscene-night.jpg carries no build-machine path
+  ok — docs/release-notes/v0.11.0.md exists (CI publishes the body from it)
+  ok — docs/release-audits/v0.11.0.md exists (the authored half — copy docs/release-audits/TEMPLATE.md)
+  ok — v0.11.0.md carries the __IPK_SHA256__ sentinel CI substitutes
+  ok — v0.11.0.md uses only sentinels CI substitutes
+  ok — no hand-typed package hash in v0.11.0.md
+  ok — every webOS version v0.11.0.md names has evidence in the repo
+  ok — v0.11.0.md does not hard-wrap prose (one source line per paragraph)
+  ok — v0.11.0.md links absolutely (a release body resolves no repo-relative path)
+  ok — v0.11.0.md carries no emoji
+  ok — v0.11.0.md uses profile links rather than @mentions
+  ok — v0.11.0.md does not carry the audit's sections
+  ok — v0.11.0.md carries the generated-block markers CI fills
+  ok — v0.11.0.md carries the authored sections
+  ok — v0.11.0.md uses profile links rather than @mentions
+  ok — every webOS version v0.11.0.md's authored half names has evidence
+  ok — v0.11.0.md's authored half carries no unfilled placeholder
+  ok — THIRD-PARTY-NOTICES names exactly the distributed libraries
+  ok — a RELEASE/STORE build ships none of the dev-only libraries
+  ok — the staged payload carries the binary (plxnative)
+  ok — the packaged binary carries a GNU build id (-Wl,--build-id=sha1 is still on the link)
+  ok — the com.aurora.pcplayer package carries no dev-trigger surface — that id is installed beside the app users get, on a television, unattended
+  ok — the com.aurora.pcplayer binary carries zero store symbols
+  ok — the com.aurora.pcplayer binary carries no dev-only LS2 probe URIs
+  ok — the packaged binary is a RELEASE build (no dev triggers compiled in)
+  ok — RELEASE_LINE (if tracked) agrees with appinfo.json's major.minor
+  ok — the com.aurora.pcplayer binary does not report a release candidate (plxnative@0.11.0-rc.…) without a +rc: stamp
+  ok — the com.aurora.pcplayer binary reports a released version, not plxnative@0.11.1-dev (build.rs adds the suffix unless PLX_RELEASE is set — RELEASE=1 exports it)
+  ok — the com.aurora.pcplayer binary reports the packaged version (0.11.0)
+  ok — the RELEASE binary reports 0.11.0 exactly, not plxnative@0.11.1-dev
+  ok — ipk.sha256 carries the bare filename, so `shasum -c` works beside the .ipk
+  ok — exactly one built com.aurora.pcplayer ipk in pkg/ (saw ['com.aurora.pcplayer_0.11.0_arm.ipk'])
+  ok — built ipk filename carries the appinfo version (com.aurora.pcplayer_0.11.0_arm.ipk)
+  ok — version is exactly three integers (LG requirement)
+  ok — appinfo type == "native"
+  ok — app id avoids LG's reserved prefixes
+  ok — rust-modules/Cargo.toml version == appinfo version (0.11.0)
+  ok — control declares a Homepage
+  ok — control declares webOS-Package-Format-Version
+  ok — control declares webOS-Packager-Version
+  ok — control License == GPL-3.0-or-later (saw 'GPL-3.0-or-later')
+  ok — control Maintainer has an LG-compatible email address (Gleb Linnik <support@plyn.tv>)
+  ok — control Maintainer is not a personal mailbox (Gleb Linnik <support@plyn.tv>)
+== icons ==
+  ok — icon.png is 80x80
+  ok — largeIcon.png is 130x130
+  SKIP — Pillow absent; cannot compare iconColor against the icon background
+  ok — splash.png is exactly 1920x1080 (splashBackground accepts no other size)
+  ok — pkg/dev/icon.png is 80x80
+  ok — pkg/dev/largeIcon.png is 130x130
+  ok — pkg/nightly/icon.png is 80x80
+  ok — pkg/nightly/largeIcon.png is 130x130
+  ok — appinfo declares splashBackground: splash.png
+== shipped fonts ==
+  ok — pkg/appfont.ttf family='Inter' is redistributable (allowed: ['Arimo', 'Inter', 'Noto Emoji', 'Noto Kufi Arabic', 'Noto Sans', 'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Roboto', 'Source Sans 3'])
+  ok — pkg/appfont-bold.ttf family='Inter' is redistributable (allowed: ['Arimo', 'Inter', 'Noto Emoji', 'Noto Kufi Arabic', 'Noto Sans', 'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Roboto', 'Source Sans 3'])
+  ok — pkg/appfont-cjk.ttf family='Noto Sans CJK KR' is redistributable (allowed: ['Arimo', 'Inter', 'Noto Emoji', 'Noto Kufi Arabic', 'Noto Sans', 'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Roboto', 'Source Sans 3'])
+  ok — pkg/appfont-emoji.ttf family='Noto Emoji' is redistributable (allowed: ['Arimo', 'Inter', 'Noto Emoji', 'Noto Kufi Arabic', 'Noto Sans', 'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Roboto', 'Source Sans 3'])
+  ok — pkg/appfont-arabic.ttf family='Noto Kufi Arabic' is redistributable (allowed: ['Arimo', 'Inter', 'Noto Emoji', 'Noto Kufi Arabic', 'Noto Sans', 'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Roboto', 'Source Sans 3'])
+  ok — pkg/appfont-arabic-bold.ttf family='Noto Kufi Arabic' is redistributable (allowed: ['Arimo', 'Inter', 'Noto Emoji', 'Noto Kufi Arabic', 'Noto Sans', 'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Roboto', 'Source Sans 3'])
+  ok — pkg/appfont-hebrew.ttf family='Noto Sans Hebrew' is redistributable (allowed: ['Arimo', 'Inter', 'Noto Emoji', 'Noto Kufi Arabic', 'Noto Sans', 'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Roboto', 'Source Sans 3'])
+  ok — pkg/appfont-hebrew-bold.ttf family='Noto Sans Hebrew' is redistributable (allowed: ['Arimo', 'Inter', 'Noto Emoji', 'Noto Kufi Arabic', 'Noto Sans', 'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Roboto', 'Source Sans 3'])
+  ok — pkg/subfont-arimo-bold.ttf family='Arimo' is the shipped 'Arimo'
+  ok — pkg/OFL-subtitle-fonts.txt present (the subtitle fonts' licence)
+  ok — pkg/appfont-cjk.ttf present and whole — the CJK fallback face (see rust-modules/base/src/fontcov.rs)
+  ok — pkg/OFL.txt present — the OFL requires the licence to travel with the font
+  ok — THIRD-PARTY-NOTICES.md attributes Noto Sans CJK (OFL 1.1 §2 wants the notice to travel)
+  ok — manifest names 22 subtitle faces
+  ok — pkg/fonts/subs/NotoSansThai-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansThai-Bold.ttf family='Noto Sans Thai' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansLao-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansLao-Bold.ttf family='Noto Sans Lao' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansKhmer-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansKhmer-Bold.ttf family='Noto Sans Khmer' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansMyanmar-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansMyanmar-Bold.ttf family='Noto Sans Myanmar' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansDevanagari-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansDevanagari-Bold.ttf family='Noto Sans Devanagari' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansBengali-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansBengali-Bold.ttf family='Noto Sans Bengali' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansGurmukhi-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansGurmukhi-Bold.ttf family='Noto Sans Gurmukhi' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansGujarati-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansGujarati-Bold.ttf family='Noto Sans Gujarati' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansTamil-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansTamil-Bold.ttf family='Noto Sans Tamil' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansTelugu-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansTelugu-Bold.ttf family='Noto Sans Telugu' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansKannada-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansKannada-Bold.ttf family='Noto Sans Kannada' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansMalayalam-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansMalayalam-Bold.ttf family='Noto Sans Malayalam' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansSinhala-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansSinhala-Bold.ttf family='Noto Sans Sinhala' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansOriya-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansOriya-Bold.ttf family='Noto Sans Oriya' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansTibetan-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansTibetan-Bold.ttf family='Noto Sans Tibetan' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansArabic-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansArabic-Bold.ttf family='Noto Sans Arabic' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansHebrew-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansHebrew-Bold.ttf family='Noto Sans Hebrew' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansThaana-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansThaana-Bold.ttf family='Noto Sans Thaana' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansGeorgian-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansGeorgian-Bold.ttf family='Noto Sans Georgian Bold' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansArmenian-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansArmenian-Bold.ttf family='Noto Sans Armenian' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansEthiopic-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansEthiopic-Bold.ttf family='Noto Sans Ethiopic' is a Noto Sans face
+  ok — pkg/fonts/subs/NotoSansCanadianAboriginal-Bold.ttf is the manifest's face (same SHA-256)
+  ok — NotoSansCanadianAboriginal-Bold.ttf family='Noto Sans Canadian Aboriginal' is a Noto Sans face
+  ok — THIRD-PARTY-NOTICES.md attributes the Noto Sans subtitle faces (OFL 1.1 §2)
+== shipped roots bundle ==
+  ok — pkg/le-roots.pem present — the roots-mode fallback bundle (rust-modules/net/src/net.rs, keypin)
+  ok — pkg/le-roots.pem holds exactly ISRG Root X1, X2, YR and YE (by SHA-256 of each certificate)
+== compliance artifacts ==
+  ok — LICENSE present
+  ok — TRADEMARKS.md present
+  ok — THIRD-PARTY-NOTICES.md present
+  ok — LICENSE is the complete verified GPLv3 text
+  ok — Cargo elects GPL-3.0-or-later
+  ok — LICENSING.md present
+  ok — licenses/LGPL-2.1.txt — FFmpeg, GLib, glibc — dynamically linked, §6 notice duty
+  ok — licenses/MIT.txt — Feather/Heroicons and the MIT-elected Rust crates
+  ok — licenses/Apache-2.0.txt — Material Icons, moxcms, pxfm, compiler_builtins
+  ok — licenses/LLVM-exception.txt — compiler_builtins
+  ok — licenses/Unicode-3.0.txt — the Unicode tables inside Rust core
+  ok — licenses/Zlib.txt — nanosvg — fetched at a pinned commit and compiled into the binary
+  ok — licenses/ICU4X.txt — ICU4X locale code/data — Unicode and IBM adaptation notices
+  ok — licenses/libm.txt — registry libm — complete upstream math attributions
+  ok — licenses/qrcodegen.txt — Project Nayuki QR code generator — upstream MIT notice
+  ok — licenses/libass-ISC.txt — the bundled native ASS renderer
+  ok — licenses/FreeType.txt — FreeType's elected FTL and its contributed modules
+  ok — licenses/HarfBuzz-Old-MIT.txt — the bundled text shaper
+  ok — licenses/libunibreak-Zlib.txt — the bundled Unicode line-breaking library
+== localized appinfo (staged) ==
+  ok — pkg/resources/ carries at least one locale (saw 18)
+  ok — pkg/resources/be is a locale tag (language[-Script][-REGION])
+  ok — be/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — be/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — be/appinfo.json title is the untranslated brand ('PC player')
+  ok — be/appinfo.json appDescription is present and actually translated
+  ok — be/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/ca is a locale tag (language[-Script][-REGION])
+  ok — ca/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — ca/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — ca/appinfo.json title is the untranslated brand ('PC player')
+  ok — ca/appinfo.json appDescription is present and actually translated
+  ok — ca/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/de is a locale tag (language[-Script][-REGION])
+  ok — de/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — de/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — de/appinfo.json title is the untranslated brand ('PC player')
+  ok — de/appinfo.json appDescription is present and actually translated
+  ok — de/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/es is a locale tag (language[-Script][-REGION])
+  ok — es/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — es/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — es/appinfo.json title is the untranslated brand ('PC player')
+  ok — es/appinfo.json appDescription is present and actually translated
+  ok — es/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/fr is a locale tag (language[-Script][-REGION])
+  ok — fr/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — fr/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — fr/appinfo.json title is the untranslated brand ('PC player')
+  ok — fr/appinfo.json appDescription is present and actually translated
+  ok — fr/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/hr is a locale tag (language[-Script][-REGION])
+  ok — hr/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — hr/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — hr/appinfo.json title is the untranslated brand ('PC player')
+  ok — hr/appinfo.json appDescription is present and actually translated
+  ok — hr/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/hu is a locale tag (language[-Script][-REGION])
+  ok — hu/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — hu/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — hu/appinfo.json title is the untranslated brand ('PC player')
+  ok — hu/appinfo.json appDescription is present and actually translated
+  ok — hu/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/it is a locale tag (language[-Script][-REGION])
+  ok — it/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — it/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — it/appinfo.json title is the untranslated brand ('PC player')
+  ok — it/appinfo.json appDescription is present and actually translated
+  ok — it/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/ja is a locale tag (language[-Script][-REGION])
+  ok — ja/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — ja/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — ja/appinfo.json title is the untranslated brand ('PC player')
+  ok — ja/appinfo.json appDescription is present and actually translated
+  ok — ja/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/ko is a locale tag (language[-Script][-REGION])
+  ok — ko/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — ko/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — ko/appinfo.json title is the untranslated brand ('PC player')
+  ok — ko/appinfo.json appDescription is present and actually translated
+  ok — ko/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/nl is a locale tag (language[-Script][-REGION])
+  ok — nl/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — nl/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — nl/appinfo.json title is the untranslated brand ('PC player')
+  ok — nl/appinfo.json appDescription is present and actually translated
+  ok — nl/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/pl is a locale tag (language[-Script][-REGION])
+  ok — pl/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — pl/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — pl/appinfo.json title is the untranslated brand ('PC player')
+  ok — pl/appinfo.json appDescription is present and actually translated
+  ok — pl/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/pt is a locale tag (language[-Script][-REGION])
+  ok — pt/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — pt/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — pt/appinfo.json title is the untranslated brand ('PC player')
+  ok — pt/appinfo.json appDescription is present and actually translated
+  ok — pt/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/ru is a locale tag (language[-Script][-REGION])
+  ok — ru/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — ru/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — ru/appinfo.json title is the untranslated brand ('PC player')
+  ok — ru/appinfo.json appDescription is present and actually translated
+  ok — ru/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/sq is a locale tag (language[-Script][-REGION])
+  ok — sq/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — sq/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — sq/appinfo.json title is the untranslated brand ('PC player')
+  ok — sq/appinfo.json appDescription is present and actually translated
+  ok — sq/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/sv is a locale tag (language[-Script][-REGION])
+  ok — sv/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — sv/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — sv/appinfo.json title is the untranslated brand ('PC player')
+  ok — sv/appinfo.json appDescription is present and actually translated
+  ok — sv/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/tr is a locale tag (language[-Script][-REGION])
+  ok — tr/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — tr/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — tr/appinfo.json title is the untranslated brand ('PC player')
+  ok — tr/appinfo.json appDescription is present and actually translated
+  ok — tr/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — pkg/resources/zh is a locale tag (language[-Script][-REGION])
+  ok — zh/appinfo.json is UTF-8 without BOM (LG's stated requirement)
+  ok — zh/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — zh/appinfo.json title is the untranslated brand ('PC player')
+  ok — zh/appinfo.json appDescription is present and actually translated
+  ok — zh/appinfo.json names Plex verbatim (the disclaimer's subject)
+  ok — the staged locales are exactly the tracked ones (18: be ca de es fr hr hu it ja ko nl pl pt ru sq sv tr zh)
+  ok — staged be/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged be/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged be/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged ca/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged ca/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged ca/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged de/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged de/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged de/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged es/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged es/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged es/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged fr/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged fr/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged fr/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged hr/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged hr/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged hr/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged hu/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged hu/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged hu/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged it/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged it/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged it/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged ja/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged ja/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged ja/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged ko/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged ko/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged ko/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged nl/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged nl/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged nl/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged pl/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged pl/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged pl/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged pt/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged pt/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged pt/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged ru/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged ru/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged ru/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged sq/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged sq/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged sq/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged sv/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged sv/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged sv/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged tr/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged tr/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged tr/appinfo.json appDescription is the tracked translation, unchanged
+  ok — staged zh/appinfo.json carries exactly ['appDescription', 'title'] (saw ['appDescription', 'title'])
+  ok — staged zh/appinfo.json title == the staged top-level title ('PC player')
+  ok — staged zh/appinfo.json appDescription is the tracked translation, unchanged
+== ipk payload ==
+  ok — actual archive storage service contract
+  ok — payload carries all 39 app files
+  ok — non-store ipk does not package plyn-roots.pem
+  ok — the com.aurora.pcplayer storage helper carries zero store symbols
+  ok — payload carries fonts/subs/ manifest.json and all 22 faces
+  ok — the ipk's subtitle faces are byte-identical to pkg/fonts/subs (same SHA-256)
+  ok — the ipk's le-roots.pem is byte-identical to pkg/le-roots.pem (same SHA-256)
+  ok — the ipk's le-roots.pem holds exactly ISRG Root X1, X2, YR and YE (by SHA-256 of each certificate)
+  ok — native app is executable by its jailed runtime uid
+  ok — native crash handler is executable in the archive
+  ok — payload carries no host .dylib
+  ok — payload is not owned by the developer's account (saw [('root', 'root')])
+  ok — payload carries usr/palm/packages/<id>/packageinfo.json
+  ok — payload carries lab.json only in a LAB=1 build (a live session secret otherwise)
+  ok — the stable and store ids never carry a lab session file
+  ok — payload carries no recorder artefacts (plxnative-recordings/, *.jsonl): []
+  ok — payload carries resources/<locale>/appinfo.json for all 18 locales
+== ar container ==
+  ok — starts with the ar global header
+  ok — members are the three bare names in order (saw ['debian-binary', 'control.tar.gz', 'data.tar.gz'])
+
+all packaging assertions passed
+python3 ci/check-packaged-elf.py pkg/com.aurora.pcplayer_0.11.0_arm.ipk pkg/link-evidence/stable
+PASS actual IPK: 7 ELF files, all link inputs and transformed SHA-256 verified
