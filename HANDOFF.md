@@ -1,8 +1,31 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-24 · service 3.1.1 (Rust, `scarletd`), Scarlet 0.6.1 (0.6.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
+_Round of 2026-12-25 · service 3.3.0 (Rust, `scarletd`), Scarlet 0.8.0 (0.7.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
 
-## Stop point 2026-12-24, evening · branch main · Scarlet 0.6.1 (service 3.1.1)
+## Stop point 2026-12-25 · branch main · Scarlet 0.8.0 (service 3.3.0)
+
+**Date, branch, TV.** 2026-12-25, branch main (the only one). Scarlet 0.8.0 and service 3.3.0 are in the code and committed locally; they are not on the TV yet. The TV last had Scarlet 0.6.1 on Home, with the panels of 0.7.0 (root cause 1 below).
+
+**Where work stopped.** Every item 35a to 39v in TASKS.md is done and marked. Nothing is half-done in the code. The records pass (this file, TASKS.md, README.md, docs/) is the last step of the round. The stop point is exactly: deploy of 0.8.0, then push to main, then the repository becomes public after the owner has confirmed what that shows.
+
+**Where to continue, in this order.**
+1. Deploy 0.8.0 to the TV with `deploy.ps1`. The TV is in use: ask the owner before the deploy (RULES 16).
+2. Push to main with the git-pusher agent (RULES 14).
+3. Check the PC player build that GitHub makes after the push (it has the coloured buttons), then install it. It is not installed yet.
+4. Make the repository public only after the owner has confirmed what the push shows.
+5. Then the open checks in TASKS.md ("Open after Scarlet 0.8.0"): the coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays; Subscriptions signed in; a real update from GitHub (needs the public repository and a release); the removal of old YouTube apps on a first install, on a TV.
+
+**Root causes found this round.**
+1. **Home had 0.6.1 and the panels 0.7.0.** A deploy skipped the app while it was on screen and never tried again. Now `scarletd/src/apps.rs` `catch_up()` installs it once something else is in front.
+2. **The remote stopped answering over HDMI** (the HDMI tabs and the frozen remote). The panel ends with its parent (PR_SET_PDEATHSIG), and on Linux that means the thread. The thread was the one of the button's request, so every freshly started panel was killed after about 0.12 s. Now `scarletd/src/base.rs` `child()` starts the panel from the thread that waits for it. A test covers it.
+
+**What was verified and how.** Native checks exit 0 on the C4. scarletd 74 of 74 unit tests. JavaScript 396 of 396. Reviews: layouter-2.0 gave tabs 9.6, HDMI buttons 9.6, glass 9.2, pointer 9.1, seasons 9.0, and its exact changes went in; coder-2.0 gave self-update 9.6, catch_up 9.3, glass 9.6, pointer 9.4, buttons 9.6, YouTube 9.6, frozen remote 9.3, and its patches are in; debugger reported 8 findings, all fixed. No third look was asked for.
+
+**What was not verified.** Coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays. Subscriptions of YouTube signed in. A real update from GitHub. The removal of old YouTube apps on a first install (never run on a TV). The PC player with the coloured buttons (built by GitHub after the push, not installed).
+
+**Frame rates over HDMI 3 with the glass on** (C4, 2026-12-25; the first 30 frames of an opening, before and after the picture of the screen waits until the panel stands): Quick Settings 53-54, then 49 with a first quarter second without a late frame; input picker 48-55, then 57-60; TV settings (the same page as Launcher settings) 42, then 46-48; Recently opened 51-54, then 43-52. Scarlet's own work is 1 to 6 ms a frame; the late ones fall together with the TV's screenshot (0.17 s) and its reads. The glass over a visible HDMI picture was not looked at live: the computer on HDMI 3 showed black then.
+
+## Earlier stop point · 2026-12-24, evening · Scarlet 0.6.1 (service 3.1.1) (superseded by the stop point above)
 
 **Branch:** main, the only one. **Push to main:** with these records (the coordinator confirms the commit).
 

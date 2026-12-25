@@ -1,5 +1,7 @@
 # Native TV video preview
 
+Scarlet 0.8.0 (2026-12-25): the coloured-button rules of the release (Red bar, Green subtitles, Yellow list, Blue settings; held and very long presses) are written for the TV and Anime players and the streaming apps. The Controls list below was not re-checked for 0.8.0; see [release notes](release-notes.md).
+
 Open the native TV catalog, choose Settings and enable Native video (preview). Leave autoplay on. Disable the switch to keep every title in the shared player. No installation step enables native video automatically.
 
 ## Choosing a player

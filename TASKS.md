@@ -1,88 +1,109 @@
 # Tasks
 
+## Now (2026-12-25)
+
+- [ ] Deploy Scarlet 0.8.0 and service 3.3.0 to the TV, after asking the owner (TV in use). `deploy.ps1`
+- [ ] Push to main with git-pusher, then check the PC player build GitHub makes from it. `.github/workflows/release.yml`
+- [ ] Make the repository public only after the owner has confirmed what the push shows. `README.md`
+
+## Open after Scarlet 0.8.0 (2026-12-25, not proven)
+
+- [ ] Coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays (39q).
+- [ ] Subscriptions of YouTube seen signed in (39v).
+- [ ] A real update from GitHub (39k; needs a public repository and a release). `scarletd/src/update.rs`
+- [ ] Removal of old YouTube apps on a first install, run on a TV (37a). `extras/youtube`
+- [ ] PC player with the coloured buttons: install the build from GitHub (39q).
+
+## Scarlet 0.8.0, service 3.3.0 (2026-12-25)
+
+- 0.7.0 and service 3.2.0 (2026-12-24, between 0.6.1 and 0.8.0): HDMI dot or whole button, Anime rows by genre or studio, hidden anime, header arrow off, coloured buttons with holds, PC title pages, YouTube in ten sizes, YouTube on a first install, settings pages of PC, TV and Anime with their own layouts, TV player's wheel like Anime's, also on the streaming site's page, Server 1 and 2 names swapped.
+- 0.8.0: HDMI buttons on Home small, dynamic or open; "Glass over HDMI and apps" in the Glass tab; "Home glass launcher settings page"; pointer navigation Pressed or Free; gentle pages under the pointer; lists of seasons; YouTube size for its home page or all of YouTube; coloured buttons (Red bar, Green subtitles, Yellow list, Blue settings); Update Scarlet from GitHub; Messages is a page of its own.
+- Root causes fixed: Home stayed on 0.6.1 while the panels were 0.7.0 (`scarletd/src/apps.rs` `catch_up()`); the remote stopped over HDMI because each new panel was killed with its request's thread (`scarletd/src/base.rs` `child()`, with a test).
+- Checks: native checks exit 0 on the C4; scarletd 74 of 74; JavaScript 396 of 396.
+
 ## The owner's last list, 2026-12-24 evening ("this is the last message from me, about scarlet")
 
 Order of the end: everything built and tested, rules checked, layouter-2.0, coder-2.0 and debugger over all of it, then ONE deploy, then main.
 
 **HDMI on Home**
-- [ ] 35a. Launcher settings: the dot of an input that is off is red or grey, as chosen.
-- [ ] 35b. Until the TV has told the state, the dot has the other colour: grey while red/green is chosen, red while grey/green is chosen.
-- [ ] 35c. Option: instead of a dot the whole HDMI button has the colour of its state.
-- [ ] 35d. Stillwater and Icon inputs: every input is closed unless it is highlighted.
-- [ ] 35e. Stillwater and Icon inputs: closed, the dot stands below the icon.
-- [ ] 35f. Stillwater: the dock in its usual place, its apps in line with the docks of the other layouts, the inputs left of them.
+- [x] 35a. Launcher settings: the dot of an input that is off is red or grey, as chosen.
+- [x] 35b. Until the TV has told the state, the dot has the other colour: grey while red/green is chosen, red while grey/green is chosen.
+- [x] 35c. Option: instead of a dot the whole HDMI button has the colour of its state.
+- [x] 35d. Stillwater and Icon inputs: every input is closed unless it is highlighted.
+- [x] 35e. Stillwater and Icon inputs: closed, the dot stands below the icon.
+- [x] 35f. Stillwater: the dock in its usual place, its apps in line with the docks of the other layouts, the inputs left of them.
 
 **Anime submenu**
-- [ ] 35g. Option not to see "New since your last visit".
-- [ ] 35i. Rows such as Coming soon, New since your last visit and Trending can be swapped for others: by studio or by genres (up to 5 genres for each row, chosen in the settings).
-- [ ] 35j. Header pictures for every show without one, when it is added; Refresh checks the header pictures of all shows too.
-- [ ] 35k. Settings: a list of the hidden anime.
-- [ ] 35l. Hide an anime from the list of a long press.
+- [x] 35g. Option not to see "New since your last visit".
+- [x] 35i. Rows such as Coming soon, New since your last visit and Trending can be swapped for others: by studio or by genres (up to 5 genres for each row, chosen in the settings).
+- [x] 35j. Header pictures for every show without one, when it is added; Refresh checks the header pictures of all shows too.
+- [x] 35k. Settings: a list of the hidden anime.
+- [x] 35l. Hide an anime from the list of a long press.
 
 **Remote** (press; long press = 1 s; very long press = 1.5 s; the long ones never disturb the press; long and very long never on the same button; in every player and app)
-- [ ] 35n. The rules above.
-- [ ] 35o. Red: a press shows and hides the pointer and the playback bar.
-- [ ] 35p. Green: a press shows and hides the subtitles; a long press goes between the two smallest subtitle sizes.
-- [ ] 35q. Yellow: a press shows and hides the list of subtitles.
-- [ ] 35r. Blue: a press shows the playback settings (the list behind the wheel); a very long press goes between English and the original soundtrack.
-- [ ] 35s. All of these can be chosen under Remote buttons.
+- [x] 35n. The rules above.
+- [x] 35o. Red: a press shows and hides the pointer and the playback bar.
+- [x] 35p. Green: a press shows and hides the subtitles; a long press goes between the two smallest subtitle sizes.
+- [x] 35q. Yellow: a press shows and hides the list of subtitles.
+- [x] 35r. Blue: a press shows the playback settings (the list behind the wheel); a very long press goes between English and the original soundtrack.
+- [x] 35s. All of these can be chosen under Remote buttons.
 
 **YouTube**
-- [ ] 35h. A video sometimes opens black until Play is pressed.
-- [ ] 35t. The thumbnail size flickers from the old to the new one when YouTube opens.
-- [ ] 35u. A Quick Settings button that goes through the sizes.
-- [ ] 35x. The size is a slider with 10 levels: Normal is 9, the smallest so far is 2; with the word and the percentage.
-- [ ] 35y. YouTube's own coloured buttons do nothing, except the one that opens its extended settings: from green to blue.
-- [ ] 35z. The logo in the YouTube icon 15 % smaller.
+- [x] 35h. A video sometimes opens black until Play is pressed.
+- [x] 35t. The thumbnail size flickers from the old to the new one when YouTube opens.
+- [x] 35u. A Quick Settings button that goes through the sizes.
+- [x] 35x. The size is a slider with 10 levels: Normal is 9, the smallest so far is 2; with the word and the percentage.
+- [x] 35y. YouTube's own coloured buttons do nothing, except the one that opens its extended settings: from green to blue.
+- [x] 35z. The logo in the YouTube icon 15 % smaller.
 
 **Scarlet**
-- [ ] 35m. Option: no arrow in the header; Home in the header of a submenu, pressed on the submenu's own Home page, goes to Scarlet's Home.
-- [ ] 35v. Glass over HDMI works for Quick Settings, the input picker and Recently opened, with a switch in Launcher settings under HDMI.
-- [ ] 35w. "Input picker size" changes the size.
+- [x] 35m. Option: no arrow in the header; Home in the header of a submenu, pressed on the submenu's own Home page, goes to Scarlet's Home.
+- [x] 35v. Glass over HDMI works for Quick Settings, the input picker and Recently opened, with a switch in Launcher settings under HDMI.
+- [x] 35w. "Input picker size" changes the size.
 
 PC submenu (added by the owner on 2026-12-24):
 
-- [ ] 36a. Episode lists: the time left and the watched mark stand under the episode name and do not overlap it.
-- [ ] 36b. All episode list layouts of the TV and Anime submenus are there for PC too.
-- [ ] 36c. layouter-2.0 looks at the present episode list layout.
+- [x] 36a. Episode lists: the time left and the watched mark stand under the episode name and do not overlap it.
+- [x] 36b. All episode list layouts of the TV and Anime submenus are there for PC too.
+- [x] 36c. layouter-2.0 looks at the present episode list layout.
 
 New installs (added by the owner on 2026-12-24):
 
-- [ ] 37. The first time Scarlet comes to a TV, the YouTube app of the owner's TV (youtube-webos 0.5.3) comes with it, from wherever Scarlet is installed. The installer is in `extras/youtube`.
-- [ ] 37a. The owner, 2026-12-24: it then deletes the old YouTube app, "officials and unofficials, unless its the same exactly version of my youtube app".
-- [ ] 37b. The owner, 2026-12-24: Aurora does not count as Scarlet. "if i install scarlet on aurora it should delete aurora, and its still considered a new install."
+- [x] 37. The first time Scarlet comes to a TV, the YouTube app of the owner's TV (youtube-webos 0.5.3) comes with it, from wherever Scarlet is installed. The installer is in `extras/youtube`.
+- [x] 37a. The owner, 2026-12-24: it then deletes the old YouTube app, "officials and unofficials, unless its the same exactly version of my youtube app". Note (2026-12-25): the removal on a first install was never run on a TV.
+- [x] 37b. The owner, 2026-12-24: Aurora does not count as Scarlet. "if i install scarlet on aurora it should delete aurora, and its still considered a new install."
 
 Settings of the submenus and the TV player (added by the owner on 2026-12-24):
 
-- [ ] 38a. The settings pages of PC, Anime and TV, and every setting in them, look as in Dynamic Default; at least one more layout to choose from.
-- [ ] 38b. layouter-2.0 opens the settings page of each of the three and all settings within them.
-- [ ] 38c. TV: the settings behind the wheel of the player have the style of the Anime submenu's, and everything in them works.
-- [ ] 38d. Anime: Server 2 is called Server 1 and the other way round.
+- [x] 38a. The settings pages of PC, Anime and TV, and every setting in them, look as in Dynamic Default; at least one more layout to choose from.
+- [x] 38b. layouter-2.0 opens the settings page of each of the three and all settings within them.
+- [x] 38c. TV: the settings behind the wheel of the player have the style of the Anime submenu's, and everything in them works.
+- [x] 38d. Anime: Server 2 is called Server 1 and the other way round.
 
 The owner's list of 2026-12-25:
 
-- [ ] 39a. HDMI buttons on Home close to the icon (and the dot) when none of them is highlighted, in every layout that can.
-- [ ] 39b. Launcher settings > HDMI: "Dynamic HDMI buttons": always small, dynamic, always expanded.
-- [ ] 39c. Over HDMI 3 the HDMI tab of Launcher settings lacks options that Home has, and the remote can stop answering: find the root cause and fix it.
-- [ ] 39d. "Glass over HDMI" moves to the Glass tab.
-- [ ] 39e. With "Glass over HDMI" on, the active glass look is the same over HDMI, apps and everything, Launcher settings included.
-- [ ] 39f. Launcher settings have glass everywhere, not only from Home.
-- [ ] 39g. Glass tab: "Home glass launcher settings page" (Home's wallpaper behind it): everywhere; everywhere except HDMI; HDMI and Home; Home only.
-- [ ] 39h. The delay before the glass over HDMI shows.
-- [ ] 39i. TV and Anime: the pointer moves the page less violently between titles, with a gentler animation.
-- [ ] 39j. TV title pages: a long press on the season button, and a press on the season above the episodes, open a list of seasons; Anime likewise, with its related titles.
-- [ ] 39k. Scarlet updates itself from GitHub.
-- [ ] 39l. YouTube's thumbnail size affects YouTube's home screen only.
-- [ ] 39m. A switch for the thumbnail size in all of YouTube, with as many in a row as fit, so that no part of the screen stays black.
-- [ ] 39v. Subscriptions and channel pages: no empty part of the screen beside smaller thumbnails (the owner, 2026-12-25).
-- [ ] 39n. In Launcher settings and TV settings the pointer only highlights an option; a press opens it. System: "Pointer navigation", free or pressed.
-- [ ] 39o. Red shows and hides the playback bar (it does not).
-- [ ] 39p. A long press on Blue chooses the highest quality of the stream.
-- [ ] 39q. The coloured buttons work in PC, Anime and TV, YouTube, and streaming apps such as Netflix, Prime Video, Apple TV and Disney+.
-- [ ] 39r. debugger, coder-2.0 and layouter-2.0 go over all of this and the fixes.
-- [ ] 39s. layouter-2.0 goes over Launcher settings and each tab: is everything organized?
-- [ ] 39t. Frame rates of Quick Settings, Recently opened, the input picker and Launcher settings opening over HDMI 3 with the glass on; better where they are low.
-- [ ] 39u. Rules, tests, deploy, documents, push, and the repository becomes public.
+- [x] 39a. HDMI buttons on Home close to the icon (and the dot) when none of them is highlighted, in every layout that can.
+- [x] 39b. Launcher settings > HDMI: "Dynamic HDMI buttons": always small, dynamic, always expanded.
+- [x] 39c. Over HDMI 3 the HDMI tab of Launcher settings lacks options that Home has, and the remote can stop answering: find the root cause and fix it.
+- [x] 39d. "Glass over HDMI" moves to the Glass tab.
+- [x] 39e. With "Glass over HDMI" on, the active glass look is the same over HDMI, apps and everything, Launcher settings included.
+- [x] 39f. Launcher settings have glass everywhere, not only from Home.
+- [x] 39g. Glass tab: "Home glass launcher settings page" (Home's wallpaper behind it): everywhere; everywhere except HDMI; HDMI and Home; Home only.
+- [x] 39h. The delay before the glass over HDMI shows.
+- [x] 39i. TV and Anime: the pointer moves the page less violently between titles, with a gentler animation.
+- [x] 39j. TV title pages: a long press on the season button, and a press on the season above the episodes, open a list of seasons; Anime likewise, with its related titles.
+- [x] 39k. Scarlet updates itself from GitHub. Note: a real update from GitHub not run yet (needs a public repository and a release).
+- [x] 39l. YouTube's thumbnail size affects YouTube's home screen only.
+- [x] 39m. A switch for the thumbnail size in all of YouTube, with as many in a row as fit, so that no part of the screen stays black.
+- [x] 39v. Subscriptions and channel pages: no empty part of the screen beside smaller thumbnails (the owner, 2026-12-25). Note: Subscriptions not seen signed in.
+- [x] 39n. In Launcher settings and TV settings the pointer only highlights an option; a press opens it. System: "Pointer navigation", free or pressed.
+- [x] 39o. Red shows and hides the playback bar (it does not). Done: the press shows and hides the bar (0.8.0).
+- [x] 39p. A long press on Blue chooses the highest quality of the stream.
+- [x] 39q. The coloured buttons work in PC, Anime and TV, YouTube, and streaming apps such as Netflix, Prime Video, Apple TV and Disney+. Note: not tried in Netflix, Prime Video, Apple TV or Disney+ while something plays. The PC player with the coloured buttons is built by GitHub after the push and is not installed yet.
+- [x] 39r. debugger, coder-2.0 and layouter-2.0 go over all of this and the fixes.
+- [x] 39s. layouter-2.0 goes over Launcher settings and each tab: is everything organized?
+- [x] 39t. Frame rates of Quick Settings, Recently opened, the input picker and Launcher settings opening over HDMI 3 with the glass on; better where they are low.
+- [ ] 39u. Rules, tests, deploy, documents, push, and the repository becomes public. Note: records, rules, tests and the documents are done; the deploy, the push and the public repository are open (see HANDOFF.md).
 
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 

@@ -16,6 +16,12 @@ The former setting `nativePanels` (Fast panels over HDMI and apps, in Launcher s
 
 Screen glass, when on, captures the screen before the panel opens. That capture takes about 245 ms, so the panel appears later (see the measurements).
 
+## Scarlet 0.8.0 (2026-12-25)
+
+- The panel lives as long as it is needed: it ends with the thread that started it, and `scarletd/src/base.rs` `child()` starts it from the thread that waits for it (the earlier thread was the button's request, which ended at once). A test covers this.
+- The picture for the glass is taken once the panel stands, not from an older one.
+- "Glass over HDMI and apps" is one switch in the Glass tab; Quick Settings, the input picker and Recently opened use the same glass as Home.
+
 ## Measured on the C4 (2026-12-22, on screen, Aurora Home and HDMI 3 in front, 4K 120 Hz picture)
 
 - Screen glass off: the panel starts to show 83 to 140 ms after the button, is fully shown at 243 to 300 ms, closes at 16 to 17 ms a frame, and focus moves at 58 to 60 fps.

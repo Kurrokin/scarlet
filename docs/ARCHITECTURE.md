@@ -1,5 +1,11 @@
 # Architecture
 
+## Scarlet 0.8.0 and service 3.3.0 (2026-12-25)
+
+- **Self-update.** `scarletd/src/update.rs` asks GitHub for the newest release and shows it in Launcher settings > System > Update Scarlet. The release is built by `.github/workflows/release.yml` when `app/appinfo.json` and `tv/release.json` get a new version. Not yet run from a real release.
+- **Installs of Scarlet's apps (root cause: Home stayed on 0.6.1 while the panels were 0.7.0).** A deploy skipped the app while it was on the screen and never tried again. `scarletd/src/apps.rs` `catch_up()` now installs it once something else is in front.
+- **HDMI panels (root cause: the remote stopped answering over HDMI).** On Linux, `PR_SET_PDEATHSIG` ends a child when the thread that started it ends, not the process. The panel was started from the thread of the button's request, so every freshly started panel was killed after about 0.12 s. `scarletd/src/base.rs` `child()` now starts the panel from the thread that waits for it. A test covers this.
+
 ## Scarlet 0.6.0 and service 3.1.0 (2026-12-24, final)
 
 **Large title.** TV and Anime turn the large title every 3 s ("Next large title after", 1 to 5 s, in their tab settings > look). It stands still on My list and Details, under the screensaver, and while focus is on a shelf (then it shows that title). Words and picture cross over in 0.3 s; the next picture and logo are fetched ahead; 6 titles take turns in Watched (12 did not fit the picture cache). "Large title" is Featured or Last watched.

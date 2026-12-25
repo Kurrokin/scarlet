@@ -1,4 +1,21 @@
-# Scarlet 0.6.0 for webOS (final)
+# Scarlet 0.8.0 for webOS
+
+## Scarlet 0.8.0, service 3.3.0 (2026-12-25)
+
+- **HDMI buttons on Home** are small, dynamic or always open (Launcher settings > HDMI > Dynamic HDMI buttons). Stillwater and Icon inputs stay closed unless highlighted.
+- **Glass over HDMI and apps** is one switch in the Glass tab. It is the same glass as on Home, also behind Launcher and TV settings, darker over bright pictures.
+- **Home glass launcher settings page** (Glass tab): everywhere, everywhere except HDMI, HDMI and Home, or Home only.
+- **Pointer navigation** in Launcher and TV settings: Pressed (default; a press opens an option) or Free (System).
+- **TV and Anime:** the pointer moves the page more gently between titles. A held season button, or a press on the season above the episodes, opens the list of seasons; Anime lists its related titles.
+- **YouTube thumbnails** are for its home page only, or by a switch for all of YouTube with fuller rows (channels, Subscriptions, search).
+- **Coloured buttons** on the remote: Red shows and hides the pointer and the playback bar; Green shows and hides the subtitles (held: subtitle size); Yellow shows and hides the list of subtitles (very long press: soundtrack); Blue shows the playback settings (held: highest quality). They also work in Netflix, Prime Video, Apple TV and Disney+ (not yet tried while something plays).
+- **Update Scarlet** in Launcher settings > System fetches the newest release from GitHub.
+- **Messages** is a page of its own.
+- **HDR inputs** come out dark in the TV's screenshot, and get their light back.
+
+## Scarlet 0.7.0, service 3.2.0 (2026-12-24)
+
+- HDMI dot or whole button; Anime rows by genre or studio; hidden anime; header arrow off; coloured buttons with long presses; PC title pages; YouTube in ten sizes; YouTube installed on a first install; settings pages of PC, TV and Anime with their own layouts; the TV player's wheel as in Anime, also on the streaming site's page; Server 1 and Server 2 names swapped.
 
 ## Scarlet 0.6.0, service 3.1.0 (2026-12-24, final)
 
@@ -105,7 +122,7 @@ Scarlet is the native launcher for the TV. It is separate from Aurora: neither h
 
 In Anime, hold Green or open the gear and choose **Edit**. Press OK on a row to hide it or show it again. Left moves it up and Right moves it down. The pointer arrows do the same. Changes save immediately on this TV. **Restore default order and visibility** clears the custom layout. Settings, Edit and Done remain available. Changing the visible rows leaves your playback preferences intact.
 
-The local wheel reads the settings the active player provides. The available choices vary by episode, soundtrack and server. Blue switches between Off and one subtitle track. If the player cannot share its menu, retry after playback starts. The basic speed and caption shortcuts remain available.
+The local wheel reads the settings the active player provides. The available choices vary by episode, soundtrack and server. If the player cannot share its menu, retry after playback starts. The basic speed and caption shortcuts remain available.
 
 TV and Anime put directional focus on Play/Pause when the bar returns. The first arrow reveals the bar. Press Up for the timeline. **Settings → Playback → Auto next season** is on by default and independent of Auto next episode. It can follow a verified TV season or an explicitly linked Anime sequel with a playable episode. Use Cancel to stay on the current episode. These controls apply to the integrated players. A separate hosted TV page still controls its own playback.
 
@@ -129,7 +146,7 @@ In **Launcher settings → TV & streaming**, choose **Integrated** for the tab y
 
 TV offers Movies and Shows. Anime offers Discover and Schedule. Use the arrows to move across the seven-column grid, OK to open a title and Back to return to the catalog home. Discover has Previous and Next page controls. Select the current tab again to open the full Aurora view with its filters. From the native catalog home, select Home again to open the complete integrated catalog. Search, Library and catalog preferences have native views. TV Library includes My schedule. Hold OK on an episode to rate it.
 
-On the local Scarlet builds, **green** puts the Magic Remote pointer to sleep in TV and Anime. During playback, tap green to hide or show the controls. When hidden with green, the bar stays down through pointer drift and timeline hover. Use green, a navigation key or a click to interact again. Hold green for the player settings. Home and Quick Settings show a weather symbol beside a known temperature when that display is enabled.
+On the local Scarlet builds, **red** shows and hides the Magic Remote pointer and the playback bar in TV and Anime. **Green** shows and hides the subtitles. When hidden with green, the bar stays down through pointer drift and timeline hover. Use green, a navigation key or a click to interact again. Hold green for the player settings. Home and Quick Settings show a weather symbol beside a known temperature when that display is enabled.
 
 ## Aurora compatibility components
 
@@ -236,6 +253,8 @@ The original LG Home and previous Aurora package were backed up on the TV under
 2. On the PC, run `.\deploy.ps1` from this folder and enter the TV's root SSH password when asked.
    It installs the launcher, backend, boot script and hosts block. The new Aurora loads on the next Home press.
 
+**First install of Scarlet.** The first time Scarlet comes to a TV, it also installs the YouTube app of `extras/youtube` (youtube-webos 0.5.3). It removes the old YouTube apps unless one is exactly that version. Installing Scarlet over Aurora removes Aurora, and counts as a first install. The removal on a first install has not yet been run on a TV.
+
 ## 2. Remote buttons (lginputhook)
 Install **lginputhook** (https://github.com/Simon34545/lginputhook, from its Releases page) and launch it once.
 For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste the command, then **Save changes**.
@@ -255,8 +274,12 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
 | Guide (LIST) | 362 | menu brightness 30 %, again 100 % (2.7.1; it is left of 0 and prints LIST on the owner's remote) |
 | Channel List | 787 | switched off (`ignore`) |
-| Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
-| Red | 398 | Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
+| Blue | 401 | While something plays: a press shows the playback settings, held for a second it takes the highest quality. In other apps it stays their own blue button. |
+| Green | — | Not a binding. In the players: a press shows and hides the subtitles; held, the subtitle size |
+| Yellow | — | Not a binding. In the players: a press shows and hides the list of subtitles; very long press, the soundtrack |
+| Red | 398 | In the TV and Anime players and streaming apps: a press shows and hides the pointer and the playback bar. Otherwise Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
+
+Long press is 1 s and very long press 1.5 s. A long press never disturbs a short press, and a button has a long or a very long action, not both.
 
 `deploy.ps1` preserves the TV's current remote bindings. To apply Aurora's button layout, run `.\deploy.ps1 -RemoteButtons`.
 Use `.\deploy.ps1 -SoundbarButton` to update just the red button.

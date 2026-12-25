@@ -1,3 +1,20 @@
+## Scarlet 0.8.0, service 3.3.0 (2026-12-25)
+
+- **HDMI buttons on Home** are small, dynamic or always open (Launcher settings > HDMI > Dynamic HDMI buttons). Stillwater and Icon inputs stay closed unless highlighted. HDR inputs come out dark in the TV's screenshot and get their light back.
+- **Glass over HDMI and apps** is one switch in the Glass tab, the same glass as on Home, also behind Launcher and TV settings, darker over bright pictures. The last picture of each input stands in from the first frame.
+- **Home glass launcher settings page** (Glass tab): everywhere, everywhere except HDMI, HDMI and Home, or Home only.
+- **Pointer navigation** in Launcher and TV settings: Pressed (default) or Free (System). A press opens an option; the pointer only highlights it.
+- **TV and Anime:** gentler pages under the pointer. A held season button, or a press on the season above the episodes, opens the list of seasons; Anime lists the titles before and after.
+- **YouTube thumbnails** on its home page only, or a switch for all of YouTube with fuller rows (channels, Subscriptions, search, under a video).
+- **Coloured buttons:** Red shows and hides the pointer and the playback bar; Green shows and hides the subtitles (held: size); Yellow shows and hides the list (very long press: soundtrack); Blue shows the playback settings (held: highest quality). In Netflix, Prime Video, Apple TV and Disney+ they send the keys that show the bar, subtitles and sound while something plays.
+- **Update Scarlet** in Launcher settings > System (`scarletd/src/update.rs`). Releases are built by `.github/workflows/release.yml` when `app/appinfo.json` and `tv/release.json` get a new version.
+- **Messages** is a page of its own.
+- **Fixes.** A new Scarlet app that a deploy skipped while it was on screen is installed once something else is in front (`scarletd/src/apps.rs` `catch_up()`). The remote's HDMI panels no longer stop answering.
+
+## Scarlet 0.7.0, service 3.2.0 (2026-12-24)
+
+- HDMI dot or whole button; Anime rows by genre or studio; hidden anime; header arrow off; coloured buttons with long presses; PC title pages; YouTube in ten sizes; YouTube installed on a first install; settings pages of PC, TV and Anime with their own layouts; the TV player's wheel as in Anime, also on the streaming site's page; Server 1 and Server 2 names swapped.
+
 ## Scarlet 0.3.7 (2026-12-23)
 
 - **Bluetooth switch.** Bluetooth page, across from the title: off means no search, the TV cannot be found, new connections are refused, and a headphone or gamepad that connects by itself is disconnected again. The Magic Remote is never affected. Power is never switched.
