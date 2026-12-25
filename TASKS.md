@@ -33,6 +33,7 @@
 - [x] 45a. OK did nothing although an app was lit. Seen live by the owner; on the TV all five lost presses came while the pointer was awake (kernel log of the cursor against the remote's log). Cause: such an OK is a mouse click, and when the hand moved the pointer by 24 px before letting go, `pointer()` gave the press up. Pressing HOME put the pointer away, so OK worked again.
 - [x] 45b. Fix (`scarlet/src/shell.rs`: `ok_down`, `HomePress.from`, `pointer_awake`): until OK is let go the press keeps what it began on; on an item under the pointer it is given up only 80 px away.
 - [x] 45c. Test in `check_presses` (`SCARLET_CHECK=presses` runs it alone): fails with the old code on the TV, passes with the new.
+- [ ] 45d. 0.9.3 waits on the TV (`kits/`); the service installs it when an app or input other than Scarlet and its players was in front for 20 s. Then the owner tries OK. Not pushed; the release 3.4.2 on GitHub does not have this fix, the next one needs a new service version. After 0.9.3 runs: delete the theme files with the old name on the TV.
 
 ## Open after Scarlet 0.9.0 (2026-12-25, not proven)
 
