@@ -26,6 +26,12 @@
 - [ ] 44i. The launcher menu is easy to understand.
 - [ ] 44j. The settings of the PC, Anime and TV pages are easy to understand, and grey where they cannot be used.
 - [ ] 44k. A toggle in Launcher settings and in Quick Settings: the pointer's highlight does not stick. When the pointer leaves an item, icon or setting, it is no longer lit.
+- [ ] 46a. (2026-12-25, later) Capture a bug by a button: holding the wheel button (OK) for 4.5 seconds records the bug, for the coder to go over together with the code.
+- [ ] 46b. A Quick Settings button that does the same.
+- [ ] 46c. `coder-2.0` goes over this code and how it works, and says whether it can be made better.
+- [ ] 47. (2026-12-26) Remote buttons: the button "VIVO go" is called "Movies", and the button "Apps" (1038) "Prime Video".
+- [ ] 48. (2026-12-26) PC, TV and Anime, while something plays: LEFT or RIGHT with the playback bar off the screen shows the bar and moves the playback 10 seconds that way.
+- [ ] 48. (2026-12-26) Players of PC, TV and Anime: while a video plays and the playback bar is off the screen, left and right show the bar and move the video 10 seconds in that direction; the time bar is highlighted until the bar goes.
 - [ ] 44l. Afterwards: test on the TV (the owner allows full control), document, deploy, push.
 
 ## Lost OK on Home (2026-12-25 night)

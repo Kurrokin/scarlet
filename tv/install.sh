@@ -71,7 +71,7 @@ node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing c
 node --check "$SRC/tv/plex-route.js" || exit 1
 node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/first-app.js" || { echo "first-app.js has a syntax error - nothing changed"; exit 1; }
-for file in scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js; do node --check "$SRC/tv/$file" || exit 1; done
+for file in scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js player-keys.js; do node --check "$SRC/tv/$file" || exit 1; done
 node --check "$SRC/tv/broadcast.js" || exit 1
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/wallpapers.js" || { echo "wallpapers.js has a syntax error - nothing changed"; exit 1; }
@@ -81,7 +81,7 @@ node --check "$SRC/tv/report.js" || exit 1
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/plex-route.js" "$SRC/tv/home.js" "$SRC/tv/first-app.js" "$BASE/"
 cp "$SRC/tv/scarlet.js" "$SRC/tv/scarlet-panel.js" "$SRC/tv/catalog-worker.js" "$SRC/tv/catalog-list.js" "$SRC/tv/catalog-tv.js" "$SRC/tv/catalog-tv-api.js" "$SRC/tv/catalog-anime.js" "$BASE/"
 # Aurora TV Player guard (2.6.3): attaches to the player page over the local DevTools port
-cp "$SRC/tv/tvplayer-guard.js" "$SRC/tv/anime-wheel.js" "$SRC/tv/tvplayer-page.js" "$SRC/tv/stream-relay.js" "$SRC/tv/youtube.js" "$SRC/tv/youtube-page.js" "$BASE/"
+cp "$SRC/tv/tvplayer-guard.js" "$SRC/tv/anime-wheel.js" "$SRC/tv/tvplayer-page.js" "$SRC/tv/stream-relay.js" "$SRC/tv/youtube.js" "$SRC/tv/youtube-page.js" "$SRC/tv/player-keys.js" "$BASE/"
 cp "$SRC/tv/idle.js" "$SRC/tv/wallpapers.js" "$SRC/tv/broadcast.js" "$BASE/"
 cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
@@ -102,7 +102,7 @@ RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
 # A first install has no version yet; an update gets its new one at the end.
 [ -f "$BASE/release.json" ] || cp "$SRC/tv/release.json" "$BASE/"
-for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js first-app.js broadcast.js scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings.js bluetooth.js steady-picture.js first-look.js private-files.js dynamic-default.json updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
+for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js first-app.js broadcast.js scarlet.js scarlet-panel.js catalog-worker.js catalog-list.js catalog-tv.js catalog-tv-api.js catalog-anime.js tvplayer-guard.js anime-wheel.js tvplayer-page.js stream-relay.js youtube.js youtube-page.js player-keys.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings.js bluetooth.js steady-picture.js first-look.js private-files.js dynamic-default.json updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done

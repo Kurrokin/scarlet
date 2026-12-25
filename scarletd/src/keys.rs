@@ -4,7 +4,7 @@ use crate::{base::{after, cancel, lock, now, sleep, spawn}, core::{self, core, O
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, ffi::CString, io::{Read, Seek, SeekFrom}, os::{fd::{AsRawFd, FromRawFd, OwnedFd}, unix::fs::MetadataExt}, sync::Mutex};
 
-const HOOK_LOG: &str = "/tmp/lginput-hook-lginput2.log";
+pub const HOOK_LOG: &str = "/tmp/lginput-hook-lginput2.log";
 const BACK: u32 = 412;
 
 /// What the buttons are bound to, read again when the file changes.
@@ -138,7 +138,7 @@ pub fn held_through(before: &str, now_front: &str) {
         h.lost = true
     }
 }
-/* ---- every other button: a press, a long press (1 s) or a very long one (1.5 s), of which a button has one. While it is down nothing
+/* ---- every other button: a press, and a long (1 s), very long (1.5 s) or longest one (2 s), of which a button has one. While it is down nothing
    is done yet; a release before that time is a press. ---- */
 #[derive(Default)]
 struct Held {
@@ -147,18 +147,22 @@ struct Held {
     timer: u64,
     /// The long press was done: the release is not a press any more.
     done: bool,
+    /// A title was open as it went down: the player's press, instead of the viewer's own.
+    player: Option<&'static str>,
 }
 static HELD: Mutex<Option<HashMap<u32, Held>>> = Mutex::new(None);
 fn held(code: u32, state: u32) {
     let b = bound();
     // Only where the press waits, or does nothing: anywhere else it has acted already.
-    let hold = remote::hold(&code.to_string()).filter(|_| b.press.contains_key(&code) || b.none.contains(&code));
+    let waits = b.press.contains_key(&code) || b.none.contains(&code);
+    let player = if waits && state == 1 { remote::player(code).filter(|_| crate::buttons::title_open()) } else { None };
+    let hold = if !waits { None } else if let Some(p) = &player { p.hold.clone() } else { remote::hold(&code.to_string()) };
     let mut all = lock(&HELD);
     let h = all.get_or_insert_default().entry(code).or_default();
     match state {
         1 if !(h.down && now() - h.since < 4000.) => {
             cancel(h.timer);
-            *h = Held { down: true, since: now(), ..Held::default() };
+            *h = Held { down: true, since: now(), player: player.map(|p| p.press), ..Held::default() };
             if let Some((ms, action)) = hold {
                 h.timer = after(ms, move || {
                     {
@@ -179,7 +183,7 @@ fn held(code: u32, state: u32) {
             cancel(std::mem::take(&mut h.timer));
             h.down = false;
             if !h.done {
-                if let Some(action) = b.press.get(&code).cloned() {
+                if let Some(action) = h.player.map(str::to_owned).or_else(|| b.press.get(&code).cloned()) {
                     spawn(move || drop(crate::routes::press(&action)))
                 }
             }
@@ -197,7 +201,10 @@ fn parse(line: &str) -> Option<(u32, u32)> {
 fn on_line(line: &str) {
     let Some((state, code)) = parse(line) else { return };
     if state == 1 {
-        core::activity(dismisses(code), false)
+        core::activity(dismisses(code), false);
+        if !crate::capture::is_wheel(code) {
+            crate::capture::wheel(0)
+        }
     }
     match code {
         BACK if back_taken() => match state {
@@ -206,6 +213,7 @@ fn on_line(line: &str) {
             _ => {}
         },
         BACK => {}
+        code if crate::capture::is_wheel(code) => crate::capture::wheel(state),
         _ => held(code, state),
     }
 }

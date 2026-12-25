@@ -1,3 +1,16 @@
+## Scarlet 0.10.0, service 3.5.0 (2026-12-26)
+
+- **Record a bug.** Hold the wheel button (OK) for 4.5 seconds in any app or input, or press "Record a bug" in Quick Settings. The TV keeps a picture of the whole screen, what Scarlet or the page in front knew of itself, the last buttons and the end of the log. It stays on the TV, at most 30, and is never sent anywhere; `tools/get-bugs.ps1` brings it to the PC.
+- **Left and right in a video**, with the playback bar off the screen, show the bar and move the video 10 seconds; the time bar stays lit until the bar goes. In the players of TV, Anime and (with its next build) PC.
+- **Restart Scarlet**: a button in Quick Settings, a row under Power, and the ••• button (right of 0) held for 2 seconds. The app or input in front stays there.
+- **Coloured buttons control the video** while one is open, whatever they are mapped to; your own shortcuts work everywhere else. A switch turns this off. The remote's page shows "Nothing" or their own function for them, as you choose.
+- **Remote buttons**: the page explains presses and held presses (1, 1.5 or 2 seconds), that a button can have two shortcuts, and where that is not possible. "VIVO go" is called "Movies", and the button "Apps" "Prime Video".
+- **Light only under the pointer** (Launcher settings > System > Remote & pointer, and Quick Settings): what the pointer has left is no longer lit; an arrow or OK lights it again.
+- **Settings** say what each one does and what it works with. One that has no effect now is grey and says why.
+- **Switching off** AirPlay, Chromecast or an LG service no longer closes a web app, such as YouTube, that waits in the background.
+- **PC player** (its own build): a profile picker or sign-in is no longer covered and closed; Next still knows the following episodes after a film was resumed; language choices are no longer replaced by empty ones when plex.tv does not answer.
+- The fallback service has the Anime rows by genre or studio and the coloured buttons in the players.
+
 ## Scarlet 0.9.3 (2026-12-25 night)
 
 - **OK on Home** is no longer lost when the hand moves the remote while pressing.

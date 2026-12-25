@@ -18,7 +18,7 @@ pub(super) fn header(
     plate(g, [x, 48., width, 56.], 28.);
     x += 6.;
     for (j, t) in r.items[..n].iter().enumerate() {
-        let on = focused && j == r.at;
+        let on = focused && j == r.at && !g.unlit;
         let q = [x, 54., g.measure(&t.title, 20) + 44., 44.];
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let k = 1. + r.zoom[j] * 0.0004;
@@ -36,7 +36,7 @@ pub(super) fn header(
         hits.push((q, Focus::Body(0, j)));
         x += q[2] + 4.
     }
-    let on = focused && r.at == n;
+    let on = focused && r.at == n && !g.unlit;
     let q = [1768., 48., 56., 56.];
     if on {
         g.focus(q, 28.)
@@ -99,7 +99,7 @@ pub(super) fn ports(
     let mut x = 96.;
     r.prepare_zoom();
     for (j, t) in r.items.iter().enumerate() {
-        let on = focused && r.at == j;
+        let on = focused && r.at == j && !g.unlit;
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let state = if t.dot.or(t.face).is_some_and(|d| d[1] > d[0]) { format!("{} · On", t.note) } else { t.note.clone() };
         let wide = g.measure(&t.title, 20).max(g.measure(&state, 16) + 16.);
@@ -168,7 +168,7 @@ pub(super) fn horizon(
     r.prepare_zoom();
     let mut x = 96. - r.scroll;
     for (j, t) in r.items.iter().enumerate() {
-        let on = focused && r.at == j;
+        let on = focused && r.at == j && !g.unlit;
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let z = r.zoom[j] / 100.;
         let (w, h) = (224. + 112. * z, 126. + 63. * z);
@@ -230,7 +230,7 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
     let mut moving = false;
     for (i, t) in row.items.iter().enumerate() {
         let manage = i + 1 == n;
-        let on = row.at == i;
+        let on = row.at == i && !g.unlit;
         moving |= ease(&mut row.zoom[i], if on { 100. } else { 0. }, dt);
         let k = 1. + row.zoom[i] * 0.0006;
         let w = if manage { 120. } else { 300. };
@@ -314,12 +314,13 @@ pub(super) fn recents(
         return false;
     }
     let all = [x + 444., top + 26., 124., 42.];
-    if lane == 2 {
+    let lit = lane == 2 && !g.unlit;
+    if lit {
         g.focus(all, 21.)
     } else {
         g.leaf(all, 21.)
     }
-    g.text(if waiting && lane == 2 { "Closing…" } else { "Close all" }, all, 18, if lane == 2 { INK } else { WHITE }, true);
+    g.text(if waiting && lane == 2 { "Closing…" } else { "Close all" }, all, 18, if lit { INK } else { WHITE }, true);
     hits.push((all, Focus::RecentTile(row.at, 2)));
     let first = row.at.saturating_sub(7) as f32;
     let moving = ease(&mut menu.scroll, first * 92., motion.dt) | closing;
@@ -333,11 +334,11 @@ pub(super) fn recents(
             continue;
         }
         let here = i == row.at && lane < 2;
-        let on = here && lane == 0;
+        let on = here && lane == 0 && !g.unlit;
         let q = [x + 20., y, 560., 84.];
         if on {
             g.focus(q, 20.)
-        } else if here {
+        } else if here && !g.unlit {
             g.picked(q, 20., [1., 1., 1., 0.20])
         } else {
             g.leaf(q, 20.)

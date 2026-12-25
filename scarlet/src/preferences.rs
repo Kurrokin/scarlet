@@ -33,7 +33,7 @@ pub(super) fn heading(g: &mut Gpu, m: &Menu, [x, y, w, h]: Rect) {
     g.text(title, [x + first, y, w - first, h], size, WHITE, false)
 }
 /// Aurora's switch: 68 x 40 with a 32 px knob that slides.
-pub(super) fn switch(g: &mut Gpu, q: Rect, checked: bool, on: bool, knob: f32) {
+pub(in crate::shell) fn switch(g: &mut Gpu, q: Rect, checked: bool, on: bool, knob: f32) {
     let plate = match (checked, on) {
         (true, false) => [0.204, 0.78, 0.349, 1.],
         (true, true) => [0.184, 0.694, 0.31, 1.],
@@ -56,6 +56,39 @@ pub(super) fn dimmed(g: &mut Gpu, dim: bool, draw: impl FnOnce(&mut Gpu)) {
     draw(g);
     g.alpha = alpha
 }
+/// The setting under focus in words: what it does, why it does nothing now, and what it works with.
+pub(super) struct Words<'a> {
+    pub does: &'a str,
+    pub why: &'a str,
+    pub with: &'static str,
+}
+pub(super) fn words(t: &Tile) -> Words<'_> {
+    // Without that a greyed row has only its reason.
+    let both = t.dim && !t.does.is_empty();
+    let why = if both { t.about.as_str() } else { "" };
+    // "For the Home layout Stillwater." says already what it works with.
+    Words { does: if both { &t.does } else { &t.about }, why, with: if why.starts_with("For ") { "" } else { t.with } }
+}
+/// The colour of "why not now".
+pub(super) const REST: [f32; 4] = [1., 0.80, 0.42, 1.];
+/// The same under a list, on one line: what the rows themselves do not say.
+fn foot(m: &Menu, about: bool) -> String {
+    let Some(t) = m.current().selected().filter(|_| !m.side && !m.reordering) else { return String::new() };
+    let w = words(t);
+    let mut parts: Vec<String> = vec![];
+    if about || !w.why.is_empty() {
+        parts.push(w.does.to_owned())
+    }
+    if about && !w.why.is_empty() {
+        parts.push(w.why.to_owned())
+    }
+    if !w.with.is_empty() && (w.why.is_empty() || !about) {
+        parts.push(format!("Works with: {}", w.with))
+    }
+    parts.retain(|s| !s.is_empty());
+    parts.join("  ·  ")
+}
+const HOLD_HINT: &str = "Hold OK to move or reset it";
 /// What a held OK does here; nothing where nothing moves.
 pub(super) fn hint(m: &Menu, tiles: bool) -> &'static str {
     let row = m.current();
@@ -63,7 +96,7 @@ pub(super) fn hint(m: &Menu, tiles: bool) -> &'static str {
         (true, false) if tiles => "◀ ▶ ▲ ▼ move it · OK saves · BACK cancels",
         (true, _) => "▲ ▼ move it · OK saves · BACK cancels",
         (_, true) if m.groups[m.group].key != "power" => "Hold OK on a category to move it",
-        (_, false) if !crate::shell::shelves::fixed(row.key) && row.items.len() > 1 && row.selected().is_some_and(|t| !t.id.is_empty()) => "Hold OK on a setting to move or reset it",
+        (_, false) if !crate::shell::shelves::fixed(row.key) && row.items.len() > 1 && row.selected().is_some_and(|t| !t.id.is_empty()) => HOLD_HINT,
         _ => "",
     }
 }
@@ -238,7 +271,7 @@ pub(super) fn draw(
                     84.,
                 ]
             };
-            let active = m.side && m.hover.map_or(m.group == i, |h| h == i);
+            let active = m.side && m.hover.map_or(m.group == i, |h| h == i) && !g.unlit;
             let color = if active { INK } else { WHITE };
             if active && m.reordering {
                 g.rect(grow(q, 4.), 22., [0.5, 0.7, 1., 1.]);
@@ -286,15 +319,23 @@ pub(super) fn draw(
         g.alpha = alpha * shown;
         g.lift = 10. * (1. - shown);
         heading(g, m, [594., 90. + dy, 1180., 52.]);
-        g.text(summary, [594., 146. + dy, 1180., 30.], 21, SUB, false);
+        let line = foot(m, false);
+        // Under the page's own heading: whose line it is has to be said.
+        let line = m.current().selected().filter(|_| !line.is_empty()).map(|t| format!("{}  ·  {line}", t.title)).unwrap_or_default();
+        g.text(if line.is_empty() { summary } else { &line }, [594., 146. + dy, 1180., 30.], 21, SUB, false);
         (594., 200. + dy, 1184., 800., 88., 1)
     } else if tiles || classic {
         let width = if tiles { 1580. } else { 1100. };
         let left = (1920. - width) / 2.;
         card(g, [left, 54. + dy, width, 972.], glass);
-        heading(g, m, [left + 56., 96. + dy, width - 112., 56.]);
+        // While something is moved the line at the foot is free, and the heading keeps its size.
+        let way = if m.side || m.reordering { "" } else { hint(m, tiles) };
+        let w = if m.reordering { g.measure(HOLD_HINT, 18) + 32. } else if way.is_empty() { 0. } else { g.measure(way, 18) + 32. };
+        heading(g, m, [left + 56., 96. + dy, width - 112. - w, 56.]);
+        g.text(way, [left + width - 24. - w, 112. + dy, w, 28.], 18, SUB, false);
         // Not under the list that opens over it.
-        g.text(hint(m, tiles), [left + 56., 982. + dy, width - 112., 28.], 18, [SUB[0], SUB[1], SUB[2], SUB[3] * m.pane], true);
+        let line = if m.reordering { hint(m, tiles).to_owned() } else { foot(m, classic) };
+        g.text(&line, [left + 56., 982. + dy, width - 112., 28.], 18, [SUB[0], SUB[1], SUB[2], SUB[3] * m.pane], true);
         (
             left + 52.,
             182. + dy,
@@ -321,6 +362,20 @@ pub(super) fn draw(
             g.text(&row.title, [132., 286. + dy, 408., 70.], 54, WHITE, false);
             for (i, line) in m.wrapped.help.iter().enumerate() {
                 g.text(line, [132., 372. + dy + 34. * i as f32, 408., 34.], 24, SUB, false);
+            }
+        }
+        // The setting under focus, over the line about holding OK: from the bottom, so that it never meets the heading.
+        if let Some(t) = m.current().selected().filter(|_| !m.side) {
+            let w = words(t);
+            let mut lines: Vec<(String, u16, [f32; 4])> = wrap(g, &t.title, 26, 408.).into_iter().take(2).map(|l| (l, 26, WHITE)).collect();
+            for (text, color) in [(w.does.to_owned(), SUB), (w.why.to_owned(), REST), (if w.with.is_empty() { String::new() } else { format!("Works with: {}", w.with) }, [1., 1., 1., 0.58])] {
+                lines.extend(wrap(g, &text, 21, 408.).into_iter().take(4).map(|l| (l, 21, color)))
+            }
+            let mut top = 936. + dy - 30. * lines.len() as f32;
+            g.rect([132., top - 22., 408., 1.], 0., [1., 1., 1., 0.12]);
+            for (line, size, color) in &lines {
+                g.text(line, [132., top, 420., 30.], *size, *color, false);
+                top += 30.
             }
         }
         g.text(hint(m, tiles), [132., 968. + dy, 440., 28.], 18, SUB, false);
@@ -356,7 +411,7 @@ pub(super) fn draw(
         let end = (top + q[3]).min(y + h);
         if end > start {
             let knob = row.zoom.get(i).copied().unwrap_or(0.) / 100.;
-            let here = !m.side && row.at == i;
+            let here = !m.side && row.at == i && !g.unlit;
             if here && m.reordering {
                 g.rect(grow(q, 4.), if tiles { 32. } else { 24. }, [0.5, 0.7, 1., 1.])
             }
@@ -411,7 +466,8 @@ pub(super) fn options(
     let pc = section == Section::PcEpisodes;
     // From the settings in columns it opens in the third one, 132 px lower, and does not slide.
     let inside = m.inside;
-    let pw = if inside { 604. } else if privacy { 680. } else if pc { 560. } else { 440. };
+    let bind = matches!(section, Section::Bind(_) | Section::BindTo(..));
+    let pw = if inside { 604. } else if bind { 678. } else if privacy { 680. } else if pc { 560. } else { 440. };
     let edge = m.beside.map_or(1892., |b| b.0);
     let x = if inside { 1220. } else { edge - pw + 40. * (1. - progress) };
     let first_hit = hits.len();
@@ -456,7 +512,7 @@ pub(super) fn options(
     g.lift += drop;
     let panel = [x, 28., pw, h];
     // Blue Crimson's glass over its own light is thin: the rows beside it must not show through.
-    if m.beside.is_some() && g.look.skin.is_some() {
+    if m.beside.is_some() && (bind || g.look.skin.is_some()) {
         g.rect(panel, 34., UNDER)
     }
     g.panel(panel, 34., false);
@@ -553,7 +609,7 @@ pub(super) fn options(
             for i in -2_i32..=2 {
                 let n = (base + i * unit).rem_euclid(range);
                 let q = [l, 261. + i as f32 * 68., 130., 68.];
-                let on = i == 0 && row.at == 0 && wheel.column == col;
+                let on = i == 0 && row.at == 0 && wheel.column == col && !g.unlit;
                 if on {
                     g.rect(q, 18., WHITE)
                 }
@@ -582,7 +638,7 @@ pub(super) fn options(
         for i in 1..3 {
             let q = [x + 23., 532. + 70. * (i - 1) as f32, 394., 60.];
             let t = &row.items[i];
-            let on = row.at == i;
+            let on = row.at == i && !g.unlit;
             let c = if on { INK } else { WHITE };
             if on {
                 g.focus(q, 18.)
@@ -615,7 +671,7 @@ pub(super) fn options(
         for (i, t) in row.items.iter().enumerate() {
             let cx = x + 86. + (i % 3) as f32 * 134.;
             let top = 110. + (i / 3) as f32 * 158.;
-            let on = row.at == i;
+            let on = row.at == i && !g.unlit;
             // Aurora: scale(1.1) and a 4 px white ring.
             let r = if on { 55. } else { 50. };
             let face = [cx - r, top + 50. - r, 2. * r, 2. * r];
@@ -680,7 +736,7 @@ pub(super) fn options(
         // Aurora's switch, across from the title. OK or a click on it.
         let t = &row.items[0];
         let q = [x + pw - 23. - 68., 50., 68., 40.];
-        if row.at == 0 {
+        if row.at == 0 && !g.unlit {
             g.rect(grow(q, 6.), 26., WHITE);
             g.rect(grow(q, 3.), 23., [0.114, 0.114, 0.114, 1.])
         }
@@ -698,7 +754,7 @@ pub(super) fn options(
         if y >= end {
             break;
         }
-        let on = i == row.at;
+        let on = i == row.at && !g.unlit;
         let c = if on { INK } else { WHITE };
         let color = [c[0], c[1], c[2], if t.dim { 0.45 } else { 1. }];
         let q = [x + 23., y, pw - 46., tall];
@@ -719,7 +775,6 @@ pub(super) fn options(
             g.icon("media-check", [x + pw - 44. - w, y + (tall - 24.) / 2., 24., 24.], c)
         }
         // PC's episodes have the time left, or that they were watched, under the name; a button of the remote what it does.
-        let bind = matches!(section, Section::Bind(_) | Section::BindTo(..));
         let under = if pc { &t.note } else if bind { &t.about } else { "" };
         let two = !under.is_empty();
         if two {

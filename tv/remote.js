@@ -37,7 +37,7 @@ const ACTIONS = {
 const COMMON = Object.keys(ACTIONS).filter(id => id !== 'back');
 // The buttons of the owner's Magic Remote that lginputhook can bind, with what Aurora's preset makes them do. The codes
 // are what each button sent in the owner's button check of 2026-12-12 (lginputhook's log): LIST is 362 (LG's EPG code),
-// the ••• key under AD/SAP is 994 (IR_KEY_SCREEN_REMOTE), Apps is 1038 (IR_KEY_AMAZON, the Amazon key's slot) and VIVO go
+// the ••• key under AD/SAP is 994 (IR_KEY_SCREEN_REMOTE), Apps is 1038 (IR_KEY_AMAZON, the Amazon key's slot) and Movies
 // is 1083 (IR_KEY_USP). Channel List (787) is not on the owner's remote; its "switched off" binding stays for remotes that have it.
 const BUTTONS = [
   { code: '773', button: 'Home', does: 'Opens Home (instead of LG\'s Home).' },
@@ -50,8 +50,8 @@ const BUTTONS = [
   { code: '1086', button: 'Alexa', does: 'Brightness 0; pressed again, the brightness it had.' },
   { code: '1042', button: 'Disney+', does: 'Screen off (the sound stays); any button turns the picture back on.' },
   { code: '1043', button: 'LG Channels', does: 'Picture mode Eco; pressed again, Cinema.' },
-  { code: '1083', button: 'VIVO go', does: 'Starts or stops the screensaver.' },
-  { code: '1038', button: 'Apps', does: 'The TV\'s own.' },
+  { code: '1083', button: 'Movies', does: 'Starts or stops the screensaver.' },
+  { code: '1038', button: 'Prime Video', does: 'The TV\'s own.' },
   { code: '994', button: 'AD/SAP (•••)', does: 'Opens TV settings over whatever is on screen; pressed again it closes.' },
   { code: '398', button: 'Red', does: 'Sends Power to the soundbar set up in LG Universal Control.' },
   { code: '399', button: 'Green', does: 'The TV\'s own (players use it to hide their controls).' },

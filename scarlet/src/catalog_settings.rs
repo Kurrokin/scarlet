@@ -10,22 +10,22 @@ fn choices(p: Page) -> Vec<Choice4> {
         ("heroEvery", "Next large title after", "Featured titles take turns.", json!(["1 second", "2 seconds", "3 seconds", "4 seconds", "5 seconds"])),
         ("titles", "Title language", "Which name of a title is shown.", if tv { json!(["English", "Original"]) } else { json!(["English", "Romaji"]) }),
         ("lang", "Audio", "The soundtrack an episode starts with.", json!(["dub", "sub"])),
-        ("autoplay", "Autoplay", "Starts to play at once.", json!([true, false])),
-        ("auto", "Auto next episode", "Goes on after the end.", json!([true, false])),
-        ("nextSeason", "Auto next season", "Goes on with the first episode.", json!([true, false])),
-        ("skip", "Skip intro and outro", "Where the player knows them.", json!([false, true])),
+        ("autoplay", "Autoplay", "An episode plays as soon as it opens.", json!([true, false])),
+        ("auto", "Auto next episode", "The next episode starts when one ends.", json!([true, false])),
+        ("nextSeason", "Auto next season", "After the last episode, the first of the next season.", json!([true, false])),
+        ("skip", "Skip intro and outro", "Jumps over them where their times are known.", json!([false, true])),
         ("host", "Domain", "The address the titles come from.", if tv { json!(["watched.cx", "www.watched.cx"]) } else { json!(["reanime.cz", "reanime.bz", "reanime.wtf", "reanime.to"]) }),
         ("showFallback", "Website links", "Rows that open the site in the TV’s browser.", json!([false, true])),
     ];
     if tv {
         out.extend([
-            ("size", "Subtitle size", "In the player.", json!([50, 75, 90, 100, 110, 125, 150, 175, 200])),
-            ("font", "Font", "For the TV tab.", json!(["DM Sans", "Outfit", "Launcher font"])),
+            ("size", "Subtitle size", "How large they are.", json!([50, 75, 90, 100, 110, 125, 150, 175, 200])),
+            ("font", "Font", "The letters of its pages.", json!(["DM Sans", "Outfit", "Launcher font"])),
             ("bar", "Playback bar", "What the player's bar shows.", json!(["Server & soundtrack", "Server only", "Soundtrack only", "Hide both"])),
             ("nativeVideo", "Scarlet’s own player", "Plays direct streams without a web page.", json!([false, true])),
-            ("api", "Watched API", "Off reads the website’s pages instead.", json!([true, false])),
+            ("api", "Watched API", "Quicker. Off reads the website’s pages instead.", json!([true, false])),
             ("showLive", "Show Live TV", "A tab that opens it in the browser.", json!([true, false])),
-            ("showAnime", "Show Anime", "Also in the TV tab.", json!([false, true])),
+            ("showAnime", "Show Anime", "An Anime tab inside the TV tab.", json!([false, true])),
         ])
     }
     out
@@ -69,6 +69,27 @@ fn icon(key: &str) -> &'static str {
         _ => "media-globe",
     }
 }
+/// What each works with.
+fn with(key: &str) -> &'static str {
+    match key {
+        "hero" | "heroEvery" => "The first page; not the layouts Spotlight and Gallery",
+        "episodeLayout" => "The page of a film or series",
+        "titles" => "Every list and title page of this tab",
+        "lang" => "Episodes that have both",
+        "autoplay" | "skip" => "The player of this tab",
+        "auto" => "Series, in the player of this tab",
+        "nextSeason" => "Auto next episode",
+        "host" => "Everything this tab reads",
+        "showFallback" => "The settings of this tab",
+        "size" => "Subtitles of the TV tab; Green held changes it too",
+        "font" => "The pages of the TV tab",
+        "bar" => "The player of the TV tab",
+        "nativeVideo" => "Streams the TV can play by itself",
+        "api" => "Lists, title pages and streams",
+        "showLive" | "showAnime" => "The header of the TV tab",
+        _ => "",
+    }
+}
 /// How long a featured title stays, in seconds.
 pub(crate) fn hero_seconds(d: &Data, p: Page) -> u64 {
     // Read before each picture: without the list of all choices.
@@ -85,7 +106,7 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
             .map(|(key, title, about, _)| {
                 let (v, label) = value(d, p, key);
                 let mut t = Tile::new(title, CatalogChange(p, key));
-                (t.id, t.about, t.glyph) = (key, about.into(), icon(key));
+                (t.id, t.about, t.glyph, t.with) = (key, about.into(), icon(key), with(key));
                 match v {
                     Value::Bool(on) => (t.toggle, t.checked) = (true, on),
                     _ => t.note = label,
@@ -129,13 +150,21 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
             let (layout, theme) = if p == Tv { ("layouts.tv", "themes.tv") } else { ("layouts.anime", "themes.anime") };
             let mut v = vec![named(pick(layout), "Layout"), named(pick(theme), "Theme"), named(crate::settings::header_mode(d, if p == Tv { "header.tv" } else { "header.anime" }), "Header mode")];
             let last = value(d, p, "hero").0 == "Last watched";
-            v.extend(change(&["hero"]));
-            v.extend(change(&["heroEvery"]).into_iter().map(|t| crate::settings::faint(t, last, "The last watched title stays.")));
+            // These two begin with their shelves.
+            let none = matches!(crate::model::catalog_layout(d, p), "Spotlight" | "Gallery");
+            v.extend(change(&["hero", "heroEvery"]).into_iter().map(|t| {
+                let stays = last && t.id == "heroEvery";
+                crate::settings::faint(t, none || stays, if none { "This layout has no large title." } else { "The last watched title stays." })
+            }));
             v.extend(change(&["episodeLayout", "titles", "font"]));
             v.push(pick("submenuSettings"));
             v
         }
-        "tv-play" | "anime-play" => change(&["lang", "autoplay", "auto", "nextSeason", "skip", "size", "bar", "nativeVideo"]),
+        "tv-play" | "anime-play" => {
+            let next = value(d, p, "auto").0 == true;
+            change(&["lang", "autoplay", "auto", "nextSeason", "skip", "size", "bar", "nativeVideo"]).into_iter()
+                .map(|t| { let rests = !next && t.id == "nextSeason"; crate::settings::faint(t, rests, "Auto next episode is off.") }).collect()
+        }
         "tv-list" => {
             let mut v = vec![about(glyph(Tile::new("Streaming services", Show(Options(Section::Providers))).note("›"), "apps"), "The titles of one service.")];
             v.extend(change(&["showLive", "showAnime"]));

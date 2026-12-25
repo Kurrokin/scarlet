@@ -381,6 +381,8 @@ pub struct Gpu {
     light_from: (f32, f32),
     /// Over another app without glass: nothing of its own lies behind the settings.
     pub bare: bool,
+    /// Nothing looks chosen: the pointer has left what was (Shell::unlit).
+    pub unlit: bool,
     pub midnight: bool,
     /// "Square corners": whatever is drawn now has none that are round.
     pub square: bool,
@@ -527,6 +529,7 @@ impl Gpu {
                 own: false,
                 over_picture: false,
                 bare: false,
+                unlit: false,
                 picture: 0.,
                 fade: None,
                 page: None,

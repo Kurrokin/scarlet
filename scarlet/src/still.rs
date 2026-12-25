@@ -72,7 +72,7 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &
         let z = r.zoom[j] / 100.;
         let w = s.h + (l.open - s.h) * z;
         let x0 = if l.upright && l.back { x - w } else { x };
-        let on = l.focused && r.at == j;
+        let on = l.focused && r.at == j && !g.unlit;
         // At rest on whole pixels.
         let left = if z == 0. || z == 1. { x0.round() } else { x0 };
         let q = [left, y, w, s.h];
@@ -320,7 +320,7 @@ const ROOM: [f32; 2] = [24., 24.];
 pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: Water, hits: &mut Vec<(Rect, Focus)>, dt: f32) -> bool {
     let dock = rows.len() - 1;
     let ports = dock == 2;
-    let focused = w.open && w.at == 1 && ports;
+    let focused = w.open && w.at == 1 && ports && !g.unlit;
     let (open, all, mut moving) = if ports {
         let mut open = PLATE.open(g, &rows[1]);
         if w.cfg["hdmiButtons"] == "open" {
@@ -345,7 +345,7 @@ pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: W
     let way = if right { -1. } else { 1. };
     let beside = [way * beside(all), way * beside(n * PLATE.h + (n - 1.) * PLATE.gap + most * (open - PLATE.h))];
     let [x, wide, _, cy] = home::dock_place(g, rows[dock].items.len(), beside[1]);
-    let focus = home::DockFocus { focused: w.open && w.at == dock, editing: w.editing, named: w.named && w.at == dock, beside };
+    let focus = home::DockFocus { focused: w.open && w.at == dock && !g.unlit, editing: w.editing, named: w.named && w.at == dock, beside };
     moving |= home::dock(g, images, &mut rows[dock], dock, focus, hits, dt);
     if ports {
         let name = (w.cfg["hdmiButtons"] == "small").then_some([0., -82.]);

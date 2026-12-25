@@ -2575,6 +2575,12 @@ const COMMANDS = {
   'back': function () { return { ok: true, taken: backTaken() }; },
   'wallpaper-next': function () { return wallpapers.pick({ direction: 1 }); }
 };
+// The coloured buttons in the players (tv/player-keys.js). Without the file tvctl.sh sends the button itself.
+try {
+  const send = key => luna('luna://com.webos.service.networkinput/sendSpecialKey', { key }, 2000);
+  const press = require('./player-keys')({ log, front: () => actualForeground, send, scarlet: scarletPress });
+  for (const name of ['bar', 'subs', 'list', 'settings']) COMMANDS['player-' + name] = () => press(name);
+} catch (err) { log('player keys:', err.message); }
 
 /* Glass for the input picker over other apps and HDMI. The
    screen is captured just before it opens (480x270 JPEG) and the overlay blurs that picture into

@@ -363,11 +363,15 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
             } else {
                 1. / 60.
             };
+            let moved = motion.then(|| (now - last).as_secs_f32() * 1000.);
             last = now;
             motion = app.present(&mut gpu, dt, draw);
             #[cfg(feature = "frame-meter")]
             meter.overlay(&mut gpu);
             gpu.flush();
+            if let Some(gap) = moved {
+                app.note_frame(now, now.elapsed().as_secs_f32() * 1000., gap)
+            }
             #[cfg(feature = "frame-meter")]
             meter.drawn();
             SDL_GL_SwapWindow(window);

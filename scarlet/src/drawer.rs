@@ -32,6 +32,8 @@ pub(super) struct Drawer {
     /// The wallpaper was changed since the icon beside the power button was pressed: OK keeps it, and does not open the gallery.
     pub swapped: bool,
     pub moving: bool,
+    /// It was drawn while nothing was lit.
+    pub dark: bool,
     pub avatar: String,
     pub avatar_color: [f32; 4],
     /// Tempest's deck along the bottom instead of the drawer on the right.
@@ -98,6 +100,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     let on = match id {
         "wifi" => status["wifi"]["on"] == true || status["wired"] == true,
         "dnd" => cfg["dnd"] == true,
+        "pointerLeaves" => cfg["pointerLeaves"] == true,
         // In use while something is connected, also when nothing new may come in.
         "bluetooth" => cfg["btOpen"] != false || list(&get(data, "bluetooth")["devices"]).iter().any(|d| d["connected"] == true),
         "uiDim" => crate::model::ui_light(cfg) < 100,
@@ -177,7 +180,12 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
     if !group.is_empty() && !hint.contains("hold") {
         hint.push_str(" · hold OK to edit")
     }
+    // The only sign that one was recorded: shortcuts of the remote say nothing on the screen.
+    if let ("bug", Some(n @ 1..)) = (id, get(data, "bugs")["count"].as_u64()) {
+        hint = format!("{title} · {n} kept on this TV")
+    }
     let line = match (group, id) {
+        (_, "bug") => hint.clone(),
         (_, "pictureCycle") => "◀ ▶ changes it · OK opens".to_owned(),
         (_, "brightness") => "◀ ▶ changes the brightness".into(),
         (_, "wallpaperCycle" | "wallTop") => "OK, then ◀ ▶ changes it".into(),
@@ -185,7 +193,7 @@ fn button(data: &Data, id: &str, icon: &str, group: &'static str, q: Rect) -> Bu
         ("grid", _) => "OK opens it · hold OK to edit".into(),
         (_, "volume") => get(data, "volume")["volume"].as_u64().map_or(title.clone(), |v| format!("{title} · {v}")),
         (_, "thumbs") => format!("{title} · {}", crate::settings::thumbs(cfg).1),
-        (_, "dnd" | "uiDim" | "eco" | "game") => format!("{title} · {}", if on { "On" } else { "Off" }),
+        (_, "dnd" | "uiDim" | "eco" | "game" | "pointerLeaves") => format!("{title} · {}", if on { "On" } else { "Off" }),
         _ if contains(&spec["features"], id) => hint.clone(),
         (_, "screenOff") => "Screen off".into(),
         (_, "profile") => "Profile".into(),
@@ -808,6 +816,12 @@ impl Shell {
                 }
             }
             "dnd" => self.act(Save("dnd", json!(get(&self.data, "settings")["dnd"] != true))),
+            "pointerLeaves" => self.act(Save("pointerLeaves", json!(get(&self.data, "settings")["pointerLeaves"] != true))),
+            // Quick Settings leaves the picture first.
+            "bug" | "relaunch" => {
+                self.dismiss(Quick);
+                self.act(Command(if id == "bug" { "bug-later" } else { "restart-launcher" }))
+            }
             // Through the four sizes there were first.
             "thumbs" => {
                 let now = crate::settings::thumbs(get(&self.data, "settings")).0;

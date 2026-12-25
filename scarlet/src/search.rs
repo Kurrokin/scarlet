@@ -57,7 +57,7 @@ pub(super) fn draw(
                 78.,
             ]
         };
-        let on = r.at == i;
+        let on = r.at == i && !g.unlit;
         if on {
             g.focus(rect, 20.)
         } else {

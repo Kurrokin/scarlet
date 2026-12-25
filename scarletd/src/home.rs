@@ -52,7 +52,7 @@ pub fn open(pressed: bool) -> Value {
     }
     // A new Scarlet is going in at this moment: Home waits for it instead of opening what stands in for it.
     for _ in 0..100 {
-        if !crate::apps::INSTALLING.load(Ordering::SeqCst) {
+        if !coming() {
             break;
         }
         sleep(200)
@@ -86,6 +86,74 @@ pub fn pressed() -> Value {
     log!("Home request {} {:.0}ms", if luna::done(&r) { "accepted" } else { "failed" }, now() - t);
     *one = Some(r.clone());
     r
+}
+static RESTARTING: AtomicBool = AtomicBool::new(false);
+struct Restarted;
+impl Drop for Restarted {
+    fn drop(&mut self) {
+        RESTARTING.store(false, Ordering::SeqCst)
+    }
+}
+/// Scarlet is on its way, a new one or the same again: the empty screen meanwhile is no reason to open something else.
+fn coming() -> bool {
+    RESTARTING.load(Ordering::SeqCst) || crate::apps::INSTALLING.load(Ordering::SeqCst)
+}
+/// "Restart Scarlet" (Quick Settings, Launcher settings, or a button of the remote): the app and the panel over other apps end and start again.
+/// The input or app in front stays there; then only the next Home is a fresh one. A Scarlet that hangs is ended by force.
+pub fn restart() -> Value {
+    if crate::apps::INSTALLING.load(Ordering::SeqCst) || RESTARTING.swap(true, Ordering::SeqCst) {
+        return json!({"ok":false});
+    }
+    let done = Restarted;
+    spawn(move || {
+        let _done = done;
+        // The panel itself can be what was pressed: it leaves the picture first.
+        panel::stop();
+        sleep(250);
+        let here = { let c = core(); c.front == SCARLET || c.front.is_empty() };
+        log!("Scarlet starts again{}", if here { "" } else { ", behind what is in front" });
+        panel::end("Scarlet starts again");
+        core::close(SCARLET, "it starts again");
+        for n in 0..30 {
+            if !core::runs(SCARLET) {
+                break;
+            }
+            if n == 15 {
+                end_scarlet()
+            }
+            sleep(200)
+        }
+        if here {
+            // It begins on Home, whatever page the old one showed.
+            core().places.on_page("home");
+            let since = now();
+            if luna::done(&launch(SCARLET, json!({}), 5000)) {
+                watch_start(false);
+                // Its first question is the proof: the front can still be the old one.
+                for _ in 0..40 {
+                    if core().scarlet_seen > since {
+                        break;
+                    }
+                    sleep(200)
+                }
+            } else {
+                spare(1800);
+            }
+        }
+        // Also one that was given up after it did not come twice.
+        panel::again();
+        panel::prepare_later()
+    });
+    json!({"ok":true})
+}
+/// webOS asked it to close and it did not.
+fn end_scarlet() {
+    for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else { continue };
+        if std::fs::read_link(entry.path().join("exe")).is_ok_and(|p| p.ends_with("usr/palm/applications/com.aurora.scarlet/scarlet")) && unsafe { libc::kill(pid, libc::SIGKILL) } == 0 {
+            log!("Scarlet did not close: ended")
+        }
+    }
 }
 /* Scarlet proves that it runs by asking for its keys. When it has not asked 15 s after it was opened, it crashed or hangs: Aurora opens
    instead. Right after the switch, or the second time in a row, Aurora also becomes Home again. */
@@ -278,14 +346,29 @@ fn keep_player() -> u64 {
     TIDY.store(0, Ordering::SeqCst);
     WATCH.fetch_add(1, Ordering::SeqCst) + 1
 }
-/// Back into the film that waits in the player. It does not go back to Scarlet by itself any more once it was opened like this, and would
+/// Scarlet with its PC page, whichever page it was left on.
+fn to_pc_page() -> Value {
+    if !core::deliver_any("page", json!({"page":"plex"})) {
+        core().page_due = Some(("plex".into(), now()))
+    }
+    launch(SCARLET, json!({}), 5000)
+}
+/// Back into the film that waits in the player. An older player does not go back to Scarlet by itself once it was opened like this, and would
 /// show its own Home after the film: the PC page opens instead, also when no film is in it.
 fn resume_film() -> Value {
     let mine = keep_player();
-    core().film = None;
+    // The player keeps its way home: it quits after the film, as after one that was just started.
+    {
+        let mut c = core();
+        // Already in front: no change of the front will say that it arrived.
+        let arrived = c.front == PC_PLAYER;
+        c.film = Some(Film { expires: now() + 20_000., arrived })
+    }
     let r = launch(PC_PLAYER, json!({}), 5000);
     if luna::done(&r) {
         spawn(move || watch_film(mine))
+    } else if core::front() != PC_PLAYER {
+        core().film = None
     }
     r
 }
@@ -521,7 +604,7 @@ pub fn player_left(c: &mut Core, before: &str, id: &str) {
                 if same() {
                     core().film = None;
                     log!("PC player quit after its film: {shown} in front -> the PC page");
-                    launch(SCARLET, json!({}), 5000);
+                    to_pc_page();
                 }
                 return;
             }
@@ -566,15 +649,15 @@ pub fn watch_empty(c: &mut Core, before: &str) {
             core().film = None
         }
         // A new Scarlet goes in: it opens itself once it is there.
-        let fresh = crate::apps::INSTALLING.load(Ordering::SeqCst);
-        while crate::apps::INSTALLING.load(Ordering::SeqCst) {
+        let fresh = coming();
+        while coming() {
             sleep(200)
         }
         if !still() {
             return;
         }
         // Never in a loop when Scarlet itself has just ended.
-        let r = if before == SCARLET && !fresh { spare(5000) } else if after_film || before == PLAYER || before == tvguard::APP { launch(SCARLET, json!({}), 5000) } else { open(false) };
+        let r = if before == SCARLET && !fresh { spare(5000) } else if after_film { to_pc_page() } else if before == PLAYER || before == tvguard::APP { launch(SCARLET, json!({}), 5000) } else { open(false) };
         if !luna::done(&r) {
             log!("nothing opened over the empty screen: {}", luna::why(&r))
         }

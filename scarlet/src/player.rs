@@ -175,6 +175,13 @@ impl Player {
         // Up next stays on screen when the bar fades by itself, and its buttons need the pointer.
         self.active() && self.hidden && self.countdown().is_none()
     }
+    /// For a recorded bug (bug.rs).
+    pub(super) fn describe(&self) -> Value {
+        json!({"started":self.started,"playing":self.playing,"ready":self.ready,"clock":self.clock,"duration":self.duration,"hidden":self.hidden,"wheel":self.wheel,
+            "sources":self.sources.len(),"source":self.selected,"switching":self.switching.map(|t| t.elapsed().as_millis() as u64),"waiting":self.waiting.map(|t| t.elapsed().as_millis() as u64),
+            "seek":self.seek_to.map(|s| s.0),"pending":self.pending.is_some(),"session":self.session.is_some(),"asksToLeave":self.confirm.is_some(),
+            "catalog":self.route["catalog"],"episode":self.route["episode"],"season":self.route["season"]})
+    }
     pub(super) fn active(&self) -> bool {
         self.switching.is_some()
             || self.transition.is_some()
@@ -1703,6 +1710,11 @@ impl Shell {
         }
         if p.hidden && matches!(key, Key::Up | Key::Down | Key::Left | Key::Right) {
             p.reveal();
+            // Left and right move the video at once, with the time bar lit until the bar goes (the owner, 2026-12-26).
+            if p.started && p.countdown().is_none() && matches!(key, Key::Left | Key::Right) {
+                p.controls = None;
+                p.seek(if matches!(key, Key::Left) { p.seek_base().saturating_sub(p.seek_step) } else { p.seek_base().saturating_add(p.seek_step) })
+            }
             return;
         }
         if p.countdown().is_some() && p.controls.is_none() {
@@ -2121,6 +2133,21 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     assert_eq!(s.player.controls, Some(2));
     s.player_button("bar");
     assert!(s.player.hidden && s.player.controls.is_none() && s.pointer_turn.take() == Some(false));
+    // Without the bar an arrow shows it, on the time bar, and moves ten seconds; the next one goes on from there.
+    let (step, ready) = (std::mem::replace(&mut s.player.seek_step, 10000), std::mem::replace(&mut s.player.ready, true));
+    s.player.seek_to = None;
+    s.press(Key::Right);
+    assert!(!s.player.hidden && s.player.controls.is_none() && s.player.seek_to.is_some_and(|v| v.0 == 103000), "{:?}", s.player.seek_to);
+    s.player.hide();
+    s.player.seek_to = None;
+    s.press(Key::Left);
+    assert!(!s.player.hidden && s.player.controls.is_none() && s.player.seek_to.is_some_and(|v| v.0 == 83000));
+    s.player.hide();
+    s.press(Key::Down);
+    assert_eq!(s.player.controls, Some(1), "the others only show it");
+    (s.player.seek_step, s.player.ready, s.player.seek_to, s.player.seek_due) = (step, ready, None, None);
+    s.player.hide();
+    s.pointer_turn = None;
     assert!(!s.pointer_awake(700., 890., false));
     assert!(!s.video_pointer(700., 890., false));
     assert!(s.player.hidden);

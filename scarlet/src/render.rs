@@ -338,6 +338,7 @@ impl Shell {
         true
     }
     fn page_frame(&mut self, g: &mut Gpu, dt: f32, sky: bool) -> bool {
+        g.unlit = self.unlit;
         GENTLE.store(self.led, std::sync::atomic::Ordering::Relaxed);
         let goal = (self.scroll_goal, self.at, self.rows.get(self.at).map_or(0., |r| r.target));
         let old = std::mem::replace(&mut self.goal_seen, goal);
@@ -579,7 +580,7 @@ impl Shell {
         if bar_used {
             // The pages behind the launcher mark the open tab alike; Home has the mark of its layout.
             let line = subpage;
-            let focused = !panel_open && self.at == 0 && self.wall_control.is_none() || self.menus.last().is_some_and(|m| m.kind == Episodes && m.side);
+            let focused = !self.unlit && (!panel_open && self.at == 0 && self.wall_control.is_none() || self.menus.last().is_some_and(|m| m.kind == Episodes && m.side));
             moving |= self.bar.aim(g, &mut self.rows[0], &self.data, self.page, &self.clock, (blend, line, focused), dt);
             g.select_font(font)
         }
@@ -687,7 +688,7 @@ impl Shell {
                             &mut images,
                             &mut self.hero,
                             &self.rows[1],
-                            self.at == 1,
+                            self.at == 1 && !self.unlit,
                             -self.vertical,
                             &self.data,
                             dt,
@@ -737,13 +738,13 @@ impl Shell {
                     if storm(settings, "home") { tempest::clock(g, &self.clock, large) } else { crimson::clock(g, &self.clock, large) }
                 }
                 if side {
-                    catalog::side(g, &self.rows[0], self.at == 0 && !panel_open, &mut self.hits)
+                    catalog::side(g, &self.rows[0], self.at == 0 && !panel_open && !self.unlit, &mut self.hits)
                 } else {
-                    catalog::header(g, &self.rows[0], self.at == 0 && !panel_open, theme, &mut self.hits);
+                    catalog::header(g, &self.rows[0], self.at == 0 && !panel_open && !self.unlit, theme, &mut self.hits);
                 }
             } else {
                 // Under an open panel nothing on Home looks focused.
-                let focus = (self.at == 0 && self.wall_control.is_none() && !panel_open, dt);
+                let focus = (self.at == 0 && self.wall_control.is_none() && !panel_open && !self.unlit, dt);
                 dress_as(g, cfg, Glass::Bar, page);
                 let head = if self.page == Pc { "pc" } else { "home" };
                 moving |= if let Some(bar) = bar {
@@ -786,7 +787,7 @@ impl Shell {
                     home::header(g, &mut self.rows[0], cfg, &self.clock, self.page, focus, &mut self.hits)
                 };
                 if self.page == Walls {
-                    gallery::header(g, &self.data, self.wall_control, part(cfg, "home"), &mut self.hits);
+                    gallery::header(g, &self.data, self.wall_control.filter(|_| !self.unlit), part(cfg, "home"), &mut self.hits);
                 }
             }
             // A launcher page comes in over 0.2 s, 12 px up (Aurora .view.enter).
@@ -805,7 +806,7 @@ impl Shell {
                 if part(cfg, "pc") && bar.is_none() {
                     g.text("PC", [96., 44., 800., 64.], 44, WHITE, false)
                 }
-                pc_grid::note(g, &self.rows[1], self.at == 1 && !panel_open, strv(&get(&self.data, "pc-note")["text"]), &mut self.hits)
+                pc_grid::note(g, &self.rows[1], self.at == 1 && !panel_open && !self.unlit, strv(&get(&self.data, "pc-note")["text"]), &mut self.hits)
             } else if self.page == Pc && part(cfg, "pc") {
                 moving |= crimson_pages::pc(g, &mut images, &mut self.rows, &mut self.hits, &mut self.pc, (self.at, dt), bar.filter(|_| subpage).map(|d| { let (from, to) = d.bar.beside(); (from, to, d.bar.middle()) }));
             } else if self.page == Pc {
@@ -827,7 +828,7 @@ impl Shell {
                 let storm = storm(cfg, "home");
                 g.alpha *= aside;
                 for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
-                    let focused = i == self.at && !panel_open && !ports_dark;
+                    let focused = i == self.at && !panel_open && !ports_dark && !self.unlit;
                     moving |= if r.title == "Inputs" {
                         dress_as(g, cfg, Glass::Port, page);
                         let draw = if storm { tempest::ports } else { crimson::ports };
@@ -875,7 +876,7 @@ impl Shell {
                     let r = &mut self.rows[i];
                     dress_as(g, cfg, if r.title == "Inputs" { Glass::Port } else { Glass::Bar }, page);
                     if r.title == "Inputs" {
-                        let focus = (i, i == self.at && !panel_open && !ports_dark);
+                        let focus = (i, i == self.at && !panel_open && !ports_dark && !self.unlit);
                         moving |= if let Some(corners) = &corners {
                             still::ports(g, &mut images, r, focus, cfg, (corners, dock), &mut self.hits, dt)
                         } else {
@@ -888,7 +889,7 @@ impl Shell {
                             r,
                             i,
                             home::DockFocus {
-                                focused: i == self.at && !panel_open,
+                                focused: i == self.at && !panel_open && !self.unlit,
                                 editing: self.moving_dock,
                                 named: i == self.at && self.menus.len() == 1 && self.menus[0].kind == Quick,
                                 beside: [0., room],
@@ -1100,7 +1101,7 @@ impl Shell {
                                 continue;
                             }
                             let q = [x, y, 204., 98.];
-                            let on = self.at == i && r.at == j;
+                            let on = self.at == i && r.at == j && !g.unlit;
                             if on {
                                 g.focus(q, 17.)
                             } else {
@@ -1133,7 +1134,7 @@ impl Shell {
                         for (j, t) in r.items.iter().enumerate() {
                             let width = g.measure(&t.title, 23) + 64.;
                             let q = [x, button_y, width, 62.];
-                            let active = i == self.at && j == r.at;
+                            let active = i == self.at && j == r.at && !g.unlit;
                             if active {
                                 g.focus(q, 31.)
                             } else {
@@ -1150,7 +1151,7 @@ impl Shell {
                     if spotlight {
                         if let Some(t) = r.items.first() {
                             let q = [left, y, 1000., 128.];
-                            let on = i == self.at;
+                            let on = i == self.at && !g.unlit;
                             if on {
                                 g.focus(q, 20.)
                             } else {
@@ -1225,7 +1226,7 @@ impl Shell {
                         if x - inset > end {
                             break;
                         }
-                        let active = i == self.at && r.at == j;
+                        let active = i == self.at && r.at == j && !g.unlit;
                         let q = {
                             let zoom = &mut r.zoom[j];
                             moving |= ease(zoom, if active { 100. } else { 0. }, dt);

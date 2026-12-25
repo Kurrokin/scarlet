@@ -107,6 +107,18 @@
     [
       "webos",
       "webos"
+    ],
+    [
+      "relaunch",
+      "media-refresh"
+    ],
+    [
+      "bug",
+      "media-info"
+    ],
+    [
+      "pointerLeaves",
+      "remote"
     ]
   ],
   "defaults": [
@@ -177,7 +189,10 @@
     "discoveryBig": "Devices",
     "voiceBig": "Voice listener",
     "webosBig": "webOS services",
-    "thumbs": "YouTube thumbnails"
+    "thumbs": "YouTube thumbnails",
+    "relaunch": "Restart Scarlet",
+    "bug": "Record a bug",
+    "pointerLeaves": "Highlight follows the pointer"
   },
   "hints": {
     "cinema": "Help picking something",
@@ -216,7 +231,10 @@
     "discoveryBig": "Devices on the network",
     "voiceBig": "OK switches it on or off",
     "webosBig": "OK switches them on or off",
-    "thumbs": "The size of YouTube’s thumbnails"
+    "thumbs": "The size of YouTube’s thumbnails",
+    "relaunch": "Closes Scarlet and opens it again",
+    "bug": "Record a bug · or hold the wheel button for 4.5 s",
+    "pointerLeaves": "Nothing stays lit when the pointer leaves it"
   },
   "modes": {
     "standard": "Standard",

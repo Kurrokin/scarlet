@@ -302,7 +302,7 @@ impl Shell {
             "inputs" => Some(Inputs),
             "recents" => Some(Recent),
             "tvsettings" => Some(Television),
-            "wait" | "back" | "settings" if state.shown => None,
+            "wait" | "back" | "settings" | "bug" if state.shown => None,
             _ => {
                 state.exit = true;
                 return;
@@ -350,6 +350,9 @@ impl Shell {
         }
         if key == "back" {
             self.press(Key::Back);
+        }
+        if key == "bug" {
+            self.tell_bug()
         }
         self.panel.as_mut().unwrap().needs_poll = true;
     }

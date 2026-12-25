@@ -1816,6 +1816,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "presses") {
         return check_presses(g);
     }
+    // SCARLET_CHECK=light: the light under the pointer, a recorded bug and the remote's page.
+    if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "light") {
+        return check_light_and_bugs(g);
+    }
     // SCARLET_CHECK=submenus: only the settings of PC, TV and Anime.
     if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "submenus") {
         super::panel::check_glass(g, &data);
@@ -3737,6 +3741,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
                 | "inputs"
                 | "status"
                 | "features"
+                | "bugs"
                 | "bluetooth"
                 | "pixel"
                 | "volume"
@@ -3869,6 +3874,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_last_list(g);
     super::panel::check_glass(g, &s.data);
     check_submenu_settings(g);
+    check_light_and_bugs(g);
     check_pointer_and_seasons(g);
     check_port_places(g);
     check_presses(g);
@@ -4588,6 +4594,141 @@ fn check_last_list(g: &mut Gpu) {
     let sent = b.1.try_iter().find(|j| j.url == "/remote").unwrap().body.unwrap();
     assert_eq!(sent, json!({"code":"401","hold":"long","action":"eco"}));
     println!("Anime rows and hidden titles, header without arrow, PC title pages, YouTube bar, holds of the remote OK");
+}
+/// "Light only under the pointer": what the pointer leaves goes dark, opens nothing, and is lit again by an arrow, by OK or by the pointer. What
+/// Scarlet says for a recorded bug. The coloured buttons on the remote's page, and the rows that do nothing now.
+fn check_light_and_bugs(g: &mut Gpu) {
+    let spot = |b: &Bench, f: Focus| b.0.hits.iter().rev().find(|h| h.1 == f).map(|(q, _)| (q[0] + q[2] / 2., q[1] + q[3] / 2.)).unwrap();
+    for on in [false, true] {
+        for kind in [Launcher, Quick] {
+            let mut b = bench(json!({"pointerLeaves":on,"settingsDesign":"split"}));
+            b.0.show(kind);
+            b.0.closing = false;
+            if kind == Launcher {
+                b.0.menus[0].side = false
+            }
+            for _ in 0..40 {
+                frame_of(&mut b, g)
+            }
+            quiet(&mut b);
+            let item = if kind == Quick { Focus::Control(4) } else { Focus::Option(0, 2) };
+            let (x, y) = spot(&b, item);
+            b.0.pointer_rest = None;
+            assert!(b.0.pointer(x, y, false) && !b.0.unlit);
+            // Off everything: the corner of the screen.
+            let off = (5., 1075.);
+            assert_eq!((b.0.pointer(off.0, off.1, false), b.0.unlit), (on, on), "{kind:?}");
+            frame_of(&mut b, g);
+            assert_eq!(g.unlit, on);
+            assert!(kind != Quick || b.0.drawer.dark == on, "the drawer's kept picture is drawn again");
+            if !on {
+                continue;
+            }
+            // Again there: nothing new to draw.
+            assert!(!b.0.pointer(off.0, off.1 - 1., false));
+            // OK only lights it.
+            let open = b.0.menus.len();
+            b.0.begin_ok(false);
+            assert!(!b.0.unlit && b.0.held.is_none() && b.0.menus.len() == open && b.1.try_iter().next().is_none(), "{kind:?}: OK opened what was dark");
+            b.0.pointer(off.0, off.1, false);
+            assert!(b.0.unlit);
+            b.0.press(Key::Up);
+            assert!(!b.0.unlit, "an arrow brings the light back");
+            b.0.pointer(off.0, off.1, false);
+            assert!(b.0.pointer(x, y, false) && !b.0.unlit, "and so does the pointer");
+        }
+    }
+    // A bug: what was open, in words, and the menu that holding OK opened is gone from the picture.
+    let mut b = bench(json!({}));
+    b.0.show(Launcher);
+    b.0.menus[0].side = false;
+    b.0.note_frame(Instant::now(), 7., 40.);
+    b.0.context_menu = Some(controls::Context::new("Held", [0., 0., 10., 10.], vec![controls::choice("Move", "move", ClosePanel)]));
+    b.0.hold_did = Some((Instant::now() - Duration::from_millis(3950), 1));
+    quiet(&mut b);
+    assert!(b.0.service_key("bug") && b.0.context_menu.is_none());
+    let said = b.1.try_iter().find(|j| j.url == "/bugs").unwrap().body.unwrap();
+    assert_eq!((&said["page"], &said["menus"][0]["kind"], &said["heldMenu"], &said["frames"]["late"][0]["gap"]), (&json!("home"), &json!("Launcher"), &json!("Held"), &json!(40.)));
+    assert_eq!(list(&said["trail"]).last().unwrap()[1], "bug on home, Launcher, \"Overall theme\"");
+    // One that was opened on purpose stays, and is in the picture.
+    b.0.context_menu = Some(controls::Context::new("Mine", [0., 0., 10., 10.], vec![controls::choice("Move", "move", ClosePanel)]));
+    b.0.tell_bug();
+    assert!(b.0.context_menu.is_some());
+    // A category that holding OK picked up is put down again.
+    b.0.context_menu = None;
+    b.0.menus[0].reordering = true;
+    b.0.hold_did = Some((Instant::now() - Duration::from_millis(3950), 1));
+    b.0.tell_bug();
+    assert!(!b.0.menus[0].reordering && b.0.menus.len() == 1 && !b.0.closing);
+    assert_eq!(crate::settings::sub(&bench(json!({"settingsRows":{"system":["remote","update"]}})).0.data, "system").items[0].id, "remotePage");
+    // The service hears at once that a video opened, and that it closed.
+    let mut b = bench(json!({}));
+    TELL_VIDEO.store(true, std::sync::atomic::Ordering::Relaxed);
+    b.0.player = player::sample();
+    quiet(&mut b);
+    b.0.update(g).unwrap();
+    assert!(b.1.try_iter().any(|j| j.url == "/scarlet/video?on=1"));
+    quiet(&mut b);
+    b.0.player = Default::default();
+    b.0.update(g).unwrap();
+    assert!(b.1.try_iter().any(|j| j.url == "/scarlet/video?on=0"));
+    TELL_VIDEO.store(false, std::sync::atomic::Ordering::Relaxed);
+    // Quick Settings: each leaves first, then asks for its own.
+    for (id, url) in [("bug", "/cmd/bug-later"), ("relaunch", "/cmd/restart-launcher")] {
+        let mut b = bench(json!({"ccShown":[id],"ccFeatureButtonsManaged":true,"ccPixelButtonsManaged":true,"ccDimButtonManaged":true}));
+        b.0.show(Quick);
+        b.0.drawer.at = b.0.drawer.buttons.iter().position(|k| k.id == id).unwrap();
+        quiet(&mut b);
+        b.0.press(Key::Ok);
+        assert!(b.0.closing && b.1.try_iter().any(|j| j.url == url), "{id}")
+    }
+    // The coloured buttons: not shown as mapped while the players have them, unless the viewer gave them a shortcut.
+    let red = |action: &str| json!({"code":"398","button":"Red","action":action,"does":action,"choices":["tv","eco"],"hold":{},"presetHold":{},"holds":["eco"]});
+    for (cfg, action, says) in [(json!({}), "player-bar", "Nothing"), (json!({"coloursShow":"own"}), "player-bar", "Its own: the pointer"), (json!({}), "eco", "eco"), (json!({"mediaColours":false}), "player-bar", "player-bar")] {
+        let mut b = bench(cfg.clone());
+        b.0.data.insert("remote".into(), json!({"available":true,"on":0,"total":1,"actions":{"eco":"Eco"},"buttons":[red(action)]}));
+        let id = list(&crate::settings::spec()["remote"]).iter().position(|k| k["code"] == "398").unwrap();
+        assert_eq!(super::remote::ways(&b.0.data, id).items[0].about, says, "{cfg} {action}");
+        b.0.show(Launcher);
+        b.0.show(Options(Section::Remote));
+        frame_of(&mut b, g)
+    }
+    // Their switch on that page, reached with the arrows.
+    let mut b = bench(json!({}));
+    b.0.show(Launcher);
+    b.0.show(Options(Section::Remote));
+    b.0.data.insert("remote".into(), json!({"available":true,"on":0,"total":1,"buttons":[red("eco")]}));
+    quiet(&mut b);
+    // From the middle of the remote; in the column at the right it goes no further.
+    for _ in 0..6 {
+        b.0.press(Key::Right)
+    }
+    let at = |b: &Bench| b.0.menus.last().unwrap().current().selected().unwrap().title.clone();
+    b.0.press(Key::Up);
+    b.0.press(Key::Up);
+    assert_eq!(at(&b), "Colours control the video");
+    b.0.press(Key::Ok);
+    assert_eq!(b.1.try_iter().find(|j| j.url == "/settings").unwrap().body.unwrap(), json!({"mediaColours":false}));
+    b.0.press(Key::Up);
+    b.0.press(Key::Up);
+    b.0.press(Key::Left);
+    assert_ne!(at(&b), "Colours control the video", "back to the remote itself");
+    // Greyed where they do nothing, with the reason and with what they would do.
+    let gone = |cfg: Value, page: &'static str, id: &str| {
+        let b = bench(cfg);
+        let t = crate::settings::sub(&b.0.data, page).items.into_iter().find(|t| t.id == id).unwrap();
+        assert_eq!(t.dim, !t.does.is_empty(), "{id}");
+        t.dim
+    };
+    for (cfg, page, id) in [(json!({"tvTab":"app"}), "media", "tv-tab"), (json!({"animeTab":"app"}), "layouts", "layouts.anime"), (json!({"dnd":true}), "messages", "notifications"), (json!({"idleSeconds":0}), "saver", "pausedIdleSeconds"),
+        (json!({}), "media", "youtubeThumbsAll"), (json!({"mediaColours":false}), "remote-page", "coloursShow"), (json!({"settingsDesign":"split","submenuSettings":"tiles"}), "remote-page", "pointerNav"), (json!({"overallTheme":"midnight"}), "glass", "glassTint"),
+        (json!({"scarletTvPrefs":{"auto":false}}), "tv-play", "nextSeason"), (json!({"scarletTvPrefs":{"layout":"Gallery"}}), "tv-look", "hero")] {
+        assert!(gone(cfg.clone(), page, id), "{id} does nothing with {cfg}")
+    }
+    for (cfg, page, id) in [(json!({}), "media", "tv-tab"), (json!({}), "messages", "notifications"), (json!({}), "saver", "pausedIdleSeconds"), (json!({"youtubeThumbs":"6"}), "media", "youtubeThumbsAll"), (json!({}), "remote-page", "coloursShow"), (json!({"settingsDesign":"split"}), "remote-page", "pointerNav"), (json!({"overallTheme":"midnight","themes":{"tv":"glass"}}), "glass", "glassTint"), (json!({}), "tv-look", "hero")] {
+        assert!(!gone(cfg.clone(), page, id), "{id} works with {cfg}")
+    }
+    println!("Light under the pointer, recorded bugs, coloured buttons on the remote's page, greyed settings OK");
 }
 fn frame_of(b: &mut Bench, g: &mut Gpu) {
     b.0.frame(g, 1. / 60.);

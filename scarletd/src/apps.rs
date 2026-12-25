@@ -143,6 +143,11 @@ pub fn kit() -> Option<(std::path::PathBuf, String)> {
 pub fn scarlet_there() -> bool {
     there(SCARLET)
 }
+/// The version of the installed Scarlet.
+pub fn scarlet_version() -> String {
+    std::fs::read_to_string(format!("/media/developer/apps/usr/palm/applications/{SCARLET}/appinfo.json")).ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["version"].as_str().map(str::to_owned)).unwrap_or_default()
+}
 /// From the disk first: a TV that is slow to answer is not one without the app.
 pub fn there(id: &str) -> bool {
     Path::new("/media/developer/apps/usr/palm/applications").join(id).join("appinfo.json").exists() || luna::call_for("luna://com.webos.applicationManager/getAppInfo", json!({"id":id}), 4000)["appInfo"]["id"] == id

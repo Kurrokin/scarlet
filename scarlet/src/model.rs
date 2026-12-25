@@ -194,6 +194,10 @@ pub struct Tile {
     pub toggle: bool,
     /// It does nothing now; its line says why.
     pub dim: bool,
+    /// What a setting that does nothing now would do.
+    pub does: String,
+    /// What a setting works with: the page, layout or feature.
+    pub with: &'static str,
     /// The text of a card of Anime that has opened, measured once.
     pub leaf: Option<Box<Leaf>>,
 }
@@ -223,6 +227,8 @@ impl Tile {
             id: "",
             toggle: false,
             dim: false,
+            does: String::new(),
+            with: "",
             leaf: None,
             note: String::new(),
             icon: String::new(),

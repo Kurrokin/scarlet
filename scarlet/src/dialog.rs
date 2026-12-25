@@ -32,6 +32,7 @@ fn ask(id: &str) -> Question {
             "It takes about ten minutes. The screen goes dark and the TV must stay plugged in.",
         ),
         "lg" => ("Open LG’s own settings?", "Cancel", &[("Open", "lg")], "Scarlet’s TV settings do not have this."),
+        "buttons" => ("Change all buttons?", "Cancel", &[("Scarlet’s preset", "buttons-on"), ("As LG has them", "buttons-off")], "Your own choices on this page are replaced."),
         "remove" => ("Delete this app?", "Cancel", &[("Delete", "remove")], "The app and what it saved on this TV go. It can be installed again from its store."),
         "skin-on" => ("Use the Blue Crimson layouts too?", "Only the colours", &[("Layouts too", "skin-on")], "Each one can be changed under Layouts."),
         "skin-off" => ("Put the ordinary layouts back too?", "Keep them", &[("Put back", "skin-off")], "Some parts still have the Blue Crimson layout."),
@@ -148,7 +149,7 @@ pub(super) fn draw(g: &mut Gpu, m: &Menu, hits: &mut Vec<(Rect, Focus)>, progres
             };
             let cx = 960. - (n as f32 * SWATCH - 22.) / 2. + 40. + k as f32 * SWATCH;
             let cy = y + 40.;
-            let on = row.at == i;
+            let on = row.at == i && !g.unlit;
             let r = if on { 45.6 } else { 40. };
             if on {
                 g.rect([cx - r - 4., cy - r - 4., 2. * r + 8., 2. * r + 8.], r + 4., WHITE)
@@ -170,7 +171,7 @@ pub(super) fn draw(g: &mut Gpu, m: &Menu, hits: &mut Vec<(Rect, Focus)>, progres
     top += 22.;
     let mut right = x + w - 34.;
     for (i, t) in row.items.iter().enumerate().rev() {
-        let on = row.at == i;
+        let on = row.at == i && !g.unlit;
         let wide = g.measure(&t.title, 20) + 60.;
         let q = [right - wide, top, wide, 56.];
         if on {
@@ -218,6 +219,7 @@ impl Shell {
                 self.request("cmd", "/power-off", Some(json!({})));
                 self.say("Closing the apps and turning the TV off…")
             }
+            "buttons-on" | "buttons-off" => self.remap(json!({"all":id == "buttons-on"})),
             "tvundo" => {
                 self.request("tvset-write", "/tv-settings", Some(json!({"undo":true})));
                 self.say("Putting the TV’s settings back…")

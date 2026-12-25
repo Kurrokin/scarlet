@@ -2,6 +2,8 @@
 mod fireworks;
 #[path = "banners.rs"]
 mod banners;
+#[path = "bug.rs"]
+mod bug;
 #[path = "intro.rs"]
 mod intro;
 #[path = "panel.rs"]
@@ -59,7 +61,7 @@ use std::{
 use Action::*;
 use Page::*;
 use Panel::*;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Key {
     Left,
     Right,
@@ -210,6 +212,8 @@ impl Menu {
             516.
         } else if dialog::is(self.kind) {
             572.
+        } else if matches!(self.kind, Options(Section::Bind(_) | Section::BindTo(..))) {
+            632.
         } else if matches!(self.kind, Options(Section::Privacy(_))) {
             634.
         } else if self.kind == Options(Section::PcEpisodes) {
@@ -384,10 +388,13 @@ fn concerns(kind: Panel, key: &str) -> bool {
         // The settings show a little of almost everything, but nothing of these.
         Launcher | Television | Options(Page(_) | Pick(_)) => !matches!(
             key,
-            "detail" | "tv" | "anime" | "recent" | "status" | "picture" | "volume" | "sleep" | "bluetooth" | "wifi" | "networks" | "remote"
+            "detail" | "tv" | "anime" | "recent" | "status" | "picture" | "volume" | "sleep" | "bluetooth" | "wifi" | "networks" | "remote" | "bugs"
         ),
     }
 }
+/// The checks from before 2026-12-26 count the questions a film brings with it.
+#[cfg(feature = "diagnostics")]
+pub(crate) static TELL_VIDEO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 struct HomePress {
     start: Instant,
     pointer: bool,
@@ -538,6 +545,15 @@ pub struct Shell {
     keep_at: Option<Instant>,
     kept: (String, Option<Instant>),
     start: Instant,
+    frames: bug::Frames,
+    /// The pointer has left what was lit, and nothing is lit until it is over something again, or a key brings the light back (pointerLeaves).
+    unlit: bool,
+    /// When a held OK last did something, and how many menus were open before.
+    hold_did: Option<(Instant, usize)>,
+    /// The service knows that a video is open, or that none is.
+    video_told: bool,
+    /// The last presses, for a recorded bug (bug.rs).
+    trail: VecDeque<(Instant, String)>,
     #[cfg(feature = "frame-meter")]
     stand_in: bool,
 }
@@ -703,6 +719,11 @@ impl Shell {
             keep_at: None,
             kept: (String::new(), None),
             start: now,
+            frames: Default::default(),
+            unlit: false,
+            hold_did: None,
+            video_told: false,
+            trail: VecDeque::new(),
             held: None,
             ok_down: None,
             context_menu: None,
@@ -1150,7 +1171,7 @@ impl Shell {
         let start = if std::mem::replace(&mut self.asked, true) { "" } else { "&start=1" };
         self.request(
             "keys",
-            &format!("/scarlet/keys?saver={saver}&recents=1{start}&page={}", self.page.kind()),
+            &format!("/scarlet/keys?saver={saver}&recents=1{start}&page={}{}", self.page.kind(), if self.player.active() { "&video=1" } else { "" }),
             None,
         )
     }
@@ -1224,6 +1245,7 @@ impl Shell {
         true
     }
     fn go(&mut self, p: Page) {
+        self.unlit = false;
         if self.panel_mode() {
             return self.send(&format!("menu:{}", p.kind()), json!({}));
         }
@@ -1513,6 +1535,7 @@ impl Shell {
     }
     /// A button of the remote that comes by way of the service. False: not one of them.
     fn service_key(&mut self, key: &str) -> bool {
+        self.trace(key);
         // Keys as well, though they come another way: the pointer rests until it really moves.
         if matches!(key, "home" | "quick" | "inputs" | "recents" | "tvsettings") {
             self.keys_lead()
@@ -1524,6 +1547,7 @@ impl Shell {
             "recents" => self.show_recents(),
             "tvsettings" => self.show_television(),
             _ if key.starts_with("player-") => self.player_button(&key[7..]),
+            "bug" => self.tell_bug(),
             _ => return false,
         }
         true
@@ -1541,6 +1565,7 @@ impl Shell {
         self.show(Television)
     }
     fn show(&mut self, p: Panel) {
+        self.unlit = false;
         if self.panel_mode() && matches!(p, Launcher | Television) && home_glass_anywhere(get(&self.data, "settings")) {
             // It may have changed since the panel last asked.
             self.request("panel-wall", "/wallpaper", None)
@@ -1607,7 +1632,8 @@ impl Shell {
         let from = self.menus.iter().rev().find(|m| matches!(m.kind, Launcher | Television)).map(|m| m.kind);
         let design = crate::settings::design(&self.data, from.unwrap_or(p));
         let from = from.is_some();
-        let inside = matches!(p, Options(_)) && plain && !dialog::is(p) && design == "columns" && from;
+        let button = matches!(p, Options(Section::Bind(_) | Section::BindTo(..)));
+        let inside = matches!(p, Options(_)) && plain && !dialog::is(p) && design == "columns" && from && !button;
         // From the other designs a list stands at the right edge of the page, level with its row.
         let beside = (matches!(p, Options(s) if s != Section::Remote) && !dialog::is(p) && !inside && from).then(|| {
             // The panel with its gap; Privacy's is wider.
@@ -1621,7 +1647,8 @@ impl Shell {
                 "classic" => 1510.,
                 _ => 1836.,
             };
-            (right, row[1])
+            // A button of the remote: over the column of text on its page, whatever the settings look like.
+            if button { (1451., 122.) } else { (right, row[1]) }
         });
         // What failed the last time is asked again: the page says so from its first picture.
         if p == Television && get(&self.data, "tvset")["failed"] == true {
@@ -1746,6 +1773,7 @@ impl Shell {
                 ("pixel", "/pixel-cleaning"),
                 ("features", "/connection-features"),
                 ("bluetooth", "/bluetooth"),
+                ("bugs", "/bugs"),
             ] {
                 self.request(key, url, None)
             }
@@ -2570,6 +2598,9 @@ impl Shell {
         Some((&tile.title, route["episode"].as_u64()?))
     }
     fn home_target(&self) -> Option<(&str, bool)> {
+        if self.unlit {
+            return None;
+        }
         if !self.closing && self.context_menu.is_none() {
             // Held, the season button lists them all.
             if self.menus.last().is_some_and(|m| m.kind == Episodes && !m.side && matches!(m.current().selected().map(|t| &t.action), Some(Adjust("season")))) {
@@ -2678,6 +2709,7 @@ impl Shell {
         for (id, value) in std::mem::take(&mut self.tv_waiting) {
             self.request("tvset-write", "/tv-settings", Some(json!({"id":id,"value":value})))
         }
+        self.unlit = false;
         // What was chosen, said or shown before another app came in front is over.
         self.first_launch = None;
         self.notice = None;
@@ -2700,6 +2732,7 @@ impl Shell {
         self.held = None;
     }
     pub fn begin_ok(&mut self, pointer: bool) {
+        self.trace(if pointer { "click" } else { "OK down" });
         if self.panel_locked() {
             return;
         }
@@ -2775,6 +2808,7 @@ impl Shell {
         let Some(id) = self.home_target().map(|(id, _)| id.to_owned()) else {
             return;
         };
+        self.hold_did = Some((Instant::now(), self.menus.len()));
         if let Some((_, number)) = self.rating_target() {
             return self.show(Options(Section::Rate(Some(number))));
         }
@@ -2790,11 +2824,19 @@ impl Shell {
         }
     }
     pub fn press(&mut self, k: Key) {
+        // What is typed can be a search or a name.
+        if !matches!(k, Key::Digit(_)) {
+            self.trace(&format!("{k:?}"))
+        }
         self.play_featured = None;
         self.hero.turn = None;
         if matches!(k, Key::Up | Key::Down | Key::Left | Key::Right) {
             (self.led, self.chip) = (false, false);
             (self.port_led, self.port_off) = (false, false)
+        }
+        // The same everywhere, where the light goes with the pointer.
+        if std::mem::take(&mut self.unlit) && matches!(k, Key::Ok | Key::Full) && !self.video_front() {
+            return;
         }
         // Nothing is opened that is not lit: OK and Blue show first which input it would be.
         if matches!(k, Key::Ok | Key::Full) && (self.menus.is_empty() || self.closing) && self.context_menu.is_none() && self.ports_dark() {
@@ -3296,6 +3338,18 @@ impl Shell {
         self.port_off = !near;
         self.port_off
     }
+    /// The pointer is over nothing: with "Light only under the pointer" what it was on goes dark. True when something changed.
+    fn leave_light(&mut self, click: bool) -> bool {
+        let moves = self.moving_dock || self.drawer.moving || self.drawer.adjusting || self.menus.last().is_some_and(|m| m.reordering);
+        if click || moves || self.unlit || get(&self.data, "settings")["pointerLeaves"] != true {
+            return false;
+        }
+        if let Some(m) = self.menus.last_mut() {
+            m.hover = None
+        }
+        self.unlit = true;
+        true
+    }
     /// No input of Home is lit, although one of them has the focus.
     pub(super) fn ports_dark(&self) -> bool {
         self.port_off && self.page == Home && self.rows.get(self.at).is_some_and(|r| r.title == "Inputs")
@@ -3361,7 +3415,7 @@ impl Shell {
             if self.held.as_ref().is_some_and(|h| h.pointer) {
                 self.cancel_press();
             }
-            let left = self.leave_ports((x, y), None);
+            let left = self.leave_ports((x, y), None) | self.leave_light(click);
             return click && (self.click_outside() || self.click_beside()) || lit || left;
         };
         let left = self.leave_ports((x, y), Some(f));
@@ -3370,7 +3424,7 @@ impl Shell {
             if self.held.as_ref().is_some_and(|h| h.pointer) {
                 self.cancel_press();
             }
-            return left;
+            return left | self.leave_light(click);
         }
         if self.moving_dock {
             if click {
@@ -3379,8 +3433,9 @@ impl Shell {
             return click;
         }
         if self.context_menu.is_some() != matches!(f, Focus::Context(_)) {
-            return false;
+            return self.leave_light(click);
         }
+        let lit = lit | std::mem::take(&mut self.unlit);
         if let Focus::Detail(i) = f {
             // Slid off the pressed row onto the last column: that press is over.
             if self.held.as_ref().is_some_and(|h| h.pointer) {
@@ -3657,6 +3712,14 @@ impl Shell {
         if self.player.active() {
             dirty |= self.update_video()
         }
+        // Whose the coloured buttons are changes with it, and the question for the next button can be 9 s old.
+        let video = self.player.active();
+        #[cfg(feature = "diagnostics")]
+        let video = video && TELL_VIDEO.load(std::sync::atomic::Ordering::Relaxed);
+        if !self.panel_mode() && video != self.video_told && !self.wait.contains("video-told") {
+            self.video_told = video;
+            self.request("video-told", if video { "/scarlet/video?on=1" } else { "/scarlet/video?on=0" }, None)
+        }
 
         if self.inputs_poll.is_some_and(|when| Instant::now() >= when) {
             // Under another panel nothing is asked, but it goes on once that has left.
@@ -3751,7 +3814,7 @@ impl Shell {
                         self.panel.as_mut().unwrap().exit = true;
                     }
                     // Nobody asked for these: when they fail, there is nothing to say.
-                    if matches!(k.as_str(), "media-active" | "left") || k == "libraries" && result.is_err() {
+                    if matches!(k.as_str(), "media-active" | "left" | "bug-state" | "video-told") || k == "libraries" && result.is_err() {
                         continue;
                     }
                     if self.system_reply(&k, &result) {
@@ -4520,7 +4583,7 @@ impl Shell {
                             }
                             if matches!(
                                 k.as_str(),
-                                "settings" | "apps" | "picture" | "status" | "features" | "bluetooth" | "sleep" | "pixel" | "volume"
+                                "settings" | "apps" | "picture" | "status" | "features" | "bluetooth" | "sleep" | "pixel" | "volume" | "bugs"
                             ) {
                                 self.refresh_drawer()
                             }

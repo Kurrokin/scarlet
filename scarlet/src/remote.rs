@@ -19,7 +19,8 @@ fn rect(i: usize) -> Rect {
             v("h"),
         ]
     } else {
-        [796., 416., 632., 72.]
+        // Under the text: all buttons, then the two about the coloured ones.
+        [796., 388. + 80. * (i - keys().len()) as f32, 632., 68.]
     }
 }
 pub(crate) fn buttons(data: &Data) -> Row {
@@ -35,10 +36,23 @@ pub(crate) fn buttons(data: &Data) -> Row {
             )
         })
         .collect();
-    items.push(Tile::new(
-        "All remote buttons",
-        Remap(json!({"all":state["on"].as_u64()<state["total"].as_u64()})),
-    ));
+    let cfg = get(data, "settings");
+    let players = cfg["mediaColours"] != false;
+    let mut t = Tile::new("Colours control the video", Save("mediaColours", json!(!players)));
+    (t.toggle, t.checked) = (true, players);
+    items.push(t);
+    let own = cfg["coloursShow"] == "own";
+    let mut t = Tile::new("Colours on the remote page", Save("coloursShow", json!(if own { "" } else { "own" }))).note(if own { "Their own function" } else { "Nothing" });
+    if !players {
+        t = crate::settings::faint(t, true, "The coloured buttons have only your own shortcuts now.")
+    }
+    items.push(t);
+    // All of them at once goes over what the viewer chose: it asks first.
+    let label = match (state["on"].as_u64(), state["total"].as_u64()) {
+        (Some(n), Some(t)) => format!("{n} of {t} as preset"),
+        _ => "…".into(),
+    };
+    items.push(Tile::new("Preset on all buttons", Show(Options(Section::Ask("buttons")))).note(&label));
     let mut row = Row::new("Remote buttons", items);
     row.at = keys()
         .iter()
@@ -47,7 +61,23 @@ pub(crate) fn buttons(data: &Data) -> Row {
     row
 }
 /// A press, a long press and a very long one, as the service names them.
-const WAYS: [(&str, &str); 3] = [("", "Press"), ("long", "Long press, 1 s"), ("very", "Very long, 1.5 s")];
+const WAYS: [(&str, &str); 4] = [("", "Press"), ("long", "Held for 1 second"), ("very", "Held for 1.5 seconds"), ("longest", "Held for 2 seconds")];
+/// While a video is open the coloured buttons are the player's (scarletd/src/remote.rs COLOURS): what they do there, and what each does on Scarlet's pages.
+const PLAYER: [(&str, &str, &str); 4] = [
+    ("398", "the playback bar and the pointer.", "the pointer"),
+    ("399", "subtitles on and off; held for 1 second: their size.", "the dock on Home"),
+    ("400", "the list of subtitles; held for 1.5 seconds: English or original sound.", "Launcher settings"),
+    ("401", "the playback settings; held for 1 second: the highest quality.", "options, or search"),
+];
+fn player(data: &Data, code: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
+    PLAYER.iter().find(|p| p.0 == code && get(data, "settings")["mediaColours"] != false)
+}
+/// What stands on this page for a button: one the players have, and that has no shortcut of the viewer's own, is not shown as mapped.
+fn shown(data: &Data, b: &Value) -> String {
+    let does = strv(&b["does"]).replace("Aurora", "Scarlet");
+    let Some((.., own)) = player(data, strv(&b["code"])).filter(|_| strv(&b["action"]).starts_with("player-")) else { return does };
+    if get(data, "settings")["coloursShow"] == "own" { format!("Its own: {own}") } else { "Nothing".into() }
+}
 fn action_name(state: &Value, action: &str) -> String {
     if action.is_empty() { "Nothing".into() } else { state["actions"][action].as_str().unwrap_or(action).replace("Aurora", "Scarlet") }
 }
@@ -64,9 +94,11 @@ pub(crate) fn ways(data: &Data, id: usize) -> Row {
         .map(|(i, (how, title))| {
             let now = if i == 0 { strv(&b["action"]) } else { strv(&b["hold"][*how]) };
             let mut t = Tile::new(title, Show(Options(Section::BindTo(id, i))));
-            t.about = if now == "other" { strv(&b["does"]).into() } else { action_name(state, now) };
+            t.about = if now == "other" { strv(&b["does"]).into() } else if i == 0 { shown(data, b) } else { action_name(state, now) };
             t.note = "›".into();
-            t
+            // The service keeps a held shortcut only where it has the press as well.
+            let first = match strv(&b["action"]) { "tv" => !matches!(strv(&b["code"]), "398" | "399" | "400" | "401" | "402" | "403"), a => a == "other" };
+            if i > 0 && first { crate::settings::faint(t, true, "Choose what a press does first.") } else { t }
         })
         .collect();
     Row::new(strv(&b["button"]), items)
@@ -125,9 +157,10 @@ pub(crate) fn choices(data: &Data, id: usize, way: usize) -> Row {
 /// What to know before a button changes.
 pub(crate) fn help(id: usize, way: usize) -> &'static str {
     if way > 0 {
-        return "A button has a long or a very long press, not both: the new one replaces the other.";
+        return "One held press for each button: a new one replaces the other. The press itself then acts when you let go.";
     }
     match strv(&keys()[id]["code"]) {
+        "398" | "399" | "400" | "401" => "While a video is open the player has this button. Your shortcut works everywhere else.",
         "773" => "LG’s own Home is blocked on this TV: with “The TV’s own”, Home does nothing.",
         "412" => "BACK is Scarlet’s (held: Recently opened) or the TV’s own.",
         _ => "",
@@ -185,7 +218,9 @@ impl Shell {
         };
         let mut best = f32::MAX;
         for j in 0..row.items.len() {
-            if j == keys().len() && dx <= 0. {
+            // Into the column at the right from any button; within it up and down only.
+            let (from, to) = (i >= keys().len(), j >= keys().len());
+            if to && !from && dx <= 0. || from && !to && dy != 0. {
                 continue;
             }
             let (u, v) = center(j);
@@ -237,17 +272,19 @@ pub(super) fn draw(g: &mut Gpu, r: &Row, data: &Data, hits: &mut Vec<(Rect, Focu
         let code = strv(&k["code"]);
         let b = binding(data, code);
         let style = strv(&k["style"]);
-        let on = i == r.at;
+        let on = i == r.at && !g.unlit;
         let radius = if style.contains("round") || style == "rocker fixedKey" {
             q[2] / 2.
         } else {
             9.
         };
         let expand = |n: f32| [q[0] - n, q[1] - n, q[2] + 2. * n, q[3] + 2. * n];
-        if on || !b.is_null() {
+        // One without a preset, as the TV has it, has no ring.
+        let changed = b["on"] == false || b["on"].is_null() && strv(&b["action"]) != "tv";
+        if on || !b.is_null() && (b["on"] == true || changed) {
             let ring = if on {
                 WHITE
-            } else if b["on"] == false {
+            } else if changed {
                 [1., 0.75, 0.31, 1.]
             } else {
                 [0.5, 0.7, 1., 0.8]
@@ -308,59 +345,79 @@ pub(super) fn draw(g: &mut Gpu, r: &Row, data: &Data, hits: &mut Vec<(Rect, Focu
         "Reading the remote buttons…".into()
     } else if state["available"] != true {
         "Scarlet’s service is not answering.".into()
+    } else if current.dim {
+        current.about.clone()
     } else if r.at == len {
-        "Apply or release all presets.".into()
+        "While a video is open, the colours work the player.".into()
+    } else if r.at == len + 1 {
+        "What this page says for a colour without a shortcut of yours.".into()
+    } else if r.at > len {
+        "Scarlet’s shortcuts on every button, or every button as LG has it. It asks first.".into()
     } else if b.is_null() {
         "The TV’s own. This button cannot be changed.".into()
     } else {
-        format!("Now: {}", strv(&b["does"]).replace("Aurora", "Scarlet"))
+        format!("A press: {}", shown(data, b))
     };
     g.text(&current.title, [796., 138., 668., 52.], 40, WHITE, false);
-    g.text(&status, [796., 196., 668., 42.], 25, WHITE, false);
+    let mut top = 194.;
+    for line in render::preferences::wrap(g, &status, 25, 632.).iter().take(2) {
+        g.text(line, [796., top, 668., 32.], 25, WHITE, false);
+        top += 32.
+    }
+    top += 8.;
     if !b.is_null() {
-        if let Some((how, title)) = WAYS[1..].iter().find(|w| b["hold"][w.0].is_string()) {
-            let line = format!("{title}: {}", action_name(state, strv(&b["hold"][*how])));
-            g.text(&line, [796., 236., 668., 34.], 21, WHITE, false)
+        let mut lines: Vec<(String, [f32; 4])> = vec![];
+        let players = player(data, code);
+        // The hold of a colour is the player's as well when it is the preset's: said once.
+        if let Some((how, title)) = WAYS[1..].iter().find(|w| b["hold"][w.0].is_string()).filter(|_| players.is_none() || b["hold"] != b["presetHold"]) {
+            lines.push((format!("{title}: {}", action_name(state, strv(&b["hold"][*how]))), WHITE))
         }
-        let note = format!(
-            "Scarlet’s preset: {}{}",
-            strv(&b["preset"]).replace("Aurora", "Scarlet"),
-            if b["on"] == true { " (as now)" } else { "" }
-        );
-        for (i, line) in render::preferences::wrap(g, &note, 19, 632.).iter().take(2).enumerate() {
-            g.text(line, [796., 272. + 25. * i as f32, 660., 25.], 19, SUB, false)
+        if let Some((_, does, _)) = players {
+            lines.push((format!("While a video is open: {does}"), WHITE))
+        } else if b["on"] == true {
+            lines.push(("This is Scarlet’s preset.".into(), SUB))
+        } else {
+            lines.push((format!("Scarlet’s preset: {}", strv(&b["preset"]).replace("Aurora", "Scarlet")), SUB))
+        }
+        for (text, color) in lines {
+            for line in render::preferences::wrap(g, &text, 21, 632.).iter().take(2) {
+                g.text(line, [796., top, 668., 28.], 21, color, false);
+                top += 28.
+            }
         }
     }
-    g.text(
-        "Point at a button, or move to it with the arrows.",
-        [796., 332., 632., 32.],
-        22,
-        SUB,
-        false,
-    );
-    g.text(
-        "OK changes what it does.",
-        [796., 362., 632., 32.],
-        22,
-        SUB,
-        false,
-    );
-    let here = magic::help(code);
-    if !here.is_empty() {
-        g.text("In Scarlet", [796., 530., 668., 34.], 22, SUB, false);
-        g.text(here, [796., 566., 668., 36.], 22, WHITE, false);
+    // The lines above say it for a button the players have.
+    let here = if player(data, code).is_some() { "" } else { magic::help(code) };
+    g.text(if here.is_empty() { "OK changes a button. Blue ring: Scarlet’s preset. Amber: changed." } else { here }, [796., 346., 668., 30.], 20, SUB, false);
+    // What holding a button means, always in sight.
+    g.rect([796., 640., 632., 1.], 0., [1., 1., 1., 0.12]);
+    g.text("Two shortcuts on one button", [796., 658., 632., 36.], 24, WHITE, false);
+    let mut top = 700.;
+    for text in [
+        "A button can do one thing pressed and another held: 1, 1.5 or 2 seconds.",
+        "A button with a held shortcut acts when you let go, so its press comes a moment later.",
+        "Choose what its press does first. Only the colours and channel buttons can be held without that.",
+        "BACK has its hold already. Wheel, arrows, digits and volume have none.",
+        "Hold the wheel for 4.5 seconds, anywhere, to record a bug.",
+    ] {
+        for line in render::preferences::wrap(g, text, 20, 632.) {
+            g.text(&line, [796., top, 668., 28.], 20, SUB, false);
+            top += 28.
+        }
+        top += 10.
     }
-    let q = rect(len);
-    let on = r.at == len;
-    let fg = if on { INK } else { WHITE };
-    let label = match (state["on"].as_u64(), state["total"].as_u64()) {
-        (Some(0), _) => "All off".into(),
-        (Some(n), Some(t)) if n == t => "All on".into(),
-        (Some(n), Some(t)) => format!("{n} of {t} on"),
-        _ => "…".into(),
-    };
-    g.rect(q, 16., if on { WHITE } else { SOFT });
-    g.text("All remote buttons", [820., 416., 385., 72.], 24, fg, false);
-    g.text(&label, [1224., 416., 180., 72.], 22, fg, true);
-    hits.push((q, Focus::Option(0, len)));
+    for (i, t) in r.items.iter().enumerate().skip(len) {
+        let q = rect(i);
+        let on = r.at == i && !g.unlit;
+        let fg = if on { INK } else { WHITE };
+        g.rect(q, 16., if on { WHITE } else { SOFT });
+        g.text(&t.title, [820., q[1], 440., q[3]], 24, [fg[0], fg[1], fg[2], if t.dim { 0.45 } else { 1. }], false);
+        if t.toggle {
+            render::preferences::switch(g, [1336., q[1] + (q[3] - 40.) / 2., 68., 40.], t.checked, on, f32::from(u8::from(t.checked)))
+        } else {
+            let w = g.measure(&t.note, 20);
+            g.text(&t.note, [1404. - w, q[1], w + 1., q[3]], 20, [fg[0], fg[1], fg[2], if t.dim { 0.45 } else { 0.76 }], false)
+        }
+        hits.push((q, Focus::Option(0, i)))
+    }
 }

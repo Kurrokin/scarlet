@@ -55,7 +55,7 @@ fn tools(g: &mut Gpu, r: &Row, i: usize, on: bool, y: f32, hits: &mut Vec<(Rect,
     let mut x = 96.;
     for (j, t) in r.items.iter().enumerate() {
         let q = [x, y, g.measure(&t.title, 22) + 60., 60.];
-        let on = on && j == r.at;
+        let on = on && j == r.at && !g.unlit;
         if on {
             g.focus(q, 17.)
         } else {
@@ -174,7 +174,7 @@ pub(super) fn tv(
             if x - inset > 1920. {
                 break;
             }
-            let on = i == at && j == r.at;
+            let on = i == at && j == r.at && !g.unlit;
             if services {
                 let q = [x, cards, w, h];
                 let on = on && !quiet;
@@ -293,7 +293,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
         let y = if list.is_some() { top } else { top + 56. };
         let mut x = 96. - r.scroll;
         for (j, t) in r.items.iter_mut().enumerate() {
-            let on = i == at && j == r.at;
+            let on = i == at && j == r.at && !g.unlit;
             moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
             let z = r.zoom[j] / 100.;
             let q = [x.round(), y, 232. + 428. * z, 348.];
@@ -394,7 +394,7 @@ fn libraries(g: &mut Gpu, library: &mut Row, (at, dt): (usize, f32), hits: &mut 
     let mut x = 560. - library.scroll;
     g.clip(Some([536., 116., 1384., 80.]));
     for (j, t) in library.items.iter().enumerate() {
-        let on = at == 1 && library.at == j;
+        let on = at == 1 && library.at == j && !g.unlit;
         let q = [x, 132., widths[j], 48.];
         x += q[2] + 10.;
         if on {
@@ -496,7 +496,7 @@ pub(super) fn pc(
         let n = r.items.len();
         for j in (0..n).filter(|j| *j != here).chain((here < n).then_some(here)) {
             let t = &r.items[j];
-            let on = j == here;
+            let on = j == here && !g.unlit;
             moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
             let q = home::grow_by([560. + j as f32 * 214., y, W, H], 1. + r.zoom[j] * 0.0008);
             if matches!(t.action, MorePc) {
@@ -544,7 +544,7 @@ pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(R
         let y = 150. + 60. * i as f32 + dy;
         let q = [84., y, 344., 54.];
         let here = m.group == i;
-        let on = m.side && m.hover.map_or(here, |h| h == i);
+        let on = m.side && m.hover.map_or(here, |h| h == i) && !g.unlit;
         if on && m.reordering {
             g.rect(grow(q, 4.), 20., [0.5, 0.7, 1., 1.])
         }
@@ -583,14 +583,14 @@ pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(R
     }
     for (i, t) in row.items.iter().enumerate().skip(first).take(FIT) {
         let y = 160. + 72. * (i - first) as f32 + dy;
-        let on = !m.side && at == i;
+        let on = !m.side && at == i && !g.unlit;
         let q = [446., y, 748., 72.];
         if on && m.reordering {
             g.rect(grow(q, 4.), 20., [0.5, 0.7, 1., 1.])
         }
         if on {
             g.focus(q, 16.)
-        } else if i > first && (m.side || at + 1 != i) {
+        } else if i > first && (m.side || g.unlit || at + 1 != i) {
             g.rect([470., y, 700., 1.], 0., [1., 1., 1., 0.10])
         }
         let mut c = if on { INK } else { WHITE };
@@ -644,14 +644,21 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), 
         top += 42.
     }
     top += 8.;
-    let about = if side {
-        strv(&spec[group][category][2])
-    } else {
-        &t.about
-    };
+    let words = preferences::words(t);
+    let about = if side { strv(&spec[group][category][2]) } else { words.does };
     for line in preferences::wrap(g, about, 22, 524.).iter().take(5) {
         g.text(line, [x, top, 540., 32.], 22, SUB, false);
         top += 32.
+    }
+    if !side {
+        let with = if words.with.is_empty() { String::new() } else { format!("Works with: {}", words.with) };
+        for (text, color) in [(words.why, preferences::REST), (with.as_str(), [1., 1., 1., 0.58])] {
+            top += if text.is_empty() { 0. } else { 10. };
+            for line in preferences::wrap(g, text, 20, 524.).iter().take(3) {
+                g.text(line, [x, top, 540., 28.], 20, color, false);
+                top += 28.
+            }
+        }
     }
     top += 24.;
     let foot = [x, q[1] + q[3] - 62., 524., 30.];

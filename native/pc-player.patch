@@ -382,7 +382,7 @@ index 0d2a280..26caaa5 100644
  #[derive(Clone, Debug, PartialEq, Eq)]
  struct AudioPreferencesKey { id: i64, uuid: String, generation: u32 }
 diff --git a/rust-modules/plex/src/plex/account/preferences.rs b/rust-modules/plex/src/plex/account/preferences.rs
-index 805ebdc..a10a1f9 100644
+index 805ebdc..2fec9eb 100644
 --- a/rust-modules/plex/src/plex/account/preferences.rs
 +++ b/rust-modules/plex/src/plex/account/preferences.rs
 @@ -17,6 +17,8 @@ pub struct PreferenceRequest {
@@ -410,7 +410,7 @@ index 805ebdc..a10a1f9 100644
      }
  
      /// Marker reads may prove the implicit owner through the captured account's Home roster.
-@@ -106,7 +111,41 @@ impl PreferenceRequest {
+@@ -106,7 +111,44 @@ impl PreferenceRequest {
          plx_base::testlock::assert_held("account preference receipt fixture");
          let key = AudioPreferencesKey::new(&user, generation);
          (Self { stamp: String::new(), client_id: "preference-fixture-client".into(), credential: "synthetic-token".into(),
@@ -424,14 +424,17 @@ index 805ebdc..a10a1f9 100644
 +        let _io = PREFERENCE_IO.lock().unwrap_or_else(|e| e.into_inner());
 +        if !self.is_current() { return Err(PreferenceError::Stale); }
 +        let writer = self.writer.as_ref().ok_or(PreferenceError::Unavailable)?;
-+        let preferences = self.local.clone().unwrap_or_else(|| {
-+            match AccountClient::audio_preferences(&self.client_id, &self.credential, &self.user, self.key.generation) {
-+                AudioPreferencesOutcome::Available(value) => value,
-+                AudioPreferencesOutcome::Failed | AudioPreferencesOutcome::TimedOut => AudioPreferences::default(),
-+            }
-+        });
++        // plex.tv did not answer: nothing is known of the account's choices. This run goes on with the defaults, and they are
++        // not kept, or they would stand in for the real ones from then on. The next start asks again.
++        let (preferences, known) = match self.local.clone() {
++            Some(value) => (value, true),
++            None => match AccountClient::audio_preferences(&self.client_id, &self.credential, &self.user, self.key.generation) {
++                AudioPreferencesOutcome::Available(value) => (value, true),
++                AudioPreferencesOutcome::Failed | AudioPreferencesOutcome::TimedOut => (AudioPreferences::default(), false),
++            },
++        };
 +        let flight = super::AUDIO_PREFERENCES_CACHE.begin_settings(self.key.clone(), None)?;
-+        let result = if self.is_current() && crate::plex::session::persist_profile_audio(writer, preferences.clone()) {
++        let result = if self.is_current() && (!known || crate::plex::session::persist_profile_audio(writer, preferences.clone())) {
 +            Ok(preferences)
 +        } else { Err(PreferenceError::Stale) };
 +        finish(&super::AUDIO_PREFERENCES_CACHE, flight, result, || self.is_current())
@@ -453,7 +456,7 @@ index 805ebdc..a10a1f9 100644
      }
  
      pub fn load(&self) -> Result<PreferenceSnapshot, PreferenceError> {
-@@ -291,7 +330,7 @@ mod tests {
+@@ -291,7 +333,7 @@ mod tests {
              token: "pms-only-token".into(), plex_tv_token: Some("account-only-token".into()),
              ..Default::default() };
          PreferenceRequest { stamp: String::new(), client_id: "fixture-client".into(), credential: "account-only-token".into(),
@@ -462,10 +465,26 @@ index 805ebdc..a10a1f9 100644
      }
      fn response(body: &str) -> plx_net::net::Resp {
          plx_net::net::Resp { status: 200, body: body.as_bytes().to_vec(), peer_pin: None, etag: None }
-@@ -438,6 +477,31 @@ mod tests {
+@@ -438,6 +480,47 @@ mod tests {
          assert_eq!(first.join().unwrap().unwrap().preferences.subtitle_mode, 2);
          assert_eq!(second.join().unwrap().unwrap_err(), PreferenceError::Stale);
      }
++    #[test]
++    fn choices_that_could_not_be_read_are_not_kept() {
++        let _g = plx_base::testlock::serial();
++        let session = crate::plex::session::TempSession::new("pc-unread-choices");
++        session.seated("pc-profile", "account-token");
++        let profile = crate::plex::session::current_snapshot();
++        let user = profile.user.clone().unwrap();
++        // Without a credential the account cannot be asked, as when plex.tv does not answer.
++        let request = PreferenceRequest {
++            stamp: profile.stamp.clone(), client_id: "cid-test".into(), credential: String::new(),
++            key: AudioPreferencesKey::new(&user, profile.generation), user,
++            writer: crate::plex::session::ProfileWrite::capture(), local: None,
++        };
++        assert_eq!(request.load_pc().unwrap().preferences, AudioPreferences::default());
++        assert_eq!(crate::plex::session::stored_audio_preferences(&crate::plex::session::load(), &profile.seat()), None);
++    }
 +    #[test]
 +    fn pc_save_is_local_persistent_and_fences_stale_receipts() {
 +        let _g = plx_base::testlock::serial();
@@ -1047,6 +1066,51 @@ index 7eae9a7..1187f34 100644
                      return self.key(ps, cx, &input.kind, consts::classify_input(key, sym, wcode), edge, at_edge, input.at.ms, fx);
                  }
                  // **An open panel owns the click and closes on it.** Four `modal_of` arms of
+diff --git a/rust-modules/screens/src/player/seek_jump.rs b/rust-modules/screens/src/player/seek_jump.rs
+index 3bc7748..64c41d7 100644
+--- a/rust-modules/screens/src/player/seek_jump.rs
++++ b/rust-modules/screens/src/player/seek_jump.rs
+@@ -121,6 +121,19 @@ impl PlayerScreen {
+             return true;
+         }
+         if edge == Edge::Down { self.drop_transport_tap(); }
++        // Scarlet: the first arrow on a hidden bar shows it and jumps as well, with the scrubber focused until the bar goes.
++        if instant_dpad_seeking != InstantDpadSeeking::On && !self.hud.visible_at_press
++            && plx_media::player::duration_ns(ps).is_some_and(|dur| dur > 0) {
++            if edge == Edge::Down {
++                self.hud.dismissed = false;
++                self.hud.nav.focus = GROUP_SCRUB;
++                Self::repair_focus(fx, GROUP_SCRUB);
++                if let Some(target) = self.jump_by(ps, signed_step(forward, interval), true, now) {
++                    Self::ask(fx, PlayerReq::CommitSeek(target));
++                }
++            }
++            return true;
++        }
+         if instant_dpad_seeking != InstantDpadSeeking::On || self.hud.visible_at_press {
+             self.seek_burst.reset();
+             return false;
+@@ -234,6 +247,20 @@ mod tests {
+         super::super::overlay_tests::set_skip_input(SkipInterval::Seconds10);
+     }
+ 
++    #[test]
++    fn scarlets_first_arrow_shows_the_bar_and_jumps() {
++        let _g = plx_base::testlock::serial();
++        let playback = PlaybackFixture::new();
++        super::super::overlay_tests::set_dpad_input(InstantDpadSeeking::Off);
++        let _interval = super::super::overlay_tests::SkipIntervalGuard::set(plx_media::route::SkipInterval::Seconds10);
++        for (sym, target) in [(consts::SDLK_RIGHT, 50_000_000_000), (consts::SDLK_LEFT, 30_000_000_000)] {
++            let mut page = PlayerScreen::new(EntryId(9), plx_appkit::player_hud::loaded::classic_for_test());
++            page.hud.dismissed = true;
++            assert_eq!(key(&playback.session, &mut page, sym, Edge::Down, 1_000), vec![PlayerReq::CommitSeek(target)]);
++            assert!(!page.hud.dismissed && page.hud.nav.focus == GROUP_SCRUB);
++        }
++    }
++
+     #[test]
+     fn transport_ff_tap_jumps_without_the_dpad_option_or_hud() {
+         let _g = plx_base::testlock::serial();
 diff --git a/rust-modules/screens/src/preferences.rs b/rust-modules/screens/src/preferences.rs
 index 627ca70..35b0360 100644
 --- a/rust-modules/screens/src/preferences.rs
@@ -1098,10 +1162,10 @@ index db8a29c..6b108be 100644
      RepairSandbox,
      /// **The failure read-out's recovery**, as the viewer chose it: *Try again* (resolve the failed item again,
 diff --git a/rust-modules/src/app/deeplink.rs b/rust-modules/src/app/deeplink.rs
-index c4d0cef..2275fa4 100644
+index c4d0cef..ca75570 100644
 --- a/rust-modules/src/app/deeplink.rs
 +++ b/rust-modules/src/app/deeplink.rs
-@@ -188,11 +188,130 @@ pub(crate) enum Parsed {
+@@ -188,11 +188,144 @@ pub(crate) enum Parsed {
      /// A `plex` object that names nothing openable.
      Bad,
      Link(Link),
@@ -1117,12 +1181,18 @@ index c4d0cef..2275fa4 100644
 +static AURORA_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 +static CURTAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 +static CURTAIN_AT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-+/// The longest the curtain stays without a film (a title that cannot open, a sign-in that is needed).
++/// The longest the curtain stays without a film (a title that cannot open).
 +const CURTAIN_MS: u32 = 12_000;
++/// Since when a page stands that needs the viewer (sign-in, the profile picker, the first question); 0: none.
++static ASKS_SINCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// The start passes such a page for a moment when nothing has to be asked: it is not shown for that.
++const ASKS_MS: u32 = 600;
 +
 +fn note_aurora(v: &serde_json::Value) {
 +    use std::sync::atomic::Ordering::Relaxed;
 +    if v.get("parameters").is_none() { return; }
++    // Scarlet brings the waiting film back: it is still the same one, with its way home and the episodes after it.
++    if v.pointer("/parameters/aurora/resume").and_then(|b| b.as_bool()) == Some(true) { return; }
 +    let link = v.pointer("/parameters/plex/ratingKey").is_some();
 +    let back = link && v.pointer("/parameters/aurora/returnOnStop").and_then(|b| b.as_bool()) == Some(true);
 +    AURORA_RETURN.store(back, Relaxed);
@@ -1187,10 +1257,18 @@ index c4d0cef..2275fa4 100644
 +}
 +
 +/// Aurora: whether this frame of a non-player route is drawn black. The first frame starts the clock; the curtain lifts
-+/// by itself after [`CURTAIN_MS`] so a title that never opens leaves the app usable.
-+pub(crate) fn curtain(now: u32) -> bool {
++/// by itself after [`CURTAIN_MS`] so a title that never opens leaves the app usable. `asks`: the page needs the viewer. It is
++/// shown, nothing ends the app meanwhile, and the time for the film begins again behind it.
++pub(crate) fn curtain(now: u32, asks: bool) -> bool {
 +    use std::sync::atomic::Ordering::Relaxed;
 +    if !CURTAIN.load(Relaxed) { return false; }
++    if asks && !AURORA_QUIT.load(Relaxed) {
++        CURTAIN_AT.store(0, Relaxed);
++        let since = ASKS_SINCE.load(Relaxed);
++        if since == 0 { ASKS_SINCE.store(now.max(1), Relaxed); return true; }
++        return now.wrapping_sub(since) < ASKS_MS;
++    }
++    ASKS_SINCE.store(0, Relaxed);
 +    let at = CURTAIN_AT.load(Relaxed);
 +    if at == 0 { CURTAIN_AT.store(now.max(1), Relaxed); return true; }
 +    if now.wrapping_sub(at) > CURTAIN_MS {
@@ -1232,7 +1310,7 @@ index c4d0cef..2275fa4 100644
      let Some(plex) = v.get("parameters").and_then(|p| p.get("plex")) else {
          return Parsed::None;
      };
-@@ -296,6 +415,7 @@ pub(crate) struct LinkEnv<'a> {
+@@ -296,6 +429,7 @@ pub(crate) struct LinkEnv<'a> {
      pub(crate) consent_up: bool,
      /// Opening/open modal surfaces that are not `FirstRunConsent`.
      pub(crate) dismissible_surfaces: Vec<plx_machine::machine::EntryId>,
@@ -1240,7 +1318,7 @@ index c4d0cef..2275fa4 100644
      pub(crate) nav_pending: bool,
      /// Home is the settled top with nothing above it.
      pub(crate) home_settled: bool,
-@@ -335,6 +455,7 @@ pub(crate) struct LinkOut {
+@@ -335,6 +469,7 @@ pub(crate) struct LinkOut {
      /// This step emitted `PlayerReq::Exit`: the link is ending playback, so a DID foreground that
      /// is being composed with it must not restore the film (`ForegroundInput::DidForegroundSuperseded`).
      pub(crate) leaves_playback: bool,
@@ -1248,7 +1326,7 @@ index c4d0cef..2275fa4 100644
      /// Start off-frame HTTPS `/identity` check for a `transient-...` guest server.
      pub(crate) preflight: Option<PreflightReq>,
  }
-@@ -364,6 +485,7 @@ impl Default for DeepLink {
+@@ -364,6 +499,7 @@ impl Default for DeepLink {
  enum LinkState {
      #[default]
      Idle,
@@ -1256,7 +1334,7 @@ index c4d0cef..2275fa4 100644
      /// Parsed, waiting to act. `server_deadline` is set the first frame Home is the root and
      /// bounds the wait for the link's server; `crossed_sign_in` is set when the root was the
      /// sign-in screen while the link waited.
-@@ -419,6 +541,7 @@ impl DeepLink {
+@@ -419,6 +555,7 @@ impl DeepLink {
              LinkEvent::Arrived(parsed) => match parsed {
                  // A launch without a link (the launcher's own icon) leaves one still waiting alone.
                  Parsed::None => {}
@@ -1264,7 +1342,7 @@ index c4d0cef..2275fa4 100644
                  Parsed::Bad => out.fx.push(log_line("deeplink: not opened (bad ratingKey)")),
                  Parsed::Link(link) => {
                      if let Some(reason) = invalid_transient_target(&link) {
-@@ -474,6 +597,13 @@ impl DeepLink {
+@@ -474,6 +611,13 @@ impl DeepLink {
              }
              LinkEvent::Frame => {}
          }
@@ -1278,7 +1356,7 @@ index c4d0cef..2275fa4 100644
          if matches!(self.state, LinkState::Leaving { .. }) {
              return self.leaving(env, out);
          }
-@@ -648,7 +778,7 @@ impl DeepLink {
+@@ -648,7 +792,7 @@ impl DeepLink {
      pub(crate) fn cancel_companion(&mut self) {
          let is_companion = match &self.state {
              LinkState::Waiting { link, .. } | LinkState::Leaving { link, .. } => link.from_companion,
@@ -1287,7 +1365,7 @@ index c4d0cef..2275fa4 100644
          };
          if is_companion {
              self.state = LinkState::Idle;
-@@ -729,8 +859,8 @@ fn fold_all_arrivals(raws: &[String], external: impl IntoIterator<Item = Link>)
+@@ -729,8 +873,8 @@ fn fold_all_arrivals(raws: &[String], external: impl IntoIterator<Item = Link>)
      for raw in raws {
          let parsed = parse(raw);
          folded = match (folded, parsed) {
@@ -1298,7 +1376,7 @@ index c4d0cef..2275fa4 100644
              (_, other) => Some(other),
          };
      }
-@@ -777,6 +907,7 @@ fn link_env(
+@@ -777,6 +921,7 @@ fn link_env(
          surface_up: pages.surface_up(),
          consent_up: super::bridge::consent_up(pages),
          dismissible_surfaces,
@@ -1306,7 +1384,7 @@ index c4d0cef..2275fa4 100644
          nav_pending: pages.has_pending_navigation(),
          home_settled: super::bridge::top_settled_on(pages, &AppArg::Home),
          session_stands,
-@@ -852,6 +983,7 @@ pub(crate) fn perform_with_driver(
+@@ -852,6 +997,7 @@ pub(crate) fn perform_with_driver(
      driver: Option<&mut super::adapters::deeplink_preflight::DeeplinkPreflightDriver>,
      now: u32,
  ) {
@@ -1314,7 +1392,37 @@ index c4d0cef..2275fa4 100644
      for fx in out.fx {
          match fx {
              Fx::Nav(op) => pages.request(MachineId::Nav, op),
-@@ -1087,6 +1219,7 @@ mod tests {
+@@ -983,6 +1129,29 @@ pub(crate) fn frame(
+ mod tests {
+     use super::*;
+ 
++    /// Scarlet: what a launch leaves behind for the end of the film, and when the screen is black. One test, because these
++    /// are the app's own statics.
++    #[test]
++    fn scarlets_film_keeps_its_way_home_and_its_curtain() {
++        use std::sync::atomic::Ordering::Relaxed;
++        let film = r#"{"parameters":{"plex":{"ratingKey":"5","action":"play"},"aurora":{"returnOnStop":true,"next":["6"]}}}"#;
++        let _ = parse(film);
++        assert!(AURORA_RETURN.load(Relaxed) && curtain(1_000, false));
++        // Brought back while it waits: nothing of that is forgotten.
++        let _ = parse(r#"{"parameters":{"aurora":{"resume":true}}}"#);
++        assert!(AURORA_RETURN.load(Relaxed) && plx_os::tv::launch::aurora_next_after("5").is_some());
++        // A picker or a sign-in: black for a moment, then shown for as long as it takes, and nothing ends the app.
++        assert!(curtain(2_000, true) && curtain(2_500, true) && !curtain(2_700, true) && !curtain(60_000, true));
++        assert!(!AURORA_QUIT.load(Relaxed) && AURORA_RETURN.load(Relaxed));
++        // Answered: black again until the film is there, with its whole time.
++        assert!(curtain(61_000, false) && curtain(72_000, false) && !AURORA_QUIT.load(Relaxed));
++        assert!(curtain(74_000, false) && AURORA_QUIT.swap(false, Relaxed));
++        // Any other launch still clears it.
++        let _ = parse(film);
++        let _ = parse(r#"{"parameters":{"plex":{"ratingKey":"9"}}}"#);
++        assert!(!AURORA_RETURN.load(Relaxed) && !curtain(80_000, false));
++    }
++
+     fn link(server: Option<&str>, rk: &str, action: Action) -> Parsed {
+         Parsed::Link(Link::simple(server.map(str::to_owned), rk.to_owned(), action))
+     }
+@@ -1087,6 +1256,7 @@ mod tests {
              surface_up: false,
              consent_up: false,
              dismissible_surfaces: Vec::new(),
@@ -1322,7 +1430,7 @@ index c4d0cef..2275fa4 100644
              nav_pending: false,
              home_settled: true,
              session_stands: false,
-@@ -1095,6 +1228,32 @@ mod tests {
+@@ -1095,6 +1265,32 @@ mod tests {
          }
      }
  
@@ -1355,7 +1463,7 @@ index c4d0cef..2275fa4 100644
      fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {
          fx.iter().map(|f| match f {
              Fx::Log(LogLine(line)) => format!("log:{line}"),
-@@ -1324,6 +1483,7 @@ mod tests {
+@@ -1324,6 +1520,7 @@ mod tests {
          let bad = r#"{"parameters":{"plex":{}}}"#.to_owned();
          let rk_of = |e: LinkEvent| match e {
              LinkEvent::Arrived(Parsed::Link(link)) => link.rk,
@@ -1363,7 +1471,7 @@ index c4d0cef..2275fa4 100644
              LinkEvent::Arrived(Parsed::Bad) => "bad".into(),
              LinkEvent::Arrived(Parsed::None) => "none".into(),
              LinkEvent::Preflight { .. } => "preflight".into(),
-@@ -1334,6 +1494,10 @@ mod tests {
+@@ -1334,6 +1531,10 @@ mod tests {
          assert_eq!(rk_of(fold_arrivals(&[l("1"), plain.clone()])), "1");
          assert_eq!(rk_of(fold_arrivals(&[l("1"), bad.clone(), plain.clone()])), "1");
          assert_eq!(rk_of(fold_arrivals(&[l("1"), plain.clone(), l("2")])), "2");
@@ -1540,10 +1648,27 @@ index 56c6cc0..32d105f 100644
  
      open_picker(&mut rig, &mut d, 4000);
 diff --git a/rust-modules/src/app/run.rs b/rust-modules/src/app/run.rs
-index 2b51478..1d336ae 100644
+index 2b51478..638b2cf 100644
 --- a/rust-modules/src/app/run.rs
 +++ b/rust-modules/src/app/run.rs
-@@ -124,6 +124,8 @@ pub(crate) unsafe fn run(app: &mut App) {
+@@ -75,6 +75,8 @@ pub(crate) struct Frame {
+     /// `Player::video_plane_bound` (phase 9) — this is only "which screen is up", and the one
+     /// thing still keyed on it is the draw's own `clear_opaque_region` + transparent clear.
+     pub(crate) player: bool,
++    /// Scarlet: the page needs the viewer (sign-in, the profile picker, the first question): no curtain over it.
++    pub(crate) asks: bool,
+     /// This iteration draws and swaps (the present decision, spec §3.3 step 8).
+     pub(crate) present: bool,
+     /// This iteration did NOT present only because a page capture is still in flight on the GPU
+@@ -95,6 +97,7 @@ impl Frame {
+             dt: 0.0,
+             underlay_moving: false,
+             player: false,
++            asks: false,
+             present: false,
+             deferred: false,
+             rn: "",
+@@ -124,6 +127,8 @@ pub(crate) unsafe fn run(app: &mut App) {
              hint_taught: &mut hint_taught, pace: None };
          plx_ui::dispatch::Dispatcher::product_frame(&mut runtime);
          if runtime.fr.present { watchdog.presented(); }
@@ -1552,7 +1677,15 @@ index 2b51478..1d336ae 100644
      }
  }
  
-@@ -4762,6 +4764,8 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
+@@ -594,6 +599,7 @@ fn publish_resources(app: &mut App, fr: &mut Frame) {
+     super::adapters::poster::drain_decoded();
+ 
+     fr.player = matches!(app.route(), AppArg::Player);
++    fr.asks = matches!(app.route(), AppArg::Login | AppArg::Profiles) || super::bridge::consent_up(&app.pages);
+     // The HUD package store's tick: three flag tests while nothing is in flight. A package the viewer
+     // picked, or a profile's own pick that a seat change brought in, is compiled one stage per tick (fit, price,
+     // load) with no player up (never while one is mounted or a playback is starting) and taken into use here, so a
+@@ -4762,6 +4768,8 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
              plx_ui::profile::phase("frame.ui", || {
                  plx_ui::guard(|| {
                      if fr.player {
@@ -1561,13 +1694,13 @@ index 2b51478..1d336ae 100644
                          // `clear_opaque_region()` used to be called here. It is
                          // §3.3 step 10's privileged call and belongs at the container library's
                          // OWN draw entry, which `app.pages.draw` below reaches in this same frame:
-@@ -4916,6 +4920,11 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
+@@ -4916,6 +4924,11 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
                          drop(_visible_walk);
                          glass.draw_nav_blur(bridge.navigation_presentation(&pages.nav));
                          glass.draw_dial();
 +                        // Aurora: between Aurora and a film it started (and while the app quits after it), black
 +                        // instead of the app's own Home (deeplink.rs). Last on this route, over everything drawn.
-+                        if super::deeplink::curtain(fr.now) {
++                        if super::deeplink::curtain(fr.now, fr.asks) {
 +                            plx_gfx::gfx::aurora_curtain();
 +                        }
                          // The on-screen counter, off the player route (chrome over video). It draws

@@ -63,6 +63,8 @@ pub struct Core {
     pub answered: f64,
     pub late: Vec<(u64, String, mpsc::Sender<bool>)>,
     pub scarlet_seen: f64,
+    /// Scarlet's own player is open.
+    pub video: bool,
     pub home_due: f64,
     pub page_due: Option<(String, f64)>,
     pub trial: Option<(f64, u64, bool)>,
@@ -119,8 +121,23 @@ pub fn up() -> bool {
 /// After a systemd reload LG's lsm-ready.service stops and starts the web engine. Without the viewer's wish that waits until Scarlet or an
 /// input is in front: any other app can be a web app, and would end with it.
 pub fn web_free() -> bool {
-    let c = core();
-    c.front == SCARLET || is_input(&c.front)
+    let here = { let c = core(); c.front == SCARLET || is_input(&c.front) };
+    here && !web_waits()
+}
+/// A web app is open, in front or paused behind: a systemd reload would end it. Without an answer one may be.
+pub fn web_waits() -> bool {
+    let r = luna::call_for("luna://com.webos.applicationManager/running", json!({}), 3000);
+    !r["running"].is_array() || is_open(list(&r["running"]))
+}
+fn is_open(running: &[Value]) -> bool {
+    running.iter().any(|a| a["appType"] == "web" && ![OVERLAY, LAUNCHER, LG_HOME].iter().any(|own| a["id"] == *own))
+}
+#[cfg(test)]
+#[test]
+fn a_paused_web_app_waits() {
+    let app = |id: &str, kind: &str| json!({"id":id,"appType":kind});
+    assert!(!is_open(&[app("netflix", "native_mvpd"), app("com.webos.app.hdmi3", "native"), app(OVERLAY, "web")]) && !is_open(&[]));
+    assert!(is_open(&[app(SCARLET, "native"), app(tube::APP, "web")]));
 }
 pub fn is_home(id: &str) -> bool {
     id == SCARLET || id == LAUNCHER
@@ -375,6 +392,7 @@ pub fn wait_keys(r: &crate::http::Request, stream: &std::net::TcpStream) -> crat
         let mut c = core();
         c.scarlet_seen = now();
         c.misses = 0;
+        c.video = r.param("video") == "1";
         if !page.is_empty() {
             c.places.on_page(page)
         }
@@ -438,6 +456,9 @@ pub fn settings_changed(change: &Value) {
         if change["btOpen"].is_boolean() {
             crate::bluetooth::open(settings::unless_off("btOpen"), false)
         }
+        if change["mediaColours"].is_boolean() {
+            crate::remote::refit()
+        }
         if change["startOnLauncher"].is_boolean() {
             boot::arm()
         }
@@ -460,7 +481,7 @@ pub fn leave(code: i32) -> ! {
 /// What is known without asking the TV, so the panel's first picture is right.
 pub fn panel_data() -> Value {
     let recent = core().recent.clone();
-    let mut d = json!({"settings":settings::answer(),"features":connect::cached(),"pixel":small::pixel::status(),"recent":{"recent":places::shown(&recent)}});
+    let mut d = json!({"settings":settings::answer(),"features":connect::cached(),"pixel":small::pixel::status(),"bugs":crate::capture::status(),"recent":{"recent":places::shown(&recent)}});
     if let Some(s) = wifi::status(false) {
         d["status"] = s
     }

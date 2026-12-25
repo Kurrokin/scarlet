@@ -31,37 +31,39 @@ const ACTIONS: &[(&str, &str)] = &[
     ("player-settings", "Playback settings on / off"),
     ("player-audio", "Soundtrack: English / original"),
     ("player-best", "Highest quality"),
+    ("restart-launcher", "Restart Scarlet"),
+    ("bug", "Record a bug"),
     ("back", "BACK (held: Recently opened)"),
 ];
 const BUTTONS: &[(&str, &str, &str)] = &[
     ("773", "Home", "Opens Home (instead of LG's Home)."),
     ("139", "Settings (gear)", "Opens Quick Settings over whatever is on screen; pressed again it closes."),
     ("241", "Input", "Opens the HDMI picker over whatever is on screen; pressed again it closes."),
-    ("412", "BACK", "A press is passed on as BACK; a long press opens Recently opened."),
+    ("412", "BACK", "A press is passed on as BACK; held for 1 second it opens Recently opened."),
     ("402", "Channel ▲", "Brightness +5."),
     ("403", "Channel ▼", "Brightness −5."),
     ("1086", "Alexa", "Brightness 0; pressed again, the brightness it had."),
     ("1042", "Disney+", "Screen off (the sound stays); any button turns the picture back on."),
     ("1043", "LG Channels", "Picture mode Eco; pressed again, Cinema."),
-    ("1083", "VIVO go", "Starts or stops the screensaver."),
-    ("1038", "Apps", "The TV's own."),
-    ("994", "AD/SAP (•••)", "Opens TV settings over whatever is on screen; pressed again it closes."),
+    ("1083", "Movies", "Starts or stops the screensaver."),
+    ("1038", "Prime Video", "The TV's own."),
+    ("994", "AD/SAP (•••)", "Opens TV settings over whatever is on screen. Held for 2 seconds: Scarlet starts again."),
     ("398", "Red", "Pointer and playback bar."),
-    ("399", "Green", "Subtitles. Long press: the two smallest sizes."),
-    ("400", "Yellow", "The list of subtitles. Very long press: soundtrack."),
-    ("401", "Blue", "Playback settings. Long press: the highest quality."),
+    ("399", "Green", "Subtitles. Held for 1 second: the two smallest sizes."),
+    ("400", "Yellow", "The list of subtitles. Held for 1.5 seconds: soundtrack."),
+    ("401", "Blue", "Playback settings. Held for 1 second: the highest quality."),
     ("362", "Guide (LIST)", "The menus, YouTube's too, at 30 % brightness; pressed again, 100 %."),
     ("787", "Channel List", "Does nothing (switched off)."),
     ("428", "Microphone", "Does nothing (switched off)."),
 ];
 type Table = Map<String, Value>;
-/// A long press is one second, a very long one a second and a half. A button has one of the two, so that they cannot be mixed up.
-pub const HOLDS: [(&str, u64); 2] = [("long", 1000), ("very", 1500)];
+/// A long press is one second, a very long one a second and a half, the longest two. A button has one of them, so that they cannot be mixed up.
+pub const HOLDS: [(&str, u64); 3] = [("long", 1000), ("very", 1500), ("longest", 2000)];
 /// The TV's own function of a button whose press waits for its release (it may become a long one): the service sends the button then.
 pub const OWN: [(&str, &str, &str); 6] = [("398", "own-red", "RED"), ("399", "own-green", "GREEN"), ("400", "own-yellow", "YELLOW"), ("401", "own-blue", "BLUE"),
     ("402", "own-channel-up", "CHANNELUP"), ("403", "own-channel-down", "CHANNELDOWN")];
 fn preset_holds() -> Value {
-    json!({"399":{"long":"player-size"},"400":{"very":"player-audio"},"401":{"long":"player-best"}})
+    json!({"399":{"long":"player-size"},"400":{"very":"player-audio"},"401":{"long":"player-best"},"994":{"longest":"restart-launcher"}})
 }
 /// What is done when a button is held: {code: {long: action}} or {code: {very: action}}.
 fn holds() -> Table {
@@ -72,6 +74,41 @@ fn holds() -> Table {
 pub fn hold(code: &str) -> Option<(u64, String)> {
     let all = holds();
     HOLDS.iter().find_map(|(k, ms)| Some((*ms, all.get(code)?[*k].as_str()?.to_owned())))
+}
+/// What the coloured buttons do while a title is open: a press, and a held one. Their own shortcuts wait until it is closed.
+const COLOURS: [(&str, &str); 4] = [("398", "player-bar"), ("399", "player-subs"), ("400", "player-list"), ("401", "player-settings")];
+pub struct Player {
+    pub press: &'static str,
+    pub hold: Option<(u64, String)>,
+}
+/// The player's use of this button, when the viewer lets the players have it. A binding of somebody else acts by itself and is left alone.
+pub fn player(code: u32) -> Option<Player> {
+    let code = code.to_string();
+    let (_, press) = COLOURS.iter().find(|c| c.0 == code)?;
+    if !settings::unless_off("mediaColours") {
+        return None;
+    }
+    let all = preset_holds();
+    Some(Player { press, hold: HOLDS.iter().find_map(|(k, ms)| Some((*ms, all[&code][*k].as_str()?.to_owned()))) })
+}
+/// The players take the coloured buttons: each waits for its release then, so the service can decide.
+fn taken(code: &str) -> bool {
+    COLOURS.iter().any(|c| c.0 == code) && settings::unless_off("mediaColours")
+}
+/// The viewer gave the coloured buttons to the players, or took them back.
+pub fn refit() {
+    let (all, _one) = (holds(), lock(&ONE));
+    let mut f = files();
+    if f.preset.is_empty() {
+        return;
+    }
+    let before = f.now.clone();
+    for (code, _) in COLOURS {
+        f.fit(code, &all, taken(code))
+    }
+    if f.now != before {
+        let _ = f.write();
+    }
 }
 pub fn can_hold(action: &str) -> bool {
     !matches!(action, "tv" | "none" | "back" | "other") && ACTIONS.iter().any(|a| a.0 == action)
@@ -128,11 +165,12 @@ impl Files {
         };
     }
     /// Writes a button's binding for what it does now when it is held: with that, a press waits for the release.
-    fn fit(&mut self, code: &str, all: &Table) {
+    /// `taken`: it waits also without that, because the players have it.
+    fn fit(&mut self, code: &str, all: &Table, taken: bool) {
         if code == "412" {
             return;
         }
-        let held = all.get(code).is_some_and(|h| h.as_object().is_some_and(|h| !h.is_empty()));
+        let held = taken || all.get(code).is_some_and(|h| h.as_object().is_some_and(|h| !h.is_empty()));
         let now = self.now.get(code).cloned();
         let a = action(now.as_ref());
         let own = OWN.iter().find(|o| o.0 == code);
@@ -206,13 +244,34 @@ pub fn start() {
         }
         store::remember("holds33", json!(true))
     }
+    // Quick Settings got three buttons (2026-12-25): a TV whose viewer chose them already would never show them.
+    if store::remembered("quick36").is_null() {
+        let mut shown = settings::get("ccShown");
+        if let Some(all) = shown.as_array_mut() {
+            for id in ["bug", "relaunch", "pointerLeaves"] {
+                if !all.iter().any(|v| v == id) {
+                    all.push(json!(id))
+                }
+            }
+            settings::save(&json!({"ccShown":shown}))
+        }
+        store::remember("quick36", json!(true))
+    }
+    // The ••• button got the longest press later: also where other buttons are held already.
+    if store::remembered("holds36").is_null() {
+        if own.is_object() && own["994"].is_null() && action(bindings().get("994")) == "tv-settings" {
+            own["994"] = preset_holds()["994"].clone();
+            settings::save(&json!({"buttonHolds":own}));
+        }
+        store::remember("holds36", json!(true))
+    }
     // The viewer's own holds, or the preset's: a button that got one with this version waits for it from now on.
     let (all, _one) = (holds(), lock(&ONE));
     let mut f = files();
     let before = f.now.clone();
-    for code in all.keys() {
-        if action(f.now.get(code)) != "tv" {
-            f.fit(code, &all)
+    for code in all.keys().map(String::as_str).chain(COLOURS.iter().map(|c| c.0)) {
+        if action(f.now.get(code)) != "tv" || taken(code) {
+            f.fit(code, &all, taken(code))
         }
     }
     if f.now != before {
@@ -244,7 +303,7 @@ fn set(codes: &[&str], on: bool) -> Result<Value, String> {
         } else {
             all.remove(*code);
         }
-        f.fit(code, &all)
+        f.fit(code, &all, taken(code))
     }
     settings::save(&json!({"buttonHolds":all}));
     f.write()?;
@@ -272,7 +331,7 @@ fn map(code: &str, to: &str) -> Result<Value, String> {
     if to == "tv" && !OWN.iter().any(|o| o.0 == code) && all.remove(code).is_some() {
         settings::save(&json!({"buttonHolds":all}))
     }
-    f.fit(code, &all);
+    f.fit(code, &all, taken(code));
     f.write()?;
     log!("remote button {} -> {to}", button.1);
     Ok(f.status())
@@ -300,12 +359,12 @@ fn map_hold(code: &str, how: &str, to: &str) -> Result<Value, String> {
         all.insert(code.into(), json!({how:to}));
     }
     settings::save(&json!({"buttonHolds":all}));
-    f.fit(code, &all);
+    f.fit(code, &all, taken(code));
     f.write()?;
     log!("remote button {} held ({how}) -> {to}", button.1);
     Ok(f.status())
 }
-/// POST /remote: {all}, {code, on}, {code, action} or {code, hold: "long" | "very", action}.
+/// POST /remote: {all}, {code, on}, {code, action} or {code, hold: "long" | "very" | "longest", action}.
 pub fn post(b: &Value) -> Option<Result<Value, String>> {
     if let Some(on) = b["all"].as_bool() {
         let all: Vec<&str> = BUTTONS.iter().map(|b| b.0).collect();
@@ -347,7 +406,7 @@ mod tests {
         let mut f = Files { preset: t(json!({"399":exec("player-subs hold"),"402":exec("bright-up")})), now: t(json!({"399":exec("player-subs"),"402":exec("bright-up"),"787":{"action":"ignore"}})), before: Table::new() };
         let held = t(json!({"399":{"long":"player-size"},"400":{"very":"game"},"402":{"long":"eco"},"787":{"long":"eco"}}));
         for code in ["399", "400", "402", "787", "1038"] {
-            f.fit(code, &held)
+            f.fit(code, &held, false)
         }
         assert_eq!(["399", "400", "402", "787"].map(|c| f.now[c]["command"].as_str().unwrap_or("").rsplit('/').next().unwrap().to_owned()),
             ["tvctl.sh player-subs hold", "tvctl.sh own-yellow hold", "tvctl.sh bright-up hold", ""]);
@@ -355,9 +414,17 @@ mod tests {
         assert_eq!((f.as_preset("399"), f.as_preset("402"), f.as_preset("787")), (Some(true), Some(true), None));
         // Without the long press the button is the TV's again, or acts at once.
         for code in ["399", "400", "402"] {
-            f.fit(code, &Table::new())
+            f.fit(code, &Table::new(), false)
         }
         assert!(f.now["399"] == exec("player-subs") && !f.now.contains_key("400") && !waits(&f.now["402"]));
+        // The players take the colours: they wait then, whatever they are mapped to, and nothing else changes.
+        for code in ["399", "400", "787"] {
+            f.fit(code, &Table::new(), true)
+        }
+        assert!(waits(&f.now["399"]) && command(&f.now["400"]) == "own-yellow" && waits(&f.now["400"]) && f.now["787"]["action"] == "ignore");
+        assert!(can_hold("restart-launcher") && can_hold("bug") && hold("994") == Some((2000, "restart-launcher".into())));
+        assert_eq!(player(399).map(|p| (p.press, p.hold)), Some(("player-subs", Some((1000, "player-size".into())))));
+        assert!(player(398).is_some_and(|p| p.hold.is_none()) && player(402).is_none());
         assert!(can_hold("player-audio") && !["tv", "none", "back", "own-red", "x"].iter().any(|a| can_hold(a)));
     }
 }

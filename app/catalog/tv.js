@@ -1632,7 +1632,11 @@ document.addEventListener('keydown',ev=>{
     }
     if(k>=37&&k<=40){
       ev.preventDefault();clearPreview();
-      if(hidden)return;
+      if(hidden){
+        // Left and right move the video at once, with the time bar lit until the bar goes (the owner, 2026-12-26).
+        if((k===37||k===39)&&!upNextShown()){focusTimeline();action(k===37?'rewind':'forward')}
+        return;
+      }
       if(k===38||k===40){
         if(watch.row==='timeline')playbackRow(k===38?'top':'bottom');
         else focusTimeline();

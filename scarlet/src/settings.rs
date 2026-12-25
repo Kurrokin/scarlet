@@ -44,7 +44,7 @@ fn update(data: &Data) -> Tile {
     let new = strv(&u["latest"]);
     let own = env!("CARGO_PKG_VERSION");
     let here = format!("This is Scarlet {own}{}.", u["current"].as_str().map_or(String::new(), |v| format!(" with TV service {v}")));
-    let look = format!("{here} A press looks for a newer one on GitHub.");
+    let look = format!("{}OK looks for a newer version on GitHub.", u["current"].as_str().map_or(String::new(), |v| format!("TV service {v}. ")));
     let (note, about) = match strv(&u["phase"]) {
         "downloading" => ("Loading…".to_owned(), "The new version comes from GitHub.".to_owned()),
         "installing" => ("Installing…".to_owned(), "It takes a few minutes. Home opens again by itself.".to_owned()),
@@ -163,7 +163,8 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         ],
         "glassTintStrength" => vec![("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
         "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
-        "pointerNav" => vec![("", "Pressed"), ("free", "Free")],
+        "pointerNav" => vec![("", "OK"), ("free", "The pointer alone")],
+        "coloursShow" => vec![("", "Nothing"), ("own", "Their own function")],
         "hdmiButtons" => vec![("small", "Always small"), ("", "Dynamic"), ("open", "Always expanded")],
         "settingsGlass" => vec![("everywhere", "Everywhere"), ("apps", "Everywhere except HDMI"), ("hdmi", "HDMI and Home"), ("menus", "Home and submenus"), ("", "Home only")],
         "hdmiPlace" => vec![
@@ -294,7 +295,7 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "screenGlass" => "30",
         "hdmiMark" => "dot",
         "pcEpisodes" => "side",
-        "submenuSettings" | "pointerNav" | "hdmiButtons" | "hdmiPlace" | "hdmiSide" | "settingsGlass" => "",
+        "submenuSettings" | "pointerNav" | "coloursShow" | "hdmiButtons" | "hdmiPlace" | "hdmiSide" | "settingsGlass" => "",
         "hdmiOff" => "red",
         "tvTab" | "animeTab" => "integrated",
         "fwSpeed" => "slow",
@@ -326,6 +327,7 @@ pub fn row(id: &'static str, action: Action) -> Tile {
     let mut t = Tile::new(text[0].as_str().unwrap_or(id), action);
     t.id = id;
     t.about = strv(&text[1]).into();
+    t.with = strv(&text[3]);
     t.glyph = match strv(&text[2]) {
         "" => "sliders",
         "dnd" => "moon",
@@ -357,7 +359,7 @@ fn open(id: &'static str, section: Section) -> Tile {
 pub(crate) fn faint(mut t: Tile, off: bool, why: &str) -> Tile {
     if off {
         t.action = Say(why.into());
-        t.about = why.into();
+        t.does = std::mem::replace(&mut t.about, why.into());
         t.dim = true
     }
     t
@@ -374,11 +376,12 @@ fn feature(data: &Data, id: &'static str) -> Tile {
     let t = switch(id, state["enabled"] == true, Connection(id[8..].into(), state["enabled"] != true));
     faint(t, state["available"] == false, "This TV does not have it.")
 }
-const BUTTONS: [(&str, &[&str]); 4] = [
+const BUTTONS: [(&str, &[&str]); 5] = [
     ("quick-picture", &["picture", "eco", "game", "uiDim", "screenOff", "pixelCleaning", "volume", "soundbar", "screensaver"]),
     ("quick-pages", &["input", "recent", "apps", "search", "wallpaper", "walls", "settings", "aurora", "dnd"]),
     ("quick-connect", &["airplay", "chromecast", "miracast", "discovery", "voice", "webos"]),
     ("quick-apps", &["plex", "plexSync", "thumbs"]),
+    ("quick-care", &["pointerLeaves", "bug", "relaunch"]),
 ];
 fn buttons(data: &Data, ids: &[&'static str], grid: bool) -> Vec<Tile> {
     let table = crate::customize::spec();
@@ -388,10 +391,34 @@ fn buttons(data: &Data, ids: &[&'static str], grid: bool) -> Vec<Tile> {
             let mut t = Tile::new(table["names"][*id].as_str().unwrap_or(id), ToggleShortcut(grid, (*id).into()));
             t.toggle = true;
             t.checked = on.iter().any(|v| v == *id);
+            // What the button does, without what holding it there would.
+            t.about = strv(&table["hints"][*id]).split(" · ").next().unwrap_or("").into();
+            if let Some(line) = spec()["rows"][*id][1].as_str().filter(|_| id.len() > 2 && matches!(*id, "bug" | "relaunch" | "pointerLeaves")) {
+                t.about = line.into()
+            }
+            t.with = "Quick Settings, on Home and over HDMI and apps";
             t.glyph = list(&table["buttons"]).iter().find(|b| b[0] == id.strip_suffix("Big").unwrap_or(id)).map_or("sliders", |b| strv(&b[1]));
-            t
+            let lacks = get(data, "features")[id.strip_suffix("Big").unwrap_or(id)]["available"] == false;
+            faint(t, lacks, "This TV does not have it.")
         })
         .collect()
+}
+/// A tab that opens another app: Scarlet's own page of it, and what belongs to that, is not seen.
+fn elsewhere(data: &Data, tab: &str) -> Option<&'static str> {
+    let v = strv(&get(data, "settings")[tab]);
+    match (tab, v) {
+        (_, "" | "integrated") => None,
+        ("tvTab", _) => Some("The TV tab opens something else now."),
+        _ => Some("The Anime tab opens the ReAnime app now."),
+    }
+}
+/// A row of the TV or Anime tab: faint while that tab opens another app.
+fn of_tab(data: &Data, t: Tile, id: &str) -> Tile {
+    let tab = if id.contains("anime") { "animeTab" } else if id == "tv-tab" || id.ends_with(".tv") { "tvTab" } else { return t };
+    match elsewhere(data, tab) {
+        Some(why) => faint(t, true, why),
+        None => t,
+    }
 }
 pub fn port_state(data: &Data, id: &str) -> (bool, bool) {
     let hidden = list(&get(data, "inputs")["inputs"]).iter().any(|v| v["id"] == id && v["hidden"] == true);
@@ -413,24 +440,26 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
     match id {
         "themes" => {
             let mut v = vec![pick("overallTheme")];
-            v.extend(["themes.home", "themes.quick", "themes.picker", "themes.recents", "themes.tv", "themes.anime"].map(pick));
+            v.extend(["themes.home", "themes.quick", "themes.picker", "themes.recents", "themes.tv", "themes.anime"].map(|id| of_tab(data, pick(id), id)));
             v.push(pick("themes.pc"));
             v.push(pick("themes.settings"));
             v
         }
         "layouts" => {
-            let mut v: Vec<_> = ["layouts.all", "layouts.home", "layouts.quick", "layouts.picker", "layouts.recents", "layouts.tv", "layouts.anime"].map(pick).into();
+            let mut v: Vec<_> = ["layouts.all", "layouts.home", "layouts.quick", "layouts.picker", "layouts.recents", "layouts.tv", "layouts.anime"].map(|id| of_tab(data, pick(id), id)).into();
             v.push(pick("layouts.pc"));
             v.push(pick("layouts.settings"));
             v
         }
         "glass" => {
-            let own = theme(cfg) == "crimson" || theme(cfg) == "midnight";
+            // A part can have another theme than the rest.
+            let every = |of: &[&str]| of.contains(&theme(cfg)) && PARTS.iter().all(|p| { let t = strv(&cfg["themes"][p.0]); t.is_empty() || of.contains(&t) });
+            let own = every(&["crimson", "midnight"]);
             let tint = strv(&cfg["glassTint"]);
             vec![
                 faint(pick("glassTint"), own, "This theme has its own colours."),
-                faint(pick("glassTintStrength"), own || matches!(tint, "" | "none" | "classic"), "Choose a colour under Glass tint first."),
-                pick("glassClear"),
+                faint(pick("glassTintStrength"), own || matches!(tint, "" | "none" | "classic"), if own { "This theme has its own colours." } else { "Choose a colour under Glass tint first." }),
+                faint(pick("glassClear"), every(&["midnight"]), "Midnight has no glass."),
                 faint(
                     switch("screenGlass", cfg["screenGlass"] != "0", Save("screenGlass", json!(if cfg["screenGlass"] == "0" { "30" } else { "0" }))),
                     theme(cfg) == "midnight",
@@ -445,7 +474,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 faint(
                     switch("hdmiStyle", cfg["hdmiStyle"] == "glass", Save("hdmiStyle", json!(if cfg["hdmiStyle"] == "glass" { "dark" } else { "glass" }))),
                     theme(cfg) == "midnight" || !(standard("home") || layout_of(cfg, "home") == "icons"),
-                    "This Home has shortcuts of its own.",
+                    if theme(cfg) == "midnight" { "Midnight has no glass." } else { "This Home has shortcuts of its own." },
                 ),
             ]
         }
@@ -472,7 +501,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
         "header" => {
             let now = on("dynamicHeader", true);
             let mut v = vec![save("dynamicHeader", now)];
-            v.extend(["header.home", "header.pc", "header.tv", "header.anime"].map(|id| header_mode(data, id)));
+            v.extend(["header.home", "header.pc", "header.tv", "header.anime"].map(|id| of_tab(data, header_mode(data, id), id)));
             v.push(save("headerArrow", on("headerArrow", false)));
             v
         }
@@ -524,6 +553,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             page("quick-pages", "quick-pages"),
             page("quick-connect", "quick-connect"),
             page("quick-apps", "quick-apps"),
+            page("quick-care", "quick-care"),
         ],
         "quick-tiles" => buttons(data, &["pictureCycle", "wifi", "bluetooth", "sleep", "dashboard", "wallpaperCycle", "pixelCleaningBig"], true),
         "quick-cast" => buttons(data, &["airplayBig", "chromecastBig", "miracastBig", "discoveryBig", "voiceBig", "webosBig"], true),
@@ -542,7 +572,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             v.push(add);
             v
         }
-        "quick-picture" | "quick-pages" | "quick-connect" => buttons(data, BUTTONS.iter().find(|b| b.0 == id).unwrap().1, false),
+        "quick-picture" | "quick-pages" | "quick-connect" | "quick-care" => buttons(data, BUTTONS.iter().find(|b| b.0 == id).unwrap().1, false),
         "inputs" => {
             let mut v: Vec<_> = PORTS
                 .iter()
@@ -591,11 +621,11 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
         "media" => vec![
             pick("tvTab"),
             pick("animeTab"),
-            page("tv-tab", "tv-tab"),
-            page("anime-tab", "anime-tab"),
+            of_tab(data, page("tv-tab", "tv-tab"), "tv-tab"),
+            of_tab(data, page("anime-tab", "anime-tab"), "anime-tab"),
             page("pc-tab", "pc-tab"),
             row("youtubeThumbs", TvOpen("youtubeThumbs".into())).note(&thumbs(cfg).1),
-            save("youtubeThumbsAll", on("youtubeThumbsAll", false)),
+            faint(save("youtubeThumbsAll", on("youtubeThumbsAll", false)), thumbs(cfg).0 == 9, "At 100% there is nothing to change."),
         ],
         "pc-look" => vec![
             named(pick("layouts.pc"), "Layout"),
@@ -631,7 +661,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             ]
         }
         "saver" | "care-saver" => {
-            let mut v = vec![pick("idleSeconds"), pick("pausedIdleSeconds"), pick("fwSpeed"), row("saverNow", StartSaver(None))];
+            let mut v = vec![pick("idleSeconds"), faint(pick("pausedIdleSeconds"), current(data, "idleSeconds") == "0", "The screensaver never starts by itself."), pick("fwSpeed"), row("saverNow", StartSaver(None))];
             if id == "saver" {
                 let dim = crate::model::ui_light(cfg) < 100;
                 v.push(switch("uiLight", dim, Save("uiLight", json!(if dim { 100 } else { 30 }))))
@@ -639,18 +669,30 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             v
         }
         "privacy" => privacy::page(data, "main").items,
-        "messages" => vec![save("notifications", on("notifications", true)), save("dnd", on("dnd", false))],
+        "messages" => vec![faint(save("notifications", on("notifications", true)), on("dnd", false), "Do Not Disturb holds them back."), save("dnd", on("dnd", false))],
         "system" => {
             vec![
-                open("remote", Section::Remote),
-                pick("pointerNav"),
+                page("remotePage", "remote-page"),
                 save("startOnLauncher", on("startOnLauncher", true)),
                 page("messages", "messages").note(if on("dnd", false) { "Do Not Disturb" } else if on("notifications", true) { "On" } else { "Off" }),
                 row("television", Show(Television)).note("›"),
                 page("tvPage", "tv-page"),
+                row("bug", Command("bug-later")),
                 ask("report", "report"),
                 ask("reset", "appearance"),
                 update(data),
+            ]
+        }
+        "remote-page" => {
+            let players = on("mediaColours", true);
+            // The settings of PC, TV and Anime have a look of their own.
+            let side = matches!(design(data, Launcher), "sidebar" | "columns") || matches!(strv(&cfg["submenuSettings"]), "" | "sidebar");
+            vec![
+                open("remote", Section::Remote),
+                save("mediaColours", players),
+                faint(pick("coloursShow"), !players, "The coloured buttons have only your own shortcuts now."),
+                faint(pick("pointerNav"), !side, "For settings in Sidebar or Blue Crimson."),
+                save("pointerLeaves", on("pointerLeaves", false)),
             ]
         }
         "tv-page" => {
@@ -661,7 +703,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             v.push(faint(ask, off, "Scarlet’s own TV settings are off."));
             v
         }
-        "power" => vec![row("screenOff", Command("screen-off")), open("sleep", Section::Sleep), ask("restart", "restart"), ask("off", "off")],
+        "power" => vec![row("screenOff", Command("screen-off")), open("sleep", Section::Sleep), row("relaunch", Command("restart-launcher")), ask("restart", "restart"), ask("off", "off")],
         // ---- TV settings
         "picture" => {
             let mut v = television(data, &["picture.pictureMode"]);
@@ -797,7 +839,9 @@ fn make(data: &Data, id: &'static str, title: &str) -> Row {
     }
     let order = list(&get(data, "settings")["settingsRows"][id]);
     if !order.is_empty() {
-        items.sort_by_key(|t| order.iter().position(|v| !t.id.is_empty() && v == t.id).unwrap_or(usize::MAX))
+        // The page that took in "Remote buttons" stands where that row was put.
+        let place = |id: &str| order.iter().position(|v| !id.is_empty() && v == id);
+        items.sort_by_key(|t| place(t.id).or_else(|| if t.id == "remotePage" { place("remote") } else { None }).unwrap_or(usize::MAX))
     }
     let mut row = Row::new(title, items);
     row.key = id;
@@ -844,6 +888,9 @@ pub fn check() {
             if !t.id.is_empty() {
                 assert!(ids.insert(t.id), "{} twice on {id}", t.id);
                 assert!(t.about.chars().count() <= 70, "{} is long", t.id);
+                let ours = spec()["rows"][t.id].is_array() && !t.id.contains('.') || t.id.starts_with("tab.") || t.id.starts_with("themes.") || t.id.starts_with("layouts.") || t.id.starts_with("port.");
+                let tv = TELEVISION.contains(&id) || matches!(id, "colour" | "light" | "trumotion" | "soundbar" | "care-saver" | "standby") || t.id.starts_with("shelf");
+                assert!(!ours || !t.about.is_empty() && (tv || !t.with.is_empty()), "{} on {id} does not say what it does and works with", t.id);
                 assert!(crate::icons::ICONS.contains(&t.glyph), "{} has no icon {}", t.id, t.glyph);
             }
             if let Sub(next) = t.action {

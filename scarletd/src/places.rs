@@ -30,6 +30,10 @@ impl Places {
             id => of_app(id),
         }
     }
+    /// For a recorded bug.
+    pub fn describe(&self) -> Value {
+        serde_json::json!({"page":self.page,"playing":self.playing,"left":self.left.as_ref().map(|l| format!("{} {}", l.0, l.1))})
+    }
     pub fn on_page(&mut self, name: &str) {
         self.page = menu_name(name)
     }

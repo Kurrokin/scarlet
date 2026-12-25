@@ -47,6 +47,30 @@ pub fn usable() -> bool {
 pub fn process() -> u32 {
     lock(&PANEL).process.unwrap_or(0)
 }
+/// For a recorded bug.
+pub fn describe() -> Value {
+    let p = lock(&PANEL);
+    json!({"process":p.process,"misses":p.misses,"waits":p.idle.is_some(),"open":p.current.as_ref().map(|s| json!({"key":s.key,"over":s.origin,"ready":s.ready,"claimed":s.claimed,"askedAgo":(now() - s.asked).round()}))})
+}
+/// It did not come twice in a row and was given up: it is tried again.
+pub fn again() {
+    lock(&PANEL).misses = 0
+}
+/// Asks the open panel what it shows, for a bug. False when it does not ask for its next button.
+pub fn ask_bug() -> bool {
+    for _ in 0..12 {
+        {
+            let mut p = lock(&PANEL);
+            let Some(s) = p.current.as_mut() else { return false };
+            if s.pending.take().is_some_and(|b| b.say(json!({"key":"bug"}))) {
+                s.asked = now();
+                return true;
+            }
+        }
+        crate::base::sleep(50)
+    }
+    false
+}
 pub fn active() -> bool {
     lock(&PANEL).current.is_some()
 }

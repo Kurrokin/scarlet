@@ -176,7 +176,25 @@ async function stills(q) {
   return { stills: out };
 }
 
+/* A row of the viewer's own: one to five genres, or studios; one title of each in turn, none twice (scarletd/src/cat_anime.rs shelf). */
+async function shelf(q,request){
+  const words=(Array.isArray(q.of)?q.of:[]).filter(w=>typeof w==='string'&&w&&w.length<=60&&/^[\p{L}\p{N} .,'&!:+-]+$/u.test(w)).slice(0,5);
+  if(!['genre','studio'].includes(q.by)||!words.length)throw Error('Invalid selection');
+  const parts=[];let error;
+  // One after the other: each is a page of 300 KB, and this service has less memory to spare.
+  for(const word of words){
+    try{parts.push((await read({kind:'search',[q.by]:word,host:q.host},request)).results||[])}catch(e){error=e}
+  }
+  const seen=new Set(),items=[];
+  for(let i=0;i<Math.max(0,...parts.map(p=>p.length));i++)for(const p of parts){
+    const v=p[i];
+    if(v&&typeof v.anime_id==='string'&&!seen.has(v.anime_id)&&items.length<40){seen.add(v.anime_id);items.push(v)}
+  }
+  if(!items.length)throw error||Error('Nothing found');
+  return {items,by:q.by,of:words};
+}
 async function read(q,request=fetchText){
+  if(q.kind==='shelf')return shelf(q,request);
   if(q.kind==='markers'){
     if(!/^\d{1,9}$/.test(q.mal)||!/^\d{1,5}$/.test(q.ep))throw Error('Invalid episode');
     const response=await fetchJSON('api.aniskip.com','/v2/skip-times/'+q.mal+'/'+q.ep+'?types[]=op&types[]=ed&episodeLength=0');

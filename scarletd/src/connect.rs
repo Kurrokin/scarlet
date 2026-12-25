@@ -226,8 +226,13 @@ fn apply(asked: bool) -> Value {
         systemctl(&all)
     };
     // One that was cut off after 12 s is asked for again every two minutes: not under a web app either.
-    let reload_failed = *reload && may && systemctl(&["daemon-reload"]).is_none();
-    if may && !reload_failed {
+    // Switched off while a web app is open, a feature is only stopped now and systemd reads its mask later. Switched on it needs the
+    // reload: the viewer wants it now.
+    // One that was off only since then never had its mask read: nothing to take back.
+    let masked = || many(&["show", "--no-pager", "--property=LoadState"], &resume).is_none_or(|t| t.contains("LoadState=masked"));
+    let read = if asked { *reload && (!core::web_waits() || !resume.is_empty() && masked()) } else { may };
+    let reload_failed = *reload && read && systemctl(&["daemon-reload"]).is_none();
+    if read && !reload_failed {
         *reload = false
     }
     let stop_failed = !stop.is_empty() && many(&["stop", "--no-block"], &stop).is_none();

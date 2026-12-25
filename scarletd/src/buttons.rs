@@ -28,6 +28,11 @@ const RESTS: f64 = 5000.;
 pub fn pointer_moved() {
     *lock(&POINTER) = (true, now())
 }
+/// Whether the pointer is on the screen, as far as this service knows.
+pub fn pointer_shows() -> bool {
+    let (on, at) = *lock(&POINTER);
+    on && now() - at < RESTS
+}
 /// An arrow key: the TV hides the pointer.
 pub fn keys_lead() {
     lock(&POINTER).0 = false
@@ -55,7 +60,7 @@ fn pc_key(name: &str) -> &'static str {
         _ => "",
     }
 }
-/// Netflix, Prime Video, Apple TV and Disney+ let nobody into their players. While one of them plays, the buttons are the keys that open the
+/// Netflix, Prime Video, Apple TV and Disney+ let nobody into their players. While one of them has a title open, the buttons are the keys that open the
 /// same things there: an arrow shows the bar (which goes by itself), the keys for subtitles and for sound open the app's own lists.
 const STREAMING: [&str; 6] = ["netflix", "amazon", "com.apple.appletv", "com.disney.disneyplus-prod", "com.hbo.hbomax", "hulu"];
 fn stream_key(name: &str) -> &'static str {
@@ -83,6 +88,21 @@ fn colour(name: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+/// A title is open in front: the coloured buttons are the player's then, whatever else they are mapped to (setting mediaColours).
+pub fn title_open() -> bool {
+    let (front, overlay, video, film) = { let c = core(); (c.front.clone(), c.overlay, c.video, c.film.as_ref().is_some_and(|f| f.arrived)) };
+    if overlay || crate::idle::is_input(&front) || crate::panel::active() {
+        return false;
+    }
+    match front.as_str() {
+        // Both only ever show a title. The PC player has pages of its own as well.
+        PLAYER | tvguard::APP => true,
+        PC_PLAYER => film || crate::saver::title_open(PC_PLAYER),
+        // It says with each question whether its own player is open; what the TV hears of it comes sooner.
+        SCARLET => video || crate::saver::running(),
+        _ => crate::saver::title_open(&front),
+    }
+}
 /// One button at a time: a second press waits until the page has answered the first.
 static ONE: Mutex<()> = Mutex::new(());
 pub fn player(name: &str) -> Value {
@@ -107,7 +127,7 @@ pub fn player(name: &str) -> Value {
             key_or_code(pc_key(name));
             Ok(Value::Null)
         }
-        app if STREAMING.contains(&app) && crate::saver::running() => {
+        app if STREAMING.contains(&app) && crate::saver::title_open(app) => {
             let (on, at) = *lock(&POINTER);
             // Red once more: the pointer goes, the bar follows by itself.
             if name != "bar" || !(on && now() - at < RESTS) {

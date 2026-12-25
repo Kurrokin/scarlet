@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
 
 const REPO: &str = "Kurrokin/scarlet";
-const LOG: &str = "/tmp/aurorad.log";
+pub const LOG: &str = "/tmp/aurorad.log";
 const FAULT: &str = "/var/spool/klog-formatter/previous_fault_kernel_logs.tar.gz";
 fn dir() -> PathBuf {
     store::base().join("reports")
@@ -35,6 +35,10 @@ fn hide_ipv6(t: &str) -> String {
     flush(&mut out, &mut word);
     out
 }
+/// Every text in quotes with a space in it: in a report on GitHub it can be a title.
+fn hide_titles(t: &str) -> String {
+    re!(r#""[^"\n:,{}\[\]]*\s[^"\n:,{}\[\]]*""#).replace_all(t, "\"<text>\"").into_owned()
+}
 /// Takes out what says who and where the viewer is. `names`: this TV's network and Plex server, found in any line.
 fn clean(t: &str, names: &[String]) -> String {
     let mut t = t.to_owned();
@@ -58,7 +62,6 @@ fn clean(t: &str, names: &[String]) -> String {
         (re!(r#"(?i)https?://watched\.cx/[^\s|)"']*"#), "watched.cx/<page>"),
         (re!(r#"/library/metadata/\d+[^\s"')]*"#), "/library/metadata/<item>"),
         (re!(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|[A-Za-z0-9_-]{32,})\b"), "<secret>"),
-        (re!(r#""[^"\n:,{}\[\]]*\s[^"\n:,{}\[\]]*""#), "\"<text>\""),
     ] {
         t = r.replace_all(&t, with).into_owned()
     }
@@ -100,10 +103,24 @@ fn keep_state(k: &str, v: Value) {
 pub fn status() -> Value {
     json!({"available":true,"direct":token().is_some(),"pending":pending().len(),"last":state()["last"]})
 }
-fn build(kind: &str, note: &str) -> String {
+/// The same in every text of a value, which stays what it is.
+pub fn clean_value(v: &mut Value, clean: &impl Fn(&str) -> String) {
+    match v {
+        Value::String(s) => *s = clean(s),
+        Value::Array(a) => a.iter_mut().for_each(|v| clean_value(v, clean)),
+        Value::Object(o) => o.values_mut().for_each(|v| clean_value(v, clean)),
+        _ => {}
+    }
+}
+/// Takes out what says who and where this viewer is. Titles stay: for what does not leave this TV.
+pub fn cleaner() -> impl Fn(&str) -> String {
     let c = core::connection();
     let names: Vec<String> = [c["wifi"]["ssid"].as_str(), store::remembered("wifiJoined").as_str(), store::json("plex.json")["server"]["name"].as_str()].into_iter().flatten().map(str::to_owned).collect();
-    let scrub = |t: &str| clean(t, &names);
+    move |t| clean(t, &names)
+}
+fn build(kind: &str, note: &str) -> String {
+    let plain = cleaner();
+    let scrub = |t: &str| hide_titles(&plain(t));
     let m = core::memory();
     let front = core::front();
     let mut l = vec![format!("**Kind:** {kind}"), format!("**Service:** {}", env!("CARGO_PKG_VERSION")), format!("**When:** {}", small::stamp()), format!("**TV uptime:** {:.0} min", uptime() / 60.),
@@ -175,7 +192,11 @@ pub fn start() {
 #[cfg(test)]
 #[test]
 fn nothing_personal_stays() {
-    let t = clean("Wi-Fi Home Net here fe80::1:32400 at 10.0.0.4 aa:bb:cc:dd:ee:ff ssid: \"My Net\", \"A Title\" x.plex.direct 0123456789abcdef0123456789abcdef connected to Foo\n12:30:01 at", &["Home Net".into()]);
+    // In a recorded bug titles stay, and it stays readable by a program.
+    let mut v = json!({"action":"Say(\"Midnight has no glass.\")","at":["10.0.0.4 in \"Home Net\""],"n":1});
+    clean_value(&mut v, &|t| clean(t, &["Home Net".into()]));
+    assert_eq!(v, json!({"action":"Say(\"Midnight has no glass.\")","at":["<ip> in \"<name>\""],"n":1}));
+    let t = hide_titles(&clean("Wi-Fi Home Net here fe80::1:32400 at 10.0.0.4 aa:bb:cc:dd:ee:ff ssid: \"My Net\", \"A Title\" x.plex.direct 0123456789abcdef0123456789abcdef connected to Foo\n12:30:01 at", &["Home Net".into()]));
     assert_eq!(t, "Wi-Fi <name> here <ip>:32400 at <ip> <mac> ssid: <name>, \"<text>\" <plex address> <secret> connected to <name>\n12:30:01 at");
     assert_eq!(describe("a\nKernel panic: Out of memory\nother"), "System memory exhausted before restart.\nKernel panic: Out of memory");
 }

@@ -36,7 +36,7 @@ pub(super) fn header(
     surface(g, [x, 34., width, h], h * 0.5);
     x += gap;
     for (j, t) in r.items[..n].iter().enumerate() {
-        let on = focused && j == r.at;
+        let on = focused && j == r.at && !g.unlit;
         let selected = matches!(t.action,Go(p) if p==page);
         let w = g.measure(&t.title, 20) + 2. * pad;
         let q = [x, 34. + gap, w, h - 2. * gap];
@@ -68,7 +68,7 @@ pub(super) fn header(
         x += w + 4.
     }
     // Quick Settings: only its symbol.
-    let on = focused && r.at == n;
+    let on = focused && r.at == n && !g.unlit;
     let q = [1864. - h, 34., h, h];
     if on && glass {
         g.focus(q, h * 0.5)
@@ -199,7 +199,7 @@ pub(super) fn ports(
     r.prepare_zoom();
     for (j, t) in r.items.iter().enumerate() {
         let w = width(g, t);
-        let active = focused && r.at == j;
+        let active = focused && r.at == j && !g.unlit;
         let zoom = &mut r.zoom[j];
         moving |= ease(zoom, if active { 100. } else { 0. }, dt);
         let scale = 1. + *zoom * 0.0007;
@@ -307,7 +307,7 @@ pub(super) fn dock(
     r.prepare_zoom();
     for (j, t) in r.items.iter().enumerate() {
         let l = x + pad + 1. + j as f32 * pitch - r.scroll + (width - total).max(0.) * 0.5;
-        let on = focused && r.at == j;
+        let on = focused && r.at == j && !g.unlit;
         let zoom = &mut r.zoom[j];
         moving |= ease(zoom, if on { 100. } else { 0. }, dt);
         if l + w < x + 8. || l > x + width - 8. {

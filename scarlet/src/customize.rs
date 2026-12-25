@@ -17,7 +17,7 @@ pub enum Section {
     Filters,
     FilterValues(&'static str),
     Remote,
-    /// A button of the remote; then what a press (0), a long (1) or a very long press (2) does.
+    /// A button of the remote; then what a press (0) or a held one does (1 to 3: remote.rs WAYS).
     Bind(usize),
     BindTo(usize, usize),
     Bluetooth,

@@ -213,7 +213,7 @@ impl TitlePage<'_> {
                     Show(_) => "media-star",
                     _ => "media-info",
                 };
-                let on = focus == 0 && index == r.at;
+                let on = focus == 0 && index == r.at && !g.unlit;
                 let ink = if on { INK } else { WHITE };
                 let q = if index < named {
                     let note = whole(tile);
@@ -311,7 +311,7 @@ impl TitlePage<'_> {
             if py > 1080. {
                 break;
             }
-            let on = focus == 0 && j == r.at && !self.chip;
+            let on = focus == 0 && j == r.at && !self.chip && !g.unlit;
             if !stills {
                 let q = [x, py, w, h];
                 let (number, label) = t
@@ -434,7 +434,7 @@ impl TitlePage<'_> {
                         break;
                     }
                     let radius = if cast { 12. } else { 15. };
-                    let on = focus == i + 1 && j == row.at;
+                    let on = focus == i + 1 && j == row.at && !g.unlit;
                     moving |= ease(
                         &mut row.zoom[j],
                         if on { 100. } else { 0. },

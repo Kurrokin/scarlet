@@ -403,8 +403,8 @@ Classic is the 2.5.4 list. A value of On or Off is drawn as a switch (`.isSwitch
 reopens the Appearance page in the new one (`reopenCategory`).
 
 **Remote picture after the owner's remote (`app/features.js` `REMOTE_KEYS`, `REMOTE_PRINT`, `app/themes.css`, `tv/remote.js`).** The
-drawing (260 x 880) follows the owner's photo of 2026-12-12. `tv/remote.js` uses the codes the owner's remote sent in the button check of 2026-12-12: Apps 1038 (LG's `IR_KEY_AMAZON` slot) and
-AD/SAP 994 (`IR_KEY_SCREEN_REMOTE`, opens TV settings since 2.8.3) are new, LIST is 362 and VIVO go 1083. The number keys, volume, mute, the wheel and
+drawing (260 x 880) follows the owner's photo of 2026-12-12. `tv/remote.js` uses the codes the owner's remote sent in the button check of 2026-12-12: Prime Video 1038 (LG's `IR_KEY_AMAZON` slot) and
+AD/SAP 994 (`IR_KEY_SCREEN_REMOTE`, opens TV settings since 2.8.3) are new, LIST is 362 and Movies 1083. The number keys, volume, mute, the wheel and
 NETFLIX are drawn as the TV's own.
 
 **Next episode in the PC player for Aurora's grouped episodes (`native/pc-next.patch`, `app/pc-catalog.js`, `tv/aurorad.js`).** The
@@ -450,7 +450,7 @@ cancels every activity named `com.aurora.launcher.boot` (`activitymanager/list` 
 **Installer with Aurora on screen (`tv/install.sh` `REOPEN_AURORA`).** Aurora in front no longer stops a deploy: its pages are
 replaced and `/cmd/launcher` reopens it at the end. Inputs and other apps in front are left alone as before.
 
-**Remote button check.** LIST sends 362, the ••• key 994, Apps 1038 and VIVO go 1083 on the owner's remote (quiet mode: every
+**Remote button check.** LIST sends 362, the ••• key 994, Prime Video 1038 and Movies 1083 on the owner's remote (quiet mode: every
 key bound to `ignore` for the check; lginputhook logs a key before it applies a binding). The channel rocker's arrows are icons:
 the TV's fonts lack the ⌃ ⌄ characters.
 

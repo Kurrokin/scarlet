@@ -138,9 +138,16 @@ fn end(items: &[&Value], signal: i32) -> bool {
 /// Masks into force: one reload and one stop for all the new ones. Never without need: after each reload LG's lsm-ready.service stops
 /// and starts the web engine, and YouTube, or any other web app, ends in the middle of a video (2026-12-25). LG starts its uploader
 /// again after every standby although it is masked; then only its process is ended.
+/// `may` false: a web app is open. A new mask is in place then and the service is stopped; systemd reads the mask with a later reload.
 fn enforce(new: &[&str], old: &[&str], may: bool, mut ctl: impl FnMut(&[&str]) -> String) {
+    if !may {
+        if !new.is_empty() {
+            ctl(&[&["stop"], new].concat());
+        }
+        return;
+    }
     let mut units = new.to_vec();
-    if may && !old.is_empty() {
+    if !old.is_empty() {
         // A mask from before that systemd has not read yet: the service was cut off between the two.
         let told = ctl(&[&["show", "--no-pager", "--property=Id,LoadState"], old].concat());
         units.extend(old.iter().filter(|u| {
@@ -203,7 +210,10 @@ fn release(i: &Value) -> bool {
         if fs::symlink_metadata(&mask).is_ok() && fs::remove_file(&mask).is_err() {
             return false;
         }
-        run("systemctl", &["daemon-reload"], 12_000);
+        // systemd never read a mask that was made while a web app was open: nothing to take back.
+        if !run("systemctl", &["show", "--no-pager", "--property=LoadState", u], 4500).out.contains("LoadState=loaded") {
+            run("systemctl", &["daemon-reload"], 12_000);
+        }
     }
     true
 }
@@ -220,7 +230,7 @@ pub fn set(id: &str, on: bool) -> Value {
     off.retain(|h| h != id);
     let done = if on { release(i) } else {
         off.push(id.into());
-        hold_down(vec![i], true).len() == 1
+        hold_down(vec![i], !crate::core::web_waits()).len() == 1
     };
     if !done {
         return no(&i["title"], "could not change it");
@@ -234,7 +244,7 @@ pub fn set(id: &str, on: bool) -> Value {
 pub fn recommended() -> Vec<Value> {
     let _one = lock(&ONE);
     let items: Vec<&Value> = list(&tables()["services"]).iter().filter(|i| i["recommended"] == true && exists(i)).collect();
-    let held: Vec<&str> = hold_down(items.clone(), true).into_iter().map(name).collect();
+    let held: Vec<&str> = hold_down(items.clone(), !crate::core::web_waits()).into_iter().map(name).collect();
     let mut off = held_list();
     off.retain(|h| !held.contains(&h.as_str()));
     off.extend(held.iter().map(|h| (*h).to_owned()));
@@ -326,5 +336,7 @@ fn no_reload_without_a_new_mask() {
     assert_eq!(told(&[], &[a, b], half), [format!("{ask} {a} {b}"), "daemon-reload".into(), format!("stop {a}")]);
     // The same while a web app may be in front: it waits.
     assert!(look(&[], &[a, b], false, half).is_empty());
+    // Switched off by the viewer while YouTube waits: stopped at once, and no reload.
+    assert_eq!(look(&[a], &[b], false, ""), [format!("stop {a}")]);
     assert!(told(&[], &[], "").is_empty());
 }

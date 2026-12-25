@@ -18,3 +18,6 @@ tv/github-report-token
 scarlet-list-tv.json
 scarlet-list-anime.json
 scarlet-list-*.json.tmp
+
+# Bugs recorded on the TV (tools/get-bugs.ps1): pictures of the screen, only for this PC
+bugs/

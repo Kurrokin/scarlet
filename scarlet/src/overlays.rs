@@ -60,7 +60,7 @@ pub(super) fn picker(
     }
     for (i, t) in row.items.iter().enumerate() {
         let q = [x + 25. * k, y, w - 50. * k, height];
-        let active = row.at == i;
+        let active = row.at == i && !g.unlit;
         let size = font(18.);
         let note = g.measure(&t.note, size).min(q[2] * 0.52);
         if active {
@@ -111,7 +111,7 @@ pub(super) fn recent(
     let mut growing = false;
     for i in 0..count {
         for (k, n) in [(i, 0), (count + i, 1)] {
-            growing |= ease(&mut row.zoom[k], if i == row.at && lane == n { 100. } else { 0. }, dt)
+            growing |= ease(&mut row.zoom[k], if i == row.at && lane == n && !g.unlit { 100. } else { 0. }, dt)
         }
     }
     let row = &*row;
@@ -163,7 +163,8 @@ pub(super) fn recent(
         return false;
     }
     let all = [1920. - header - 120., y + 30., 120., 38.];
-    if lane == 2 {
+    let lit = lane == 2 && !g.unlit;
+    if lit {
         g.focus(all, 19.)
     } else {
         g.leaf(all, 19.)
@@ -176,7 +177,7 @@ pub(super) fn recent(
         },
         all,
         17,
-        if lane == 2 { INK } else { WHITE },
+        if lit { INK } else { WHITE },
         true,
     );
     hits.push((all, Focus::RecentTile(row.at, 2)));
@@ -195,7 +196,7 @@ pub(super) fn recent(
     for (i, t) in row.items.iter().enumerate() {
         let x = origin + 30. + i as f32 * pitch - *scroll;
         let cx = x + w / 2.;
-        let active = i == row.at;
+        let active = i == row.at && !g.unlit;
         let close = [cx - 23., top, 46., 46.];
         let sel = active && lane == 1;
         g.rect(

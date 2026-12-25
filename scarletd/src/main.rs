@@ -9,6 +9,7 @@ mod base;
 mod bluetooth;
 mod boot;
 mod buttons;
+mod capture;
 mod cat_anime;
 mod cat_tv;
 mod catalog;

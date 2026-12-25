@@ -106,11 +106,22 @@ pub fn played_ago() -> f64 {
 pub fn running() -> bool {
     lock(&WAIT).runs
 }
+/// The app that said last that its title is paused.
+static PAUSED: Mutex<String> = Mutex::new(String::new());
+/// The app in front has a title open, playing or paused.
+pub fn title_open(front: &str) -> bool {
+    plays() || !front.is_empty() && *lock(&PAUSED) == front
+}
 pub fn plays() -> bool {
     lock(&WAIT).runs || played_ago() < 8000.
 }
 /// When something stops playing the wait begins then. True when it did just now.
 fn note(report: &Value) -> bool {
+    if report["foregroundAppInfo"].is_array() {
+        let front = core::front();
+        let paused = idle::paused(report, &front);
+        *lock(&PAUSED) = if paused { front } else { String::new() }
+    }
     let mut w = lock(&WAIT);
     if idle::playing(report) {
         *w = Wait { runs: true, played: Some(now()) };

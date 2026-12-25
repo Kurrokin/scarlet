@@ -64,7 +64,7 @@ pub(super) fn header(
             let round = !t.glyph.is_empty();
             let w = if round { D } else { 35.4 + g.measure(&t.title, 22) };
             let q = [left, 34.6, w, D];
-            let on = focused && j == row.at;
+            let on = focused && j == row.at && !g.unlit;
             if on {
                 g.rect(q, D / 2., [1., 1., 1., 0.94])
             } else if round {
@@ -111,7 +111,7 @@ pub(super) fn header(
             }
             let w = width(g, t);
             let q = [left, 41. + dy, w, 46.];
-            let on = focused && j == row.at;
+            let on = focused && j == row.at && !g.unlit;
             let c = if on {
                 INK
             } else if t.checked {
@@ -146,7 +146,7 @@ pub(super) fn header(
     for (j, t) in row.items.iter().enumerate().skip(end) {
         let w = (g.measure(&t.title, 21) + 54.).min(330.);
         let q = [x, y, w, 52.];
-        let on = focused && row.at == j;
+        let on = focused && row.at == j && !g.unlit;
         let (fill, ink) = if on {
             (WHITE, INK)
         } else if t.checked && theme.aurora {
@@ -175,7 +175,7 @@ pub(super) fn side(g: &mut Gpu, row: &Row, focused: bool, hits: &mut Vec<(Rect, 
             57. + j as f32 * 76.
         };
         let rect = [30., y, 266., 66.];
-        let on = focused && row.at == j;
+        let on = focused && row.at == j && !g.unlit;
         if on || t.checked {
             g.rect(rect, 16., if on { WHITE } else { SOFT })
         }
@@ -360,7 +360,7 @@ pub(super) fn actions(
     let mut left = x;
     let mut right = x + 708. - (row.items.len() - 3) as f32 * 26. - 24.;
     for (j, t) in row.items.iter().enumerate() {
-        let on = focused && row.at == j;
+        let on = focused && row.at == j && !g.unlit;
         if j > 2 {
             let w = if t.checked { 50. } else { 26. };
             let q = [right, y + 12., w, 38.];
@@ -714,7 +714,7 @@ pub(super) fn watched(
     g.rect([x + 263., y + 511., 1., 24.], 0., [1., 1., 1., 0.33]);
     let mut left = 1810. - row.items.len().saturating_sub(4) as f32 * 32. - 91.;
     for (j, t) in row.items.iter().enumerate() {
-        let on = focused && row.at == j;
+        let on = focused && row.at == j && !g.unlit;
         let q = match j {
             0 => [x, y + 491., 175., 65.],
             1 => [x + 195., y + 491., 68., 65.],

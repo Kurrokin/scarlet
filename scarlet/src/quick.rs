@@ -99,7 +99,7 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
             continue;
         }
         g.alpha = whole * d.cut(q[1], h, from + height - 1. - pinned);
-        let on = d.at == i;
+        let on = d.at == i && !g.unlit;
         // The wallpaper icon after OK: ◀ ▶ belong to it now.
         let held = on && d.adjusting && b.id == "wallTop";
         let c = if on && !held { INK } else { WHITE };
@@ -264,6 +264,8 @@ fn surface(g: &mut Gpu, images: &mut Images<'_>, d: &Drawer, clock: &clock::Cloc
         "◀ ▶ ▲ ▼ move it  ·  OK puts it here"
     } else if d.adjusting {
         d.adjust_hint()
+    } else if g.unlit {
+        ""
     } else {
         &d.buttons[d.at].hint
     };
@@ -292,12 +294,13 @@ pub(super) fn draw(
     let [left, up, width, height] = d.place();
     let away = 1. - progress;
     let (x, y) = if d.deck { (left, up + 36. * away) } else { (left + 40. * away, up) };
-    if d.dirty || !g.drawer_ready() || old != d.offset {
+    if d.dirty || d.dark != g.unlit || !g.drawer_ready() || old != d.offset {
         let surface = if d.card { crimson::quick } else { surface };
         if g.start_drawer([left, up, width, height]) {
             surface(g, images, d, clock, (left, up));
             g.end_drawer();
             d.dirty = false;
+            d.dark = g.unlit;
         } else {
             surface(g, images, d, clock, (x, y));
         }

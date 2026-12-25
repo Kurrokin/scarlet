@@ -45,7 +45,7 @@ pub(super) fn context(
         false,
     );
     for (j, t) in visible.iter().enumerate() {
-        let current = menu.at == j + first;
+        let current = menu.at == j + first && !g.unlit;
         let q = [x + 9., y + 39. + j as f32 * 43., w - 18., 43.];
         if current {
             g.rect(q, 12., [1., 1., 1., 0.93]);

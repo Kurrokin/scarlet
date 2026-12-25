@@ -72,7 +72,7 @@ test('a remote button is mapped to an action, to nothing or back to the TV; BACK
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[402], exec('bright-up'));
 });
 
-test('the owner\'s remote (2.5.5, codes from the button check): Apps 1038 and AD/SAP 994 are the TV\'s until mapped, Guide (LIST) is 362', t => {
+test('the owner\'s remote (2.5.5, codes from the button check): Prime Video 1038 and AD/SAP 994 are the TV\'s until mapped, Guide (LIST) is 362', t => {
   const base = tmp(t), file = path.join(base, 'hook', 'keybinds.json'), settings = {};
   fs.writeFileSync(path.join(base, 'keybinds-aurora.json'), JSON.stringify({ 1083: exec('screensaver') }));
   fs.mkdirSync(path.dirname(file));
@@ -80,10 +80,10 @@ test('the owner\'s remote (2.5.5, codes from the button check): Apps 1038 and AD
   const r = remote({ base, file, log: () => {}, settings, saveSettings: change => Object.assign(settings, change) });
   let s = r.status();
   const apps = s.buttons.find(b => b.code === '1038');
-  assert.equal(apps.button, 'Apps');
+  assert.equal(apps.button, 'Prime Video');
   assert.equal(apps.action, 'tv');
   assert.equal(apps.on, null, 'Aurora\'s preset leaves Apps to the TV');
-  assert.equal(s.buttons.find(b => b.code === '1083').button, 'VIVO go');
+  assert.equal(s.buttons.find(b => b.code === '1083').button, 'Movies');
   assert.equal(s.buttons.find(b => b.code === '362').button, 'Guide (LIST)');
   assert.equal(s.buttons.find(b => b.code === '994').action, 'tv');
   assert.equal(s.buttons.find(b => b.code === '1098'), undefined, 'LG\'s IR_KEY_APPS is not what the owner\'s Apps key sends');

@@ -282,8 +282,8 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | Alexa | 1086 | brightness 0, pressed again back (`bright-zero`) |
 | Disney+ | 1042 | screen off (`screen-off`) |
 | LG Channels | 1043 | Eco, pressed again Cinema (`eco`) |
-| VIVO go | 1083 | fireworks on / off (`screensaver`) |
-| Apps | 1038 | the TV's own (can be remapped in Launcher settings > Remote buttons) |
+| Movies | 1083 | fireworks on / off (`screensaver`) |
+| Prime Video | 1038 | the TV's own (can be remapped in Launcher settings > Remote buttons) |
 | ••• (AD/SAP, right of 0) | 994 | TV settings, in Scarlet's own look |
 | Home | 773 | Aurora's Home tab (`launcher`; Aurora is also LG Home) |
 | Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
@@ -329,7 +329,7 @@ press, in every app (the PC player, YouTube). `pausedIdleSeconds` in `settings.j
 it; 0 turns it off.
 **After a title is paused (2.5.4).** Aurora settings > Screensaver has **After a title is paused**: 15 s, 30 s, 1, 2, 5 or 10 min, or the same as **Screensaver starts after**. Pointer motion from a held Magic Remote no longer restarts that wait; button presses do. BACK while the saver lies over an app only ends the saver; the saver closes whatever is in front.
 Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
-Tap **Fireworks** in Quick Settings or press the VIVO go button (1083) to toggle it. Hold the Quick Settings shortcut to choose its speed.
+Tap **Fireworks** in Quick Settings or press the Movies button (1083) to toggle it. Hold the Quick Settings shortcut to choose its speed.
 LG's own clock screensaver is switched off by aurorad
 (`"lgScreensaver": true` in `tv/config.json` gives it back).
 

@@ -58,7 +58,7 @@
   "system": [
    "System",
    "settings",
-   "The remote, start-up, messages and updates"
+   "The remote, start-up, messages, bugs and updates"
   ],
   "power": [
    "Power",
@@ -240,553 +240,664 @@
   "pc-look": "Look",
   "pc-files": "Files & player",
   "messages": "Messages",
-  "hdmi-home": "HDMI on Home"
+  "hdmi-home": "HDMI on Home",
+  "remote-page": "Remote & pointer",
+  "quick-care": "Bug, restart & pointer"
  },
  "rows": {
   "overallTheme": [
    "Overall theme",
-   "Used by every part that has no theme of its own.",
-   "image"
+   "Colours and glass of every part without a theme of its own.",
+   "image",
+   "Every page and panel"
   ],
   "themes.home": [
    "Home",
    "Home, Apps and Wallpapers.",
-   "home"
+   "home",
+   "Home, Apps and Wallpapers"
   ],
   "themes.quick": [
    "Quick Settings",
    "The panel of tiles and buttons, also over HDMI.",
-   "sliders"
+   "sliders",
+   "Quick Settings, on Home and over HDMI and apps"
   ],
   "themes.picker": [
    "Input picker",
    "The panel the Input button opens.",
-   "input"
+   "input",
+   "The Input button"
   ],
   "themes.recents": [
    "Recently opened",
    "The open apps, after holding BACK.",
-   "recent"
+   "recent",
+   "BACK, held for a second"
   ],
   "themes.tv": [
    "TV",
    "The TV tab and its title pages.",
-   "picture"
+   "picture",
+   "The TV tab, when it is Built in"
   ],
   "themes.anime": [
    "Anime",
    "The Anime tab and its title pages.",
-   "play"
+   "play",
+   "The Anime tab, when it is Built in"
   ],
   "themes.pc": [
    "PC",
    "The PC tab and its title pages.",
-   "plex"
+   "plex",
+   "The PC tab"
   ],
   "themes.settings": [
    "Settings pages",
    "Launcher settings and TV settings.",
-   "settings"
+   "settings",
+   "Launcher settings, TV settings"
   ],
   "layouts.all": [
    "Everywhere",
-   "Sets every part at once.",
-   "apps"
+   "Sets the layout of every part at once.",
+   "apps",
+   "Every page and panel, in any theme"
   ],
   "layouts.home": [
    "Home",
-   "The dock, the inputs and the clock.",
-   "home"
+   "Where the dock, the inputs and the clock stand.",
+   "home",
+   "Home, in any theme"
   ],
   "layouts.quick": [
    "Quick Settings",
    "The shape of the panel.",
-   "sliders"
+   "sliders",
+   "Quick Settings, on Home and over HDMI and apps"
   ],
   "layouts.picker": [
    "Input picker",
    "The shape of the picker.",
-   "input"
+   "input",
+   "The Input button"
   ],
   "layouts.recents": [
    "Recently opened",
    "How the open apps are shown.",
-   "recent"
+   "recent",
+   "BACK, held for a second"
   ],
   "layouts.tv": [
    "TV",
    "The first page of the TV tab.",
-   "picture"
+   "picture",
+   "The TV tab, when it is Built in"
   ],
   "layouts.anime": [
    "Anime",
    "The first page of the Anime tab.",
-   "play"
+   "play",
+   "The Anime tab, when it is Built in"
   ],
   "layouts.pc": [
    "PC",
    "The first page of the PC tab.",
-   "plex"
+   "plex",
+   "The PC tab"
   ],
   "layouts.settings": [
    "Settings pages",
    "How these pages look.",
-   "settings"
+   "settings",
+   "Launcher settings, TV settings"
   ],
   "glassTint": [
    "Glass tint",
    "A colour over every glass surface.",
-   "image"
+   "image",
+   "The themes Scarlet and Liquid Glass"
   ],
   "glassTintStrength": [
    "Tint strength",
    "How strong the tint is.",
-   "sliders"
+   "sliders",
+   "A colour chosen under Glass tint"
   ],
   "glassClear": [
    "Glass transparency",
    "How much shows through the glass.",
-   "media-layers"
+   "media-layers",
+   "Every theme with glass; not Midnight"
   ],
   "screenGlass": [
    "Glass over HDMI and apps",
-   "The same glass there as on Home.",
-   "image"
+   "The picture shows through Scarlet’s panels.",
+   "image",
+   "Quick Settings, inputs and Recently opened; not Midnight"
   ],
   "hdmiStyle": [
    "HDMI shortcuts in glass",
    "Glass instead of dark plates on Home.",
-   "hdmi"
+   "hdmi",
+   "Home layouts Classic, Glass and Icon inputs; not Midnight"
   ],
   "hdmiMark": [
-   "State shown on Home by",
+   "Input status on Home",
    "Green: on. Red or grey: off, or not known yet.",
-   "hdmi"
+   "hdmi",
+   "Every Home layout"
   ],
   "hdmiOff": [
    "Colour of an input that is off",
-   "The other one stands there until the TV knows.",
-   "dim"
+   "The other colour means: not known yet.",
+   "dim",
+   "Home and the input picker"
   ],
   "inputPickerSize": [
    "Input picker size",
    "How large the picker’s panel is.",
-   "width"
+   "width",
+   "Input picker layouts Standard and Square corners"
   ],
   "reset": [
    "Restore the default look",
    "Themes, layouts and glass as Scarlet came.",
-   "sync"
+   "sync",
+   "Themes, Layouts and Glass; your apps and wallpapers stay"
   ],
   "tabs": [
    "Header tabs",
    "Which tabs the header shows, and their order.",
-   "home"
+   "home",
+   "The header of Home, PC, TV and Anime"
   ],
   "dock": [
    "Apps in the dock",
    "Choose the apps on Home.",
-   "apps"
+   "apps",
+   "Home"
   ],
   "hidden": [
    "Hidden apps",
    "Bring back apps hidden from Apps.",
-   "hidden"
+   "hidden",
+   "The Apps page"
   ],
   "walls": [
    "Wallpapers",
    "Choose a wallpaper.",
-   "walls"
+   "walls",
+   "Home, and the settings with a wallpaper behind them"
   ],
   "rotation": [
    "Wallpaper rotation",
    "Change the wallpaper by itself.",
-   "sync"
+   "sync",
+   "Home’s wallpaper"
   ],
   "intro": [
    "“hello” greeting at start",
    "A greeting when Scarlet starts.",
-   "spark"
+   "spark",
+   "The start of Scarlet"
   ],
   "profilesOff": [
    "Profiles",
    "Each person has a dock and a look of their own.",
-   "user"
+   "user",
+   "Home’s dock and look; the face in Quick Settings"
   ],
   "profile": [
    "Profile",
    "Who uses Scarlet now.",
-   "user"
+   "user",
+   "Profiles"
   ],
   "tab.plex": [
    "PC",
-   "",
-   "plex"
+   "Your films and series on the PC.",
+   "plex",
+   "The header"
   ],
   "tab.tv": [
    "TV",
-   "",
-   "picture"
+   "Films and series from the internet.",
+   "picture",
+   "The header"
   ],
   "tab.anime": [
    "Anime",
-   "",
-   "play"
+   "Anime, its new episodes and your list.",
+   "play",
+   "The header"
   ],
   "tab.apps": [
    "Apps",
-   "",
-   "apps"
+   "Every app on this TV.",
+   "apps",
+   "The header"
   ],
   "tab.walls": [
    "Wallpapers",
-   "",
-   "walls"
+   "The gallery of wallpapers.",
+   "walls",
+   "The header"
   ],
   "rotate.enabled": [
    "Rotate wallpapers",
    "A new one after a while.",
-   "sync"
+   "sync",
+   "Home’s wallpaper"
   ],
   "rotate.minutes": [
    "Change every",
    "How long one stays.",
-   "recent"
+   "recent",
+   "Rotate wallpapers"
   ],
   "rotate.category": [
    "Wallpaper category",
    "Which ones take part.",
-   "walls"
+   "walls",
+   "Rotate wallpapers"
   ],
   "rotate.random": [
    "Random order",
    "Instead of one after another.",
-   "spark"
+   "spark",
+   "Rotate wallpapers"
   ],
   "clockWeather": [
    "Weather on Home",
    "Next to the time.",
-   "sun"
+   "sun",
+   "The clock on Home"
   ],
   "clockZone": [
    "Alternate clock",
    "The time in another city, on Home.",
-   "recent"
+   "recent",
+   "The clock on Home"
   ],
   "clockDate": [
    "Date with the large clock",
    "On Home in Blue Crimson and Tempest.",
-   "recent"
+   "recent",
+   "Home layouts Blue Crimson and Tempest"
   ],
   "clock-quick": [
    "Clock in Quick Settings",
    "The time, date, temperature and other city at its top.",
-   "sliders"
+   "sliders",
+   "Quick Settings"
   ],
   "ccTime": [
    "Time",
    "Off, if the clock on Home is enough.",
-   "recent"
+   "recent",
+   "Quick Settings"
   ],
   "ccDate": [
    "Date",
    "The day and date, also without the time.",
-   "recent"
+   "recent",
+   "Quick Settings"
   ],
   "ccTemp": [
    "Temperature",
    "With the weather icon, also without the time.",
-   "sun"
+   "sun",
+   "Quick Settings; the city under Weather location"
   ],
   "ccClockZone": [
    "Alternate clock",
    "The time in another city.",
-   "recent"
+   "recent",
+   "Quick Settings"
   ],
   "place": [
    "Weather location",
    "The city the weather is for.",
-   "cloud"
+   "cloud",
+   "Weather on Home and in Quick Settings; weather banners"
   ],
   "quick-tiles": [
    "Large tiles",
    "Picture mode, Wi-Fi, Bluetooth, sleep timer and more.",
-   "apps"
+   "apps",
+   "Quick Settings"
   ],
   "quick-picture": [
    "Picture & sound buttons",
    "Round buttons for the picture and the sound.",
-   "picture"
+   "picture",
+   "Quick Settings"
   ],
   "quick-pages": [
    "Launcher buttons",
    "Round buttons for Scarlet’s own pages.",
-   "home"
+   "home",
+   "Quick Settings"
   ],
   "quick-cast": [
    "Connection tiles",
    "AirPlay, Chromecast, Miracast and the like, as large tiles.",
-   "airplay"
+   "airplay",
+   "Quick Settings"
   ],
   "quick-connect": [
    "Connection buttons",
    "Round buttons for casting and services.",
-   "wifi"
+   "wifi",
+   "Quick Settings"
   ],
   "quick-apps": [
    "PC & app buttons",
    "PC, and any app you add.",
-   "plex"
+   "plex",
+   "Quick Settings"
   ],
   "notifications": [
    "Notification banners",
    "The weather, strong wind and new apps, on Home.",
-   "media-info"
+   "media-info",
+   "Home"
   ],
   "dnd": [
    "Do Not Disturb",
    "Holds messages back, except warnings.",
-   "moon"
+   "moon",
+   "Notification banners and the messages of Scarlet’s service"
   ],
   "hdmi1": [
    "HDMI 1",
    "Where this input shows, and its name.",
-   "hdmi"
+   "hdmi",
+   "Home and the input picker"
   ],
   "hdmi2": [
    "HDMI 2",
    "Where this input shows, and its name.",
-   "hdmi"
+   "hdmi",
+   "Home and the input picker"
   ],
   "hdmi3": [
    "HDMI 3",
    "Where this input shows, and its name.",
-   "hdmi"
+   "hdmi",
+   "Home and the input picker"
   ],
   "hdmi4": [
    "HDMI 4",
    "Where this input shows, and its name.",
-   "hdmi"
+   "hdmi",
+   "Home and the input picker"
   ],
   "port.home": [
    "Show on Home",
    "Beside the other inputs, over the dock.",
-   "home"
+   "home",
+   "Every Home layout"
   ],
   "port.picker": [
    "Show in the input picker",
    "While something is connected.",
-   "input"
+   "input",
+   "The Input button"
   ],
   "port.kind": [
    "Name and icon",
    "The name and icon of this input.",
-   "pc"
+   "pc",
+   "Home, the picker and Recently opened"
   ],
   "preview": [
    "Preview the input picker",
    "Opens it as the Input button does.",
-   "input"
+   "input",
+   "The Input button"
   ],
   "tvTab": [
    "TV tab",
    "What the TV tab opens.",
-   "picture"
+   "picture",
+   "TV in the header"
   ],
   "animeTab": [
    "Anime tab",
    "What the Anime tab opens.",
-   "play"
+   "play",
+   "Anime in the header"
   ],
   "header": [
    "Dynamic header",
    "One header for the launcher, PC, TV and Anime, and how it looks.",
-   "move"
+   "move",
+   "Home, PC, TV and Anime"
   ],
   "header.home": [
    "Header mode on Home",
    "On glass, or blended into the wallpaper.",
-   "home"
+   "home",
+   "Dynamic header"
   ],
   "header.pc": [
    "Header mode in PC",
    "On glass, or blended into the page.",
-   "pc"
+   "pc",
+   "Dynamic header"
   ],
   "header.tv": [
    "Header mode in TV",
    "On glass, or blended into the page.",
-   "streamer"
+   "streamer",
+   "Dynamic header"
   ],
   "header.anime": [
    "Header mode in Anime",
    "On glass, or blended into the page.",
-   "star"
+   "star",
+   "Dynamic header"
   ],
   "dynamicHeader": [
    "Dynamic header",
    "PC, TV and Anime keep this header: Home stays, the rest changes.",
-   "move"
+   "move",
+   "Home, PC, TV and Anime"
   ],
   "headerArrow": [
    "Arrow back to Home",
-   "Off: Home, pressed on a submenu’s own Home, leads back.",
-   "up"
+   "Off: press Home once more on a tab’s first page to leave it.",
+   "up",
+   "PC, TV and Anime"
   ],
   "clockMerged": [
    "Clock and button in one",
    "The time stands inside the Quick Settings button.",
-   "recent"
+   "recent",
+   "Home, and every page with the header"
   ],
   "barSide": [
    "Side of the Quick Settings button",
    "A clock of its own takes the other side.",
-   "width"
+   "width",
+   "Home, and every page with the header"
   ],
   "pc-tab": [
    "PC settings",
    "Layout, theme, new files and the player.",
-   "pc"
+   "pc",
+   "The PC tab"
   ],
   "pcSync": [
    "Check the PC for new files",
    "Plex goes through its folders again.",
-   "sync"
+   "sync",
+   "Plex on the PC, which must be on"
   ],
   "tv-tab": [
    "TV tab settings",
    "Look, playback, catalogue and connection.",
-   "settings"
+   "settings",
+   "The TV tab, when it is Built in"
   ],
   "anime-tab": [
    "Anime settings",
    "Look, playback, news and connection.",
-   "settings"
+   "settings",
+   "The Anime tab, when it is Built in"
   ],
   "pcEpisodes": [
    "Episodes of a series",
    "How the list of its episodes looks.",
-   "apps"
+   "apps",
+   "Series in the PC tab"
   ],
   "pcSettings": [
    "PC player settings",
    "Quality, subtitles and languages. Opens the player.",
-   "sliders"
+   "sliders",
+   "The player of the PC tab"
   ],
   "youtubeThumbs": [
    "YouTube thumbnails",
    "On its home page; 100% is YouTube’s own.",
-   "play"
+   "play",
+   "The YouTube app’s home page"
   ],
   "recent.plex": [
    "Show PC in Recently opened",
    "Lists the PC tab beside your apps.",
-   "plex"
+   "plex",
+   "Recently opened"
   ],
   "recent.tv": [
    "Show TV in Recently opened",
    "Lists the TV tab beside your apps.",
-   "picture"
+   "picture",
+   "Recently opened"
   ],
   "recent.anime": [
    "Show Anime in Recently opened",
    "Lists the Anime tab beside your apps.",
-   "play"
+   "play",
+   "Recently opened"
   ],
   "keepPlaces": [
    "PC, TV and Anime keep their place",
-   "They wait as you left them.",
-   "recent"
+   "The page, the row and an open title wait as you left them.",
+   "recent",
+   "PC, TV and Anime"
   ],
   "homeReturns": [
    "Home button returns to where you were",
    "Back to your place in PC, TV or Anime.",
-   "home"
+   "home",
+   "The Home button, pressed in another app or input"
   ],
   "idleSeconds": [
    "Screensaver starts after",
    "Time without a key or the pointer.",
-   "recent"
+   "recent",
+   "Home and apps; never over HDMI or a playing video"
   ],
   "pausedIdleSeconds": [
    "When a film is paused",
    "How soon the screensaver starts then.",
-   "media-pause"
+   "media-pause",
+   "Any app with a paused video"
   ],
   "fwSpeed": [
    "Fireworks",
    "How many, and how fast.",
-   "spark"
+   "spark",
+   "The screensaver"
   ],
   "saverNow": [
    "Start the screensaver now",
    "Any key ends it.",
-   "spark"
+   "spark",
+   "The screensaver"
   ],
   "uiLight": [
    "Dim menus",
    "Menus at 30%, with Eco 15%. Also the Guide button.",
-   "dim"
+   "dim",
+   "Scarlet’s pages, its players and YouTube’s menus"
   ],
   "remote": [
    "Remote buttons",
-   "What each button of the remote does.",
-   "remote"
+   "What each button does, pressed and held.",
+   "remote",
+   "Every app and input"
   ],
   "startOnLauncher": [
    "Start on Scarlet at power-on",
    "Scarlet comes up when the TV turns on.",
-   "home"
+   "home",
+   "Turning the TV on"
   ],
   "television": [
    "TV settings",
    "Picture, sound, inputs and the rest of the TV.",
-   "settings"
+   "settings",
+   "The ••• button too"
   ],
   "nativeTvSettings": [
    "Scarlet’s own TV settings",
    "Off opens LG’s own screens instead.",
-   "settings"
+   "settings",
+   "TV settings and the ••• button"
   ],
   "askLgSettings": [
    "Ask before LG’s settings",
    "For what is not in Scarlet’s own. Off opens LG’s at once.",
-   "settings"
+   "settings",
+   "Scarlet’s own TV settings"
   ],
   "tvPage": [
    "LG’s own settings",
    "When they open instead of Scarlet’s.",
-   "settings"
+   "settings",
+   "TV settings and the ••• button"
   ],
   "report": [
    "Send a report",
    "Files a bug report on GitHub, with the logs.",
-   "media-info"
+   "media-external",
+   "GitHub; without names, addresses and titles"
   ],
   "screenOff": [
    "Screen off",
    "The sound stays. Any key brings the picture back.",
-   "hidden"
+   "hidden",
+   "The whole TV"
   ],
   "sleep": [
    "Sleep timer",
    "When the TV turns off by itself.",
-   "moon"
+   "moon",
+   "The whole TV"
   ],
   "restart": [
    "Restart the TV",
    "Turns it off and on again.",
-   "sync"
+   "sync",
+   "The whole TV"
   ],
   "off": [
    "Turn off the TV",
    "Closes the open apps, then turns off.",
-   "screenOff"
+   "screenOff",
+   "The whole TV"
   ],
   "presets": [
    "Picture presets",
    "Your own modes, shown in Quick Settings.",
-   "picture"
+   "picture",
+   "Picture mode in Quick Settings"
   ],
   "colour": [
    "Colour",
@@ -951,22 +1062,26 @@
   "look": [
    "Look",
    "Layout, title pages, theme and language.",
-   "image"
+   "image",
+   "This tab"
   ],
   "play": [
    "Playback",
    "What starts by itself, sound and subtitles.",
-   "play"
+   "play",
+   "This tab’s player"
   ],
   "list": [
    "Catalogue",
    "Services and what is listed.",
-   "apps"
+   "apps",
+   "The TV tab"
   ],
   "shelves": [
    "Rows of the page",
    "New episodes, trending and the others: change them or leave them out.",
-   "apps"
+   "apps",
+   "The Anime tab’s first page"
   ],
   "shelf.own": [
    "As it is",
@@ -991,67 +1106,122 @@
   "feeds": [
    "News & community",
    "What others write.",
-   "media-info"
+   "media-info",
+   "The Anime tab"
   ],
   "net": [
    "Connection",
    "Where the titles come from.",
-   "wifi"
+   "wifi",
+   "This tab"
   ],
   "submenuSettings": [
-   "Settings page",
-   "How the settings of PC, TV and Anime look.",
-   "sliders"
+   "Look of these settings",
+   "How the settings of PC, TV and Anime are laid out.",
+   "sliders",
+   "PC, TV and Anime settings"
   ],
   "settingsGlass": [
-   "Home glass launcher settings page",
-   "Where Home’s wallpaper is behind it.",
-   "picture"
+   "Wallpaper behind the settings",
+   "Where these pages have Home’s wallpaper behind them.",
+   "picture",
+   "Launcher settings and TV settings; not Midnight"
   ],
   "hdmiButtons": [
-   "Dynamic HDMI buttons",
-   "Closed to the icon unless under focus.",
-   "hdmi"
+   "Size of the HDMI buttons",
+   "Only the icon, always open, or open while chosen.",
+   "hdmi",
+   "Home layouts Stillwater and Icon inputs"
   ],
   "pointerNav": [
-   "Pointer navigation",
-   "A press opens a category, or passing over it.",
-   "remote"
+   "Open categories with",
+   "OK, or the pointer alone as soon as it is over one.",
+   "remote",
+   "Settings in Sidebar and Blue Crimson"
   ],
   "youtubeThumbsAll": [
    "Thumbnail size in all of YouTube",
    "Also in search and under a video.",
-   "play"
+   "play",
+   "A size other than 100% under YouTube thumbnails"
   ],
   "update": [
    "Update Scarlet",
    "A press looks for a newer version on GitHub.",
-   "sync"
+   "sync",
+   "Scarlet’s releases on GitHub"
   ],
   "hiddenAnime": [
    "Hidden anime",
    "What you do not want to see, and how it comes back.",
-   "hidden"
+   "hidden",
+   "The Anime tab"
   ],
   "messages": [
    "Messages",
    "Banners of Scarlet, and Do Not Disturb.",
-   "media-info"
+   "media-info",
+   "Home"
   ],
   "hdmiHome": [
    "HDMI on Home",
    "How the inputs look there, and where they stand.",
-   "home"
+   "home",
+   "The inputs on Home"
   ],
   "hdmiPlace": [
    "Place of the inputs",
-   "Without room beside the clock or button they stand under it.",
-   "apps"
+   "Beside the dock, the clock or the Quick Settings button.",
+   "apps",
+   "Home layout Icon inputs"
   ],
   "hdmiSide": [
    "Side of the inputs",
    "Which end of the dock they stand at.",
-   "width"
+   "width",
+   "Home layout Stillwater"
+  ],
+  "quick-care": [
+   "Bug, restart & pointer",
+   "Record a bug, restart Scarlet, highlight follows the pointer.",
+   "remote",
+   "Quick Settings"
+  ],
+  "remotePage": [
+   "Remote & pointer",
+   "What the buttons do, and how the pointer behaves.",
+   "remote",
+   "The Magic Remote"
+  ],
+  "mediaColours": [
+   "Colours control the video",
+   "While a video is open they work the player; your shortcuts wait.",
+   "play",
+   "PC, TV, Anime, YouTube and streaming apps"
+  ],
+  "coloursShow": [
+   "Colours on the remote page",
+   "What it says for a colour you gave no shortcut.",
+   "remote",
+   "Remote buttons, while they control the video"
+  ],
+  "pointerLeaves": [
+   "Highlight follows the pointer",
+   "Nothing stays lit when the pointer moves off. Arrows light it again.",
+   "remote",
+   "Every page and panel of Scarlet"
+  ],
+  "bug": [
+   "Record a bug",
+   "Keeps a picture and the logs. Or hold the wheel for 4.5 seconds.",
+   "media-info",
+   "This TV only; nothing is sent"
+  ],
+  "relaunch": [
+   "Restart Scarlet",
+   "Closes and opens it again. Also: ••• held for 2 seconds.",
+   "media-refresh",
+   "Scarlet and its panels; the TV stays on"
   ]
  },
  "designs": {
@@ -1328,7 +1498,7 @@
    "w": 42,
    "h": 42,
    "style": "round",
-   "title": "362",
+   "title": "Guide (LIST)",
    "icon": "remote-list"
   },
   {
@@ -1350,7 +1520,7 @@
    "w": 42,
    "h": 42,
    "style": "round",
-   "title": "994",
+   "title": "AD/SAP (•••)",
    "icon": ""
   },
   {
@@ -1383,7 +1553,7 @@
    "w": 46,
    "h": 58,
    "style": "rockerTop",
-   "title": "Channel ▲",
+   "title": "own-channel-up",
    "icon": "remote-chUp"
   },
   {
@@ -1405,7 +1575,7 @@
    "w": 42,
    "h": 42,
    "style": "round",
-   "title": "428",
+   "title": "Microphone",
    "icon": "remote-mic"
   },
   {
@@ -1416,7 +1586,7 @@
    "w": 44,
    "h": 44,
    "style": "round homeKey",
-   "title": "773",
+   "title": "Home",
    "icon": "home"
   },
   {
@@ -1427,7 +1597,7 @@
    "w": 44,
    "h": 44,
    "style": "round",
-   "title": "241",
+   "title": "Input",
    "icon": "input"
   },
   {
@@ -1449,7 +1619,7 @@
    "w": 44,
    "h": 44,
    "style": "round",
-   "title": "412",
+   "title": "BACK",
    "icon": "remote-back"
   },
   {
@@ -1460,7 +1630,7 @@
    "w": 44,
    "h": 44,
    "style": "round",
-   "title": "139",
+   "title": "Settings (gear)",
    "icon": "settings"
   },
   {
@@ -1471,7 +1641,7 @@
    "w": 44,
    "h": 18,
    "style": "colour red",
-   "title": "398",
+   "title": "Red",
    "icon": ""
   },
   {
@@ -1482,7 +1652,7 @@
    "w": 44,
    "h": 18,
    "style": "colour green",
-   "title": "399",
+   "title": "Green",
    "icon": ""
   },
   {
@@ -1493,7 +1663,7 @@
    "w": 44,
    "h": 18,
    "style": "colour yellow",
-   "title": "400",
+   "title": "Yellow",
    "icon": ""
   },
   {
@@ -1520,13 +1690,13 @@
   },
   {
    "code": "1038",
-   "text": "Apps",
+   "text": "Prime Video",
    "x": 184,
    "y": 708,
    "w": 100,
    "h": 32,
    "style": "appKey",
-   "title": "1038",
+   "title": "Prime Video",
    "icon": ""
   },
   {
@@ -1537,18 +1707,18 @@
    "w": 100,
    "h": 32,
    "style": "appKey",
-   "title": "1042",
+   "title": "Disney+",
    "icon": ""
   },
   {
    "code": "1083",
-   "text": "VIVO go",
+   "text": "Movies",
    "x": 184,
    "y": 746,
    "w": 100,
    "h": 32,
    "style": "appKey",
-   "title": "1083",
+   "title": "Movies",
    "icon": ""
   },
   {
@@ -1559,7 +1729,7 @@
    "w": 100,
    "h": 32,
    "style": "appKey smallApp",
-   "title": "1043",
+   "title": "LG Channels",
    "icon": ""
   },
   {
@@ -1570,7 +1740,7 @@
    "w": 100,
    "h": 32,
    "style": "appKey",
-   "title": "1086",
+   "title": "Alexa",
    "icon": ""
   }
  ],

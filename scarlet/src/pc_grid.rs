@@ -60,7 +60,7 @@ pub(super) fn draw(
     };
     moving |= ease(&mut state.rail, goal, dt);
     for (j, item) in rail.items.iter().enumerate() {
-        let on = at == 1 && rail.at == j;
+        let on = at == 1 && rail.at == j && !g.unlit;
         let y = if cinema {
             147. + 56. * j as f32 - state.rail
         } else {
@@ -156,7 +156,7 @@ pub(super) fn draw(
         r.prepare_zoom();
         for (j, t) in r.items.iter().enumerate() {
             let x = left + 26. + j as f32 * (w + gap);
-            let on = i == at && j == r.at;
+            let on = i == at && j == r.at && !g.unlit;
             if matches!(t.action, MorePc) {
                 let q = [x, y, w, 58.];
                 if on {
@@ -237,7 +237,7 @@ pub(super) fn note(g: &mut Gpu, r: &Row, focused: bool, text: &str, hits: &mut V
     let mut x = 960. - (widths.iter().sum::<f32>() + 16. * (widths.len() - 1) as f32) / 2.;
     for (j, (t, w)) in r.items.iter().zip(widths).enumerate() {
         let q = [x.round(), 540., w, 60.];
-        let on = focused && r.at == j;
+        let on = focused && r.at == j && !g.unlit;
         if on {
             g.focus(q, 17.)
         } else {

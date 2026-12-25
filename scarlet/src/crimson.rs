@@ -97,7 +97,7 @@ pub(super) fn header(g: &mut Gpu, r: &mut Row, page: Page, (focused, dt): (bool,
     pill(g, [x, 44., w, 60.]);
     x += 6.;
     for (j, t) in r.items[..n].iter().enumerate() {
-        let on = focused && j == r.at;
+        let on = focused && j == r.at && !g.unlit;
         let q = [x, 50., g.measure(&t.title, 22) + 48., 48.];
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let k = 1. + r.zoom[j] * 0.0004;
@@ -115,7 +115,7 @@ pub(super) fn header(g: &mut Gpu, r: &mut Row, page: Page, (focused, dt): (bool,
         hits.push((q, Focus::Body(0, j)));
         x += q[2] + 4.
     }
-    let on = focused && r.at == n;
+    let on = focused && r.at == n && !g.unlit;
     let q = [1764., 44., 60., 60.];
     if on {
         g.focus(grow(q, 3.), 33.)
@@ -161,7 +161,7 @@ pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focus
     r.prepare_zoom();
     let first = 960. - (r.items.len() as f32 * STEP - 20.) * 0.5;
     for (j, t) in r.items.iter().enumerate() {
-        let on = focused && r.at == j;
+        let on = focused && r.at == j && !g.unlit;
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let k = 1. + r.zoom[j] * 0.0005;
         let x = first + STEP * j as f32;
@@ -219,7 +219,7 @@ pub(super) fn dock(
     edges(g, n, r.scroll, 871., 135.);
     let mut last = None;
     for (j, t) in r.items.iter().enumerate() {
-        let on = focused && r.at == j;
+        let on = focused && r.at == j && !g.unlit;
         moving |= ease(&mut r.zoom[j], if on { 100. } else { 0. }, dt);
         let x = first + STEP * j as f32;
         if x > 1880. || x + 240. < 40. {
@@ -311,12 +311,13 @@ pub(super) fn recents(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, lan
     hits.push((q, Focus::Card));
     g.text(&row.title, [q[0] + 28., y + 20., 320., 48.], 28, WHITE, false);
     let all = [q[0] + q[2] - 168., y + 20., 148., 48.];
-    if lane == 2 {
+    let lit = lane == 2 && !g.unlit;
+    if lit {
         g.focus(all, 24.)
     } else {
         g.leaf(all, 24.)
     }
-    g.text(if waiting && lane == 2 { "Closing…" } else { "Close all" }, all, 22, if lane == 2 { INK } else { WHITE }, true);
+    g.text(if waiting && lane == 2 { "Closing…" } else { "Close all" }, all, 22, if lit { INK } else { WHITE }, true);
     hits.push((all, Focus::RecentTile(row.at, 2)));
     edges(g, n, row.scroll, y + 88., 180.);
     let place = |j: usize| {
@@ -327,7 +328,7 @@ pub(super) fn recents(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, lan
     for j in order {
         let t = &row.items[j];
         let here = j == row.at;
-        let on = here && lane == 0;
+        let on = here && lane == 0 && !g.unlit;
         moving |= ease(&mut row.zoom[j], if on { 100. } else { 0. }, motion.dt);
         let x = place(j);
         if x > 1880. || x + 240. < 40. {
@@ -380,7 +381,7 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
     hits.push((q, Focus::Card));
     g.text("Inputs", [q[0] + 28., y + 20., 320., 48.], 28, WHITE, false);
     let manage = [q[0] + w - 208., y + 20., 188., 48.];
-    let on = row.at == n;
+    let on = row.at == n && !g.unlit;
     if on {
         g.focus(manage, 24.)
     } else {
@@ -396,7 +397,7 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
     let mut moving = false;
     for i in (0..n).filter(|i| *i != row.at).chain((row.at < n).then_some(row.at)) {
         let t = &row.items[i];
-        let on = row.at == i;
+        let on = row.at == i && !g.unlit;
         moving |= ease(&mut row.zoom[i], if on { 100. } else { 0. }, dt);
         let z = row.zoom[i] / 100.;
         let k = 1. + 0.06 * z;
@@ -475,7 +476,7 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
             continue;
         }
         g.alpha = whole * d.cut(q[1], h, from + height - 1. - pinned);
-        let on = d.at == i;
+        let on = d.at == i && !g.unlit;
         let c = if on { INK } else { WHITE };
         let round = w == h;
         let r = if round { w * 0.5 } else { 20. };
@@ -563,6 +564,8 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
         "◀ ▶ ▲ ▼ move it · OK puts it here"
     } else if d.adjusting {
         d.adjust_hint()
+    } else if g.unlit {
+        ""
     } else {
         &d.buttons[d.at].line
     };

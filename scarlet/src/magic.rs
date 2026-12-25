@@ -281,6 +281,7 @@ impl Shell {
                 None if self.page == Home => {
                     // From the header, and from inputs that are not lit, it goes to the apps.
                     if self.at == 0 || self.ports_dark() {
+                        self.unlit = false;
                         self.at = self.rows.len() - 1;
                         self.settle_pointer();
                         return true;

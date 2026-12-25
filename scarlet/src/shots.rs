@@ -1287,6 +1287,92 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
     cam.shot(s, g, "player-settings");
     s.player = Default::default();
 }
+/// The last round (tasks 44 and 46): what a setting works with in every look of the settings, the remote's page, Quick Settings with its new
+/// buttons, and pages whose light went with the pointer.
+fn round(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
+    let b = |code: &str, button: &str, action: &str, does: &str, hold: Value| json!({"code":code,"button":button,"action":action,"does":does,"on":true,"preset":"Opens TV settings over whatever is on screen. Longest press: Scarlet starts again.",
+        "presetAction":action,"presetHold":hold,"hold":hold,"choices":["tv","none","eco"],"holds":["player-size","restart-launcher","bug"]});
+    s.data.insert("remote".into(), json!({"available":true,"on":4,"total":19,"buttons":[b("398","Red","player-bar","Pointer and playback bar on / off",json!({})),b("399","Green","player-subs","Subtitles on / off",json!({"long":"player-size"})),b("994","AD/SAP (•••)","tv-settings","TV settings",json!({"longest":"restart-launcher"})),b("401","Blue","eco","Eco, again Cinema",json!({"long":"player-best"}))],
+        "actions":{"tv":"The TV's own (LG)","none":"Nothing","eco":"Eco, again Cinema","player-size":"Subtitle size: the two smallest","player-best":"Highest quality","restart-launcher":"Restart Scarlet","bug":"Record a bug"}}));
+    s.data.insert("bugs".into(), json!({"count":2}));
+    for (look, overall, more) in [("crimson", "crimson", json!({"layouts":{"settings":"crimson"}})), ("split", "glass", json!({"settingsDesign":"split"})), ("side", "glass", json!({"settingsDesign":"sidebar"})), ("tiles", "midnight", json!({"settingsDesign":"tiles"})), ("classic", "aurora", json!({"settingsDesign":"classic"}))] {
+        s.data.insert("settings".into(), settings("glass", overall, more));
+        crate::model::dress(&mut s.data);
+        s.go(Home);
+        s.menus.clear();
+        s.show(Launcher);
+        for (page, row) in [("glass", 5), ("system", 4)] {
+            let m = &mut s.menus[0];
+            m.group = m.groups.iter().position(|r| r.key == page).unwrap();
+            m.side = false;
+            m.sub.clear();
+            m.groups[m.group].at = row;
+            m.turned -= Duration::from_secs(1);
+            cam.shot(s, g, &format!("round-{look}-{page}"))
+        }
+        s.act(Sub("remote-page"));
+        s.menus[0].page_mut().at = 1;
+        s.menus[0].turned -= Duration::from_secs(1);
+        cam.shot(s, g, &format!("round-{look}-remote-page"));
+        s.act(Sub("hdmi-home"));
+        s.menus[0].turned -= Duration::from_secs(1);
+        cam.shot(s, g, &format!("round-{look}-greyed"));
+        s.unlit = true;
+        cam.shot(s, g, &format!("round-{look}-unlit"));
+        s.unlit = false;
+        if matches!(look, "crimson" | "split") {
+            s.menus.truncate(1);
+            s.show(Options(Section::Remote));
+            for code in ["398", "994", "401", "773"] {
+                let at = list(&crate::settings::spec()["remote"]).iter().position(|k| k["code"] == code).unwrap();
+                s.menus.last_mut().unwrap().groups[0].at = at;
+                cam.shot(s, g, &format!("round-{look}-button-{code}"))
+            }
+            let last = s.menus.last().unwrap().groups[0].items.len() - 3;
+            s.menus.last_mut().unwrap().groups[0].at = last;
+            cam.shot(s, g, &format!("round-{look}-button-colours"));
+            let at = list(&crate::settings::spec()["remote"]).iter().position(|k| k["code"] == "994").unwrap();
+            s.menus.last_mut().unwrap().groups[0].at = at;
+            s.press(Key::Ok);
+            cam.shot(s, g, &format!("round-{look}-ways"));
+            s.press(Key::Back);
+            cam.settle(s, g);
+            // A button of the TV's own cannot be held yet; one that was changed; and the question about all of them.
+            let all = s.data.get_mut("remote").unwrap()["buttons"].as_array_mut().unwrap();
+            all.push(json!({"code":"1038","button":"Prime Video","action":"tv","does":"The TV's own (LG)","on":null,"preset":"The TV's own.","presetAction":"tv","hold":{},"presetHold":{},"choices":["tv","eco"],"holds":["eco"]}));
+            all.push(json!({"code":"1083","button":"Movies","action":"eco","does":"Eco, again Cinema","on":false,"preset":"Starts or stops the screensaver.","presetAction":"screensaver","hold":{},"presetHold":{},"choices":["tv","eco"],"holds":["eco"]}));
+            let at = list(&crate::settings::spec()["remote"]).iter().position(|k| k["code"] == "1038").unwrap();
+            s.menus.last_mut().unwrap().groups[0].at = at;
+            s.press(Key::Ok);
+            cam.shot(s, g, &format!("round-{look}-ways-tv"));
+            s.press(Key::Back);
+            cam.settle(s, g);
+            s.act(Show(Options(Section::Ask("buttons"))));
+            cam.shot(s, g, &format!("round-{look}-ask"));
+            s.data.get_mut("remote").unwrap()["buttons"].as_array_mut().unwrap().truncate(4);
+        }
+        s.menus.clear();
+    }
+    for (look, more) in [("drawer", json!({})), ("deck", json!({"layouts":{"quick":"tempest"}})), ("card", json!({"layouts":{"quick":"crimson"}}))] {
+        let mut cfg = more;
+        cfg["ccShown"] = json!(["settings","wallpaper","eco","aurora","game","plexSync","uiDim","pixelCleaning","thumbs","airplay","bug","relaunch","pointerLeaves"]);
+        for k in ["ccFeatureButtonsManaged", "ccPixelButtonsManaged", "ccDimButtonManaged", "ccCastTilesManaged", "pointerLeaves"] {
+            cfg[k] = json!(true)
+        }
+        cfg["ccGridShown"] = json!(["pictureCycle","wifi","bluetooth","sleep","dashboard"]);
+        s.data.insert("settings".into(), settings("glass", "glass", cfg));
+        crate::model::dress(&mut s.data);
+        s.go(Home);
+        s.show(Quick);
+        s.drawer.at = s.drawer.buttons.iter().position(|b| b.id == "bug").unwrap();
+        s.drawer.reveal();
+        cam.shot(s, g, &format!("round-quick-{look}"));
+        s.unlit = true;
+        cam.shot(s, g, &format!("round-quick-{look}-unlit"));
+        s.unlit = false;
+        s.menus.clear()
+    }
+}
 /// The large title of TV and Anime: a turn step by step with its frame times, and the title watched last.
 fn heroes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str, Value) -> Value) {
     for (page, layout, crimson, name) in [(Tv, "Watched", false, "watched"), (Tv, "Cinema", false, "cinema"), (Tv, "Watched", true, "crimson"), (Anime, "Cinema", false, "anime")] {
@@ -1439,6 +1525,9 @@ pub fn shots(g: &mut Gpu, dir: String) {
     pictures(g);
     if std::env::var("SCARLET_PAGES").is_ok() {
         return setting_pages(&mut s, g, &cam, &settings);
+    }
+    if std::env::var("SCARLET_ROUND").is_ok() {
+        return round(&mut s, g, &cam, &settings);
     }
     if std::env::var("SCARLET_BAR").is_ok() {
         return header_moves(&mut s, g, &cam, &settings);
