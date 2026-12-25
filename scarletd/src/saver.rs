@@ -1,5 +1,5 @@
 //! The screensaver, the wait for it, and the picture under a panel's glass (parts of tv/aurorad.js).
-use crate::{base::{lock, now, random, sleep, spawn, unix_ms}, core::{self, core, Saver, LG_SAVER, MEDIA_URI, OVERLAY, POWER_URI}, home, http::{refuse, Answer}, idle::{self, is_input}, log, luna, panel, picture, places::{PC_PLAYER, PLAYER, SCARLET}, settings, store};
+use crate::{base::{after, cancel, lock, now, random, sleep, spawn, unix_ms}, core::{self, core, Saver, LG_SAVER, MEDIA_URI, OVERLAY, POWER_URI}, home, http::{refuse, Answer}, idle::{self, is_input}, log, luna, panel, picture, places::{PC_PLAYER, PLAYER, SCARLET}, settings, store};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Mutex};
 
@@ -309,7 +309,6 @@ pub fn panel_glass(key: &str) -> bool {
     if is_input(&front) || [PC_PLAYER, PLAYER].contains(&front.as_str()) || played_ago() < 8000. {
         // Taking it costs the TV its frames for 0.2 s. A panel that has been over this input before starts with the picture it remembers, so
         // the new one waits until the panel stands (measured 2026-12-25 over HDMI 3).
-        static SEEN: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
         let known = (front, crate::panel::process());
         let later = known.1 != 0 && std::mem::replace(&mut *lock(&SEEN), known.clone()) == known;
         *lock(&SHOT_AT) = 0;
@@ -324,10 +323,40 @@ pub fn panel_glass(key: &str) -> bool {
     // That takes a quarter of a second: Recently opened, which a held BACK opens, does not wait for it.
     key != "recents" && capture("GRAPHIC")
 }
-/// GET /glass-shot.jpg, which waits for a capture that still runs.
-pub fn shot() -> Answer {
+/// The picture of an input that was taken ahead.
+fn ahead(id: &str) -> String {
+    format!("/tmp/aurora-glass-{}.jpg", id.trim_start_matches("com.webos.app."))
+}
+/// An input came in front. The TV needs 0.17 s for a picture of it however small that is, so the glass of the first panel would come late. One
+/// is taken three seconds after the input came, once, and the waiting panel gets it (the owner, 2026-12-25).
+pub fn take_ahead(id: &str) {
+    static WAIT: Mutex<u64> = Mutex::new(0);
+    let mut wait = lock(&WAIT);
+    cancel(*wait);
+    let id = id.to_owned();
+    *wait = after(3000, move || {
+        spawn(move || {
+            if core::front() != id || !settings::screen_glass() || crate::panel::active() || !core::awake() || !capture("VIDEO") {
+                return;
+            }
+            let (file, new) = (ahead(&id), ahead(&id) + ".new");
+            if std::fs::copy(SHOT, &new).and_then(|_| std::fs::rename(&new, &file)).is_ok() {
+                *lock(&SEEN) = (id.clone(), crate::panel::process());
+                crate::panel::tell_ahead(&id)
+            }
+        })
+    })
+}
+/// Over which input, and for which process of the panel, there is a picture that can stand in.
+static SEEN: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
+/// GET /glass-shot.jpg, which waits for a capture that still runs; or the picture taken ahead of an input (`panel=ahead-<id>`).
+pub fn shot(which: &str) -> Answer {
     if !settings::screen_glass() {
         return refuse(404, "Screen glass off");
+    }
+    if let Some(id) = which.strip_prefix("ahead-") {
+        let file = ahead(id);
+        return if is_input(id) && std::path::Path::new(&file).exists() { Answer::File(file.into(), false) } else { refuse(404, "no picture") };
     }
     let t = now();
     // One that is still to begin counts too.

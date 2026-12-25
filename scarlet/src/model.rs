@@ -604,8 +604,15 @@ fn inputs(data: &Data, home: bool) -> Vec<Tile> {
 }
 /// The arrow back to Home in the header of the pages (Launcher settings > Header). Without it Home, pressed on the page's own Home, leads there.
 pub fn arrow_on(cfg: &Value) -> bool {
-    cfg["headerArrow"] != false
+    #[cfg(feature = "diagnostics")]
+    if cfg["headerArrow"].is_null() && WITH_ARROW.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
+    cfg["headerArrow"] == true
 }
+/// The checks from before 2026-12-25 count the places of the header with the arrow in it.
+#[cfg(feature = "diagnostics")]
+pub static WITH_ARROW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Whether this header starts with it.
 pub fn arrow(row: &Row) -> bool {
     row.items.first().is_some_and(|t| t.glyph == "media-back")

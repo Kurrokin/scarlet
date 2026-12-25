@@ -617,13 +617,13 @@ pub(super) fn settings(g: &mut Gpu, data: &Data, m: &mut Menu, hits: &mut Vec<(R
     g.lift = 0.;
     g.alpha = alpha * m.pane;
     if g.alpha > 0. {
-        detail(g, data, m.current(), (group, m.groups[m.group].key), m.side, dy)
+        detail(g, data, m.current(), (group, m.groups[m.group].key), m.side, dy, hits)
     }
     g.alpha = alpha;
     moving
 }
 /// The third column: the setting under focus, or the category while focus is on those.
-fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), side: bool, dy: f32) {
+fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), side: bool, dy: f32, hits: &mut Vec<(Rect, Focus)>) {
     let Some(t) = row.selected() else { return };
     let q = [1220., 160. + dy, 604., 864.];
     g.panel(q, 32., g.liquid);
@@ -655,6 +655,8 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), 
     }
     top += 24.;
     let foot = [x, q[1] + q[3] - 62., 524., 30.];
+    // A press on the card is a press on what it shows (the owner, 2026-12-25).
+    hits.push((q, Focus::Detail(usize::MAX)));
     if side {
         return g.text("OK or ▶ opens these settings", foot, 18, SUB, false);
     }
@@ -675,7 +677,8 @@ fn detail(g: &mut Gpu, data: &Data, row: &Row, (group, category): (&str, &str), 
         room -= 1
     }
     let from = now.saturating_sub(room / 2).min(choices.len().saturating_sub(room));
-    for (label, on) in choices.iter().skip(from).take(room) {
+    for (i, (label, on)) in choices.iter().enumerate().skip(from).take(room) {
+        hits.push(([x - 20., top, 564., 48.], Focus::Detail(i)));
         g.rect([x, top, 524., 1.], 0., [1., 1., 1., 0.10]);
         g.text(label, [x, top, 460., 48.], 20, [1., 1., 1., if *on { 1. } else { 0.70 }], false);
         if *on {

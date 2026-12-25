@@ -19,8 +19,8 @@ struct Size {
     end: [f32; 2],
     widest: [f32; 2],
 }
-const PLATE: Size = Size { h: 72., gap: 12., icon: 36., name: 64., text: 20, dot: [31., 52., 10.], lift: 8., tail: 52., end: [36., 31.], widest: [176., 280.] };
-const FREE: Size = Size { h: 56., gap: 16., icon: 30., name: 52., text: 18, dot: [24., 42., 8.], lift: 6., tail: 44., end: [28., 24.], widest: [160., 260.] };
+const PLATE: Size = Size { h: 72., gap: 12., icon: 36., name: 64., text: 20, dot: [31.5, 57., 9.], lift: 0., tail: 52., end: [36., 31.], widest: [176., 280.] };
+const FREE: Size = Size { h: 56., gap: 16., icon: 32., name: 52., text: 18, dot: [24.5, 46., 7.], lift: 0., tail: 44., end: [28., 24.], widest: [160., 260.] };
 impl Size {
     /// How wide the open one is: the same for all of them.
     fn open(&self, g: &mut Gpu, r: &Row) -> f32 {
@@ -29,11 +29,11 @@ impl Size {
     }
 }
 /// How wide all inputs are together in this moment. Only the one under focus opens, unless the viewer wants them all small or open.
-fn settle(r: &mut Row, s: &Size, open: f32, focused: bool, cfg: &Value, dt: f32) -> (f32, bool) {
+fn settle(r: &mut Row, s: &Size, open: f32, focused: bool, way: &str, dt: f32) -> (f32, bool) {
     r.prepare_zoom();
     let mut moving = false;
     for j in 0..r.items.len() {
-        let wide = match strv(&cfg["hdmiButtons"]) {
+        let wide = match way {
             "small" => false,
             "open" => true,
             _ => focused && j == r.at,
@@ -50,17 +50,28 @@ struct Line {
     row: usize,
     focused: bool,
     plated: bool,
+    /// One under the other; and from the right edge `x`, growing to the left.
+    upright: bool,
+    back: bool,
+    /// Where the name of a closed one stands when it has the focus: from its own top left corner; none when it opens instead.
+    name: Option<[f32; 2]>,
 }
-/// The inputs from the left.
+/// The inputs from the left, or from the top.
 fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &Value, hits: &mut Vec<(Rect, Focus)>) {
+    let wide = |z: f32| s.h + (l.open - s.h) * z / 100.;
     let mut x = l.x;
+    if l.back && !l.upright {
+        x -= r.zoom.iter().map(|z| wide(*z) + s.gap).sum::<f32>() - s.gap
+    }
+    let mut y = l.y;
     for (j, t) in r.items.iter().enumerate() {
         let z = r.zoom[j] / 100.;
         let w = s.h + (l.open - s.h) * z;
+        let x0 = if l.upright && l.back { x - w } else { x };
         let on = l.focused && r.at == j;
         // At rest on whole pixels.
-        let left = if z == 0. || z == 1. { x.round() } else { x };
-        let q = [left, l.y, w, s.h];
+        let left = if z == 0. || z == 1. { x0.round() } else { x0 };
+        let q = [left, y, w, s.h];
         if !home::state_face(g, q, s.h * 0.5, t, on) {
             surface(g, q, s.h * 0.5, on, l.plated.then_some(z), cfg)
         }
@@ -70,7 +81,7 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &
         let lift = if t.dot.is_some() { s.lift * (1. - z) } else { 0. };
         // Where the colour is the whole button there is no dot at its end: the icon and the name stand in the middle.
         let slack = if t.dot.is_none() && z > 0. { ((l.open - s.name - g.measure(&t.title, s.text).min(l.open - s.name - s.tail + 2.) - (s.h - s.icon) * 0.5) * 0.5).max(0.) * z } else { 0. };
-        let icon = [left + slack + (s.h - s.icon) * 0.5, l.y + (s.h - s.icon) * 0.5 - lift, s.icon, s.icon];
+        let icon = [left + slack + (s.h - s.icon) * 0.5, y + (s.h - s.icon) * 0.5 - lift, s.icon, s.icon];
         let whole = g.alpha;
         g.alpha = whole * strength;
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
@@ -83,7 +94,7 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &
         if shown > 0. {
             g.alpha = whole * shown;
             let room = l.open - s.name - s.tail + 2.;
-            g.text(&t.title, [left + slack + s.name, l.y, room, s.h], s.text, c, false);
+            g.text(&t.title, [left + slack + s.name, y, room, s.h], s.text, c, false);
             g.alpha = whole
         }
         if let Some([r, gr, b, _]) = t.dot {
@@ -91,16 +102,16 @@ fn line(g: &mut Gpu, images: &mut Images<'_>, r: &Row, s: &Size, l: Line, cfg: &
             // From under the icon it goes to the right end as the input opens.
             let [dx, dy, size] = s.dot;
             let (dx, dy) = (dx + (l.open - s.end[0] - dx) * z, dy + (s.end[1] - dy) * z);
-            g.rect([left + dx, l.y + dy, size, size], size * 0.5, [r * k, gr * k, b * k, 1.])
+            g.rect([left + dx, y + dy, size, size], size * 0.5, [r * k, gr * k, b * k, 1.])
         }
-        // Always small: the name of the one under focus stands above it.
-        if on && cfg["hdmiButtons"] == "small" {
+        if let Some([dx, dy]) = l.name.filter(|_| on) {
+            // Around the middle of its circle, whole on the screen; over a column it stands at the column's top.
             let w = g.measure(&t.title, 20) + 2.;
-            let up = if l.plated { 82. } else { 36. };
-            g.text(&t.title, [(left + (s.h - w) * 0.5).max(24.), l.y - up, w, 28.], 20, WHITE, true)
+            let top = if l.upright && dy < 0. { l.y } else { y };
+            g.text(&t.title, [(left + dx + (s.h - w) * 0.5).clamp(24., 1896. - w), top + dy, w, 28.], 20, WHITE, true)
         }
         hits.push((q, Focus::Body(l.row, j)));
-        x += w + s.gap
+        if l.upright { y += s.h + s.gap } else { x += w + s.gap }
     }
 }
 /// `plated`: on the plate, and how far it is open. An open one has less white in it: its white name stays readable on a bright wallpaper.
@@ -122,14 +133,147 @@ fn surface(g: &mut Gpu, q: Rect, r: f32, on: bool, plated: Option<f32>, cfg: &Va
         g.outline(q, r, [1., 1., 1., if g.liquid { 0.24 } else { 0.12 }], if g.liquid { 0.14 } else { 0. })
     }
 }
-/// Icon inputs: in the middle above the dock.
-pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focused): (usize, bool), cfg: &Value, hits: &mut Vec<(Rect, Focus)>, dt: f32) -> bool {
+/// Where Icon inputs has the inputs (the owner, 2026-12-25).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::shell) enum Spot {
+    /// In the middle above the dock.
+    Above,
+    /// In a column beside the dock.
+    Dock { left: bool },
+    /// Under the clock or the Quick Settings button, or in one line with them.
+    Clock { under: bool },
+    Button { under: bool },
+}
+pub(in crate::shell) fn spot(cfg: &Value) -> Spot {
+    if layout_of(cfg, "home") != "icons" {
+        return Spot::Above;
+    }
+    match strv(&cfg["hdmiPlace"]) {
+        "dock-left" => Spot::Dock { left: true },
+        "dock-right" => Spot::Dock { left: false },
+        "clock-under" => Spot::Clock { under: true },
+        "clock-beside" => Spot::Clock { under: false },
+        "button-under" => Spot::Button { under: true },
+        "button-beside" => Spot::Button { under: false },
+        _ => Spot::Above,
+    }
+}
+impl Spot {
+    /// Room the dock leaves for a column beside it (home::dock_place).
+    pub fn room(self) -> f32 {
+        match self {
+            Spot::Dock { left: true } => FREE.h + 24.,
+            Spot::Dock { left: false } => -(FREE.h + 24.),
+            _ => 0.,
+        }
+    }
+}
+/// What stands in the header: the clock (none where it is in one piece with the button, and its corner empty), the button, and from where to
+/// where the words go.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::shell) struct Corners {
+    pub clock: Option<Rect>,
+    pub button: Rect,
+    /// The round end of the button, which its column stands under.
+    pub knob: f32,
+    pub words: [f32; 2],
+    pub middle: f32,
+    /// The button is at the left, the clock's corner at the right.
+    pub left: bool,
+}
+/// How the inputs stand for a spot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::shell) struct Stand {
+    pub x: f32,
+    pub y: f32,
+    pub upright: bool,
+    pub back: bool,
+    pub name: Option<[f32; 2]>,
+    /// Never open, whatever the setting says: there is no room for a name in the line.
+    pub closed: bool,
+}
+/// The margin of the header: what stands in an empty corner stands on the same line as the clock and the button do in theirs.
+const EDGE: f32 = 56.;
+pub(in crate::shell) fn stand(spot: Spot, n: usize, open: f32, way: &str, c: &Corners, dock: [f32; 4]) -> Stand {
+    let (h, gap) = (FREE.h, FREE.gap);
+    let n = n as f32;
+    let row = n * h + (n - 1.) * gap;
+    let more = (open - h) * match way {
+        "small" => 0.,
+        "open" => n,
+        _ => 1.,
+    };
+    let above = Some([0., -36.]);
+    let small = way == "small";
+    match spot {
+        Spot::Above => Stand { x: 960., y: 770., upright: false, back: false, name: above.filter(|_| small), closed: false },
+        Spot::Dock { left } => {
+            let [x, w, high, cy] = dock;
+            // Its last circle ends where the dock ends.
+            let y = cy + high * 0.5 - row;
+            Stand { x: if left { x - 24. - h } else { x + w + 24. }, y: y.round(), upright: true, back: false, name: above, closed: true }
+        }
+        Spot::Clock { under } | Spot::Button { under } => {
+            let clock = matches!(spot, Spot::Clock { .. });
+            let at_left = clock != c.left;
+            let there = if clock { c.clock } else { Some(c.button) };
+            // In one line with it, up to the words; where even closed ones do not fit they go under it.
+            if !under {
+                let from = match there {
+                    Some([x, _, w, _]) => if at_left { x + w + gap } else { x - gap },
+                    None => if at_left { EDGE } else { 1920. - EDGE },
+                };
+                let room = if at_left { c.words[0] - 24. - from } else { from - c.words[1] - 24. };
+                if row <= room {
+                    let closed = row + more > room;
+                    let below = Some([0., h + 8.]);
+                    return Stand { x: from, y: (c.middle - h * 0.5).round(), upright: false, back: !at_left, name: below.filter(|_| closed || small), closed };
+                }
+            }
+            let (x, y) = match there {
+                // Under the round end of the button, and flush with the clock's own edge.
+                Some([_, y, _, high]) if !clock => (if at_left { c.knob - h * 0.5 } else { c.knob + h * 0.5 }, y + high + gap),
+                Some([x, y, w, high]) => (if at_left { x } else { x + w }, y + high + gap),
+                // The corner is empty: they stand in it, as the clock would.
+                None => (if at_left { EDGE } else { 1920. - EDGE }, c.middle - h * 0.5),
+            };
+            let beside = Some([0., h * 0.5 - 14.]);
+            // A closed one says its name beside it, towards the middle of the screen.
+            Stand { x, y: y.round(), upright: true, back: !at_left, name: beside.filter(|_| small), closed: false }
+        }
+    }
+}
+/// The inputs of Icon inputs where the viewer wants them.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn ports(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, (i, focused): (usize, bool), cfg: &Value, (c, dock): (&Corners, [f32; 4]), hits: &mut Vec<(Rect, Focus)>, dt: f32) -> bool {
     let open = FREE.open(g, r);
-    let (all, moving) = settle(r, &FREE, open, focused, cfg, dt);
-    line(g, images, r, &FREE, Line { x: (1920. - all) * 0.5, y: 770., open, row: i, focused, plated: false }, cfg, hits);
+    let way = strv(&cfg["hdmiButtons"]);
+    let s = stand(spot(cfg), r.items.len(), open, way, c, dock);
+    let (all, moving) = settle(r, &FREE, open, focused, if s.closed { "small" } else { way }, dt);
+    let x = if s.upright || spot(cfg) != Spot::Above { s.x } else { s.x - all * 0.5 };
+    let name = s.name.map(|[dx, dy]| {
+        // Beside a circle of a column: past it, by half the name.
+        if s.upright && dy > 0. {
+            let half = r.selected().map_or(0., |t| g.measure(&t.title, 20)) * 0.5 + FREE.h * 0.5 + 12.;
+            [if s.back { -half } else { half }, dy]
+        } else {
+            [dx, dy]
+        }
+    });
+    line(g, images, r, &FREE, Line { x, y: s.y, open, row: i, focused, plated: false, upright: s.upright, back: s.back, name }, cfg, hits);
     moving
 }
 
+pub(super) fn open(g: &mut Gpu, r: &Row) -> f32 {
+    FREE.open(g, r)
+}
+/// The same inputs while they leave: closed where they stood, and nothing to press.
+pub(super) fn leave(g: &mut Gpu, images: &mut Images<'_>, r: &mut Row, s: Stand, cfg: &Value, dt: f32) {
+    let open = FREE.open(g, r);
+    let (all, _) = settle(r, &FREE, open, false, "small", dt);
+    let x = if s.upright || spot(cfg) != Spot::Above { s.x } else { s.x - all * 0.5 };
+    line(g, images, r, &FREE, Line { x, y: s.y, open, row: 1, focused: false, plated: false, upright: s.upright, back: s.back, name: None }, cfg, &mut vec![]);
+}
 /* ---- Stillwater ---- */
 pub(super) struct Water<'a> {
     pub at: usize,
@@ -151,7 +295,7 @@ pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: W
             let n = rows[1].items.len().max(1) as f32;
             open = open.min(((820. - (n - 1.) * PLATE.gap) / n).floor())
         }
-        let (all, moving) = settle(&mut rows[1], &PLATE, open, focused, w.cfg, dt);
+        let (all, moving) = settle(&mut rows[1], &PLATE, open, focused, strv(&w.cfg["hdmiButtons"]), dt);
         (open, all, moving)
     } else {
         (0., 0., false)
@@ -164,15 +308,19 @@ pub(super) fn water(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], w: W
         "open" => n,
         _ => 1.,
     };
-    let beside = [beside(all), beside(n * PLATE.h + (n - 1.) * PLATE.gap + most * (open - PLATE.h))];
-    let [x, _, _, cy] = home::dock_place(g, rows[dock].items.len(), beside[1]);
+    let right = w.cfg["hdmiSide"] == "right";
+    let way = if right { -1. } else { 1. };
+    let beside = [way * beside(all), way * beside(n * PLATE.h + (n - 1.) * PLATE.gap + most * (open - PLATE.h))];
+    let [x, wide, _, cy] = home::dock_place(g, rows[dock].items.len(), beside[1]);
     let focus = home::DockFocus { focused: w.open && w.at == dock, editing: w.editing, named: w.named && w.at == dock, beside };
     moving |= home::dock(g, images, &mut rows[dock], dock, focus, hits, dt);
     if ports {
-        let l = Line { x: x - ROOM[1] - all, y: (cy - PLATE.h * 0.5).round(), open, row: 1, focused, plated: true };
+        let name = (w.cfg["hdmiButtons"] == "small").then_some([0., -82.]);
+        let from = if right { x + wide + ROOM[1] } else { x - ROOM[1] - all };
+        let l = Line { x: from, y: (cy - PLATE.h * 0.5).round(), open, row: 1, focused, plated: true, upright: false, back: false, name };
         line(g, images, &rows[1], &PLATE, l, w.cfg, hits);
         let c = g.line(0.16);
-        g.rect([x, (cy - 36.).round(), 2., 72.], 1., c)
+        g.rect([if right { x + wide - 2. } else { x }, (cy - 36.).round(), 2., 72.], 1., c)
     }
     moving
 }

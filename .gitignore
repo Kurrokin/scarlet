@@ -3,6 +3,7 @@ dist/
 !extras/youtube/*.ipk
 *.tar
 tools/askpass.exe
+tools/tv-mac.txt
 tv/tmdb.key
 watched.token
 plex.json

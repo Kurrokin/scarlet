@@ -18,7 +18,7 @@ mod crimson;
 #[path = "tempest.rs"]
 mod tempest;
 #[path = "still.rs"]
-mod still;
+pub(super) mod still;
 #[path = "crimson_pages.rs"]
 mod crimson_pages;
 #[path = "overlays.rs"]
@@ -140,6 +140,17 @@ fn paint_theme(g: &mut Gpu, cfg: &Value) {
     g.liquid = glass_layout(cfg);
     g.midnight = midnight(cfg);
     surface(g, cfg, Glass::Bar, Behind::Wallpaper)
+}
+/// Where the clock, the button and the words of the header stand, for the inputs beside them.
+fn corners_of(g: &mut Gpu, bar: Option<&bar::Bar>, cfg: &Value, clock: &clock::Clock, hits: &[(Rect, Focus)]) -> still::Corners {
+    if let Some(bar) = bar {
+        return bar.corners(g, cfg, clock);
+    }
+    let h = if g.liquid { 52. } else { 60. };
+    let w = home::clock_width(g, cfg, clock);
+    // The words are the header's own places, drawn just before.
+    let words = hits.iter().filter(|(q, f)| matches!(f, Focus::Body(0, _)) && q[0] + q[2] < 1864. - h).fold([1920f32, 0f32], |[a, b], (q, _)| [a.min(q[0]), b.max(q[0] + q[2])]);
+    still::Corners { clock: Some([56., 34., w, h]), button: [1864. - h, 34., h, h], knob: 1864. - h * 0.5, words, middle: 34. + h * 0.5, left: false }
 }
 /// The part of Scarlet a panel belongs to, for its theme. One that opened over Quick Settings or the settings looks like them.
 fn part_of(menus: &[Menu], i: usize, page: &'static str) -> &'static str {
@@ -453,7 +464,13 @@ impl Shell {
         // A header and pages of their own have Blue Crimson and Tempest.
         let own = |part: &str| matches!(layout_of(cfg, part), "crimson" | "tempest");
         let panel_open = !self.menus.is_empty() && !self.closing;
-        let behind = if self.panel.is_none() || on_wallpaper {
+        if self.page_glass && self.menus.is_empty() {
+            g.glass_from_wall();
+            self.page_glass = false
+        }
+        let behind = if self.page_glass {
+            Behind::Screen
+        } else if self.panel.is_none() || on_wallpaper {
             Behind::Wallpaper
         } else if self.loaded.is_empty() || self.loaded != self.wall && self.loaded != panel::KEPT || cfg["screenGlass"] == "0" {
             Behind::Nothing
@@ -805,19 +822,24 @@ impl Shell {
                 moving |= still::water(g, &mut images, &mut self.rows, water, &mut self.hits, dt)
             } else if home {
                 g.alpha *= aside;
+                let icons = layout_of(cfg, "home") == "icons";
+                let room = still::spot(cfg).room();
+                let dock = home::dock_place(g, self.rows[self.rows.len() - 1].items.len(), room);
+                let corners = corners_of(g, bar.map(|b| b.bar), settings, &self.clock, &self.hits);
+                if icons && self.rows.len() == 3 {
+                    // For the arrow keys and the way out.
+                    let open = still::open(g, &self.rows[1]);
+                    self.port_stand = Some(still::stand(still::spot(cfg), self.rows[1].items.len(), open, strv(&cfg["hdmiButtons"]), &corners, dock))
+                }
                 for (i, r) in self.rows.iter_mut().enumerate().skip(1) {
                     dress_as(g, cfg, if r.title == "Inputs" { Glass::Port } else { Glass::Bar }, page);
                     if r.title == "Inputs" {
-                        let draw = if layout_of(cfg, "home") == "icons" { still::ports } else { home::ports };
-                        moving |= draw(
-                            g,
-                            &mut images,
-                            r,
-                            (i, i == self.at && !panel_open),
-                            cfg,
-                            &mut self.hits,
-                            dt,
-                        )
+                        let focus = (i, i == self.at && !panel_open);
+                        moving |= if icons {
+                            still::ports(g, &mut images, r, focus, cfg, (&corners, dock), &mut self.hits, dt)
+                        } else {
+                            home::ports(g, &mut images, r, focus, cfg, &mut self.hits, dt)
+                        }
                     } else {
                         moving |= home::dock(
                             g,
@@ -828,7 +850,7 @@ impl Shell {
                                 focused: i == self.at && !panel_open,
                                 editing: self.moving_dock,
                                 named: i == self.at && self.menus.len() == 1 && self.menus[0].kind == Quick,
-                                beside: [0.; 2],
+                                beside: [0., room],
                             },
                             &mut self.hits,
                             dt,
@@ -1324,6 +1346,37 @@ impl Shell {
         if self.closing && self.slide == 0. {
             self.menus.clear();
             self.closing = false
+        }
+        // The inputs leave Home as a submenu opens: they close, fade and move to the edge they stand at.
+        if let Some((mut row, at)) = self.ports_out.take() {
+            let t = at.elapsed().as_secs_f32() / 0.28;
+            if t < 1. && self.page != Home {
+                let cfg = look(&self.data, "home");
+                let e = t * t * (3. - 2. * t);
+                let up = !matches!(still::spot(cfg), still::Spot::Above | still::Spot::Dock { .. });
+                dress_as(g, cfg, Glass::Port, page);
+                let (whole, lift) = (g.alpha, g.lift);
+                g.alpha = whole * (1. - e);
+                g.lift = lift + 18. * e * if up { -1. } else { 1. };
+                if let Some(s) = self.port_stand {
+                    still::leave(g, &mut images, &mut row, s, cfg, dt)
+                }
+                (g.alpha, g.lift) = (whole, lift);
+                moving = true;
+                self.ports_out = Some((row, at))
+            }
+        }
+        // Settings over PC, TV or Anime: their glass shows that page, not Home's wallpaper, unless the viewer wants that there too.
+        let own_page = self.panel.is_none()
+            && matches!(self.page, Pc | Tv | Anime)
+            && !self.closing
+            && self.menus.iter().any(|m| matches!(m.kind, Launcher | Television))
+            && !matches!(strv(&settings["settingsGlass"]), "everywhere" | "apps" | "menus")
+            && { let cfg = look(&self.data, "settings"); !midnight(cfg) && !skinned(cfg) };
+        if !g.dry && own_page && !self.page_glass {
+            g.glass_from_page();
+            self.page_glass = true;
+            moving = true
         }
         // Aurora's layers: a settings screen stays under its panels and dialogs, and a panel stays under the one that opens
         // over it until it is covered.

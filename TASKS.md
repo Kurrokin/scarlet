@@ -105,6 +105,18 @@ The owner's list of 2026-12-25:
 - [x] 39t. Frame rates of Quick Settings, Recently opened, the input picker and Launcher settings opening over HDMI 3 with the glass on; better where they are low.
 - [ ] 39u. Rules, tests, deploy, documents, push, and the repository becomes public. Note: records, rules, tests and the documents are done; the deploy, the push and the public repository are open (see HANDOFF.md).
 
+The owner's list of 2026-12-25, second:
+
+- [ ] 40a. Clean the owner's GitHub from personal data that people can see. Nothing is pushed before the owner says so.
+- [ ] 40b. Icon inputs on Home: icons and circles as large as they were before, the icon in the middle; the dot a little smaller if it has to be, under the icon.
+- [ ] 40c. Stillwater: a switch for the side of the dock on which the HDMI inputs stand.
+- [ ] 40d. Icon inputs: choose the place of the inputs: either side of the dock, under or beside the clock, under or beside the Quick Settings button, or where they are now; neatly in the corner when that corner is empty or holds clock and button in one; they leave elegantly when a submenu opens.
+- [ ] 40e. PC, TV and Anime without the arrow back to Home: Home pressed on the submenu's own Home leads to Scarlet's Home. A switch in Launcher settings brings the arrow back.
+- [ ] 40f. The glass over HDMI 3 still comes with a delay.
+- [ ] 40g. "Home glass launcher settings page": "Home only" without the submenus, and a new choice Home and submenus.
+- [ ] 40h. Test and deploy. No push yet.
+- [ ] 40i. Settings with the list at the side: a press on the last list, where the setting itself is changed, enters it, without a press on the setting's row first.
+
 ## Scarlet 0.6.1 and service 3.1.1 (2026-12-24 evening)
 
 Stop state: branch main (the only one). Push to main with these records. Checks: native exit 0 on the C4; scarletd 65 of 65 unit tests; 383 JavaScript tests on the PC; three restarts. Details in HANDOFF.md.

@@ -3,6 +3,7 @@
 use super::*;
 /// Stands for a remembered picture of what is in front, until the new one is there.
 pub(super) const KEPT: &str = "kept";
+pub(super) const AHEAD: &str = "/glass-shot.jpg?panel=ahead-";
 #[derive(Default)]
 pub(super) struct Window {
     pub session: String,
@@ -73,6 +74,24 @@ impl Shell {
                 g.upload(self.wall.clone(), px, true)?
             }
             None => self.loaded.clear(),
+        }
+        Ok(())
+    }
+    /// The picture of an input that the service took before any button was pressed.
+    fn load_ahead(&self, front: &str) {
+        self.svc.image(&format!("{AHEAD}{front}"), 480, 270);
+    }
+    pub(super) fn ahead(&mut self, g: &mut Gpu, front: &str, px: Option<crate::decode::Pixels>) -> Result<(), String> {
+        let (Some(px), Some(p)) = (px.filter(|p| !p.dark()), self.panel.as_mut()) else { return Ok(()) };
+        // The panel stands over it already, without a picture yet: this one until the new one is there.
+        if p.shown && p.front == front && self.loaded.is_empty() && !self.wall.is_empty() && self.wall == p.shot {
+            self.loaded = KEPT.into();
+            self.glass_at = None;
+            g.picture = px.brightness();
+            g.upload(self.wall.clone(), px.clone(), true)?
+        }
+        if !p.shown || !p.kept.contains_key(front) {
+            p.kept.insert(front.to_owned(), px);
         }
         Ok(())
     }
@@ -171,6 +190,10 @@ impl Shell {
             "wait" => self.ask_idle(),
             "refresh" => {
                 self.read_panel();
+                self.ask_idle()
+            }
+            "ahead" => {
+                self.load_ahead(strv(&event["front"]));
                 self.ask_idle()
             }
             "exit" => {
@@ -300,6 +323,8 @@ impl Shell {
             if event["glass"] == true {
                 state.shot = format!("/glass-shot.jpg?panel={session}")
             }
+            // A panel that has just started remembers nothing.
+            let new = (event["glass"] == true && state.front.starts_with("com.webos.app.hdmi") && !state.kept.contains_key(&state.front)).then(|| state.front.clone());
             self.cancel_press();
             self.menus.clear();
             self.context_menu = None;
@@ -308,6 +333,9 @@ impl Shell {
             // The first picture already has the right time, and the drawer is drawn once.
             self.update_clock(true);
             self.show(target);
+            if let Some(front) = new {
+                self.load_ahead(&front)
+            }
         }
         if key == "settings" && event["settings"].is_object() {
             // The menu brightness changed: the open panel follows at once.
@@ -404,7 +432,7 @@ pub(super) fn check(g: &mut Gpu, d: &Data) {
         if panel == Television {
             // The page stands before the TV is asked for its settings.
             assert!(!jobs.try_iter().any(|j| j.url == "/tv-settings"));
-            std::thread::sleep(Duration::from_millis(310));
+            std::thread::sleep(Duration::from_millis(480));
             shell.update(g).unwrap();
             assert!(jobs.try_iter().any(|j| j.url == "/tv-settings"));
             continue;
@@ -589,6 +617,19 @@ pub(super) fn check_glass(g: &mut Gpu, d: &Data) {
     s.park(g).unwrap();
     open(&mut s, g, "quick", 3, "youtube.leanback.v4");
     assert!(s.loaded.is_empty(), "another app has a picture of its own");
+    s.park(g).unwrap();
+    // A picture taken ahead: the very first panel has its glass at once, and one that has just started asks for it.
+    s.idle_event(Ok(json!({"key":"ahead","front":"com.webos.app.hdmi2"})));
+    tx.send(Reply::Image(format!("{AHEAD}com.webos.app.hdmi2"), Some(picture(120)))).unwrap();
+    s.update(g).unwrap();
+    open(&mut s, g, "quick", 4, "com.webos.app.hdmi2");
+    assert!(s.loaded == KEPT && g.shade < 1., "never opened over it, and glass from the first picture on");
+    s.park(g).unwrap();
+    open(&mut s, g, "quick", 5, "com.webos.app.hdmi1");
+    assert!(s.loaded.is_empty());
+    tx.send(Reply::Image(format!("{AHEAD}com.webos.app.hdmi1"), Some(picture(120)))).unwrap();
+    s.update(g).unwrap();
+    assert!(s.loaded == KEPT);
     s.park(g).unwrap();
     // Home's wallpaper behind the settings, where the viewer wants it.
     let url = "/wallpaper.jpg?id=2026-12-25";

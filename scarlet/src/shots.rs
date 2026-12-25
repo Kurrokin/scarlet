@@ -1095,6 +1095,30 @@ fn last_list(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &
     s.context();
     cam.shot(s, g, "anime-hold");
     s.context_menu = None;
+    // Icon inputs in each place, with the clock apart and in one with the button; Stillwater at the right.
+    for place in ["", "dock-left", "dock-right", "clock-under", "clock-beside", "button-under", "button-beside"] {
+        for merged in [false, true] {
+            put(s, json!({"dynamicHeader":true,"clockMerged":merged,"hdmiPlace":place,"layouts":{"home":"icons"}}));
+            s.go(Home);
+            s.at = 1;
+            s.rows[1].at = 1;
+            let name = if place.is_empty() { "above" } else { place };
+            cam.shot(s, g, &format!("pl-{name}-{merged}"))
+        }
+    }
+    put(s, json!({"dynamicHeader":true,"hdmiPlace":"clock-under","hdmiButtons":"small","layouts":{"home":"icons"}}));
+    s.go(Home);
+    s.at = 1;
+    cam.shot(s, g, "pl-small");
+    put(s, json!({"dynamicHeader":true,"hdmiSide":"right","layouts":{"home":"stillwater"}}));
+    s.go(Home);
+    s.at = 1;
+    cam.shot(s, g, "pl-water-right");
+    put(s, json!({"dynamicHeader":true,"layouts":{"settings":"crimson"}}));
+    s.go(Anime);
+    s.show(Launcher);
+    cam.shot(s, g, "pl-settings-over-anime");
+    s.menus.clear();
     // The inputs on Home in each of their ways, under focus and not; then the settings over a bright picture of the screen.
     for home in ["stillwater", "icons"] {
         for v in ["", "small", "open"] {

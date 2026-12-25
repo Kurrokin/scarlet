@@ -115,7 +115,7 @@ fn extra(row: &Row) -> bool {
     row.items.len() > 2 && row.items[row.items.len() - 2].glyph == "hidden"
 }
 /// The launcher's words end here.
-fn words(row: &Row) -> usize {
+pub(in crate::shell) fn words(row: &Row) -> usize {
     row.items.len() - 1 - usize::from(extra(row))
 }
 /// Where in the row its three buttons start: after the words, before a layout's own chips.
@@ -265,6 +265,18 @@ impl Bar {
     #[cfg(feature = "diagnostics")]
     pub(in crate::shell) fn on_glass(&self) -> bool {
         self.t >= 1. && !self.now.plain
+    }
+    /// Where the clock and the button stand on Home, for the inputs beside them.
+    pub(super) fn corners(&self, g: &mut Gpu, cfg: &Value, clock: &clock::Clock) -> still::Corners {
+        let (s, b) = (self.size, self.button);
+        g.select_font("");
+        let w = home::clock_width(g, cfg, clock);
+        let clock = (!self.merged).then_some([if self.left { s.edge - w } else { 1920. - s.edge }, s.y, w, s.h]);
+        let hidden = if self.now.extra { STEP + 8. } else { 0. };
+        let wide = s.h + self.clock;
+        let button = if self.left { [b[0], s.y, wide + hidden, s.h] } else { [b[0] - self.clock - hidden, s.y, wide + hidden, s.h] };
+        let start = self.home.0 - s.inset;
+        still::Corners { clock, button, knob: b[0] + s.h * 0.5, words: [start, self.home.0 + self.now.end(self.home.1) + s.inset], middle: self.middle(), left: self.left }
     }
     /// The middle of its line.
     pub(super) fn middle(&self) -> f32 {

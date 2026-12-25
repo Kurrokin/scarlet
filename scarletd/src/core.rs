@@ -309,6 +309,9 @@ pub fn front_is(id: &str) {
     if id != SCARLET {
         crate::apps::catch_up()
     }
+    if is_input(id) {
+        saver::take_ahead(id)
+    }
 }
 
 /* ------------------------------------------------------------ Scarlet's questions for its next button */

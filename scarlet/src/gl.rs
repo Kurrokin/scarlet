@@ -56,6 +56,7 @@ extern "C" {
     fn glUniform3f(loc: i32, x: f32, y: f32, z: f32);
     fn glUniform4f(loc: i32, x: f32, y: f32, z: f32, w: f32);
     fn glGenTextures(n: i32, t: *mut Id);
+    fn glCopyTexImage2D(t: Id, level: i32, format: Id, x: i32, y: i32, w: i32, h: i32, border: i32);
     fn glDeleteTextures(n: i32, t: *const Id);
     fn glActiveTexture(unit: Id);
     fn glBindTexture(t: Id, i: Id);
@@ -372,6 +373,8 @@ pub struct Gpu {
     /// How bright the picture of the screen is, 0 to 1 (its brightest twentieth).
     pub picture: f32,
     fade: Option<Instant>,
+    /// The page as it was drawn, for the moment its blurred picture is made.
+    page: Option<Id>,
     light_from: (f32, f32),
     /// Over another app without glass: nothing of its own lies behind the settings.
     pub bare: bool,
@@ -523,6 +526,7 @@ impl Gpu {
                 bare: false,
                 picture: 0.,
                 fade: None,
+                page: None,
                 light_from: (0., 0.),
                 midnight: false,
                 square: false,
@@ -1265,6 +1269,31 @@ impl Gpu {
         self.selected = self.atlas;
         self.alpha = 1.;
     }
+    /// The glass gets what is drawn so far instead of the wallpaper: settings over a submenu lie over that submenu.
+    pub fn glass_from_page(&mut self) {
+        self.flush();
+        let mut tex = 0;
+        unsafe {
+            glGenTextures(1, &mut tex);
+            glActiveTexture(0x84c0);
+            glBindTexture(TEX, tex);
+            for (k, v) in [(0x2801, 0x2601), (0x2800, 0x2601), (0x2802, 0x812f), (0x2803, 0x812f)] {
+                glTexParameteri(TEX, k, v)
+            }
+            glCopyTexImage2D(TEX, 0, 0x1907, 0, 0, self.display[0], self.display[1], 0);
+        }
+        self.selected = tex;
+        self.page = Some(tex);
+        let _ = self.bake();
+        self.page = None;
+        unsafe { glDeleteTextures(1, &tex) }
+        // How bright it is, is not asked: the shade of a page of posters does for all of them.
+        self.picture = 0.5
+    }
+    /// Back to the wallpaper.
+    pub fn glass_from_wall(&mut self) {
+        let _ = self.bake();
+    }
     /// The picture that just came takes the place of the last one within 0.16 s.
     pub fn cross_wall(&mut self, from: f32) {
         self.light_from = (from, self.picture);
@@ -1304,12 +1333,15 @@ impl Gpu {
                 }
                 if pass == 0 {
                     self.selected = self.atlas;
-                    if self.wall.is_some() {
+                    if self.wall.is_some() || self.page.is_some() {
                         glUseProgram(self.blur);
                         let loc = glGetUniformLocation(self.blur, c"stepSize".as_ptr().cast());
                         glUniform2f(loc, 0., 0.)
                     }
-                    if let Some(e) = self.wall {
+                    if let Some(tex) = self.page {
+                        // The GPU's own picture stands on its head.
+                        self.quad([-60., -60., 2040., 1200.], [0., 1., 1., -1.], WHITE, [0., 1., 0., 0.], tex)
+                    } else if let Some(e) = self.wall {
                         // Aurora's bake (app/main.js bakeGlass) stretches the picture 60 px over every side.
                         let (whole, all) = ([-60., -60., 2040., 1200.], [0., 0., 1., 1.]);
                         let part = self.fade.map_or(1., |at| at.elapsed().as_secs_f32() / 0.16);

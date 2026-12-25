@@ -3,7 +3,13 @@
 # a magic packet to its Wi-Fi or wired address ("Turn on via Wi-Fi" / "Turn on via LAN" in the TV's settings).
 # Usage:  .\tools\wake-tv.ps1            (10.0.0.6, the C4's Wi-Fi and wired addresses)
 #         .\tools\wake-tv.ps1 -Tv 10.0.0.6 -Mac 02:00:5e:10:00:01 -WaitSec 60
-param([string]$Tv = "10.0.0.6", [string[]]$Mac = @("02:00:5e:10:00:01", "02:00:5e:10:00:03"), [int]$WaitSec = 60)
+# The addresses of your own TV go into tools\tv-mac.txt, one per line; Git leaves that file alone.
+param([string]$Tv = "10.0.0.6", [string[]]$Mac = @(), [int]$WaitSec = 60)
+if (-not $Mac) {
+  $own = Join-Path $PSScriptRoot "tv-mac.txt"
+  if (-not (Test-Path $own)) { throw "Give the TV's address with -Mac, or write it into tools\tv-mac.txt" }
+  $Mac = Get-Content $own | Where-Object { $_ -match "\S" } | ForEach-Object { $_.Trim() }
+}
 $ErrorActionPreference = "Stop"
 
 function Test-Ssh([string]$HostName) {

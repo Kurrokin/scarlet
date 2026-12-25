@@ -250,7 +250,7 @@ pub(super) struct DockFocus {
     pub editing: bool,
     /// Its app's name shows: also under Quick Settings, which keep the place on the dock.
     pub named: bool,
-    /// Room on the plate left of the apps, which stay where they are (Stillwater): now, and at most.
+    /// Room beside the apps, which stay where they are: now, and at most. At the right where it is below 0.
     pub beside: [f32; 2],
 }
 /// Where the dock stands with so many apps: left, width, height, middle.
@@ -258,9 +258,10 @@ pub(super) fn dock_place(g: &Gpu, n: usize, most: f32) -> [f32; 4] {
     let (w, pad, max, h) = if g.liquid { (198., 26., 1720., 156.) } else { (168., 28., 1792., 148.) };
     let width = (n as f32 * (w + 22.) + pad * 2. - 20.).clamp(300., max);
     let x = (1920. - width) * 0.5;
-    // With many apps the plate would leave the screen at the left: the apps give way.
+    // With many apps the plate would leave the screen: the apps give way.
     let left = x.max(if most > 0. { 64. + most } else { 0. });
-    [left, x + width - left, h, 888. + h * 0.5 - if g.liquid { 0.5 } else { 0. }]
+    let right = (x + width).min(if most < 0. { 1856. + most } else { 1920. });
+    [left, right - left, h, 888. + h * 0.5 - if g.liquid { 0.5 } else { 0. }]
 }
 pub(super) fn dock(
     g: &mut Gpu,
@@ -277,7 +278,7 @@ pub(super) fn dock(
     let pitch = w + 22.;
     let total = r.items.len() as f32 * pitch + pad * 2. - 20.;
     let [x, width, h, cy] = dock_place(g, r.items.len(), most);
-    surface(g, [x - beside, 888., width + beside, h], radius);
+    surface(g, [x - beside.max(0.), 888., width + beside.abs(), h], radius);
     let left = pad + r.at as f32 * pitch;
     if focused {
         r.target = r
@@ -333,7 +334,7 @@ pub(super) fn dock(
             let name = if t.icon == "@youtube" { "YouTube" } else { &t.title };
             let y = if glass { 849. } else { 839. };
             // In the middle of the screen, or over its app where the inputs stand beside them.
-            let mid = if beside > 0. { x + pad + 1. + r.at as f32 * pitch - r.scroll + (width - total).max(0.) * 0.5 + w * 0.5 } else { 960. };
+            let mid = if beside != 0. || most != 0. { x + pad + 1. + r.at as f32 * pitch - r.scroll + (width - total).max(0.) * 0.5 + w * 0.5 } else { 960. };
             let half = g.measure(name, 20) * 0.5 + 20.;
             let mid = mid.clamp(64. + half, 1856. - half);
             // Aurora's text shadow: 1 px down, blurred by 10 px.

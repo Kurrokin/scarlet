@@ -239,7 +239,8 @@
   "care-saver": "Screensaver",
   "pc-look": "Look",
   "pc-files": "Files & player",
-  "messages": "Messages"
+  "messages": "Messages",
+  "hdmi-home": "HDMI on Home"
  },
  "rows": {
   "overallTheme": [
@@ -629,7 +630,7 @@
   ],
   "headerArrow": [
    "Arrow back to Home",
-   "Off: Home, pressed on the page’s own Home, leads back.",
+   "Off: Home, pressed on a submenu’s own Home, leads back.",
    "up"
   ],
   "clockMerged": [
@@ -1036,6 +1037,21 @@
    "Messages",
    "Banners of Scarlet, and Do Not Disturb.",
    "media-info"
+  ],
+  "hdmiHome": [
+   "HDMI on Home",
+   "How the inputs look there, and where they stand.",
+   "home"
+  ],
+  "hdmiPlace": [
+   "Place of the inputs",
+   "They close and fade when a submenu opens.",
+   "apps"
+  ],
+  "hdmiSide": [
+   "Side of the inputs",
+   "Which end of the dock they stand at.",
+   "width"
   ]
  },
  "designs": {
@@ -1082,7 +1098,7 @@
   ],
   [
    "Asia/Jerusalem",
-   "Tel Aviv",
+   "London",
    "TLV",
    120,
    "il"

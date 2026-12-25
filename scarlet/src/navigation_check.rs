@@ -1802,9 +1802,20 @@ fn check_catalogs(g: &mut Gpu) {
     println!("Catalogs after hours, Blue Crimson's header, PC libraries and long lists OK");
 }
 pub fn check_frames(g: &mut Gpu, mut data: Data) {
+    // PC, TV and Anime have no arrow to begin with, and Home pressed on their own Home leads back; the older checks were made with it.
+    assert!(!crate::model::arrow_on(&json!({})) && crate::model::arrow_on(&json!({"headerArrow":true})));
+    let mut b = bench(json!({"dynamicHeader":true}));
+    for page in [Tv, Anime] {
+        b.0.go(page);
+        assert!(!crate::model::arrow(&b.0.rows[0]), "{page:?}");
+        b.0.act(Go(page));
+        assert_eq!(b.0.page, Home, "Home on the submenu's Home leads back");
+    }
+    crate::model::WITH_ARROW.store(true, std::sync::atomic::Ordering::Relaxed);
     // SCARLET_CHECK=submenus: only the settings of PC, TV and Anime.
     if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "submenus") {
         super::panel::check_glass(g, &data);
+        check_port_places(g);
         check_pointer_and_seasons(g);
         return check_submenu_settings(g);
     }
@@ -3855,6 +3866,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     super::panel::check_glass(g, &s.data);
     check_submenu_settings(g);
     check_pointer_and_seasons(g);
+    check_port_places(g);
     check_series(g);
     check_header_mode(g);
     check_clock_parts(g);
@@ -3957,6 +3969,125 @@ fn check_pointer_and_seasons(g: &mut Gpu) {
     GENTLE.store(false, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(aim(&r, true, 77., 900., 200., 1778.), 77.);
     assert_eq!(aim(&r, false, 77., 1400., 200., 1778.), 1000., "the shelves the pointer has left stay");
+}
+/// The inputs of Icon inputs in each place: whole on the screen, over nothing else, every one within reach of the arrows and out again; and they
+/// leave with Home. Stillwater has them at either end. A press on the last column of the settings goes into its list.
+fn check_port_places(g: &mut Gpu) {
+    let apps = json!({"apps":(0..9).map(|i| json!({"id":format!("app-{i}"),"title":format!("App {i}")})).collect::<Vec<_>>(),"dock":["app-0","app-1","app-2","app-3","app-4","app-5"]});
+    let inputs = json!({"inputs":(1..5).map(|i| json!({"id":format!("com.webos.app.hdmi{i}"),"port":i,"connected":true,"title":"Streamer"})).collect::<Vec<_>>()});
+    for place in ["", "dock-left", "dock-right", "clock-under", "clock-beside", "button-under", "button-beside"] {
+        for (merged, side, dynamic) in [(false, "right", true), (true, "right", true), (false, "left", true), (true, "left", true), (false, "right", false)] {
+            for way in ["", "small", "open"] {
+                let name = format!("{place} merged {merged} {side} dynamic {dynamic} {way}");
+                let mut b = bench(json!({"dynamicHeader":dynamic,"clockMerged":merged,"barSide":side,"hdmiPlace":place,"hdmiButtons":way,"homeInputs":{"com.webos.app.hdmi1":true,"com.webos.app.hdmi2":true,"com.webos.app.hdmi3":true,"com.webos.app.hdmi4":true},"layouts":{"home":"icons"}}));
+                b.0.data.insert("apps".into(), apps.clone());
+                b.0.data.insert("inputs".into(), inputs.clone());
+                b.0.rebuild();
+                b.0.page_at -= Duration::from_secs(1);
+                let draw = |b: &mut Bench, g: &mut Gpu| for _ in 0..50 { b.0.frame(g, 1. / 60.); g.flush() };
+                draw(&mut b, g);
+                let n = b.0.rows[1].items.len();
+                assert_eq!((b.0.rows.len(), n), (3, 4), "{name}");
+                // From the dock and from the header to every input, and back to both.
+                let mut seen = std::collections::HashSet::new();
+                let mut open = vec![(2usize, 0usize)];
+                let keys = [Key::Up, Key::Down, Key::Left, Key::Right];
+                while let Some((row, at)) = open.pop() {
+                    if !seen.insert((row, at)) {
+                        continue;
+                    }
+                    for k in keys {
+                        b.0.at = row;
+                        b.0.rows[row].at = at;
+                        b.0.press(k);
+                        if b.0.page != Home {
+                            b.0.go(Home);
+                            b.0.page_at -= Duration::from_secs(1);
+                            b.0.ports_out = None;
+                            continue;
+                        }
+                        open.push((b.0.at, b.0.rows[b.0.at].at))
+                    }
+                }
+                for (row, r) in b.0.rows.iter().enumerate() {
+                    for at in 0..r.items.len() {
+                        assert!(seen.contains(&(row, at)), "{name}: row {row} item {at} is out of reach")
+                    }
+                }
+                // Each under focus: on the screen, and over no word, button or app.
+                for at in 0..n {
+                    b.0.at = 1;
+                    b.0.rows[1].at = at;
+                    draw(&mut b, g);
+                    let of = |row: usize| b.0.hits.iter().filter(move |h| matches!(h.1, Focus::Body(i, _) if i == row)).map(|h| h.0).collect::<Vec<Rect>>();
+                    let (ports, others) = (of(1), [of(0), of(2)].concat());
+                    assert_eq!(ports.len(), n);
+                    for (i, p) in ports.iter().enumerate() {
+                        assert!(p[0] >= 20. && p[1] >= 20. && p[0] + p[2] <= 1900. && p[1] + p[3] <= 1060., "{name}: {p:?}");
+                        for q in others.iter().chain(&ports[i + 1..]) {
+                            assert!(p[0] + p[2] <= q[0] + 0.5 || q[0] + q[2] <= p[0] + 0.5 || p[1] + p[3] <= q[1] + 0.5 || q[1] + q[3] <= p[1] + 0.5, "{name}: {p:?} over {q:?}")
+                        }
+                    }
+                }
+                if way.is_empty() {
+                    // Into a submenu: still there for a moment, then gone.
+                    b.0.go(Tv);
+                    assert!(b.0.ports_out.is_some());
+                    b.0.frame(g, 1. / 60.);
+                    assert!(b.0.ports_out.is_some());
+                    b.0.ports_out.as_mut().unwrap().1 -= Duration::from_secs(1);
+                    b.0.frame(g, 1. / 60.);
+                    assert!(b.0.ports_out.is_none())
+                }
+            }
+        }
+    }
+    // Stillwater: the inputs at the right end follow the apps, at the left end they come before.
+    for right in [false, true] {
+        let mut b = bench(json!({"dynamicHeader":true,"hdmiSide":if right { "right" } else { "" },"homeInputs":{"com.webos.app.hdmi4":true},"layouts":{"home":"stillwater"}}));
+        b.0.data.insert("apps".into(), apps.clone());
+        b.0.data.insert("inputs".into(), inputs.clone());
+        b.0.rebuild();
+        b.0.page_at -= Duration::from_secs(1);
+        let (out, back) = if right { (Key::Right, Key::Left) } else { (Key::Left, Key::Right) };
+        b.0.at = 2;
+        b.0.rows[2].at = if right { b.0.rows[2].items.len() - 1 } else { 0 };
+        let app = b.0.rows[2].at;
+        b.0.press(out);
+        assert_eq!((b.0.at, b.0.rows[1].at), (1, if right { 0 } else { 3 }));
+        for _ in 0..50 { b.0.frame(g, 1. / 60.); g.flush() }
+        let x = |row: usize| b.0.hits.iter().filter(|h| matches!(h.1, Focus::Body(i, _) if i == row)).map(|h| h.0[0]).fold(f32::MAX, f32::min);
+        assert_eq!(x(1) > x(2), right);
+        assert!(b.0.hits.iter().all(|h| h.0[0] >= 0. && h.0[0] + h.0[2] <= 1921.));
+        b.0.press(back);
+        assert_eq!((b.0.at, b.0.rows[2].at), (2, app));
+    }
+    // The last column: into the list, on the choice that was pressed; and the settings over a submenu have that page's glass.
+    let mut b = bench(json!({"overallTheme":"glass","layouts":{"settings":"crimson"}}));
+    b.0.go(Tv);
+    b.0.show(Launcher);
+    let draw = |b: &mut Bench, g: &mut Gpu| for _ in 0..40 { b.0.frame(g, 1. / 60.); g.flush() };
+    draw(&mut b, g);
+    assert!(b.0.page_glass, "over TV: glass of the page");
+    b.0.menus[0].side = false;
+    b.0.menus[0].page_mut().at = 0;
+    draw(&mut b, g);
+    let line = b.0.hits.iter().find(|h| h.1 == Focus::Detail(2)).expect("the choices can be pressed").0;
+    assert!(!b.0.pointer(line[0] + 5., line[1] + 5., false) && b.0.menus.len() == 1, "passing over it does nothing");
+    assert!(b.0.pointer(line[0] + 5., line[1] + 5., true));
+    assert_eq!((b.0.menus.len(), b.0.menus[1].kind, b.0.menus[1].groups[0].at), (2, Options(Section::Pick("overallTheme")), 2));
+    b.0.menus.clear();
+    draw(&mut b, g);
+    assert!(!b.0.page_glass);
+    for (v, page, own) in [("menus", Tv, false), ("everywhere", Tv, false), ("apps", Tv, false), ("hdmi", Tv, true), ("", Home, false)] {
+        b.0.data.get_mut("settings").unwrap()["settingsGlass"] = json!(v);
+        b.0.go(page);
+        b.0.show(Launcher);
+        draw(&mut b, g);
+        assert_eq!(b.0.page_glass, own, "{v} on {page:?}");
+        b.0.menus.clear();
+        draw(&mut b, g);
+    }
 }
 /// The settings of PC, TV and Anime: pages of their own from the gear of each, in Dynamic Default or the layout chosen for them.
 fn check_submenu_settings(g: &mut Gpu) {

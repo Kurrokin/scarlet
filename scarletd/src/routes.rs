@@ -189,7 +189,7 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/wallpapers", false) => wallpapers::snapshot().into(),
         ("/wallpapers", true) => said(wallpapers::edit(b), 400),
         ("/wallpaper.jpg", _) => wallpapers::file(r.param("id"), r.param("full") == "1").map_or_else(|| refuse(404, "Wallpaper not found"), |f| Answer::File(f, true)),
-        ("/glass-shot.jpg", _) => saver::shot(),
+        ("/glass-shot.jpg", _) => saver::shot(&r.param("panel")),
         ("/update", false) => {
             crate::update::status().into()
         }

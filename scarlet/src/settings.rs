@@ -165,7 +165,17 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         "screenGlass" | "glassClear" => vec![("0", "Off"), ("10", "10%"), ("30", "30%"), ("50", "50%"), ("100", "100%")],
         "pointerNav" => vec![("", "Pressed"), ("free", "Free")],
         "hdmiButtons" => vec![("small", "Always small"), ("", "Dynamic"), ("open", "Always expanded")],
-        "settingsGlass" => vec![("everywhere", "Everywhere"), ("apps", "Everywhere except HDMI"), ("hdmi", "HDMI and Home"), ("", "Home only")],
+        "settingsGlass" => vec![("everywhere", "Everywhere"), ("apps", "Everywhere except HDMI"), ("hdmi", "HDMI and Home"), ("menus", "Home and submenus"), ("", "Home only")],
+        "hdmiPlace" => vec![
+            ("", "Above the dock"),
+            ("dock-left", "Left of the dock"),
+            ("dock-right", "Right of the dock"),
+            ("clock-under", "Under the clock"),
+            ("clock-beside", "Beside the clock"),
+            ("button-under", "Under the Quick Settings button"),
+            ("button-beside", "Beside the Quick Settings button"),
+        ],
+        "hdmiSide" => vec![("", "Left"), ("right", "Right")],
         "hdmiMark" => vec![("dot", "A dot"), ("button", "The whole button")],
         "submenuSettings" => vec![
             ("", "Dynamic Default"),
@@ -284,7 +294,7 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "screenGlass" => "30",
         "hdmiMark" => "dot",
         "pcEpisodes" => "side",
-        "submenuSettings" | "pointerNav" | "hdmiButtons" | "settingsGlass" => "",
+        "submenuSettings" | "pointerNav" | "hdmiButtons" | "hdmiPlace" | "hdmiSide" | "settingsGlass" => "",
         "hdmiOff" => "red",
         "tvTab" | "animeTab" => "integrated",
         "fwSpeed" => "slow",
@@ -462,7 +472,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             let now = on("dynamicHeader", true);
             let mut v = vec![save("dynamicHeader", now)];
             v.extend(["header.home", "header.pc", "header.tv", "header.anime"].map(|id| header_mode(data, id)));
-            v.push(save("headerArrow", on("headerArrow", true)));
+            v.push(save("headerArrow", on("headerArrow", false)));
             v
         }
         "tabs" => {
@@ -549,13 +559,20 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                     })
                 })
                 .collect();
-            let closes = matches!(layout_of(cfg, "home"), "stillwater" | "icons");
-            v.push(faint(pick("hdmiButtons"), !closes, "For the Home layouts Stillwater and Icon inputs."));
-            v.push(pick("hdmiMark"));
-            v.push(pick("hdmiOff"));
+            v.push(page("hdmiHome", "hdmi-home"));
             v.push(faint(pick("inputPickerSize"), !standard("picker"), "This picker has one size."));
             v.push(row("preview", Show(Inputs)).note("›"));
             v
+        }
+        "hdmi-home" => {
+            let home = layout_of(cfg, "home");
+            vec![
+                faint(pick("hdmiButtons"), !matches!(home, "stillwater" | "icons"), "For the Home layouts Stillwater and Icon inputs."),
+                faint(pick("hdmiPlace"), home != "icons", "For the Home layout Icon inputs."),
+                faint(pick("hdmiSide"), home != "stillwater", "For the Home layout Stillwater."),
+                pick("hdmiMark"),
+                pick("hdmiOff"),
+            ]
         }
         "hdmi1" | "hdmi2" | "hdmi3" | "hdmi4" => {
             let (at, key) = match id {

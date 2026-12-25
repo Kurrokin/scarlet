@@ -98,6 +98,8 @@ enum Focus {
     Control(usize),
     /// The season above the episodes.
     Season,
+    /// The last column of the settings: a choice in it, or the card itself.
+    Detail(usize),
     /// The surface of a popup, panel or dialog, between its controls.
     Card,
 }
@@ -432,6 +434,11 @@ pub struct Shell {
     last_dock: Option<String>,
     /// The input that was open on Home when it was left.
     last_port: usize,
+    /// How Icon inputs' inputs stand now, and those that are on their way out.
+    port_stand: Option<render::still::Stand>,
+    ports_out: Option<(Row, Instant)>,
+    /// The glass shows the page under the settings, not the wallpaper.
+    page_glass: bool,
     serial: u64,
     featured_at: Instant,
     /// When the large title last changed by itself, and which one stood there before.
@@ -710,6 +717,9 @@ impl Shell {
             scroll_goal: 0.,
             last_dock: None,
             last_port: 0,
+            port_stand: None,
+            ports_out: None,
+            page_glass: false,
         }
     }
     /// Reads or changes My list of the page. False when a change did not go out.
@@ -1252,7 +1262,12 @@ impl Shell {
         self.slide = 0.;
         self.closing = false;
         if self.page == Home && self.rows.len() == 3 {
-            self.last_port = self.rows[1].at
+            self.last_port = self.rows[1].at;
+            if self.page != p && crate::model::layout_of(get(&self.data, "settings"), "home") == "icons" {
+                let mut row = Row::new("Inputs", self.rows[1].items.clone());
+                row.zoom = self.rows[1].zoom.clone();
+                self.ports_out = Some((row, Instant::now()))
+            }
         }
         if self.page == Home && self.at == self.rows.len() - 1 {
             if let Some(Launch(id)) = self.rows[self.at].selected().map(|t| &t.action) {
@@ -1723,6 +1738,65 @@ impl Shell {
             self.controls()
         }
     }
+    /// The arrow keys around the inputs of Icon inputs, wherever they stand. False: as with those above the dock.
+    fn port_key(&mut self, k: Key) -> bool {
+        use render::still::Spot;
+        let cfg = get(&self.data, "settings");
+        let (spot, left) = (render::still::spot(cfg), crate::model::bar_left(cfg) && crate::model::bar_used(cfg, Home));
+        if spot == Spot::Above {
+            return false;
+        }
+        let upright = self.port_stand.map_or(!matches!(spot, Spot::Clock { under: false } | Spot::Button { under: false }), |s| s.upright);
+        let (at, n) = (self.rows[1].at, self.rows[1].items.len());
+        let dock = self.rows[2].items.len();
+        let head = self.rows[0].at;
+        let app = self.rows[2].at;
+        let words = render::bar::words(&self.rows[0]);
+        let stay = Some((1, at));
+        let to = if let Spot::Dock { left } = spot {
+            match (self.at, k) {
+                (2, Key::Left) if left && app == 0 => Some((1, n - 1)),
+                (2, Key::Right) if !left && app + 1 == dock => Some((1, n - 1)),
+                // The header is above the dock, the inputs are beside it.
+                (2, Key::Up) => Some((0, 0)),
+                (1, Key::Up) if at > 0 => Some((1, at - 1)),
+                (1, Key::Down) if at + 1 < n => Some((1, at + 1)),
+                (1, Key::Right) if left => Some((2, 0)),
+                (1, Key::Left) if !left => Some((2, dock - 1)),
+                (1, Key::Left | Key::Right) => stay,
+                _ => None,
+            }
+        } else if upright {
+            match (self.at, k) {
+                // Out of the header into the column under it.
+                (0, Key::Down) => Some((1, 0)),
+                (1, Key::Up) if at > 0 => Some((1, at - 1)),
+                (1, Key::Down) if at + 1 < n => Some((1, at + 1)),
+                (1, Key::Left | Key::Right) => stay,
+                _ => None,
+            }
+        } else {
+        // In one line with the header: between its words and the button, or at the clock's end.
+        let button = matches!(spot, Spot::Button { .. });
+        let before = button == left;
+        match (self.at, k) {
+            (0, Key::Left) if before && head == 0 => Some((1, n - 1)),
+            (0, Key::Right) if before && button && head == words => Some((1, 0)),
+            (0, Key::Right) if !before && head + 1 == words => Some((1, 0)),
+            (0, Key::Left) if !before && button && head == words => Some((1, n - 1)),
+            (1, Key::Right) if at + 1 == n => if before { Some((0, 0)) } else if button { Some((0, words)) } else { stay },
+            (1, Key::Left) if at == 0 => if !before { Some((0, words - 1)) } else if button { Some((0, words)) } else { stay },
+            _ => None,
+        }
+        };
+        let Some((row, at)) = to else { return false };
+        if self.at == 2 && row == 0 {
+            self.home_row = 2
+        }
+        self.at = row;
+        self.rows[row].at = at;
+        true
+    }
     fn focus_port_above_dock(&mut self) {
         // The dock can scroll, so compare the presented rectangles, not the indices.
         let dock = self.rows.len() - 1;
@@ -1850,6 +1924,31 @@ impl Shell {
                 }
             }
             _ => {}
+        }
+    }
+    /// A press on the last column: into the list of choices, on the one that was pressed.
+    fn press_detail(&mut self, i: usize) {
+        self.take_hover();
+        let n = self.menus.len();
+        let Some(m) = self.menus.last().filter(|m| matches!(m.kind, Launcher | Television) && !m.reordering) else { return };
+        if m.side {
+            return self.press(Key::Ok);
+        }
+        // Those without a list of their own take the choice at once.
+        if let Some(CatalogChange(p, key)) = m.current().selected().map(|t| t.action.clone()) {
+            let now = catalog_settings::labels(&self.data, p, key).iter().position(|c| c.1).unwrap_or(0);
+            return match i {
+                usize::MAX => self.press(Key::Ok),
+                i if i != now => self.adjust_catalog(p, key, i as i32 - now as i32),
+                _ => {}
+            };
+        }
+        self.press(Key::Ok);
+        if self.menus.len() > n && i != usize::MAX {
+            let m = self.menus.last_mut().unwrap();
+            if i < m.groups[0].items.len() {
+                m.groups[0].at = i
+            }
         }
     }
     /// A category the pointer has marked opens.
@@ -2921,19 +3020,27 @@ impl Shell {
             let layout = crate::model::layout_of(get(&self.data, "settings"), "home");
             let (water, icons) = (layout == "stillwater", layout == "icons");
             let ports = self.rows.len() == 3;
-            // Stillwater: inputs and apps are one row for the keys.
+            // Stillwater: inputs and apps are one row for the keys, the inputs at the end the viewer wants.
             if water && ports && self.at > 0 {
+                let right = get(&self.data, "settings")["hdmiSide"] == "right";
                 let row = &self.rows[self.at];
-                if self.at == 1 && matches!(k, Key::Right) && row.at + 1 == row.items.len() {
+                let (first, last) = (row.at == 0, row.at + 1 == row.items.len());
+                // Out of the inputs towards the apps, and back.
+                let (away, back) = if right { (Key::Left, Key::Right) } else { (Key::Right, Key::Left) };
+                let same = |a: Key| std::mem::discriminant(&a) == std::mem::discriminant(&k);
+                if self.at == 1 && same(away) && if right { first } else { last } {
                     self.at = 2;
-                    self.rows[2].at = 0;
+                    self.rows[2].at = if right { self.rows[2].items.len() - 1 } else { 0 };
                     return;
                 }
-                if self.at == 2 && matches!(k, Key::Left) && row.at == 0 {
+                if self.at == 2 && same(back) && if right { last } else { first } {
                     self.at = 1;
-                    self.rows[1].at = self.rows[1].items.len() - 1;
+                    self.rows[1].at = if right { 0 } else { self.rows[1].items.len() - 1 };
                     return;
                 }
+            }
+            if icons && ports && self.port_key(k) {
+                return;
             }
             match k {
                 // To the open input: nothing opens on arrival.
@@ -3171,6 +3278,12 @@ impl Shell {
         if self.context_menu.is_some() != matches!(f, Focus::Context(_)) {
             return false;
         }
+        if let Focus::Detail(i) = f {
+            if click {
+                self.press_detail(i)
+            }
+            return click || lit;
+        }
         self.pointer_rest = None;
         if self.page == Pc && !self.pc.pending.is_empty() && !self.pc.pending.starts_with("pc-episodes-") {
             let focus = self.menus.last().map_or_else(
@@ -3308,7 +3421,7 @@ impl Shell {
                 self.chip = true;
                 return true;
             }
-            Focus::Card => {}
+            Focus::Card | Focus::Detail(_) => {}
         }
         self.read_privacy(before);
         if self
@@ -4329,6 +4442,11 @@ impl Shell {
                 }
                 Reply::Image(k, p) => {
                     dirty = true;
+                    if let Some(front) = k.strip_prefix(panel::AHEAD) {
+                        self.ahead(g, front, p)?;
+                        self.drain_replies = true;
+                        break;
+                    }
                     let mut crossed = None;
                     self.pictures.remove(&k);
                     // A black picture (protected video, no signal) would only darken the glass: the panel keeps its graphite.

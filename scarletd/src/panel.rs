@@ -157,6 +157,12 @@ pub fn prepare_later() {
 pub fn stop() {
     lock(&PANEL).finish(true)
 }
+/// A picture of this input is there for the glass: the waiting process loads it before the next button.
+pub fn tell_ahead(id: &str) {
+    if let Some(b) = lock(&PANEL).idle.take() {
+        b.say(json!({"key":"ahead","front":id}));
+    }
+}
 /// An app was installed or removed: the waiting process reads the list before the next button.
 pub fn refresh() {
     if let Some(b) = lock(&PANEL).idle.take() {
