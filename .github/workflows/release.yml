@@ -1,6 +1,7 @@
 name: Release Scarlet
 # A new version on main (app/appinfo.json and tv/release.json) becomes a release, built here from that source. TVs with Scarlet find it under
 # Launcher settings > System > Update Scarlet (scarletd/src/update.rs).
+# A push that replaces the history starts nothing: the next ordinary push has to change one of the files below.
 on:
   push:
     branches: [main]
