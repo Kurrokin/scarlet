@@ -393,6 +393,8 @@ struct HomePress {
     pointer: bool,
     id: String,
     input: bool,
+    /// Where the pointer was at a click.
+    from: Option<(f32, f32)>,
 }
 pub struct Shell {
     player: player::Player,
@@ -408,6 +410,8 @@ pub struct Shell {
     places: Vec<places::Place>,
     intro: intro::Intro,
     held: Option<HomePress>,
+    /// OK came as a click for what is lit, and is still down.
+    ok_down: Option<Instant>,
     context_menu: Option<controls::Context>,
     context_out: Option<(controls::Context, Instant)>,
     page_at: Instant,
@@ -700,6 +704,7 @@ impl Shell {
             kept: (String::new(), None),
             start: now,
             held: None,
+            ok_down: None,
             context_menu: None,
             context_out: None,
             page_at: now,
@@ -2711,6 +2716,7 @@ impl Shell {
                 pointer,
                 id: id.to_owned(),
                 input,
+                from: None,
             });
         } else {
             self.press(Key::Ok)
@@ -2740,6 +2746,10 @@ impl Shell {
         })
     }
     pub fn finish_ok(&mut self, released: Option<bool>) -> bool {
+        if released == Some(true) && self.ok_down.take().is_some() {
+            // How far the hand came while it pressed does not count.
+            self.settle_pointer()
+        }
         let Some(h) = self.held.as_ref() else {
             return false;
         };
@@ -3235,6 +3245,12 @@ impl Shell {
         if self.pointer_locked() && !click {
             return false;
         }
+        // The hand that presses OK moves the remote before it lets go: until then the press keeps what it began on, or it is lost
+        // without a word (the owner, 2026-12-25). Only far off the item under the pointer it is given up.
+        let down = self.ok_down.is_some_and(|at| at.elapsed() < Duration::from_secs(2));
+        if !click && (down || self.held.as_ref().is_some_and(|h| h.from.is_some_and(|(a, b)| (x - a).hypot(y - b) < 80.))) {
+            return false;
+        }
         if let Some((at, anchor)) = &mut self.pointer_rest {
             if !click {
                 if at.elapsed() < HOLD {
@@ -3288,11 +3304,18 @@ impl Shell {
     /// pointer really moved (pointer_rest) the press is for what is lit, not for what happens to be under it (the owner, 2026-12-25).
     pub fn click(&mut self, x: f32, y: f32) -> bool {
         let rests = self.pointer_rest.is_some_and(|(_, from)| from.is_none_or(|(a, b)| (x - a).hypot(y - b) < 24.));
-        if rests {
+        let free = self.held.is_none();
+        let changed = if rests {
             self.begin_ok(true);
-            return true;
+            self.ok_down = Some(Instant::now());
+            true
+        } else {
+            self.pointer_awake(x, y, true) && self.pointer(x, y, true)
+        };
+        if let Some(h) = self.held.as_mut().filter(|h| free && h.pointer) {
+            h.from = Some((x, y))
         }
-        self.pointer_awake(x, y, true) && self.pointer(x, y, true)
+        changed
     }
     /// A click on an empty place of a page is for what is lit as well: a press is never lost without a sign. An input that went dark is lit
     /// again first, and goes dark again when the pointer moves on.
@@ -3302,6 +3325,7 @@ impl Shell {
         }
         let dark = self.ports_dark();
         self.begin_ok(true);
+        self.ok_down = Some(Instant::now());
         self.port_led |= dark;
         self.settle_pointer();
         true

@@ -13,6 +13,27 @@
 - [x] GitHub builds Scarlet: release v3.4.0 with Scarlet 0.9.1 is published (2026-12-25). The build machine had no working linker for Rust's build scripts; `.github/workflows/release.yml` installs one, `.github/note.sh` makes errors readable. The TV finds the release and says it is up to date. A real update is seen with the next version (raise `app/appinfo.json` and `tv/release.json`).
 - [x] The repository is public.
 
+## New from the owner (2026-12-25 night, not started)
+
+- [ ] 44a. Quick Settings: a button that restarts the launcher.
+- [ ] 44b. Remote: a very long press (2 seconds) on the button to the right of 0 restarts the launcher.
+- [ ] 44c. Launcher settings: every setting says what it does and what it works with (which layout, page or feature).
+- [ ] 44d. `layouter-2.0` goes over the remote remapping: its page, the list in it, and the way a button is remapped.
+- [ ] 44e. Coloured buttons while media plays: the owner's own shortcuts on them are bypassed then. Make it so, say it in the settings, and explain what the coloured buttons do in the player. A toggle turns this off.
+- [ ] 44f. While 44e is on, the remapping page does not show the coloured buttons as mapped: it shows nothing, or their original function. A toggle chooses which.
+- [ ] 44g. Remapping explains the delayed (long) presses, and that each button can be mapped twice, with the restrictions.
+- [ ] 44h. Launcher settings: settings that cannot be used now (wrong layout and so on) are grey.
+- [ ] 44i. The launcher menu is easy to understand.
+- [ ] 44j. The settings of the PC, Anime and TV pages are easy to understand, and grey where they cannot be used.
+- [ ] 44k. A toggle in Launcher settings and in Quick Settings: the pointer's highlight does not stick. When the pointer leaves an item, icon or setting, it is no longer lit.
+- [ ] 44l. Afterwards: test on the TV (the owner allows full control), document, deploy, push.
+
+## Lost OK on Home (2026-12-25 night)
+
+- [x] 45a. OK did nothing although an app was lit. Seen live by the owner; on the TV all five lost presses came while the pointer was awake (kernel log of the cursor against the remote's log). Cause: such an OK is a mouse click, and when the hand moved the pointer by 24 px before letting go, `pointer()` gave the press up. Pressing HOME put the pointer away, so OK worked again.
+- [x] 45b. Fix (`scarlet/src/shell.rs`: `ok_down`, `HomePress.from`, `pointer_awake`): until OK is let go the press keeps what it began on; on an item under the pointer it is given up only 80 px away.
+- [x] 45c. Test in `check_presses` (`SCARLET_CHECK=presses` runs it alone): fails with the old code on the TV, passes with the new.
+
 ## Open after Scarlet 0.9.0 (2026-12-25, not proven)
 
 - [ ] Coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays (39q). Not seen live.

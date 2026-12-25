@@ -1,4 +1,4 @@
-# Scarlet 0.9.2 for webOS
+# Scarlet 0.9.3 for webOS
 
 ## Service 3.4.1 (2026-12-25 evening; Scarlet app 0.9.1)
 

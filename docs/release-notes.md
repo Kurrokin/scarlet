@@ -1,3 +1,7 @@
+## Scarlet 0.9.3 (2026-12-25 night)
+
+- **OK on Home** is no longer lost when the hand moves the remote while pressing.
+
 ## Service 3.4.2, Scarlet 0.9.2 (2026-12-25 night)
 
 - The saved Default theme has another internal name (`mylook`, file `mylook-theme.json`). Nothing changes on the screen.

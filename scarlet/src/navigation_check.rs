@@ -1812,6 +1812,10 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         assert_eq!(b.0.page, Home, "Home on the submenu's Home leads back");
     }
     crate::model::WITH_ARROW.store(true, std::sync::atomic::Ordering::Relaxed);
+    // SCARLET_CHECK=presses: only OK as a click.
+    if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "presses") {
+        return check_presses(g);
+    }
     // SCARLET_CHECK=submenus: only the settings of PC, TV and Anime.
     if std::env::var("SCARLET_CHECK").is_ok_and(|v| v == "submenus") {
         super::panel::check_glass(g, &data);
@@ -4214,6 +4218,49 @@ fn check_presses(g: &mut Gpu) {
         draw(&mut b, g);
         b.0.pointer_awake(input.0, input.1, false);
         assert_eq!(ok(&mut b, input), ["app-1"], "{home}: after Home");
+        // The hand that presses moves the pointer before it lets go, also over an input: still what was lit (the owner, 2026-12-25).
+        for rest in [true, false] {
+            fresh(&mut b, g);
+            if rest {
+                b.0.keys_lead()
+            }
+            assert!(b.0.click(empty.0, empty.1));
+            for step in 1..=6 {
+                let k = step as f32 / 6.;
+                let (x, y) = (empty.0 + (input.0 - empty.0) * k, empty.1 + (input.1 - empty.1) * k);
+                if b.0.pointer_awake(x, y, false) {
+                    b.0.pointer(x, y, false);
+                }
+            }
+            b.0.finish_ok(Some(true));
+            assert_eq!(opened(&b), ["app-1"], "{home}: the press was lost while the hand moved (resting: {rest})")
+        }
+        // Where OK acts at once, as in a list, the light stays on its row too, while the hand moves and after it let go.
+        fresh(&mut b, g);
+        b.0.show(Options(Section::Page("tabs")));
+        draw(&mut b, g);
+        b.0.keys_lead();
+        let at = |b: &Bench| b.0.menus.last().unwrap().current().at;
+        let (was, (x, y)) = (at(&b), b.0.hits.iter().find(|h| h.1 == Focus::Option(0, 2)).map(|([x, y, w, h], _)| (x + w / 2., y + h / 2.)).unwrap());
+        assert!(was != 2 && b.0.click(empty.0, empty.1) && !b.0.pointer_awake(x, y, false));
+        b.0.finish_ok(Some(true));
+        assert!(!b.0.pointer_awake(x, y, false) && !b.0.pointer_awake(x + 9., y, false) && at(&b) == was, "{home}: the light left its row");
+        assert!(b.0.pointer_awake(x + 40., y, false), "{home}: a real move counts again");
+        // A release that never comes does not take the pointer away.
+        b.0.ok_down = Some(Instant::now() - Duration::from_secs(3));
+        assert!(b.0.pointer_awake(x, y, false));
+        b.0.ok_down = None;
+        // On an input itself a small slip does not lose the press either; far away it is given up.
+        for (slip, want) in [(40., vec!["com.webos.app.hdmi1"]), (400., vec![])] {
+            fresh(&mut b, g);
+            b.0.pointer(input.0, input.1, false);
+            assert!(b.0.click(input.0, input.1));
+            if b.0.pointer_awake(input.0, input.1 - slip, false) {
+                b.0.pointer(input.0, input.1 - slip, false);
+            }
+            b.0.finish_ok(Some(true));
+            assert_eq!(opened(&b), want, "{home}: slipped by {slip}")
+        }
         // Really moved to an input: that one.
         fresh(&mut b, g);
         b.0.keys_lead();

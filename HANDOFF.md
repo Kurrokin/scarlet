@@ -21,7 +21,9 @@ _Round of 2026-12-25 · service 3.4.1 (Rust, `scarletd`), Scarlet 0.9.1 on the T
 2. *Next is lost after a resume.* `deeplink.rs` `note_aurora()`: a launch with `{"aurora":{"resume":true}}` has no `ratingKey`, so it counts as "any other launch": `AURORA_RETURN` is cleared and `aurora_next_set("", None, [])` forgets the following episodes. The film then also does not return to Scarlet when it ends. To do: return early for a resume.
 3. *Language preferences replaced by empty ones.* `load_pc()`: when plex.tv fails or times out, `AudioPreferences::default()` is used and saved by `persist_profile_audio`. To do: use the default for this run only, never save it, and ask again next time.
 
-**Where to continue.** 0. The three PC player bugs above. 1. "Now" and "Open after Scarlet 0.9.0" in TASKS.md. 2. See YouTube play through a standby. OK on Home with the real remote is tested by the owner: works. 3. The next version shows the first real update from GitHub on the TV (3.4.1 was installed directly).
+**Lost OK on Home, 0.9.3.** An OK that comes as a click was given up when the hand moved the pointer before letting go. Fixed in `shell.rs`; TASKS.md 45a to 45c.
+
+**Where to continue.** The owner's new list, TASKS.md 44a to 44l (not started; the owner said to stop after writing it down). Then: 0. The three PC player bugs above. 1. "Now" and "Open after Scarlet 0.9.0" in TASKS.md. 2. See YouTube play through a standby. OK on Home with the real remote is tested by the owner: works. 3. The next version shows the first real update from GitHub on the TV (3.4.1 was installed directly).
 
 ## Earlier stop point · 2026-12-25 · Scarlet 0.9.1 (service 3.4.0) (superseded by the stop point above)
 
