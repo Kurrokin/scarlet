@@ -12,7 +12,7 @@ _Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.1 on the T
 
 **Verified.** Native checks exit 0; 75 service tests; 378 and 23 JavaScript tests; no failures.
 
-**Where to continue.** 1. The owner's yes for the cleaned-history force push. 2. The GitHub "Release Scarlet" build check. 3. The open items under "Open after Scarlet 0.9.0" in TASKS.md.
+**Where to continue.** 1. The owner's yes for the cleaned-history force push. 2. The next version shows whether the TV updates itself from GitHub: the release build works since d5062a5 (v3.4.0). 3. The open items under "Open after Scarlet 0.9.0" in TASKS.md.
 
 **Earlier, 2026-12-25, Scarlet 0.9.0 (service 3.4.0):** text below kept for history.
 
@@ -23,7 +23,7 @@ _Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.1 on the T
 **Where to continue, in this order.**
 1. Ask the owner whether Dynamic Default is saved again. The push needs the owner's yes.
 2. With the owner's yes, push to main with git-pusher. The push replaces the history by the cleaned one, for all seven repositories. Old releases are deleted by the owner, signed in on GitHub.
-3. Check the GitHub "Release Scarlet" build after the push: Rust pinned to 1.100.1, toolchain tried first, service tests there, errors as a readable note. Whether it builds shows only after the push. Until then there is no self-update.
+3. GitHub "Release Scarlet": done, v3.4.0 is published.
 4. Next PC player build on GitHub: fix the curtain (`deeplink.rs`), Next after `{"aurora":{"resume":true}}` (`note_aurora`), and the account language preferences (`load_pc`), as listed in TASKS.md.
 5. Fallback service `tv/*.js`: the Anime rows by genre and the coloured buttons are missing there.
 6. Owner decides on deleting `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools.

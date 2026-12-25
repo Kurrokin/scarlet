@@ -5,7 +5,7 @@
 - [x] Dynamic Default: settled by the owner; the first installation starts with the owner's look (`tv/dynamic-default.json`).
 - [x] Push of main with 0.9.1 (coordinator, 2026-12-25 after the deploy).
 - [ ] Force push of the cleaned history to main, all seven repositories: needs the owner's yes. `.github/workflows/release.yml`
-- [ ] Check the GitHub "Release Scarlet" build after the push (Rust 1.100.1, service tests there, errors as a readable note). `.github/workflows/release.yml`
+- [x] GitHub builds Scarlet: release v3.4.0 with Scarlet 0.9.1 is published (2026-12-25). The build machine had no working linker for Rust's build scripts; `.github/workflows/release.yml` installs one, `.github/note.sh` makes errors readable. The TV finds the release and says it is up to date. A real update is seen with the next version (raise `app/appinfo.json` and `tv/release.json`).
 - [ ] Owner: delete the old releases on GitHub, signed in.
 - [ ] Make the repository public only after the owner has confirmed what the push shows. `README.md`
 
