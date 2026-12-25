@@ -2,8 +2,9 @@
 
 ## Now (2026-12-25)
 
-- [ ] Ask the owner whether Dynamic Default is saved again before the push (the owner's word). `HANDOFF.md`
-- [ ] Push to main after the owner's yes: the push replaces the history by the cleaned one, for all seven repositories (git-pusher). `.github/workflows/release.yml`
+- [x] Dynamic Default: settled by the owner; the first installation starts with the owner's look (`tv/dynamic-default.json`).
+- [x] Push of main with 0.9.1 (coordinator, 2026-12-25 after the deploy).
+- [ ] Force push of the cleaned history to main, all seven repositories: needs the owner's yes. `.github/workflows/release.yml`
 - [ ] Check the GitHub "Release Scarlet" build after the push (Rust 1.100.1, service tests there, errors as a readable note). `.github/workflows/release.yml`
 - [ ] Owner: delete the old releases on GitHub, signed in.
 - [ ] Make the repository public only after the owner has confirmed what the push shows. `README.md`
@@ -18,6 +19,14 @@
 - [ ] PC player, next build on GitHub: the curtain hides a profile picker or sign-in and quits after 12 s (`deeplink.rs` curtain); Next is lost when a waiting film is brought back with `{"aurora":{"resume":true}}` (`note_aurora`); account language preferences are replaced by empty ones when plex.tv does not answer (`load_pc`).
 - [ ] Fallback service (`tv/*.js`) without the Anime rows by genre and without coloured buttons.
 - [ ] Owner decides about deleting `scarlet/bundle.sh`, `scarlet/verify-kits.sh` and Aurora's tools (`tools/check-launcher.js`, `tools/measure-*.js`).
+
+## Scarlet 0.9.1, service 3.4.0 (2026-12-25)
+
+- [x] 41a. HDMI buttons on Home are lit only while the pointer is over them; arrows or OK bring the light back; OK opens nothing that is not lit.
+- [x] 41b. Home sometimes did not react to OK: a trembling remote sent OK as a click at the unseen pointer, and the press was lost. Now a click while the pointer rests is OK for what is lit (`shell.rs` `click()`); Home, Quick Settings and Input over the service put the pointer to rest; a click on an empty place of a page opens what is lit; a second launch says "The TV is still opening the last one"; a press while the screensaver is only being asked for counts. `check_presses` fails on the old behaviour and passes now.
+- [x] 41c. The owner's launcher settings and dock are what a first installation starts with (`tv/dynamic-default.json`, new part "dock"; no weather place, profile, input names or the two private apps). An update keeps what is there.
+- [ ] 41d. Not verified live: the click case with the real remote (the owner had the screen off; proven off-screen on the TV).
+- Deployed to the TV 2026-12-25 16:25; pushed to main (coordinator). Checks: native exit 0; 75 service tests; 378 and 23 JavaScript tests; no failures.
 
 ## Scarlet 0.9.0, service 3.4.0 (2026-12-25)
 

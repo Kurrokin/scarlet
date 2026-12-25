@@ -1,5 +1,11 @@
 # Scarlet 0.8.0 for webOS
 
+## Scarlet 0.9.1, service 3.4.0 (2026-12-25)
+
+- **HDMI buttons on Home** are lit only while the pointer is over them; arrows or OK bring the light back.
+- **OK on Home** is no longer lost when the remote trembles: a click while the pointer rests acts on what is lit.
+- **First installation** starts with the owner's launcher settings and dock (no weather place, profile, input names or private apps). An update keeps what is there.
+
 ## Scarlet 0.9.0, service 3.4.0 (2026-12-25)
 
 - **Inputs on Home** sit in line with the header. The series' poster is the large picture of a PC title page, with its numbers under the title.

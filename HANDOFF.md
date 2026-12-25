@@ -1,10 +1,22 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.0 on the TV (0.8.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
+_Round of 2026-12-25 · service 3.4.0 (Rust, `scarletd`), Scarlet 0.9.1 on the TV (0.9.0 and earlier) · branch main (the only one) · Scarlet and Aurora finished_
 
-## Stop point 2026-12-25 · branch main · Scarlet 0.9.0 (service 3.4.0)
+## Stop point 2026-12-25 · branch main · Scarlet 0.9.1 (service 3.4.0)
 
-**Date, branch, TV.** 2026-12-25, branch main (the only one). Scarlet 0.9.0 and service 3.4.0 are deployed to the TV (2026-12-25). Committed locally up to 7692c65. Not pushed.
+**Date, branch, TV.** 2026-12-25, branch main (the only one). Scarlet 0.9.1 and service 3.4.0 are on the TV since 16:25. Main is pushed with 0.9.1 (coordinator). The force push of the cleaned history (seven repositories) is not done; it needs the owner's yes.
+
+**What 0.9.1 changed.** HDMI buttons on Home are lit only under the pointer. A trembling remote's OK-as-click at the unseen pointer no longer loses presses (`shell.rs` `click()`). Launcher settings and dock of a first installation come from `tv/dynamic-default.json` (part "dock"). Details in TASKS.md, "Scarlet 0.9.1".
+
+**Not verified live.** The click case with the real remote (screen was off; proven off-screen on the TV).
+
+**Verified.** Native checks exit 0; 75 service tests; 378 and 23 JavaScript tests; no failures.
+
+**Where to continue.** 1. The owner's yes for the cleaned-history force push. 2. The GitHub "Release Scarlet" build check. 3. The open items under "Open after Scarlet 0.9.0" in TASKS.md.
+
+**Earlier, 2026-12-25, Scarlet 0.9.0 (service 3.4.0):** text below kept for history.
+
+**Date, branch, TV (0.9.0).** Scarlet 0.9.0 and service 3.4.0 were deployed to the TV (2026-12-25). Committed locally up to 7692c65.
 
 **Where work stopped.** Items 40a to 40o in TASKS.md. 40b to 40k are done and on the TV. 40a is ready on the PC: cleaned copies of all seven repositories exist, nothing is pushed. 40l is open on the points under "Open after Scarlet 0.9.0" in TASKS.md. Nothing in the code is half-done.
 
