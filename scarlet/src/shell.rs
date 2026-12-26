@@ -44,6 +44,10 @@ mod clock;
 mod controls;
 #[path = "drawer.rs"]
 mod drawer;
+#[path = "hdmi.rs"]
+mod hdmi;
+#[path = "signal.rs"]
+pub(crate) mod signal;
 #[path = "render.rs"]
 mod render;
 #[path = "search.rs"]
@@ -104,6 +108,8 @@ enum Focus {
     Detail(usize),
     /// The surface of a popup, panel or dialog, between its controls.
     Card,
+    /// The way back in a panel that belongs to Quick Settings.
+    Arrow,
 }
 struct Menu {
     kind: Panel,
@@ -118,6 +124,9 @@ struct Menu {
     side: bool,
     /// The category under the pointer, which a press opens.
     hover: Option<usize>,
+    /// It shows the way back at its top left, and that has the focus. The row that was lit keeps its place meanwhile.
+    back: bool,
+    arrow: bool,
     reordering: bool,
     scroll: f32,
     opened: Instant,
@@ -179,6 +188,8 @@ impl Menu {
             over: 0.,
             side: matches!(kind, Launcher | Television),
             hover: None,
+            back: false,
+            arrow: false,
             reordering: false,
             scroll: 0.,
             opened: Instant::now(),
@@ -218,6 +229,9 @@ impl Menu {
             634.
         } else if self.kind == Options(Section::PcEpisodes) {
             514.
+        } else if self.back {
+            // The way back stands before the title, and Wi-Fi's and Bluetooth's switch after it.
+            if matches!(self.kind, Options(Section::Wifi | Section::Bluetooth | Section::Cast(_))) { 254. } else { 334. }
         } else {
             394.
         };
@@ -290,13 +304,27 @@ impl Menu {
             n.restore(old);
             // Bluetooth devices change places while the list is open: focus stays on the device, never on its place.
             if let Some(t) = old.selected().filter(|_| old.items.len() > 1 + usize::from(old.items[0].toggle)) {
-                let same = |x: &Tile| matches!((&x.action, &t.action), (Device(a), Device(b)) if a["address"] == b["address"]);
+                // The same for inputs, which go to the end as they turn off, and for networks, which stand by their strength.
+                let same = |x: &Tile| match (&x.action, &t.action) {
+                    (Device(a), Device(b)) => a["address"] == b["address"],
+                    (Launch(a), Launch(b)) => a == b,
+                    (Show(a), Show(b)) => a == b,
+                    (Visibility(a, _), Visibility(b, _)) => a == b,
+                    (Network(a), Network(b)) => a["ssid"] == b["ssid"] && a["band"] == b["band"],
+                    _ => false,
+                };
                 n.at = n.items.iter().position(same).unwrap_or(n.at)
             }
         }
         self.groups = fresh;
         self.group = self.group.min(self.groups.len() - 1);
     }
+}
+/// An answer that is no table where one is due counts as an empty one: writing into it would end Scarlet.
+fn plausible(key: &str, v: Value) -> Value {
+    let table = matches!(key, "inputs" | "settings" | "apps" | "picture" | "wifi" | "networks" | "status" | "signal" | "volume" | "sleep" | "features" | "bluetooth" | "home" | "walls" | "config" | "update" | "privacy" | "remote" | "tvset" | "tvset-write" | "address" | "tvinfo" | "recent" | "pixel" | "bugs")
+        || ["hdmi:", "list-", "detail-", "connection-", "panel"].iter().any(|p| key.starts_with(p));
+    if v.is_object() || v.is_null() || v.is_array() && !table { v } else { Value::Null }
 }
 fn step(i: usize, inc: i32, len: usize) -> usize {
     i.saturating_add_signed(inc as isize)
@@ -371,8 +399,8 @@ fn concerns(kind: Panel, key: &str) -> bool {
         Episodes => key == "detail",
         Recent => matches!(key, "recent" | "apps" | "inputs"),
         Inputs | ManageInputs => key == "inputs",
-        // Quick Settings has refresh_drawer; what is typed or read here comes from nowhere else.
-        Quick | Keyboard | Article => false,
+        // Quick Settings has refresh_drawer, the menu of an input hdmi_again; what is typed or read here comes from nowhere else.
+        Quick | Hdmi | Keyboard | Article => false,
         Options(Providers) => key == "tv",
         Options(Remote | Bind(_) | BindTo(..)) => key == "remote",
         Options(Bluetooth) => matches!(key, "bluetooth" | "settings"),
@@ -525,9 +553,15 @@ pub struct Shell {
     bar: render::bar::Bar,
     wheel: timer::Wheel,
     volume_due: Option<Instant>,
-    /// TV settings: the open bar's value to send, and changes behind the one under way.
+    /// The menu of an input; and whether it is open under something else.
+    hdmi: hdmi::State,
+    hdmi_over: bool,
+    /// When to ask for the signal again after a refusal.
+    signal_at: Option<Instant>,
+    /// TV settings: values that wait until the hand rests, when they go out, and changes behind the one under way.
+    tv_late: Vec<tv_settings::Change>,
     tv_due: Option<Instant>,
-    tv_waiting: Vec<(String, Value)>,
+    tv_waiting: Vec<tv_settings::Change>,
     preview_speed: Option<&'static str>,
     queued_settings: Option<Value>,
     saving_settings: bool,
@@ -589,9 +623,21 @@ impl Shell {
         self.update_clock(true);
         self.rebuild()
     }
+    /// My list and what was watched have changed: the shelves and an open title page show it, the focus stays on its episode.
+    pub(super) fn list_follows(&mut self) {
+        if !self.data.contains_key("browse") || get(&self.data, "browse")["section"] == "Library" {
+            self.rebuild()
+        }
+        for m in self.menus.iter_mut().filter(|m| m.kind == Episodes) {
+            let old = m.current().selected().map(|t| t.action.clone());
+            m.refresh(&self.data);
+            let at = m.current().items.iter().position(|t| Some(&t.action) == old.as_ref()).unwrap_or(0);
+            m.groups[m.group].at = at
+        }
+    }
     /// The TV told what its inputs do. Whether Home or an open menu changes.
     fn take_ports(&mut self, ports: Value, at: Instant) -> bool {
-        let renamed = self.ports.as_object().is_some_and(|old| old.iter().any(|(id, v)| ports[id]["label"] != v["label"]));
+        let renamed = self.ports.as_object().is_some_and(|old| old.iter().any(|(id, v)| ports[id]["label"] != v["label"] || ports[id]["who"] != v["who"]));
         (self.ports, self.ports_at) = (ports, Some(at));
         if renamed {
             self.request("inputs", "/inputs", None)
@@ -604,6 +650,9 @@ impl Shell {
             for menu in self.menus.iter_mut().filter(|m| concerns(m.kind, "inputs")) {
                 menu.refresh(&self.data)
             }
+            // A tab comes, goes, or has another dot.
+            self.refresh_drawer();
+            self.hdmi_again();
         }
         changed
     }
@@ -704,6 +753,10 @@ impl Shell {
             bar: Default::default(),
             wheel: timer::Wheel::default(),
             volume_due: None,
+            hdmi: Default::default(),
+            hdmi_over: false,
+            signal_at: None,
+            tv_late: vec![],
             tv_due: None,
             tv_waiting: vec![],
             preview_speed: None,
@@ -1273,6 +1326,9 @@ impl Shell {
             self.stop_video()
         }
         if self.page != p {
+            // Details still on their way belong to the page that is left.
+            self.serial += 1;
+            self.data.remove("pending-season");
             self.keep_place()
         }
         self.title_history.clear();
@@ -1342,6 +1398,18 @@ impl Shell {
         self.wall_poll = None;
         self.scroll_goal = 0.;
         self.vertical = 0.;
+        self.renew_catalog();
+        if self.take_place() {
+            if p == Pc {
+                // An open series is read again first; the library behind it can wait.
+                if self.menus.iter().any(|m| m.kind == Episodes) {
+                    if self.data.contains_key("pc-episodes") { self.renew_episodes() } else { self.ask_episodes() }
+                } else {
+                    self.renew_pc()
+                }
+            }
+            return;
+        }
         let tab = self.rows[0].at;
         self.rows = rows(&self.data, p);
         self.rows[0].at = self.rows[0]
@@ -1369,18 +1437,6 @@ impl Shell {
         }
         if p == Walls {
             self.at = 0;
-        }
-        self.renew_catalog();
-        if self.take_place() {
-            if p == Pc {
-                // An open series is read again first; the library behind it can wait.
-                if self.menus.iter().any(|m| m.kind == Episodes) {
-                    if self.data.contains_key("pc-episodes") { self.renew_episodes() } else { self.ask_episodes() }
-                } else {
-                    self.renew_pc()
-                }
-            }
-            return;
         }
         if p == Pc {
             self.open_pc();
@@ -1459,7 +1515,13 @@ impl Shell {
             }
             if let Some((i, j)) = found {
                 self.at = i;
-                fresh[i].at = j
+                fresh[i].at = j;
+                // Rows without a name (Apps, Wallpapers) are not restored above: the tile keeps the size it has grown to.
+                if fresh[i].title.is_empty() {
+                    let grown = self.rows[old_row].zoom.get(old_index).copied().unwrap_or(0.);
+                    fresh[i].prepare_zoom();
+                    fresh[i].zoom[j] = grown
+                }
             } else {
                 fresh[self.at].at = old_index.min(fresh[self.at].items.len().saturating_sub(1));
             }
@@ -1566,6 +1628,13 @@ impl Shell {
     }
     fn show(&mut self, p: Panel) {
         self.unlit = false;
+        if self.moving_dock {
+            // The tile that was being moved is put down: the keys belong to what opens.
+            self.move_dock(Key::Ok)
+        }
+        if p != Quick && std::mem::take(&mut self.drawer.sizing) {
+            self.drawer.dirty = true
+        }
         if self.panel_mode() && matches!(p, Launcher | Television) && home_glass_anywhere(get(&self.data, "settings")) {
             // It may have changed since the panel last asked.
             self.request("panel-wall", "/wallpaper", None)
@@ -1683,8 +1752,18 @@ impl Shell {
         if p == Quick {
             self.drawer = drawer::Drawer::default();
             self.refresh_drawer();
+            if !self.drawer.deck && self.drawer.height > self.drawer.most {
+                // It scrolls: it opens at its beginning, or the tabs would seem to be switched off.
+                if let Some(i) = self.drawer.buttons.iter().position(|b| b.group == "grid") {
+                    (self.drawer.at, self.drawer.goal) = (i, 0.);
+                    self.drawer.reveal()
+                }
+            }
+            // The tab that is large is so from the first picture on.
+            self.drawer.grow_tabs(10.);
             self.drawer.offset = self.drawer.goal
         }
+        self.arrows();
         // A panel over another application comes first; what it shows arrived with the button and is read again after that.
         if !self.read_later(p) {
             self.read_for(p)
@@ -1767,7 +1846,18 @@ impl Shell {
             self.inputs_poll = Some(Instant::now() + Duration::from_millis(1500));
             self.request("inputs", "/inputs", None)
         }
+        if matches!(p, Quick | Hdmi) && self.panel_mode() {
+            // Home hears its inputs by itself; the panel asks while the tabs are in sight.
+            self.inputs_poll = Some(Instant::now() + Duration::from_millis(2500))
+        }
+        if p == Hdmi {
+            return self.read_hdmi();
+        }
         if p == Quick {
+            // Home hears the inputs by itself; the panel over another app has nobody who tells it.
+            if self.panel_mode() {
+                self.request("inputs", "/inputs", None)
+            }
             for (key, url) in [
                 ("status", "/status"),
                 ("pixel", "/pixel-cleaning"),
@@ -1892,7 +1982,7 @@ impl Shell {
                 .menus
                 .pop()
                 .filter(|m| {
-                    matches!(m.kind, Inputs | ManageInputs)
+                    matches!(m.kind, Inputs | ManageInputs | Hdmi)
                         || matches!(m.kind, Options(s) if s != Section::Remote)
                 })
                 .map(|m| (m, Instant::now()));
@@ -1906,6 +1996,63 @@ impl Shell {
         } else {
             self.show(Recent)
         }
+    }
+    /// Which panels have the way back: what was opened from Quick Settings, whatever lists lie between, and the menu of an input.
+    fn arrows(&mut self) {
+        self.hdmi_over = self.menus.iter().any(|m| m.kind == Hdmi);
+        let cfg = get(&self.data, "settings");
+        let choice = [hdmi::arrow_on(cfg, false), hdmi::arrow_on(cfg, true)];
+        for i in 0..self.menus.len() {
+            let kind = self.menus[i].kind;
+            let own = matches!(kind, Options(s) if s != Section::Remote) && !dialog::is(kind) || kind == Inputs && i > 0;
+            let from = self.menus[..i].iter().rev().map(|m| m.kind).find(|k| !matches!(k, Options(_) | Inputs));
+            let back = own && self.menus[i].beside.is_none() && match from {
+                Some(Quick) => choice[0],
+                Some(Hdmi) => choice[1],
+                _ => false,
+            };
+            let m = &mut self.menus[i];
+            if m.back != back {
+                (m.back, m.wrapped.ready) = (back, false);
+                m.arrow &= back
+            }
+        }
+    }
+    /// The keys on the way back and to it. False: the panel has them as ever.
+    fn arrow_key(&mut self, k: Key) -> bool {
+        let Some(m) = self.menus.last_mut().filter(|m| m.back) else { return false };
+        if m.arrow {
+            match k {
+                // BACK itself, with all it does in each place.
+                Key::Ok => {
+                    m.arrow = false;
+                    self.press(Key::Back)
+                }
+                Key::Down | Key::Right => m.arrow = false,
+                Key::Up | Key::Left => {}
+                _ => return false,
+            }
+            return true;
+        }
+        let at = m.current().at;
+        let head = matches!(m.kind, Options(Section::Wifi | Section::Bluetooth | Section::Cast(_))) && m.current().items.first().is_some_and(|t| t.toggle);
+        let cfg = get(&self.data, "settings");
+        let to = match (m.kind, k) {
+            // The numbers of the timer turn with Up and Down.
+            (Options(Section::Sleep), Key::Left) => at == 0 && self.wheel.column == 0,
+            (Options(Section::Sleep), _) => false,
+            (Options(Section::Volume | Section::TvBar), Key::Up) => true,
+            (Options(Section::Profiles), Key::Up) => at < 3,
+            (Inputs, Key::Up) if crate::model::crimson(cfg, "picker") => at + 1 == m.current().items.len(),
+            (Inputs, Key::Left) if crate::model::crimson(cfg, "picker") || crate::model::tempest(cfg, "picker") => at == 0 || at + 1 == m.current().items.len() && crate::model::crimson(cfg, "picker"),
+            (Options(_), Key::Left) if head => at == 0,
+            (_, Key::Up) => at == 0,
+            _ => false,
+        };
+        if to {
+            m.arrow = true
+        }
+        to
     }
     /// Quick Settings, the picker or Recently opened goes, with what was opened from it. The page, title or settings below stay
     /// exactly as they were.
@@ -2156,6 +2303,8 @@ impl Shell {
             for menu in &mut self.menus {
                 menu.refresh(&self.data)
             }
+            self.arrows();
+            self.hdmi_again();
             // PC has other rows with the dynamic header: they change with the switch, not with the service's answer.
             if self.page == Pc && (changes.contains_key("dynamicHeader") || changes.contains_key("headerArrow")) {
                 self.rebuild()
@@ -2309,6 +2458,12 @@ impl Shell {
             }
             WifiPower(on) => self.wifi_power(on),
             ReadWifi => self.read_wifi(),
+            Network(n) => self.network(n),
+            Join(n) => self.join(n),
+            Forget(n) => {
+                self.data.insert("forgetting".into(), n);
+                self.show(Options(Section::Ask("forget")))
+            }
             ReadCast => self.read_cast(),
             LgScreen(id, params, why) => self.lg_screen(id, params, why),
             DeleteApp(id, title) => self.delete_app(id, title),
@@ -2537,6 +2692,11 @@ impl Shell {
                 self.drawer.dirty = true;
             }
             CancelSleep => self.request("sleep", "/sleep", Some(json!({"minutes":0}))),
+            SetLogo(i, large, name) => self.request("inputs", "/inputs", Some(json!({"id":PORTS[i],(if large { "logo" } else { "symbol" }):name}))),
+            PortTab(i, on) => self.request("inputs", "/inputs", Some(json!({"id":PORTS[i],"tab":on}))),
+            // Its menu is open already: a second time would close it.
+            PortMenu(port) if self.menus.last().is_some_and(|m| m.kind == Hdmi) && self.hdmi.port == Some(port) => {}
+            PortMenu(port) => self.show_hdmi(Some(port)),
             Visibility(id, hide) => self.request("inputs", "/inputs", Some(json!({"id":id,"hidden":hide}))),
             SetInput(id, kind) => {
                 self.request("inputs", "/inputs", Some(json!({"id":id,"kind":kind})))
@@ -2609,6 +2769,13 @@ impl Shell {
             if let Some((name, _)) = self.rating_target() {
                 return Some((name, false));
             }
+        }
+        // Nothing is held on the way back.
+        if self.menus.last().is_some_and(|m| m.arrow) {
+            return None;
+        }
+        if self.menus.last().is_some_and(|m| m.kind == Hdmi) {
+            return self.hdmi_target().filter(|_| !self.closing && self.context_menu.is_none()).map(|id| (id, false));
         }
         if !self.closing && self.context_menu.is_none() {
             if let Some(m) = self
@@ -2700,15 +2867,21 @@ impl Shell {
         if self.volume_due.take().is_some() {
             self.request("volume", "/volume", Some(get(&self.data, "volume").clone()))
         }
-        if self.tv_due.is_some() {
-            self.send_slide()
-        }
+        self.send_late();
+        self.svc.cancel_signal();
+        // Another app is on the screen when Scarlet comes back.
+        self.data.remove("signal");
         for (id, on) in std::mem::take(&mut self.next_features) {
             self.request("features", "/connection-features", Some(json!({"id":id,"enabled":on})))
         }
-        for (id, value) in std::mem::take(&mut self.tv_waiting) {
-            self.request("tvset-write", "/tv-settings", Some(json!({"id":id,"value":value})))
+        for change in std::mem::take(&mut self.tv_waiting) {
+            self.request("tvset-write", "/tv-settings", Some(tv_settings::body(change)))
         }
+        // A password that was half typed does not stay behind.
+        if self.data.get("keyboard-for").is_some_and(typing::exact) {
+            self.menus.retain(|m| m.kind != Keyboard)
+        }
+        self.typed_away();
         self.unlit = false;
         // What was chosen, said or shown before another app came in front is over.
         self.first_launch = None;
@@ -2820,6 +2993,7 @@ impl Shell {
             Some(m) if m.kind == Options(Section::Profiles) => self.profile_menu(&id),
             Some(m) if matches!(m.kind, Launcher | Television) => self.setting_menu(),
             Some(m) if m.kind == Quick => self.drawer_hold(),
+            Some(m) if m.kind == Hdmi => self.hdmi_hold(),
             _ => self.context(),
         }
     }
@@ -2923,6 +3097,9 @@ impl Shell {
             1
         };
         let tabs = self.has_title_tabs();
+        if self.arrow_key(k) {
+            return;
+        }
         if let Some(m) = self.menus.last_mut() {
             if m.kind == Keyboard {
                 return self.search_key(k);
@@ -2932,6 +3109,9 @@ impl Shell {
             }
             if m.kind == Quick {
                 return self.drawer_key(k);
+            }
+            if m.kind == Hdmi {
+                return self.hdmi_key(k);
             }
             if m.kind == Recent {
                 return self.recent_key(k);
@@ -3340,7 +3520,9 @@ impl Shell {
     }
     /// The pointer is over nothing: with "Light only under the pointer" what it was on goes dark. True when something changed.
     fn leave_light(&mut self, click: bool) -> bool {
-        let moves = self.moving_dock || self.drawer.moving || self.drawer.adjusting || self.menus.last().is_some_and(|m| m.reordering);
+        // What Quick Settings was left with says nothing once it is closed.
+        let quick = self.menus.iter().any(|m| m.kind == Quick) && (self.drawer.moving || self.drawer.adjusting || self.drawer.sizing);
+        let moves = self.moving_dock || quick || self.menus.last().is_some_and(|m| m.reordering);
         if click || moves || self.unlit || get(&self.data, "settings")["pointerLeaves"] != true {
             return false;
         }
@@ -3406,6 +3588,10 @@ impl Shell {
         if !click && self.drag_to(x) {
             return true;
         }
+        // The slider of the size belongs to the pointer until the next press: the panel moves under it as the size changes.
+        if !click && self.drawer.sizing && self.context_menu.is_none() && self.menus.last().is_some_and(|m| m.kind == Quick) {
+            return false;
+        }
         let Some(&(_, f)) = self
             .hits
             .iter()
@@ -3457,6 +3643,7 @@ impl Shell {
             }
         }
         let before = self.settings_place();
+        let was = self.passing();
         // Where the categories stand beside their page, passing over one opens it only when the viewer wants that.
         let free = get(&self.data, "settings")["pointerNav"] == "free" || !self.menus.last().is_some_and(|m| matches!(crate::settings::design(&self.data, m.kind), "sidebar" | "columns"));
         match f {
@@ -3526,6 +3713,7 @@ impl Shell {
                     }
                     m.side = false;
                     m.hover = None;
+                    m.arrow = false;
                     if m.kind == Options(Section::Sleep) && j == 0 {
                         // Between the two columns, wherever the panel stands.
                         let middle = self.hits.iter().find(|h| h.1 == f).map_or(1672., |(q, _)| q[0] + q[2] / 2.);
@@ -3538,6 +3726,26 @@ impl Shell {
                     }
                 }
             }
+            Focus::Arrow => {
+                let Some(m) = self.menus.last_mut().filter(|m| m.back) else { return false };
+                m.arrow = true
+            }
+            Focus::Control(i) if self.menus.last().is_some_and(|m| m.kind == Hdmi) => {
+                let Some(c) = self.hdmi.cells.get(i) else { return false };
+                // Passing over the pages of the rail opens none of them: a press does.
+                let page = matches!(c.what, hdmi::What::Page(p) if self.hdmi.page.is_some_and(|now| now != p));
+                if page && click {
+                    let to = c.id.clone();
+                    self.cancel_press();
+                    self.hdmi_go(to);
+                    return true;
+                }
+                if !page && self.hdmi.at != c.id {
+                    self.hdmi.at = c.id.clone();
+                    self.hdmi.solo = None;
+                    self.hdmi.reveal()
+                }
+            }
             Focus::Control(i) => {
                 if !self.menus.last().is_some_and(|m| m.kind == Quick)
                     || i >= self.drawer.buttons.len()
@@ -3547,6 +3755,7 @@ impl Shell {
                 if !self.drawer.moving {
                     if self.drawer.at != i {
                         self.drawer.adjusting = false;
+                        self.drawer.sizing = false;
                     }
                     self.drawer.at = i;
                     self.drawer.reveal();
@@ -3595,10 +3804,20 @@ impl Shell {
         {
             self.cancel_press()
         }
+        // A pointer that only moves about on the same thing changes nothing, and nothing is drawn for it.
+        let changed = click || lit || left || was != self.passing();
         if click && !self.click_part(f, x, y) {
             self.begin_ok(true);
         }
-        true
+        changed
+    }
+    /// All that a pointer that passes over something can change on the screen.
+    fn passing(&self) -> impl PartialEq {
+        (
+            (self.at, self.rows.get(self.at).map(|r| r.at), self.rows[0].at, self.wall_control, self.unlit, self.chip, self.menus.len()),
+            self.menus.last().map(|m| (m.group, m.current().at, m.side, m.hover, m.arrow)),
+            (self.drawer.at, self.drawer.adjusting, self.drawer.sizing, self.recent_lane, self.wheel.column, self.context_menu.as_ref().map(|c| c.at), self.hdmi.at.clone()),
+        )
     }
     fn episode_art(&mut self) {
         if self.page != Anime
@@ -3649,6 +3868,7 @@ impl Shell {
         }
     }
     pub fn update(&mut self, g: &mut Gpu) -> Result<bool, String> {
+        self.typed_away();
         // At cold boot webOS can start the native app before the local daemon.
         // Retry reads only. Never replay a setting change or another action. An app chosen before
         // the service was there opens once, unless the viewer went elsewhere meanwhile (first_launch).
@@ -3664,8 +3884,9 @@ impl Shell {
             self.request("volume", "/volume", Some(get(&self.data, "volume").clone()));
         }
         if self.tv_due.is_some_and(|t| Instant::now() >= t) && !self.wait.contains("tvset-write") {
-            self.send_slide()
+            self.send_late()
         }
+        self.follow_signal();
         // A banner and a toast need a frame of their own to come and to go.
         let mut dirty = self.sky.as_ref().is_some_and(fireworks::Sky::due)
             || self.banner_moves()
@@ -3684,7 +3905,8 @@ impl Shell {
                 .get(1)
                 .is_some_and(|r| matches!(r.key, "featured" | "hero"))
             && self.rows[1].at == 0
-            && get(&self.data, "featured-paused") != true
+            // Only the layout Watched has the button that pauses it; elsewhere nobody could start it again.
+            && (self.rows.get(1).is_none_or(|r| r.key != "featured") || get(&self.data, "featured-paused") != true)
         {
             let (stands, due) = (self.featured_at.elapsed(), Duration::from_secs(crate::shell::catalog_settings::hero_seconds(&self.data, self.page)));
             if stands >= due {
@@ -3730,15 +3952,18 @@ impl Shell {
                 }
                 _ => None,
             };
-            let open = |m: &Menu| matches!(m.kind, Inputs | ManageInputs | Options(Section::Bluetooth));
+            let panel = self.panel_mode() && !self.panel_parked();
+            let tabs = panel && self.menus.last().is_some_and(|m| matches!(m.kind, Quick | Hdmi));
+            let open = |m: &Menu| matches!(m.kind, Inputs | ManageInputs | Options(Section::Bluetooth)) || panel && matches!(m.kind, Quick | Hdmi);
             let open = !self.closing && (cast.is_some() || self.menus.iter().any(open));
-            self.inputs_poll = open.then(|| Instant::now() + Duration::from_millis(if cast.is_some() { 3000 } else { 1500 }));
+            self.inputs_poll = open.then(|| Instant::now() + Duration::from_millis(if cast.is_some() { 3000 } else if tabs { 2500 } else { 1500 }));
             if let Some(id) = cast.filter(|_| open) {
                 self.request(&format!("connection-{id}"), &format!("/connections?id={id}"), None)
             }
             match self.menus.last().filter(|_| open).map(|m| m.kind) {
                 Some(Options(Section::Bluetooth)) => self.request("bluetooth", "/bluetooth", None),
                 Some(Inputs | ManageInputs) => self.request("inputs", "/inputs", None),
+                Some(Quick | Hdmi) if tabs => self.request("inputs", "/inputs", None),
                 _ => {}
             }
         }
@@ -3788,6 +4013,11 @@ impl Shell {
                 }
                 Reply::Data(k, result) => {
                     let Some(changed) = self.answered(&k) else { continue };
+                    let result = result.map(|v| plausible(&k, v));
+                    if k == "tvset" && result.as_ref().is_ok_and(|v| v["front"].is_string()) {
+                        // The service itself answers again, not its stand-in: it has the menus of the inputs.
+                        self.data.remove("no-menu");
+                    }
                     if k == "panel-idle" {
                         self.idle_event(result);
                         dirty = true;
@@ -3819,9 +4049,28 @@ impl Shell {
                     }
                     if self.system_reply(&k, &result) {
                         dirty = true;
-                        if result.is_err() || k.starts_with("connection-") || matches!(k.as_str(), "wifi-set" | "pixel-set" | "app-remove") {
+                        if result.is_err() || k.starts_with("connection-") || matches!(k.as_str(), "wifi-set" | "wifi-join" | "wifi-forget" | "pixel-set" | "app-remove") {
                             continue;
                         }
+                    }
+                    if k == "signal" {
+                        dirty |= self.signal_reply(result);
+                        continue;
+                    }
+                    if k.starts_with("hdmi:") {
+                        self.hdmi_reply(&k, result);
+                        dirty = true;
+                        continue;
+                    }
+                    if matches!(k.as_str(), "address" | "address-set" | "tvinfo") {
+                        match result {
+                            Ok(v) => { self.data.insert(if k == "tvinfo" { "tvinfo" } else { "address" }.into(), v); }
+                            Err(e) if k == "address-set" => self.say(&e),
+                            Err(_) => {}
+                        }
+                        self.hdmi_again();
+                        dirty = true;
+                        continue;
                     }
                     if k == "tvset-write" {
                         self.tv_reply(result);
@@ -3940,28 +4189,7 @@ impl Shell {
                                     continue;
                                 }
                                 if current {
-                                    if !self.data.contains_key("browse")
-                                        || get(&self.data, "browse")["section"] == "Library"
-                                    {
-                                        self.rebuild()
-                                    }
-                                    for m in &mut self.menus {
-                                        if m.kind != Episodes {
-                                            continue;
-                                        }
-                                        let old = m.current().selected().map(|t| t.action.clone());
-                                        m.refresh(&self.data);
-                                        if let Some(pos) = m
-                                            .current()
-                                            .items
-                                            .iter()
-                                            .position(|t| Some(&t.action) == old.as_ref())
-                                        {
-                                            m.groups[m.group].at = pos
-                                        } else {
-                                            m.groups[m.group].at = 0
-                                        }
-                                    }
+                                    self.list_follows();
                                     dirty = true
                                 }
                             }
@@ -4281,6 +4509,7 @@ impl Shell {
                             continue;
                         }
                         // Refused: what was drawn ahead is not true, so the TV is asked what it has. Until then the values stay.
+                        // The same for a picture that belongs to another app or input by now (scarletd picture.rs).
                         if result.is_err() && changed {
                             self.request("picture", "/picture", None);
                             self.refused("The TV did not take this picture setting");
@@ -4358,10 +4587,10 @@ impl Shell {
                         let newer = self.ports_at.is_some_and(|at| at.elapsed() < Duration::from_secs(4));
                         crate::ports::settle(v, &mut self.ports, newer)
                     }
-                    if k == "inputs"
-                        && self.menus.is_empty()
-                        && result.as_ref().ok() == self.data.get("inputs")
-                    {
+                    // Asked every few seconds while a panel is open: nothing new is no reason to draw it again.
+                    if k == "inputs" && !changed && result.as_ref().is_ok_and(|v| self.data.get("inputs") == Some(v)) {
+                        // Only the picker says that it is looking.
+                        dirty |= self.menus.last().is_some_and(|m| matches!(m.kind, Inputs | ManageInputs));
                         continue;
                     }
                     dirty = true;
@@ -4416,7 +4645,7 @@ impl Shell {
                         self.failed.clear();
                         self.read_saved();
                         // A page the remote opened before that is filled now.
-                        for p in [Television, Quick, Recent] {
+                        for p in [Television, Quick, Hdmi, Recent] {
                             if self.menus.iter().any(|m| m.kind == p) {
                                 self.ask_for(p);
                                 self.read_for(p)
@@ -4583,7 +4812,7 @@ impl Shell {
                             }
                             if matches!(
                                 k.as_str(),
-                                "settings" | "apps" | "picture" | "status" | "features" | "bluetooth" | "sleep" | "pixel" | "volume" | "bugs"
+                                "settings" | "apps" | "picture" | "status" | "features" | "bluetooth" | "sleep" | "pixel" | "volume" | "bugs" | "inputs"
                             ) {
                                 self.refresh_drawer()
                             }
@@ -4593,6 +4822,15 @@ impl Shell {
                             }
                             for menu in self.menus.iter_mut().filter(|m| concerns(m.kind, &k)) {
                                 menu.refresh(&self.data)
+                            }
+                            if settings {
+                                self.arrows()
+                            }
+                            if k == "picture" {
+                                self.picture_known()
+                            }
+                            if matches!(k.as_str(), "settings" | "inputs" | "status" | "bluetooth" | "sleep" | "apps") {
+                                self.hdmi_again()
                             }
                             if play {
                                 let choice =
@@ -4634,7 +4872,8 @@ impl Shell {
                             crossed = there.then_some(g.picture);
                             g.picture = p.brightness()
                         }
-                        if wall || !k.starts_with("/wallpaper.jpg") {
+                        // One that came too late for its panel is never asked for again.
+                        if wall || !(k.starts_with("/wallpaper.jpg") || k.starts_with("/glass-shot.jpg")) {
                             g.upload(k, p, wall)?;
                             if let Some(from) = crossed {
                                 g.cross_wall(from)
@@ -4656,7 +4895,7 @@ impl Shell {
 #[path = "navigation_check.rs"]
 mod navigation_check;
 #[cfg(feature = "diagnostics")]
-pub use navigation_check::check_frames;
+pub use navigation_check::{cause_bugs, check_frames, verdict};
 #[cfg(feature = "diagnostics")]
 #[path = "shots.rs"]
 mod shots;

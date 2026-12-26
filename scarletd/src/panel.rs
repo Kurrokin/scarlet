@@ -87,7 +87,8 @@ impl Panel {
         let Some(mut s) = self.current.take() else { return };
         cancel(s.timer);
         // Told to go, the panel asks for the next button within 2 s. A hung one would stay over everything, Home included.
-        if s.claimed {
+        // One that waits for the next button already has left the screen.
+        if s.claimed && self.idle.is_none() {
             cancel(self.leaving);
             self.leaving = after(FAREWELL, || end("native panel did not leave the screen"))
         }
@@ -419,4 +420,26 @@ pub fn poll(r: &Request, stream: &TcpStream) -> Answer {
         }
     }
     word.unwrap_or_else(|| json!({"key":"wait"})).into()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A panel that was told to go and waits for the next button already has left the screen: nothing ends it later.
+    #[test]
+    fn a_panel_that_waits_again_is_left_alone() {
+        let open = |idle: Option<Bell>| {
+            let mut p = lock(&PANEL);
+            p.leaving = 0;
+            p.idle = idle;
+            p.current = Some(Session { id: "7-1".into(), origin: "com.webos.app.hdmi3".into(), key: "quick".into(), version: 1, done: None, claimed: true, ready: true, started: true, backs: 0, asked: now(), pending: None, glass: false, news: None, timer: 0 });
+        };
+        let (bell, _waits) = Bell::pair().unwrap();
+        open(Some(bell));
+        assert!(retire("7-1") && lock(&PANEL).leaving == 0);
+        open(None);
+        assert!(retire("7-1"));
+        let mut p = lock(&PANEL);
+        assert!(p.leaving != 0, "one that says nothing would stay over everything");
+        cancel(std::mem::take(&mut p.leaving))
+    }
 }

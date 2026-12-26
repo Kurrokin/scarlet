@@ -58,6 +58,8 @@ pub enum Panel {
     Keyboard,
     Article,
     Quick,
+    /// The menu of an HDMI input, or the TV's settings in its style (hdmi.rs).
+    Hdmi,
     Inputs,
     ManageInputs,
     Launcher,
@@ -103,6 +105,12 @@ pub enum Action {
     Refresh(&'static str),
     WifiPower(bool),
     ReadWifi,
+    /// A network in the Wi-Fi panel: joins it, asks for its password, or shows what can be done with a known one.
+    Network(Value),
+    /// Joins at once: what `/wifi/connect` takes, without a password.
+    Join(Value),
+    /// Asks whether the TV should forget this network.
+    Forget(Value),
     ReadCast,
     DeleteApp(String, String),
     /// An input on Home: which, and whether it shows.
@@ -140,6 +148,12 @@ pub enum Action {
     CancelSleep,
     StartSaver(Option<&'static str>),
     SetInput(String, &'static str),
+    /// The large logo (true) or the small symbol of an input.
+    SetLogo(usize, bool, &'static str),
+    /// Whether an input has a tab in Quick Settings.
+    PortTab(usize, bool),
+    /// The menu of an input.
+    PortMenu(u64),
     Visibility(String, bool),
     EditWall(Value),
     Rotate(&'static str, Value),
@@ -179,6 +193,8 @@ pub struct Tile {
     pub background: [f32; 4],
     pub glyph: &'static str,
     pub dot: Option<[f32; 4]>,
+    /// The large coloured logo of an input (marks.rs); empty for everything else.
+    pub logo: &'static str,
     /// An input whose whole button has the colour of its state, instead of a dot.
     pub face: Option<[f32; 4]>,
     /// The TV has not said the state yet.
@@ -218,6 +234,7 @@ impl Tile {
             background: [0.094, 0.094, 0.094, 1.],
             glyph: "",
             dot: None,
+            logo: "",
             face: None,
             waits: false,
             checked: false,
@@ -368,7 +385,7 @@ pub fn text_header(data: &Data, page: Page) -> bool {
         return false;
     }
     let (cfg, layout) = (look(data, page.kind()), catalog_layout(data, page));
-    matches!(theme(cfg), "midnight" | "glass") && layout != "Blue Crimson" && !(page == Tv && matches!(layout, "Watched" | ""))
+    matches!(theme(cfg), "midnight" | "black" | "glass") && layout != "Blue Crimson" && !(page == Tv && matches!(layout, "Watched" | ""))
 }
 /// A page behind the launcher that has the dynamic header.
 pub fn subpage(cfg: &Value, page: Page) -> bool {
@@ -471,8 +488,16 @@ pub fn catalog_layout(d: &Data, p: Page) -> &str {
         strv(&catalog_prefs(d, p)["layout"])
     }
 }
+/// Midnight and Black: opaque plates instead of glass. Black has Midnight's shapes in colours of its own.
 pub fn midnight(cfg: &Value) -> bool {
-    theme(cfg) == "midnight"
+    matches!(theme(cfg), "midnight" | "black")
+}
+pub fn black(cfg: &Value) -> bool {
+    theme(cfg) == "black"
+}
+/// "Square corners": a switch of its own for each part, whatever its layout is.
+pub fn square(cfg: &Value, part: &str) -> bool {
+    cfg["squares"][if part == "plex" { "pc" } else { part }] == true
 }
 pub fn glass_layout(cfg: &Value) -> bool {
     matches!(theme(cfg), "glass" | "crimson") || cfg["theme"] != "classic"
@@ -533,8 +558,6 @@ pub fn app(a: &Value) -> Tile {
 }
 pub const GREEN: [f32; 4] = [0.333, 0.839, 0.541, 1.];
 pub const RED: [f32; 4] = [0.953, 0.42, 0.455, 1.];
-/// The blue of the PlayStation's own icon (#0070D1).
-pub const PLAYSTATION: [f32; 4] = [0., 0.439, 0.82, 1.];
 pub const GREY: [f32; 4] = [0.62, 0.62, 0.64, 1.];
 fn input_state(v: &Value) -> &str {
     match strv(&v["deviceState"]) {
@@ -557,6 +580,40 @@ pub fn only_in_picker(data: &Data) -> bool {
         PORTS.contains(&id) && v["hidden"] != true && !port_on_home(cfg, id) && !matches!(input_state(v), "off" | "unplugged" | "no-signal")
     })
 }
+/// The input on the screen: what the TV said last, or what the service knows.
+pub fn port_here(data: &Data) -> u64 {
+    let app = strv(&get(data, "signal")["app"]);
+    let app = if app.is_empty() { strv(&get(data, "inputs")["current"]) } else { app };
+    PORTS.iter().position(|p| *p == app).map_or(0, |i| i as u64 + 1)
+}
+/// The tabs above the tiles of Quick Settings: every input something is plugged into, on or off, in the viewer's order.
+pub fn tabs(data: &Data) -> Vec<Tile> {
+    if get(data, "settings")["hdmiTabs"] == false {
+        return vec![];
+    }
+    let all = list(&get(data, "inputs")["inputs"]);
+    every_port(data)
+        .into_iter()
+        .filter(|t| {
+            let Launch(id) = &t.action else { return false };
+            all.iter().find(|v| v["id"] == id.as_str()).is_some_and(|v| v["tab"] != false && v["connected"] == true && input_state(v) != "unplugged")
+        })
+        .collect()
+}
+/// All four, with "HDMI 1 · On".
+pub fn every_port(data: &Data) -> Vec<Tile> {
+    let all = list(&get(data, "inputs")["inputs"]);
+    inputs(data, false)
+        .into_iter()
+        .map(|mut t| {
+            let Launch(id) = &t.action else { return t };
+            let v = all.iter().find(|v| v["id"] == id.as_str()).unwrap_or(&Value::Null);
+            let state = match input_state(v) { "on" => "On", "idle" => "Idle", "off" | "no-signal" => "Off", "unplugged" => "Not connected", _ => "No answer" };
+            t.about = format!("{} · {state}", t.note);
+            t
+        })
+        .collect()
+}
 fn inputs(data: &Data, home: bool) -> Vec<Tile> {
     let state = get(data, "inputs");
     let cfg = get(data, "settings");
@@ -577,13 +634,12 @@ fn inputs(data: &Data, home: bool) -> Vec<Tile> {
                     .unwrap_or_else(|| v["port"].to_string())
             );
             let kind = strv(&v["shown"]);
-            let (glyph, name) = match kind {
-                "ps5" => ("ps5", "PS5"),
-                "pc" => ("pc", "PC"),
-                "streamer" => ("streamer", "Streamer"),
-                _ => ("hdmi", strv(&v["label"])),
-            };
-            let src = if kind == "tv" && strv(&state["logos"][kind]).is_empty() {
+            let name = crate::marks::name(v);
+            // A picture of the owner's own stands for its device, unless a logo was chosen for this very input.
+            let chosen = [&v["logo"], &v["symbol"]].iter().any(|l| !matches!(strv(l), "" | "auto"));
+            let src = if chosen {
+                ""
+            } else if kind == "tv" && strv(&state["logos"][kind]).is_empty() {
                 strv(&v["tvIcon"])
             } else {
                 strv(&state["logos"][kind])
@@ -594,7 +650,8 @@ fn inputs(data: &Data, home: bool) -> Vec<Tile> {
             )
             .note(&port)
             .art(src);
-            t.glyph = glyph;
+            t.glyph = crate::marks::symbol(v, cfg);
+            t.logo = crate::marks::logo(v, cfg);
             // Off is red or grey, as the viewer chose; until the TV has said something it is the other one.
             let (off, wait) = if cfg["hdmiOff"] == "grey" { (GREY, RED) } else { (RED, GREY) };
             let color = match input_state(v) {
@@ -1392,13 +1449,6 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
                         .iter()
                         .find(|p| matches!(&p.action,Launch(k) if k==id))
                         .cloned()
-                        // The PlayStation goes by its own blue tile, like an app; a picture of the owner's own stays.
-                        .map(|mut t| {
-                            if t.glyph == "ps5" && t.icon.is_empty() {
-                                (t.glyph, t.background) = ("playstation", PLAYSTATION)
-                            }
-                            t
-                        })
                         .or_else(|| apps.iter().find(|a| a["id"] == id).map(app))
                         .unwrap_or_else(|| Tile::new(id, Launch(id.into())))
                 })
@@ -1406,10 +1456,15 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
             vec![Row::new("Recently opened", items)]
         }
         Quick => vec![Row::new("Quick Settings", vec![])],
+        Hdmi => vec![Row::new("", vec![])],
         Inputs | ManageInputs => {
             let manage = p == ManageInputs;
+            let cfg = get(data, "settings");
             let mut entries = vec![];
-            for mut tile in inputs(data, false) {
+            // The picker can have an order of its own (Launcher settings > HDMI inputs > Input picker); until then it is that of Home.
+            let mut all = inputs(data, false);
+            all.sort_by_key(|t| if let Launch(id) = &t.action { place(cfg, "picker-order", id.trim_start_matches("com.webos.app.")) } else { usize::MAX });
+            for mut tile in all {
                 let Launch(id) = &tile.action else {
                     continue;
                 };
@@ -1420,11 +1475,11 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
                     continue;
                 };
                 let state = input_state(v);
-                if !manage
-                    && (v["hidden"] == true || matches!(state, "off" | "unplugged" | "no-signal"))
-                {
+                let off = matches!(state, "off" | "no-signal");
+                if !manage && (v["hidden"] == true || state == "unplugged" || off && cfg["pickerOff"] != true) {
                     continue;
                 }
+                tile.dim = off && !manage;
                 if tile.title != tile.note {
                     tile.title = format!("{} · {}", tile.note, tile.title);
                 }
@@ -1439,14 +1494,17 @@ pub fn panels(data: &Data, p: Panel) -> Vec<Row> {
                 } else {
                     match state {
                         "on" => "On",
-                        "idle" => "Connected · display idle",
-                        _ => "Status unavailable",
+                        "idle" => "Idle",
+                        "off" | "no-signal" => "Off",
+                        _ => "No answer",
                     }
                 }
                 .into();
                 entries.push(tile);
             }
             if !manage {
+                // Those that are off come last.
+                entries.sort_by_key(|t| t.dim);
                 entries.push(Tile::new("Manage inputs", Show(ManageInputs)).note("›"));
             }
             vec![Row::new(

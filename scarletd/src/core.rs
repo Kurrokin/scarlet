@@ -248,6 +248,9 @@ impl Core {
 /// The TV says what is in front.
 pub fn front_is(id: &str) {
     panel::change(id);
+    if id != "com.aurora.scarlet.panel" && id != front() {
+        crate::signal::front(id)
+    }
     let mut c = core();
     c.front_seen = now();
     if id == "com.aurora.scarlet.panel" || id == c.front {
@@ -484,6 +487,9 @@ pub fn panel_data() -> Value {
     let mut d = json!({"settings":settings::answer(),"features":connect::cached(),"pixel":small::pixel::status(),"bugs":crate::capture::status(),"recent":{"recent":places::shown(&recent)}});
     if let Some(s) = wifi::status(false) {
         d["status"] = s
+    }
+    if let Some(i) = crate::apps::known_inputs() {
+        d["inputs"] = i
     }
     d
 }

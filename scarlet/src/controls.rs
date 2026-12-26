@@ -51,8 +51,12 @@ impl Shell {
                     };
                     title = tile.note.clone();
                     for (kind, label, icon) in [
-                        ("ps5", "PS5", "ps5"),
-                        ("pc", "PC", "pc"),
+                        ("ps5", "PS5", "playstation"),
+                        ("switch", "Switch", "switch"),
+                        ("switch2", "Switch 2", "switch2"),
+                        ("xbox", "Xbox", "xbox"),
+                        ("appletv", "Apple TV", "appletv"),
+                        ("pc", "PC", "windows"),
                         ("streamer", "Streamer", "streamer"),
                         ("tv", "TV’s own icon", "hdmi"),
                         ("hdmi", "HDMI", "hdmi"),
@@ -65,6 +69,8 @@ impl Shell {
                         item.checked = input["kind"] == kind;
                         items.push(item)
                     }
+                    let page = PORTS.iter().position(|p| p == id).map_or("hdmi1", |i| ["hdmi1", "hdmi2", "hdmi3", "hdmi4"][i]);
+                    items.push(choice("Logos…", "image", Show(Options(Section::Page(page)))));
                     items.push(choice("Manage inputs", "input", Show(ManageInputs)));
                 } else if self.page == Home {
                     items.extend([
@@ -389,8 +395,20 @@ impl Shell {
                     self.show(Options(Section::Ask("skin-off")))
                 }
             }
+            // Square corners lie over the layouts and change none of them.
+            "layouts.all" if v == "square" => {
+                let all: serde_json::Map<String, Value> = crate::model::PARTS.iter().map(|p| (p.0.to_owned(), json!(true))).collect();
+                self.save_settings(json!({"squares":all}));
+                self.rebuild()
+            }
+            _ if k.starts_with("layouts.") && k != "layouts.all" && v == "square" => {
+                let mut all = if cfg["squares"].is_object() { cfg["squares"].clone() } else { json!({}) };
+                all[&k[8..]] = json!(true);
+                self.save_settings(json!({"squares":all}));
+                self.rebuild()
+            }
             "layouts.all" if v == "dynamic" => {
-                self.save_settings(json!({"layouts":crate::settings::dynamic_default()["look"]["layouts"]}));
+                self.save_settings(json!({"squares":{},"layouts":crate::settings::dynamic_default()["look"]["layouts"]}));
                 self.rebuild()
             }
             "layouts.all" => {
@@ -412,7 +430,7 @@ impl Shell {
                         }
                     }
                 }
-                self.save_settings(json!({"layouts":all}));
+                self.save_settings(json!({"layouts":all,"squares":{}}));
                 self.rebuild()
             }
             _ if k.starts_with("layouts.") => {
@@ -420,9 +438,15 @@ impl Shell {
                 let own = own || part == "home" && matches!(v, "stillwater" | "icons");
                 let layouts = with("layouts", part, if own || part == "quick" { v } else { "" });
                 let mut body = json!({"layouts":layouts});
+                // Another layout has its own corners.
+                if crate::model::square(cfg, part) {
+                    let mut all = cfg["squares"].clone();
+                    all.as_object_mut().unwrap().remove(part);
+                    body["squares"] = all
+                }
                 match part {
                     "home" if !own => body["theme"] = json!(v),
-                    "picker" => body["inputPickerTheme"] = json!(if v == "square" { "regular" } else { "overall" }),
+                    "picker" => body["inputPickerTheme"] = json!("overall"),
                     "pc" if !own => body["pcTheme"] = json!(v),
                     "settings" if !own => body["settingsDesign"] = json!(v),
                     _ => {}
@@ -452,7 +476,7 @@ impl Shell {
                 // The web player has a look of its own for each catalog.
                 if matches!(part, "tv" | "anime") {
                     let name = match crate::model::theme(crate::model::look(&self.data, part)) {
-                        "midnight" => "Midnight",
+                        "midnight" | "black" => "Midnight",
                         "glass" => "Liquid Glass",
                         _ => "Aurora Liquid Glass",
                     };
@@ -462,6 +486,10 @@ impl Shell {
             }
             // The glass comes or goes as it does between two pages.
             _ if k.starts_with("header.") => self.save_settings(json!({"headerModes":with("headerModes", &k[7..], v)})),
+            _ if k.starts_with("logo.") || k.starts_with("symbol.") => {
+                let port = PORTS.iter().position(|p| k.ends_with(&p[14..])).unwrap_or(0);
+                self.act(SetLogo(port, k.starts_with("logo."), v))
+            }
             _ if k.starts_with("port.") => self.act(SetInput(format!("com.webos.app.{}", &k[5..]), v)),
             "rotate.minutes" => self.act(Rotate("minutes", json!(v.parse::<u32>().unwrap_or(60)))),
             "rotate.category" => self.act(Rotate("category", json!(v))),

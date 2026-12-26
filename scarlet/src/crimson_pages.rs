@@ -313,7 +313,7 @@ pub(super) fn anime(g: &mut Gpu, images: &mut Images<'_>, rows: &mut [Row], s: S
                 }
             }
             if z > 0. {
-                if g.look.skin.is_some() {
+                if g.navy() {
                     g.rect(q, 20., [0.055, 0.067, 0.165, 1.])
                 }
                 let edge = std::mem::replace(&mut g.edge, [0.; 3]);

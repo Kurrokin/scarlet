@@ -17,7 +17,8 @@ pub(crate) fn wifi(data: &Data) -> Row {
     // What was asked for shows at once; the TV can take half a minute.
     let wanted = data.get("wifi-switching").and_then(Value::as_bool);
     let on = wanted.unwrap_or(on);
-    let busy = state["switching"] == true || wanted.is_some();
+    let joining = data.get("wifi-joining").map(strv).unwrap_or("");
+    let busy = state["switching"] == true && joining.is_empty() || wanted.is_some();
     let mut top = Tile::new("Wi-Fi", if state.is_object() && !busy { WifiPower(!on) } else { Say("One moment…".into()) });
     // Drawn as a switch across from the title.
     (top.toggle, top.checked, top.dim) = (true, on, busy || !state.is_object());
@@ -25,22 +26,39 @@ pub(crate) fn wifi(data: &Data) -> Row {
     let here = strv(&state["ssid"]);
     if on && !busy {
         let near = list(&get(data, "networks")["networks"]);
+        if !joining.is_empty() && !near.iter().any(|n| n["ssid"] == joining) {
+            v.push(Tile::new(joining, Say("Connecting…".into())).note("Connecting…"))
+        }
         if !here.is_empty() && !near.iter().any(|n| n["ssid"] == here) {
             v.push(Tile::new(here, Say("Connected".into())).note("Connected ✓"))
         }
         for n in near {
             let name = strv(&n["ssid"]);
-            let note = if name == here {
+            let band = strv(&n["band"]);
+            // One name on several bands is a row for each of them; only one of these is the connection.
+            let used = name == here && (band.is_empty() || n["on"] == true);
+            let strength = ["Weak", "Fair", "Good", "Strong"][n["bars"].as_u64().unwrap_or(0).min(3) as usize];
+            let mut note = if !joining.is_empty() && name == joining {
+                "Connecting…".to_owned()
+            } else if used {
                 "Connected ✓".into()
+            } else if n["profile"].is_number() {
+                format!("Known · {strength}")
             } else {
-                format!("{}{}", if n["secure"] == true { "Password · " } else { "" }, ["Weak", "Fair", "Good", "Strong"][n["bars"].as_u64().unwrap_or(0).min(3) as usize])
+                format!("{}{strength}", if n["secure"] == true { "Password · " } else { "" })
             };
-            // Joining another network needs its password: LG's own page asks for it.
-            let action = if name == here { Say("Connected".into()) } else { LgScreen("com.palm.app.settings".into(), json!({}), "Another network needs its password, and LG’s page asks for it.") };
-            v.push(Tile::new(name, action).note(&note))
+            if !band.is_empty() {
+                note = format!("{band} · {note}")
+            }
+            let mut to = n.clone();
+            to["used"] = json!(used);
+            v.push(Tile::new(name, if joining.is_empty() { Network(to) } else { Say("One moment…".into()) }).note(&note))
         }
         if near.is_empty() {
             v.push(Tile::new(if get(data, "networks").is_null() { "Looking for networks…" } else { "No other networks nearby" }, ReadWifi))
+        }
+        if joining.is_empty() {
+            v.push(Tile::new("Hidden network…", Type(json!({"for":"wifi-name"}))))
         }
     }
     v.push(Tile::new("LG network settings", LgScreen("com.palm.app.settings".into(), json!({}), "")).note("›"));
@@ -176,6 +194,41 @@ impl Shell {
         }
         self.redraw_menus()
     }
+    pub(super) fn network(&mut self, n: Value) {
+        let name = strv(&n["ssid"]).to_owned();
+        let password = Type(json!({"for":"wifi","ssid":n["ssid"],"security":n["security"],"group":n["group"]}));
+        if !n["profile"].is_number() {
+            return self.act(if n["used"] == true { Say("Connected".into()) } else if n["secure"] == true { password } else { Join(n) });
+        }
+        let mut items = vec![];
+        if n["used"] != true {
+            items.push(controls::choice("Connect", "wifi", Join(n.clone())));
+            if n["secure"] == true {
+                items.push(controls::choice("Type its password again", "calibration", password))
+            }
+        }
+        items.push(controls::choice("Forget this network", "remove", Forget(n)));
+        let anchor = self.option_anchor([1430., 200., 440., 60.]);
+        self.context_menu = Some(controls::Context::new(&name, anchor, items))
+    }
+    /// `n`: a network of the list, or `{ssid, key, …}` as it was typed. The password goes to the service and stays nowhere here.
+    pub(super) fn join(&mut self, n: Value) {
+        if self.wait.contains("wifi-join") {
+            return self.say("One moment…");
+        }
+        let mut body = json!({"ssid":n["ssid"]});
+        for k in ["key", "security", "group", "hidden", "profile"] {
+            if !n[k].is_null() {
+                body[k] = n[k].clone()
+            }
+        }
+        self.request("wifi-join", "/wifi/connect", Some(body));
+        if self.wait.contains("wifi-join") {
+            self.data.insert("wifi-joining".into(), n["ssid"].clone());
+            self.say(&format!("Connecting to {}…", strv(&n["ssid"])))
+        }
+        self.redraw_menus()
+    }
     /// The answers of the requests above; true when one was theirs.
     pub(super) fn system_reply(&mut self, k: &str, result: &Result<Value, String>) -> bool {
         match k {
@@ -198,6 +251,32 @@ impl Shell {
                         self.read_wifi()
                     }
                 }
+            }
+            "wifi-join" => {
+                let name = self.data.remove("wifi-joining").unwrap_or_default();
+                match result {
+                    Ok(v) => {
+                        self.say(&format!("Connected to {}", strv(&name)));
+                        self.data.insert("wifi".into(), v.clone())
+                    }
+                    // The stand-in for this service cannot join: LG's own page can.
+                    Err(e) if e.starts_with("Service unavailable (404") => {
+                        self.act(LgScreen("com.palm.app.settings".into(), json!({}), "Another network needs its password, and LG’s page asks for it."));
+                        None
+                    }
+                    Err(e) => {
+                        self.say(e);
+                        None
+                    }
+                };
+                self.data.remove("networks");
+                self.read_wifi();
+                self.request("status", "/status", None)
+            }
+            "wifi-forget" => {
+                self.say(if matches!(result, Ok(v) if v["ok"] == true) { "Network forgotten" } else { "The TV did not forget it" });
+                self.data.remove("networks");
+                self.read_wifi()
             }
             // A failed read: the panel says so instead of waiting for ever.
             "wifi" | "networks" if result.is_err() => {

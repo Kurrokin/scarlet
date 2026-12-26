@@ -28,12 +28,12 @@
   "quick": [
    "Quick Settings",
    "sliders",
-   "The tiles and buttons of Quick Settings"
+   "HDMI tabs, the menu of an input, tiles and buttons"
   ],
   "inputs": [
    "HDMI inputs",
    "hdmi",
-   "Where each input shows, its name and its button on Home"
+   "Where each input shows, its device and its logos"
   ],
   "media": [
    "TV, Anime & PC",
@@ -242,7 +242,15 @@
   "messages": "Messages",
   "hdmi-home": "HDMI on Home",
   "remote-page": "Remote & pointer",
-  "quick-care": "Bug, restart & pointer"
+  "quick-care": "HDMI menu, bug & restart",
+  "quick-hdmi": "HDMI tabs",
+  "hdmi-menu": "HDMI menu",
+  "quick-round": "Round buttons",
+  "quick-size": "Size & slider",
+  "input-picker": "Input picker",
+  "logos": "Logos & status",
+  "picker-order": "Order of the inputs",
+  "hdmi-tab-looks": "Look of the tabs"
  },
  "rows": {
   "overallTheme": [
@@ -393,7 +401,7 @@
    "Colour of an input that is off",
    "The other colour means: not known yet.",
    "dim",
-   "Home and the input picker"
+   "Home, the picker and HDMI tabs"
   ],
   "inputPickerSize": [
    "Input picker size",
@@ -613,27 +621,27 @@
   ],
   "hdmi1": [
    "HDMI 1",
-   "Where this input shows, and its name.",
+   "Where it shows, its device and its logos.",
    "hdmi",
-   "Home and the input picker"
+   "Home, the picker and Quick Settings"
   ],
   "hdmi2": [
    "HDMI 2",
-   "Where this input shows, and its name.",
+   "Where it shows, its device and its logos.",
    "hdmi",
-   "Home and the input picker"
+   "Home, the picker and Quick Settings"
   ],
   "hdmi3": [
    "HDMI 3",
-   "Where this input shows, and its name.",
+   "Where it shows, its device and its logos.",
    "hdmi",
-   "Home and the input picker"
+   "Home, the picker and Quick Settings"
   ],
   "hdmi4": [
    "HDMI 4",
-   "Where this input shows, and its name.",
+   "Where it shows, its device and its logos.",
    "hdmi",
-   "Home and the input picker"
+   "Home, the picker and Quick Settings"
   ],
   "port.home": [
    "Show on Home",
@@ -648,10 +656,10 @@
    "The Input button"
   ],
   "port.kind": [
-   "Name and icon",
-   "The name and icon of this input.",
+   "Device",
+   "Its name, and the logos that go with it.",
    "pc",
-   "Home, the picker and Recently opened"
+   "Home, the picker, Quick Settings and Recently opened"
   ],
   "preview": [
    "Preview the input picker",
@@ -1182,8 +1190,8 @@
    "Home layout Stillwater"
   ],
   "quick-care": [
-   "Bug, restart & pointer",
-   "Record a bug, restart Scarlet, highlight follows the pointer.",
+   "HDMI menu, bug & restart",
+   "Layout of the HDMI menu, record a bug, restart, pointer.",
    "remote",
    "Quick Settings"
   ],
@@ -1222,6 +1230,264 @@
    "Closes and opens it again. Also: ••• held for 2 seconds.",
    "media-refresh",
    "Scarlet and its panels; the TV stays on"
+  ],
+  "quick-hdmi": [
+   "HDMI tabs",
+   "A tab for each connected input, above the tiles.",
+   "hdmi",
+   "Quick Settings"
+  ],
+  "hdmi-menu": [
+   "HDMI menu",
+   "Picture, sound and gaming of the input on the screen.",
+   "picture",
+   "HDMI tabs, and the TV settings button"
+  ],
+  "quick-size": [
+   "Size & slider",
+   "How large the panel is, and a slider for it.",
+   "size",
+   "Quick Settings and the menu of an input"
+  ],
+  "quick-round": [
+   "Round buttons",
+   "For the picture, Scarlet, connections, apps and help.",
+   "sliders",
+   "Quick Settings"
+  ],
+  "input-picker": [
+   "Input picker",
+   "Its size, order, logos and what it lists.",
+   "input",
+   "The Input button"
+  ],
+  "logos": [
+   "Logos & status",
+   "How devices look everywhere, and the colour of “off”.",
+   "hdmi",
+   "Home, the picker, Quick Settings and Recently opened"
+  ],
+  "quickArrow": [
+   "Back arrow",
+   "At the top left of what opens here. BACK does the same.",
+   "media-back",
+   "The menu of an input, and what the tiles open"
+  ],
+  "quickInfo": [
+   "Picture info",
+   "HDR, resolution, frame rate and sound, at the bottom.",
+   "media-info",
+   "Quick Settings and the menu of an input"
+  ],
+  "quickSize": [
+   "Size",
+   "Five steps, from Smallest to Largest. Usual is the fourth.",
+   "size",
+   "Quick Settings and the menu of an input"
+  ],
+  "quickSlider": [
+   "Size slider",
+   "OK activates it, ◀ ▶ change the size, OK or BACK ends.",
+   "sliders",
+   "Quick Settings"
+  ],
+  "quickSliderStyle": [
+   "Style of the slider",
+   "For the slim slider. The large tile has its own look.",
+   "image",
+   "The slider in Quick Settings"
+  ],
+  "quickSizeTile": [
+   "Large tile for the size",
+   "The same five steps as a tile of its own.",
+   "apps",
+   "Quick Settings"
+  ],
+  "hdmiTabs": [
+   "Show HDMI tabs",
+   "Only connected inputs. With none, the tiles move up.",
+   "hdmi",
+   "Quick Settings"
+  ],
+  "hdmiTabPress": [
+   "OK on a tab",
+   "Holding OK offers more, also switching to it.",
+   "open",
+   "HDMI tabs in Quick Settings"
+  ],
+  "hdmiTabSize": [
+   "Thickness",
+   "How tall the tabs are. They stay on one line.",
+   "width",
+   "HDMI tabs in Quick Settings"
+  ],
+  "hdmiTabDynamic": [
+   "Dynamic HDMI tabs",
+   "The chosen one grows and shows its name, the others shrink.",
+   "spark",
+   "HDMI tabs in Quick Settings"
+  ],
+  "hdmiTabColour": [
+   "Coloured logos",
+   "Off shows white symbols.",
+   "image",
+   "HDMI tabs in Quick Settings"
+  ],
+  "hdmiTabDot": [
+   "Status dot",
+   "Green: on. Red or grey: off, or not known yet.",
+   "hdmi",
+   "HDMI tabs in Quick Settings"
+  ],
+  "hdmiMenuLayout": [
+   "Layout",
+   "Original: a black list. Hybrid: a list on glass. Scarlet: tiles.",
+   "apps",
+   "The menu of an input"
+  ],
+  "hdmiMenuLook": [
+   "Look for each input",
+   "The same, in the colour of the input, or a layout for each.",
+   "image",
+   "The menu of an input"
+  ],
+  "hdmiMenuLight": [
+   "Menu brightness",
+   "For dark rooms. Dim menus comes on top of it.",
+   "sun",
+   "The menu of an input"
+  ],
+  "hdmiShrink": [
+   "Shrink while adjusting",
+   "Only the row you change stays, so you see the picture.",
+   "width",
+   "The menu of an input"
+  ],
+  "brightStep": [
+   "Brightness step",
+   "How far one press moves the brightness.",
+   "sun",
+   "The brightness bars, and the brightness buttons"
+  ],
+  "quickSide": [
+   "Side of Quick Settings",
+   "At the right or the left of the screen.",
+   "move",
+   "Quick Settings and the menu of an input"
+  ],
+  "hdmiMenuEdge": [
+   "Against the edge",
+   "Without the gap around it.",
+   "width",
+   "The menu of an input"
+  ],
+  "hdmiTvInfo": [
+   "TV info",
+   "webOS version, root and IP address under the signal.",
+   "media-info",
+   "The menu of an input"
+  ],
+  "port.quick": [
+   "Show in Quick Settings",
+   "Its tab above the tiles, while it is connected.",
+   "sliders",
+   "HDMI tabs in Quick Settings"
+  ],
+  "port.logo": [
+   "Large logo",
+   "For the picker, the tabs and Recently opened.",
+   "image",
+   "The picker, HDMI tabs and Recently opened"
+  ],
+  "port.symbol": [
+   "Small symbol",
+   "For the buttons on Home, and tabs without colours.",
+   "hdmi",
+   "Home, and white symbols elsewhere"
+  ],
+  "pickerLogos": [
+   "Coloured logos",
+   "Off shows white symbols.",
+   "image",
+   "The input picker"
+  ],
+  "pickerDot": [
+   "Status dot",
+   "Green: on. Red or grey: off, or not known yet.",
+   "hdmi",
+   "The input picker"
+  ],
+  "pickerOff": [
+   "Show inputs that are off",
+   "Last in the list, and OK switches to them.",
+   "hidden",
+   "The input picker"
+  ],
+  "appleTile": [
+   "Apple TV background",
+   "Behind its coloured logo.",
+   "tv",
+   "Inputs with the Apple TV logo"
+  ],
+  "pcLogo": [
+   "Logo of a PC",
+   "For every input that is a PC.",
+   "windows",
+   "Inputs that are a PC"
+  ],
+  "hdmiSymbols": [
+   "Small symbols",
+   "The logos of the devices, or the earlier drawings.",
+   "hdmi",
+   "Home, and white symbols elsewhere"
+  ],
+  "tvButton": [
+   "TV settings button",
+   "What the button in Quick Settings opens.",
+   "settings",
+   "TV settings button in Quick Settings"
+  ],
+  "picker-order": [
+   "Order of the inputs",
+   "Which input stands first in the picker.",
+   "move",
+   "The input picker"
+  ],
+  "hdmi-tab-looks": [
+   "Look of the tabs",
+   "Name, logo, or the logo over the whole tab, for every size.",
+   "image",
+   "HDMI tabs in Quick Settings"
+  ],
+  "hdmiTabLookSlim": [
+   "Slim",
+   "Where logo and name do not both fit, the name stands alone.",
+   "hdmi",
+   "HDMI tabs in Quick Settings, at this size"
+  ],
+  "hdmiTabLookMedium": [
+   "Medium",
+   "Where the name does not fit beside the logo, it stands under it.",
+   "hdmi",
+   "HDMI tabs in Quick Settings, at this size"
+  ],
+  "hdmiTabLookLarge": [
+   "Large",
+   "Where the name does not fit beside the logo, it stands under it.",
+   "hdmi",
+   "HDMI tabs in Quick Settings, at this size"
+  ],
+  "hdmiTabLookFull": [
+   "Full icon",
+   "Where the name does not fit beside the logo, it stands under it.",
+   "hdmi",
+   "HDMI tabs in Quick Settings, at this size"
+  ],
+  "hdmiTabLookDynamic": [
+   "Dynamic",
+   "Tabs that grow and shrink have a look of their own.",
+   "hdmi",
+   "HDMI tabs in Quick Settings, at this size"
   ]
  },
  "designs": {

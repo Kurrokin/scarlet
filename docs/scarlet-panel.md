@@ -16,6 +16,11 @@ The former setting `nativePanels` (Fast panels over HDMI and apps, in Launcher s
 
 Screen glass, when on, captures the screen before the panel opens. That capture takes about 245 ms, so the panel appears later (see the measurements).
 
+## Scarlet 0.11.0, service 3.6.0 (2026-12-26, not yet on the TV)
+
+- Quick Settings and the menu of an input ask the service's `/signal` question while they are open, and cancel it when they close. The question is a lane of its own in `service.rs`; the panel's own long question is unchanged. The 4.5 s farewell is as before.
+- The input menu is a menu kind of Quick Settings, not a panel of its own. Its tabs and logos come from `/inputs`.
+
 ## Scarlet 0.8.0 (2026-12-25)
 
 - The panel lives as long as it is needed: it ends with the thread that started it, and `scarletd/src/base.rs` `child()` starts it from the thread that waits for it (the earlier thread was the button's request, which ended at once). A test covers this.

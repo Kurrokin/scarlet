@@ -1,8 +1,27 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-26 · service 3.5.2 (Rust, `scarletd`), Scarlet 0.10.0, both on the TV · branch main (the only one)_
+_Round of 2026-12-26 · service 3.6.0 built, 3.5.2 on the TV (Rust, `scarletd`) · Scarlet 0.11.0 built, 0.10.0 on the TV · branch main (the only one)_
 
-## Stop point 2026-12-26 · branch main · Scarlet 0.10.0 · service 3.5.2
+## Stop point 2026-12-26 · branch main · Scarlet 0.11.0 · service 3.6.0 (built, not deployed)
+
+**Date, branch, TV.** 2026-12-26, branch main. On the TV: service 3.5.2 and Scarlet 0.10.0. Nothing of 3.6.0 or 0.11.0 is on it yet. Both are built, reviewed, tested and packed (`dist/`, `scarlet/dist/`), and not deployed: at 14:02 the TV was in standby, and the installer rightly refuses without a confirmed app or input in front.
+
+**Commit state.** The 0.11.0 work and these records are committed locally on main and not pushed: the push publishes the release on GitHub, so it follows the deploy.
+
+**What 0.11.0 and 3.6.0 add.** Large coloured logos for the consoles, PC, Windows, Apple TV, the keyboard-and-mouse screen and the streamer, with small symbols, a logo for each HDMI input, and the input picker with logos, a status dot and its own order. HDMI tabs in Quick Settings, one per connected input, with their thickness, look and status dot in Launcher settings. A press on a tab opens the menu of that input (picture, sound, network, gaming, tone, motion, calibration, TV) with three layouts; the TV settings button opens the same. A line at the bottom with what is on the screen. A back arrow. A size slider with five steps. Square corners, a Black theme. Wi-Fi joins and forgets networks in Scarlet's panel, with a fixed address and name servers. Both styles of TV settings save the same values, and a change goes only to the input and picture mode it was made for. Fixes: the brightness in Quick Settings; the panel's farewell; and the faults a viewer would notice (the end of an episode after a slow jump; TV and Anime no longer wait for a PC that is off; the lit app keeps its size; the remote works at once after Quick Settings closes over HDMI). Facts for users: `docs/release-notes.md`; code: `docs/ARCHITECTURE.md`, "Scarlet 0.11.0 and service 3.6.0". Tasks: TASKS.md, "Now" and the list of 2026-12-26 below it.
+
+**Where to continue, in this order.**
+(a) With the TV on and an app or input in front, run `.\deploy.ps1` on the PC. If Aurora itself is on screen, the deploy replaces its pages and Aurora reopens with the new version (rule 4 in RULES.md). Check on the TV that the service reports 3.6.0 and Scarlet 0.11.0.
+(b) Live checks, the list "To see on the real TV" in TASKS.md. Before a test that changes the picture, create the file `picture-locked` in `/media/developer/aurora`; it blocks changes of picture, aiPicture, aspectRatio and other. Remove it afterwards and check that it is gone. The owner makes one change of a TV setting in the input's menu, and its Undo.
+(c) Push main with the `git-pusher` agent, then watch the release run on GitHub (the push publishes the release). Then take the open items of the first list of 2026-12-26 in TASKS.md (PC player, Restart Scarlet, glass over HDMI, the owner's hand checks, bugs when they are recorded, GitHub Support).
+
+**Roll-back.** If the deployed version misbehaves, put back 3.5.2 and 0.10.0. Square corners and Black are lost; nothing else breaks.
+
+**Verified and how.** Service: 92 tests on the TV. Native checks: 77 groups on the TV, hidden. JavaScript: 385 tests and 18 installer tests. Random tests (`scarlet/src/chaos.rs`, `SCARLET_CHAOS=<seconds>`, `SCARLET_SEED`): about 127,000 steps without a break after one fix. Frame times on the TV at 1920x1080: 7.2 to 9.5 ms on average for the new motions; the slowest single frame 18.2 ms (Blue Crimson card, largest size). Scores: coder service 9.6; today's launcher work 9.6; launcher core 9.6; pages and players 9.4, with 9.6 given for the last three points, which are in (no fourth look). Layouter: tabs 9.6, menu Scarlet 9.6, Hybrid 9.5, Original 9.6, picker and logos 9.6, Black 9.6, square 9.6, keyboard and dialogs 9.5, settings 9.6. Debugger: 18 findings, then 4 low ones; all worked in.
+
+**Not verified.** Everything in the list "To see on the real TV" in TASKS.md. Joining a Wi-Fi network has not been tried on the TV. The tabs, menus, logos and looks were checked in pictures (hidden checks), not on the real screen.
+
+## Earlier stop point 2026-12-26 · branch main · Scarlet 0.10.0 · service 3.5.2 (superseded)
 
 **On the TV:** everything of 3.5.2, Scarlet 0.10.0, the PC player of `pc-player-build-3`. The owner took the TV over at 01:10, so the live checks stopped there; the last two review fixes in `buttons.rs` went in after that.
 

@@ -65,6 +65,8 @@ pub(super) struct Player {
     subtitle_sample: Option<Instant>,
     subtitle_ms: u64,
     last_real: u64,
+    /// What the decoder said last: two answers close together are a picture that runs.
+    heard: u64,
     saved: Value,
     /// The title as Continue watching keeps it: all its names, its pictures, and whether it is Anime.
     card: Value,
@@ -366,6 +368,8 @@ impl Player {
         self.reveal()
     }
     fn accept_time(&mut self, t: u64) -> bool {
+        // After a jump that took longer than anybody waits for it, the picture runs on from the new place all the same.
+        let steady = t.abs_diff(std::mem::replace(&mut self.heard, t)) < 4000;
         let aim = self.seek_to.map_or(self.last_real, |(t, _)| t);
         if self.duration > 120000
             && t.saturating_add(1500) >= self.duration
@@ -381,7 +385,7 @@ impl Player {
         {
             self.last_real = t;
             self.seek_to = None
-        } else if t.abs_diff(self.last_real) < 4000 || (self.last_real == 0 && t < 30000) {
+        } else if steady || t.abs_diff(self.last_real) < 4000 || (self.last_real == 0 && t < 30000) {
             self.last_real = t
         }
         // Keep the requested position while the decoder still reports its old clock.
@@ -880,6 +884,7 @@ impl Shell {
         } else {
             None
         };
+        // At the end of a season its own switch counts, also with "Auto next episode" off.
         let auto_next = season.is_some() || prefs["auto"] != false;
         let query_season=season.map(|n|(n,json!({"kind":"detail","id":route["initialId"],"season":n,"host":prefs["host"],"api":prefs["api"]!=false})));
         let selected = get(&self.data, "selection");
@@ -1154,7 +1159,9 @@ impl Shell {
     }
     fn record_video(&mut self) {
         let p = &self.player;
-        if !p.started || p.clock < 1000 || (self.unsaved.is_none() && p.clock == p.checkpoint) {
+        // Right after a jump the decoder still says the old place: the new one counts.
+        let clock = p.seek_base();
+        if !p.started || clock < 1000 || (self.unsaved.is_none() && clock == p.checkpoint) {
             return;
         }
         let saved = get(&self.data, "list-tv");
@@ -1169,7 +1176,7 @@ impl Shell {
             ("key", p.route["initialId"].clone()),
             ("season", p.route["season"].clone()),
             ("n", p.route["episode"].clone()),
-            ("time", json!(p.clock as f64 / 1000.)),
+            ("time", json!(clock as f64 / 1000.)),
             ("durationSec", json!(p.duration as f64 / 1000.)),
         ] {
             mark[k] = v
@@ -1259,11 +1266,16 @@ impl Shell {
         self.svc.cancel_stream();
         self.caption_keep = None;
         self.record_video();
+        // Saved already, as after a pause: no answer comes that would bring the page up to date.
+        let told = self.player.started && self.unsaved.is_none();
         self.player = Player {
             seq: self.player.seq,
             ..Default::default()
         };
-        self.hits.clear()
+        self.hits.clear();
+        if told && self.page == Tv {
+            self.list_follows()
+        }
     }
     pub(super) fn update_video(&mut self) -> bool {
         if let Some(start) = self.player.switching {
@@ -1473,6 +1485,7 @@ impl Shell {
         }
     }
     fn switch_source(&mut self) {
+        self.player.clock = self.player.seek_base();
         self.record_video();
         let p = &mut self.player;
         p.subtitle_sample = None;
@@ -1993,6 +2006,11 @@ pub(super) fn check_position(g: &mut Gpu) {
     replies.send(Reply::Data("list-tv".into(), saved(4, None))).unwrap();
     s.update(g).unwrap();
     assert!(s.wait.contains("list-tv"), "the older answer does not count");
+    // Left right after a jump: the place it went to, not the one before.
+    play(&mut s, 60000);
+    s.player.seek_to = Some((90000, Instant::now()));
+    s.stop_video();
+    assert_eq!(position(&mut s).unwrap()["progress"]["time"], 90.);
     println!("The last position: its card, a refusal, closing, leaving and a list being read OK");
 }
 #[cfg(feature = "diagnostics")]
@@ -2110,6 +2128,10 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
     s.player.seek_to = Some((180000, Instant::now() - Duration::from_secs(3)));
     assert!(s.player.accept_time(93000) && s.player.seek_to.is_none());
     assert_eq!(s.player.last_real, 93000);
+    // The jump arrives after all, too late: the picture runs on from there, and its end is a real one.
+    assert!(s.player.accept_time(180000) && s.player.accept_time(180200));
+    assert_eq!(s.player.last_real, 180200);
+    s.player.last_real = 93000;
     s.player.clock = 93000;
     s.player.draw(g);
     // The keys of other remotes, and the numbers: tenths of the title.
@@ -2237,7 +2259,8 @@ pub(super) fn check_controls(s: &mut Shell, g: &mut Gpu) {
         started: true,
         playing: true,
         clock: 93000,
-        checkpoint: 93000,
+        // Written already: nothing goes out before the new stream.
+        checkpoint: 1200000,
         duration: 3600000,
         seq: 900,
         route: playing.route.clone(),

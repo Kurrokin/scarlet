@@ -40,6 +40,14 @@ pub mod pixel {
             record(field)
         }
     }
+    /// The short one, of a few minutes.
+    pub fn light() -> bool {
+        let ok = luna::done(&luna::call("luna://com.webos.service.oledepl/setPixelRefresherMode", json!({"mode":"light"})));
+        if ok {
+            record("requestedAt")
+        }
+        ok
+    }
     /// Now, or once at the next power-off.
     pub fn request(later: bool) -> Value {
         let with = |ok: bool| {
@@ -79,6 +87,12 @@ pub mod steady {
     fn set(to: &str) -> bool {
         let r = luna::call("luna://com.webos.settingsservice/setSystemSettings", json!({"category":"picture","dimension":moment(),"settings":{"pictureMode":to}}));
         r["returnValue"] != false
+    }
+    /// Home's picture mode was changed on Home.
+    pub fn follow() {
+        if store::remembered("momentPictureOff") != true {
+            spawn(keep)
+        }
     }
     pub fn keep() {
         static ONE: Mutex<()> = Mutex::new(());
@@ -238,6 +252,24 @@ pub mod own_files {
         assert_eq!(fs::metadata("/etc/passwd").unwrap().mode(), before);
         fs::remove_dir_all(dir).unwrap();
     }
+}
+/// The TV itself, for the page Info: what does not change while it runs is asked once.
+pub fn about() -> Value {
+    static KEPT: Mutex<Value> = Mutex::new(Value::Null);
+    let mut kept = lock(&KEPT);
+    if kept.is_null() {
+        let r = luna::call_for("luna://com.webos.service.tv.systemproperty/getSystemInfo", json!({"keys":["modelName","firmwareVersion","sdkVersion"]}), 3000);
+        if luna::done(&r) {
+            *kept = json!({"model":r["modelName"].as_str().unwrap_or("").split('.').next(),"software":r["firmwareVersion"],"webos":r["sdkVersion"]})
+        }
+    }
+    let mut v = if kept.is_null() { json!({}) } else { kept.clone() };
+    drop(kept);
+    let hours = luna::call_for("luna://com.webos.service.panelcontroller/getPanelUsageTime", json!({"subscribe":false}), 2000);
+    // LG counts in units of ten minutes.
+    v["hours"] = hours["panelUsageTime"].as_i64().map_or(Value::Null, |t| json!(t / 6));
+    v["address"] = json!(crate::core::address());
+    v
 }
 /// The time as the log writes it, for reports.
 pub fn stamp() -> String {

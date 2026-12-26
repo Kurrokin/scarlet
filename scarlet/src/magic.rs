@@ -14,6 +14,10 @@ pub(super) enum Bar {
     Brightness,
     Volume,
     Tv,
+    /// A setting in the menu of an input.
+    Row,
+    /// The size of Quick Settings. Its bar stays where it was when the press began, or it would run away from the pointer.
+    Size,
 }
 #[derive(Default)]
 pub(super) struct Magic {
@@ -21,6 +25,8 @@ pub(super) struct Magic {
     typed: Option<(u64, Instant)>,
     /// The bar under a pressed OK.
     drag: Option<Bar>,
+    /// Where that bar lies, for one of many in a list.
+    track: (f32, f32),
     /// Where the pointer is; none after an arrow key took over.
     pub pointer: Option<(f32, f32)>,
     /// When it moved last: the TV takes a resting one away.
@@ -163,7 +169,7 @@ impl Shell {
                         m.groups[0].at = at
                     }
                 }
-                Quick | Recent | Options(Section::Remote | Section::Sleep | Section::Volume | Section::TvBar) => {}
+                Quick | Hdmi | Recent | Options(Section::Remote | Section::Sleep | Section::Volume | Section::TvBar) => {}
                 Launcher | Television if m.side => {
                     if nth < m.groups.len() && nth != m.group {
                         m.turn_to(nth);
@@ -200,6 +206,9 @@ impl Shell {
     /// A page of a list or grid. It stops at the ends and never leaves the screen it is on.
     fn page_by(&mut self, k: Key) {
         let up = matches!(k, Key::Up);
+        if self.menus.last().is_some_and(|m| m.kind == Hdmi) {
+            return self.hdmi_turn(if up { -1 } else { 1 });
+        }
         match self.menus.last().map(|m| m.kind) {
             None if self.page == Home || self.wall_control.is_some() => return,
             Some(Launcher | Television | Episodes | ManageInputs | Inputs | Article) | None => {}
@@ -298,6 +307,7 @@ impl Shell {
                 Some(Quick) if self.over_bar() => k = louder(k),
                 // While the wallpaper is being changed the wheel changes it as well.
                 Some(Quick) if self.drawer.adjusting => k = sideways(k),
+                Some(Quick) if self.drawer.sizing => k = louder(k),
                 _ => {}
             }
         }
@@ -335,8 +345,21 @@ impl Shell {
         let Some(bar) = self.magic.drag else {
             return false;
         };
-        let (left, width) = if bar == Bar::Brightness { self.drawer.brightness() } else { self.volume_bar() };
+        let (left, width) = match bar {
+            Bar::Brightness => self.drawer.brightness(),
+            Bar::Row | Bar::Size => self.magic.track,
+            _ => self.volume_bar(),
+        };
         let share = ((x - left) / width).clamp(0., 1.);
+        if bar == Bar::Row {
+            let id = self.hdmi.at.clone();
+            self.hdmi_share(&id, share);
+            return true;
+        }
+        if bar == Bar::Size {
+            self.set_size((share * 4.999) as usize + 1);
+            return true;
+        }
         let value = (share * 100.).round() as i64;
         if bar == Bar::Tv {
             self.slide_tv_share(share)
@@ -357,8 +380,20 @@ impl Shell {
             (Quick, Focus::Control(i)) if !self.drawer.moving => {
                 let b = &self.drawer.buttons[i];
                 let [l, _, w, _] = b.q;
-                let right = self.drawer.place()[0] + l + w;
+                let near = self.drawer.scale;
+                let place = self.drawer.on_screen([self.drawer.place()[0] + l, 0., w, 1.]);
+                let right = place[0] + place[2];
                 match b.id.as_str() {
+                    // Pressed once it belongs to the pointer: a place on it is a size. Anywhere else on it the press leaves it.
+                    "sizeBar" | "quickSize" if self.drawer.sizing => {
+                        let from = if self.drawer.card { 68. } else { 64. };
+                        let (left, width) = if b.id == "sizeBar" { self.drawer.track("sizeBar") } else { (place[0] + from * near, place[2] - (from + 20.) * near) };
+                        if x < left - 10. || x > left + width + 10. {
+                            return false;
+                        }
+                        (self.magic.drag, self.magic.track) = (Some(Bar::Size), (left, width));
+                        self.drag_to(x)
+                    }
                     "brightness" => {
                         if on(self.drawer.brightness()) {
                             self.magic.drag = Some(Bar::Brightness);
@@ -367,13 +402,44 @@ impl Shell {
                         true
                     }
                     "pictureCycle" | "wallpaperCycle"
-                        if w > 300. && (b.id == "pictureCycle" || self.drawer.adjusting) && x >= right - 69. && x < right - 11. =>
+                        if w > 300. && (b.id == "pictureCycle" || self.drawer.adjusting) && x >= right - 69. * near && x < right - 11. * near =>
                     {
-                        self.press(if x < right - 40. { Key::Left } else { Key::Right });
+                        self.press(if x < right - 40. * near { Key::Left } else { Key::Right });
                         true
                     }
                     _ => false,
                 }
+            }
+            (Hdmi, Focus::Control(i)) => {
+                let Some(c) = self.hdmi.cells.get(i).cloned() else { return false };
+                if c.dim {
+                    return false;
+                }
+                let Some(&([l, _, w, _], _)) = self.hits.iter().find(|h| h.1 == f) else { return false };
+                let near = self.hdmi.scale;
+                if c.kind() == "range" {
+                    if let Some((from, long)) = self.hdmi.track(&c) {
+                        let (left, width) = (l + from * near, long * near);
+                        if on((left, width)) {
+                            (self.magic.drag, self.magic.track) = (Some(Bar::Row), (left, width));
+                            self.drag_to(x);
+                        }
+                    }
+                    return true;
+                }
+                // The arrows beside a value.
+                if c.steps() && c.kind() == "choice" && w > 300. {
+                    let right = l + w;
+                    if c.what == hdmi::What::Tile && x >= right - 69. * near && x < right - 11. * near {
+                        self.hdmi_step(&c, if x < right - 40. * near { -1 } else { 1 });
+                        return true;
+                    }
+                    if c.what == hdmi::What::Row && x >= right - 40. * near {
+                        self.hdmi_step(&c, 1);
+                        return true;
+                    }
+                }
+                false
             }
             (Options(Section::Volume), _) => {
                 if on(self.volume_bar()) && get(&self.data, "volume")["volume"].is_number() {

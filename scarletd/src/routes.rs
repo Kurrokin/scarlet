@@ -170,7 +170,7 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/inputs", false) => apps::inputs().into(),
         ("/inputs", true) => {
             if !b["id"].as_str().is_some_and(apps::is_port) {
-                return refuse(400, "expected {id, kind?, hidden?}");
+                return refuse(400, "expected {id, kind?, hidden?, logo?, symbol?, tab?}");
             }
             apps::set_input(b);
             apps::inputs().into()
@@ -204,7 +204,7 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
             _ => refuse(400, "Unknown update action"),
         },
         ("/picture", false) => picture::read().into(),
-        ("/picture", true) => picture::post(b).map_or_else(|| refuse(409, "Picture mode is unavailable for this picture"), Answer::from),
+        ("/picture", true) => said(picture::post(b), 409),
         // For the old overlay: what is known without asking the TV.
         ("/drawer", false) => {
             let mut d = core::panel_data();
@@ -216,6 +216,10 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/pixel-cleaning", true) => {
             if !trusted(r) {
                 return refuse(403, DENIED);
+            }
+            if b["light"] == true {
+                let ok = small::pixel::light();
+                return Answer::Json(if ok { 200 } else { 502 }, json!({"ok":ok}));
             }
             let (start, later) = (b["start"] == true, b["schedule"] == true);
             if start == later {
@@ -237,6 +241,12 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
             }
             b["minutes"].as_f64().map_or_else(|| refuse(400, "expected {minutes}"), |m| core::set_sleep(m).into())
         }
+        // The menu of an input: the same settings in another order (tvset.rs).
+        ("/tv-settings", false) if r.param("view") == "hdmi" => tvset::menu(r.param("page"), r.param("port").parse().ok().filter(|p| *p < 5).unwrap_or(0), r.param("ids")).map_or_else(|| refuse(404, "No such page"), Answer::from),
+        // A whole picture mode at once: from Scarlet alone, not from any app or page on this TV.
+        ("/tv-settings", true) if (b["reset"] == true || b["copy"] == true) && !trusted(r) => refuse(403, DENIED),
+        ("/tv-settings", true) if b["reset"] == true => said(tvset::reset(&b["at"]), 409),
+        ("/tv-settings", true) if b["copy"] == true => said(tvset::copy(&b["at"]), 409),
         ("/tv-settings", false) => {
             let mut v = tvset::read(r.param("page"));
             // The picture between two inputs is changed as well (small.rs): it counts, or Undo would not be offered for it.
@@ -247,7 +257,7 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         }
         ("/tv-settings", true) => {
             if b["undo"] != true {
-                return said(tvset::write(b["id"].as_str().unwrap_or(""), &b["value"]), 409);
+                return said(tvset::write(b["id"].as_str().unwrap_or(""), &b["value"], &b["at"]), 409);
             }
             let was = store::remembered("momentPictureWas");
             let moment = was.as_str().is_some_and(small::steady::restore);
@@ -289,6 +299,14 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
             let Some(on) = b["on"].as_bool() else { return refuse(400, "expected {on}") };
             wifi::power(on).map_or_else(|| refuse(409, "Wi-Fi is already switching"), Answer::from)
         }
+        ("/wifi/address", false) if !trusted(r) => refuse(403, DENIED),
+        ("/wifi/address", false) => wifi::address().into(),
+        // The way into the house's network: only for Scarlet itself.
+        ("/wifi/connect" | "/wifi/forget" | "/wifi/address" | "/wifi/dns", true) if !trusted(r) => refuse(403, DENIED),
+        ("/wifi/connect", true) => said(wifi::connect(b), 409),
+        ("/wifi/forget", true) => b["profile"].as_i64().map_or_else(|| refuse(400, "expected {profile}"), |p| json!({"ok":wifi::forget(p)}).into()),
+        ("/wifi/address", true) => said(wifi::set_address(b), 409),
+        ("/wifi/dns", true) => said(wifi::set_dns(b["name"].as_str().unwrap_or("")), 409),
         ("/screensaver", true) => saver::report(b).into(),
         ("/power-off", true) => {
             log!("turn off requested from the launcher");
@@ -304,6 +322,10 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         ("/remote", true) => remote::post(b).map_or_else(|| refuse(400, "expected {all}, {code, on} or {code, action}"), |v| said(v, 409)),
         ("/bugs", false) => capture::status().into(),
         // Scarlet says what it shows, for the bug that is being recorded.
+        ("/bugs", true) if native && b["secret"].is_boolean() => {
+            capture::secret(b["secret"] == true);
+            json!({"ok":true}).into()
+        }
         ("/bugs", true) if native => json!({"ok":capture::told(b)}).into(),
         ("/report", false) => report::status().into(),
         ("/report", true) => report::send(b["note"].as_str().unwrap_or(""), b["kind"].as_str().unwrap_or("")).into(),
@@ -325,6 +347,8 @@ pub fn handle(r: &Request, stream: &mut TcpStream) -> Answer {
         }
         ("/catalog-index/tv", false) => json!({"items":lists::all_titles()}).into(),
         ("/catalog-index/tv", true) => if catalog::add_titles(b) { json!({"ok":true}).into() } else { refuse(400, "Invalid title batch") },
+        ("/signal", false) if native => crate::signal::wait(r, stream),
+        ("/tv-info", false) => small::about().into(),
         ("/scarlet/panel", false) if native => panel::poll(r, stream),
         ("/scarlet/panel/close", true) if native => json!({"retired":panel::retire(r.param("session"))}).into(),
         ("/scarlet/keys", false) if native => core::wait_keys(r, stream),

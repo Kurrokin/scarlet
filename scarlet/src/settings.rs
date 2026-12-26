@@ -17,7 +17,7 @@ pub fn spec() -> &'static Value {
     SETTINGS.get_or_init(|| serde_json::from_str(include_str!("../assets/settings.json")).unwrap())
 }
 pub const LAUNCHER: [&str; 13] =
-    ["themes", "layouts", "glass", "home", "clock", "quick", "inputs", "media", "recents", "saver", "privacy", "system", "power"];
+    ["themes", "layouts", "glass", "home", "quick", "inputs", "clock", "media", "recents", "saver", "privacy", "system", "power"];
 pub const TELEVISION: [&str; 12] =
     ["picture", "motion", "sound", "network", "hdmi", "gaming", "care", "pointer", "access", "privacy", "lg", "power"];
 /// Where the order of the categories is kept, beside the order of the rows of each page.
@@ -104,7 +104,7 @@ pub fn dynamic_default() -> &'static Value {
     FILE.get_or_init(|| serde_json::from_str(include_str!("../../tv/dynamic-default.json")).unwrap())
 }
 type Choices = Vec<(&'static str, &'static str)>;
-const THEMES: [(&str, &str); 6] = [("dynamic", "Dynamic Default"), ("aurora", "Scarlet"), ("glass", "Liquid Glass"), ("midnight", "Midnight"), ("crimson", "Blue Crimson"), ("mylook", "Default")];
+const THEMES: [(&str, &str); 7] = [("dynamic", "Dynamic Default"), ("aurora", "Scarlet"), ("glass", "Liquid Glass"), ("midnight", "Midnight"), ("black", "Black"), ("crimson", "Blue Crimson"), ("mylook", "Default")];
 const CATALOGS: [(&str, &str); 6] =
     [("Cinema", "Cinema"), ("Gallery", "Gallery"), ("Spotlight", "Spotlight"), ("Netflix", "Netflix"), ("Prime Video", "Prime Video"), ("Apple TV", "Apple TV")];
 /// The values a setting takes, as stored and as shown.
@@ -128,21 +128,26 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
             let both = matches!(part, "tv" | "anime") || cfg["themes"][part] == twin;
             std::iter::once(("", "Same as overall")).chain(themes().filter(|t| t.0 != "dynamic" && (both || t.0 != twin))).collect()
         }
-        "layouts.all" => own(&[("dynamic", "Dynamic Default"), ("", "Standard")], true),
-        "layouts.home" => {
+        // Square corners go with every layout: chosen here they stay with the one in use.
+        k if k.starts_with("layouts.") && k != "layouts.all" && !k.ends_with('!') => {
+            let mut v = choices(plain_key(k), cfg);
+            v.push(("square", "Square corners"));
+            v
+        }
+        "layouts.all" => own(&[("dynamic", "Dynamic Default"), ("", "Standard"), ("square", "Square corners")], true),
+        "layouts.home!" => {
             let mut v = own(&[("classic", "Classic"), ("glass", "Glass")], true);
             v.extend([("stillwater", "Stillwater"), ("icons", "Icon inputs")]);
             v
         }
-        "layouts.recents" => own(&[("", "Standard")], true),
-        "layouts.quick" | "layouts.picker" => own(&[("", "Standard"), ("square", "Square corners")], true),
-        "layouts.tv" => own(&[&[("Watched", "Watched")], &CATALOGS[..]].concat(), false),
-        "layouts.anime" => own(&CATALOGS, false),
-        "layouts.pc" => own(
+        "layouts.recents!" | "layouts.quick!" | "layouts.picker!" => own(&[("", "Standard")], true),
+        "layouts.tv!" => own(&[&[("Watched", "Watched")], &CATALOGS[..]].concat(), false),
+        "layouts.anime!" => own(&CATALOGS, false),
+        "layouts.pc!" => own(
             &[("classic", "Classic"), ("aurora", "Scarlet Night"), ("native", "Native Stage"), ("cinema", "Home Theatre"), ("fusion", "Cinema Mix"), ("showcase", "Showcase")],
             false,
         ),
-        "layouts.settings" => own(&[("split", "Split view"), ("tiles", "Tiles"), ("sidebar", "Sidebar"), ("classic", "Classic")], false),
+        "layouts.settings!" => own(&[("split", "Split view"), ("tiles", "Tiles"), ("sidebar", "Sidebar"), ("classic", "Classic")], false),
         "clockZone" | "ccClockZone" => {
             std::iter::once(("", "Off")).chain(list(&spec()["zones"]).iter().map(|z| (strv(&z[0]), strv(&z[1])))).collect()
         }
@@ -198,8 +203,27 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         ],
         "animeTab" => vec![("integrated", "Built in"), ("app", "ReAnime app")],
         "port.hdmi1" | "port.hdmi2" | "port.hdmi3" | "port.hdmi4" => {
-            vec![("auto", "Automatic"), ("ps5", "PS5"), ("pc", "PC"), ("streamer", "Streamer"), ("tv", "TV’s own icon"), ("hdmi", "HDMI")]
+            vec![("auto", "Automatic"), ("ps5", "PS5"), ("switch", "Switch"), ("switch2", "Switch 2"), ("xbox", "Xbox"), ("appletv", "Apple TV"), ("pc", "PC"), ("streamer", "Streamer"), ("tv", "TV’s own icon"), ("hdmi", "HDMI")]
         }
+        k if k.starts_with("logo.") => crate::marks::LOGOS.to_vec(),
+        k if k.starts_with("symbol.") => crate::marks::SYMBOLS.to_vec(),
+        "hdmiTabPress" => vec![("", "Opens its menu"), ("switch", "Switches to it")],
+        "hdmiTabSize" => vec![("", "Slim"), ("medium", "Medium"), ("large", "Large"), ("full", "Full icon")],
+        "hdmiTabLookSlim" | "hdmiTabLookMedium" | "hdmiTabLookLarge" | "hdmiTabLookFull" => vec![("", "Logo, and the name if it fits"), ("name", "With the input name"), ("plain", "Without the input name"), ("logo", "Logo only"), ("glass", "Logo fills the tab, glass"), ("fill", "Logo fills the tab, solid")],
+        // There the names come and go with the size.
+        "hdmiTabLookDynamic" => vec![("", "The chosen one shows its name"), ("plain", "Without the input name"), ("logo", "Logo only"), ("glass", "Logo fills the tab, glass"), ("fill", "Logo fills the tab, solid")],
+        "hdmiMenuLayout" => vec![("original", "Original"), ("hybrid", "Hybrid"), ("", "Scarlet")],
+        "hdmiMenuLook" => vec![("", "Same for all"), ("match", "Match the input"), ("each", "Each its own")],
+        "hdmiMenuLight" => vec![("30", "30%"), ("50", "50%"), ("70", "70%"), ("85", "85%"), ("", "100%")],
+        "brightStep" => vec![("1", "1"), ("2", "2"), ("", "5"), ("10", "10")],
+        "quickSide" => vec![("", "Right"), ("left", "Left")],
+        "quickArrow" => vec![("", "On"), ("hdmi", "Only in HDMI tabs"), ("off", "Off")],
+        "quickSize" => vec![("1", SIZES[0].0), ("2", SIZES[1].0), ("3", SIZES[2].0), ("", SIZES[3].0), ("5", SIZES[4].0)],
+        "quickSliderStyle" => vec![("", "Bar with a knob"), ("steps", "Rising steps"), ("beads", "Beads on a string")],
+        "tvButton" => vec![("", "In Quick Settings"), ("page", "The full settings page")],
+        "appleTile" => vec![("", "Black"), ("white", "White"), ("glass", "Glass")],
+        "pcLogo" => vec![("", "Windows, blue"), ("windows4", "Windows, four colours"), ("pc", "PC"), ("desk", "Screen, keyboard and mouse")],
+        "hdmiSymbols" => vec![("", "Logos of the devices"), ("earlier", "Earlier ones")],
         "fwSpeed" => vec![("off", "None, a black screen"), ("calm", "Calm, one at a time"), ("slow", "One at a time"), ("normal", "Normal"), ("lively", "Lively")],
         "idleSeconds" => vec![
             ("15", "15 seconds"),
@@ -225,6 +249,21 @@ pub fn choices(key: &str, cfg: &Value) -> Choices {
         _ => vec![],
     }
 }
+/// The five sizes of Quick Settings, for lists and beside its bar.
+pub const SIZES: [(&str, &str); 5] = [("Smallest", "Smallest"), ("Smaller", "Smaller"), ("Small", "Small"), ("Usual", "Usual"), ("Largest", "Largest")];
+/// The key of a part's own layouts, without the square corners that go with all of them.
+fn plain_key(k: &str) -> &'static str {
+    match k {
+        "layouts.home" => "layouts.home!",
+        "layouts.quick" => "layouts.quick!",
+        "layouts.picker" => "layouts.picker!",
+        "layouts.recents" => "layouts.recents!",
+        "layouts.tv" => "layouts.tv!",
+        "layouts.anime" => "layouts.anime!",
+        "layouts.pc" => "layouts.pc!",
+        _ => "layouts.settings!",
+    }
+}
 /// The ten sizes of YouTube's thumbnails (tv/youtube-page.js): a word and per cent of YouTube's own.
 pub const THUMBS: [(&str, u8); 10] = [("Tiny", 50), ("Very small", 60), ("Very small", 65), ("Small", 70), ("Small", 75), ("Small", 80), ("Medium", 85), ("Medium", 90), ("Normal", 100), ("Large", 125)];
 /// The one in use, 1 to 10, and its name.
@@ -245,7 +284,10 @@ pub fn current(data: &Data, key: &str) -> String {
     match key {
         "overallTheme" => or(&cfg[key], "aurora"),
         // Tempest has four parts, Blue Crimson all of them.
+        "layouts.all" if PARTS.iter().all(|p| crate::model::square(cfg, p.0)) => "square".into(),
+        k if k.starts_with("layouts.") && k != "layouts.all" && crate::model::square(cfg, &k[8..]) => "square".into(),
         "layouts.all" => match () {
+            _ if PARTS.iter().any(|p| crate::model::square(cfg, p.0)) => "mixed",
             _ if PARTS.iter().all(|p| own(p.0) == "crimson") => "crimson",
             _ if PARTS.iter().all(|p| own(p.0) == strv(&dynamic_default()["look"]["layouts"][p.0])) => "dynamic",
             _ if PARTS[..4].iter().all(|p| own(p.0) == "tempest") => "tempest",
@@ -254,7 +296,6 @@ pub fn current(data: &Data, key: &str) -> String {
         }
         .into(),
         "layouts.home" if own("home").is_empty() => if cfg["theme"] == "classic" { "classic" } else { "glass" }.into(),
-        "layouts.picker" if own("picker").is_empty() => if cfg["inputPickerTheme"] == "regular" { "square" } else { "" }.into(),
         "layouts.tv" if own("tv").is_empty() => prefs("scarletTvPrefs", "Watched"),
         "layouts.anime" if own("anime").is_empty() => prefs("scarletAnimePrefs", "Cinema"),
         "layouts.pc" if own("pc").is_empty() => or(&cfg["pcTheme"], "classic"),
@@ -268,6 +309,11 @@ pub fn current(data: &Data, key: &str) -> String {
         k if k.starts_with("port.") => {
             let id = format!("com.webos.app.{}", &k[5..]);
             or(list(&get(data, "inputs")["inputs"]).iter().find(|v| v["id"] == id.as_str()).map_or(&Value::Null, |v| &v["kind"]), "auto")
+        }
+        k if k.starts_with("logo.") || k.starts_with("symbol.") => {
+            let (what, port) = k.split_once('.').unwrap_or(("", ""));
+            let id = format!("com.webos.app.{port}");
+            or(list(&get(data, "inputs")["inputs"]).iter().find(|v| v["id"] == id.as_str()).map_or(&Value::Null, |v| &v[what]), "auto")
         }
         k if k.starts_with("rotate.") => or(&get(data, "walls")["rotation"][&k[7..]], ""),
         "clockWeather" => or(&cfg[key], "off"),
@@ -295,6 +341,7 @@ pub fn usual(key: &str) -> Option<&'static str> {
         "screenGlass" => "30",
         "hdmiMark" => "dot",
         "pcEpisodes" => "side",
+        "hdmiTabPress" | "hdmiTabSize" | "hdmiTabLookSlim" | "hdmiTabLookMedium" | "hdmiTabLookLarge" | "hdmiTabLookFull" | "hdmiTabLookDynamic" | "hdmiMenuLayout" | "hdmiMenuLook" | "hdmiMenuLight" | "brightStep" | "quickSide" | "quickArrow" | "quickSize" | "quickSliderStyle" | "tvButton" | "appleTile" | "pcLogo" | "hdmiSymbols" => "",
         "submenuSettings" | "pointerNav" | "coloursShow" | "hdmiButtons" | "hdmiPlace" | "hdmiSide" | "settingsGlass" => "",
         "hdmiOff" => "red",
         "tvTab" | "animeTab" => "integrated",
@@ -381,7 +428,7 @@ const BUTTONS: [(&str, &[&str]); 5] = [
     ("quick-pages", &["input", "recent", "apps", "search", "wallpaper", "walls", "settings", "aurora", "dnd"]),
     ("quick-connect", &["airplay", "chromecast", "miracast", "discovery", "voice", "webos"]),
     ("quick-apps", &["plex", "plexSync", "thumbs"]),
-    ("quick-care", &["pointerLeaves", "bug", "relaunch"]),
+    ("quick-care", &["hdmiLayout", "pointerLeaves", "bug", "relaunch"]),
 ];
 fn buttons(data: &Data, ids: &[&'static str], grid: bool) -> Vec<Tile> {
     let table = crate::customize::spec();
@@ -454,27 +501,25 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
         "glass" => {
             // A part can have another theme than the rest.
             let every = |of: &[&str]| of.contains(&theme(cfg)) && PARTS.iter().all(|p| { let t = strv(&cfg["themes"][p.0]); t.is_empty() || of.contains(&t) });
-            let own = every(&["crimson", "midnight"]);
+            let own = every(&["crimson", "midnight", "black"]);
+            let plates = crate::model::midnight(cfg);
+            // Midnight and Black have plates instead of glass.
+            let none = if crate::model::black(cfg) { "Black has no glass." } else { "Midnight has no glass over a picture." };
             let tint = strv(&cfg["glassTint"]);
             vec![
                 faint(pick("glassTint"), own, "This theme has its own colours."),
                 faint(pick("glassTintStrength"), own || matches!(tint, "" | "none" | "classic"), if own { "This theme has its own colours." } else { "Choose a colour under Glass tint first." }),
-                faint(pick("glassClear"), every(&["midnight"]), "Midnight has no glass."),
+                faint(pick("glassClear"), every(&["midnight", "black"]), if crate::model::black(cfg) { "Black has no glass." } else { "Midnight has no glass." }),
                 faint(
                     switch("screenGlass", cfg["screenGlass"] != "0", Save("screenGlass", json!(if cfg["screenGlass"] == "0" { "30" } else { "0" }))),
-                    theme(cfg) == "midnight",
-                    "Midnight has no glass over a picture.",
+                    plates,
+                    none,
                 ),
                 faint(
                     pick("settingsGlass"),
                     // It also chooses the glass over PC, TV and Anime, which needs no glass over HDMI.
-                    theme(cfg) == "midnight",
-                    "Midnight has no glass over a picture.",
-                ),
-                faint(
-                    switch("hdmiStyle", cfg["hdmiStyle"] == "glass", Save("hdmiStyle", json!(if cfg["hdmiStyle"] == "glass" { "dark" } else { "glass" }))),
-                    theme(cfg) == "midnight" || !(standard("home") || layout_of(cfg, "home") == "icons"),
-                    if theme(cfg) == "midnight" { "Midnight has no glass." } else { "This Home has shortcuts of its own." },
+                    plates,
+                    none,
                 ),
             ]
         }
@@ -546,15 +591,83 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             save("ccTemp", on("ccTemp", true)),
             pick("ccClockZone"),
         ],
-        "quick" => vec![
-            page("quick-tiles", "quick-tiles"),
-            page("quick-cast", "quick-cast"),
+        "quick" => {
+            let mut arrow = pick("quickArrow");
+            // Still true then, for the menu that the TV settings button opens.
+            if cfg["quickArrow"] == "hdmi" && (cfg["hdmiTabs"] == false || cfg["hdmiTabPress"] == "switch") {
+                arrow.about = "Shows in the TV settings menu only: no HDMI tab opens one now.".into()
+            }
+            vec![
+                page("quick-hdmi", "quick-hdmi").note(if on("hdmiTabs", true) { "On" } else { "Off" }),
+                page("hdmi-menu", "hdmi-menu").note(label(data, "hdmiMenuLayout")),
+                page("quick-size", "quick-size").note(label(data, "quickSize")),
+                arrow,
+                save("quickInfo", on("quickInfo", true)),
+                page("quick-tiles", "quick-tiles"),
+                page("quick-cast", "quick-cast"),
+                page("quick-round", "quick-round"),
+                page("clock-quick", "clock-quick"),
+            ]
+        }
+        "quick-round" => vec![
             page("quick-picture", "quick-picture"),
             page("quick-pages", "quick-pages"),
             page("quick-connect", "quick-connect"),
             page("quick-apps", "quick-apps"),
             page("quick-care", "quick-care"),
         ],
+        "quick-size" => {
+            let slider = on("quickSlider", true);
+            let tile = shown(cfg, true).iter().any(|v| v == "quickSize");
+            vec![
+                row("quickSize", TvOpen("quickSize".into())).note(label(data, "quickSize")),
+                save("quickSlider", slider),
+                faint(pick("quickSliderStyle"), !slider, "The slider is off."),
+                switch("quickSizeTile", tile, ToggleShortcut(true, "quickSize".into())),
+                faint(pick("quickSide"), crate::model::tempest(cfg, "quick"), "Tempest runs along the bottom of the screen."),
+            ]
+        }
+        "quick-hdmi" => {
+            let tabs = on("hdmiTabs", true);
+            let off = |t: Tile| faint(t, !tabs, "HDMI tabs are off.");
+            let dynamic = on("hdmiTabDynamic", false);
+            let size = pick("hdmiTabSize");
+            vec![
+                save("hdmiTabs", tabs),
+                off(pick("hdmiTabPress")),
+                if tabs { faint(size, dynamic, "Dynamic HDMI tabs choose it themselves.") } else { off(size) },
+                off(page("hdmi-tab-looks", "hdmi-tab-looks").note(label(data, crate::marks::TabStyle::key(cfg)))),
+                off(save("hdmiTabDynamic", dynamic)),
+                off(save("hdmiTabColour", on("hdmiTabColour", true))),
+                off(save("hdmiTabDot", on("hdmiTabDot", true))),
+            ]
+        }
+        // One for every size, so a change of the size brings its own look with it.
+        "hdmi-tab-looks" => {
+            let now = crate::marks::TabStyle::key(cfg);
+            ["hdmiTabLookSlim", "hdmiTabLookMedium", "hdmiTabLookLarge", "hdmiTabLookFull", "hdmiTabLookDynamic"].map(|id| {
+                let mut t = pick(id);
+                if id == now {
+                    t.about = "In use now.".into()
+                }
+                if !on("hdmiTabColour", true) && matches!(strv(&cfg[id]), "glass" | "fill") {
+                    t.about = "Coloured logos are off, so the white symbol shows.".into()
+                }
+                t
+            }).into()
+        }
+        "hdmi-menu" => {
+            let old = cfg["hdmiMenuLayout"] == "original";
+            vec![
+                pick("hdmiMenuLayout"),
+                pick("hdmiMenuLook"),
+                pick("hdmiMenuLight"),
+                save("hdmiShrink", on("hdmiShrink", false)),
+                pick("brightStep"),
+                faint(save("hdmiMenuEdge", on("hdmiMenuEdge", false)), !old && cfg["hdmiMenuLook"] != "each", "For the layout Original."),
+                save("hdmiTvInfo", on("hdmiTvInfo", false)),
+            ]
+        }
         "quick-tiles" => buttons(data, &["pictureCycle", "wifi", "bluetooth", "sleep", "dashboard", "wallpaperCycle", "pixelCleaningBig"], true),
         "quick-cast" => buttons(data, &["airplayBig", "chromecastBig", "miracastBig", "discoveryBig", "voiceBig", "webosBig"], true),
         "quick-apps" => {
@@ -582,18 +695,65 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                     if let Some(name) = port_name(data, port) {
                         t.title = format!("{} · {name}", t.title)
                     }
-                    t.note(match port_state(data, port) {
-                        (true, true) => "Home and picker",
-                        (true, false) => "Home only",
-                        (false, true) => "Picker only",
+                    // The device it is taken for, whatever the TV calls it.
+                    if let Some(v) = list(&get(data, "inputs")["inputs"]).iter().find(|v| v["id"] == *port) {
+                        t.glyph = crate::marks::symbol(v, cfg)
+                    }
+                    let tab = on("hdmiTabs", true) && list(&get(data, "inputs")["inputs"]).iter().any(|v| v["id"] == *port && v["tab"] != false);
+                    let (home, picker) = port_state(data, port);
+                    t.note(match (home, picker, tab) {
+                        (true, true, true) => "Everywhere",
+                        (true, true, false) => "Home and picker",
+                        (true, false, true) => "Home and Quick Settings",
+                        (false, true, true) => "Picker and Quick Settings",
+                        (true, false, false) => "Home only",
+                        (false, true, false) => "Picker only",
+                        (false, false, true) => "Quick Settings only",
                         _ => "Hidden",
                     })
                 })
                 .collect();
-            v.push(page("hdmiHome", "hdmi-home"));
-            v.push(faint(pick("inputPickerSize"), !standard("picker"), "This picker has one size."));
-            v.push(row("preview", Show(Inputs)).note("›"));
+            v.extend([page("hdmiHome", "hdmi-home"), page("quick-hdmi", "quick-hdmi"), page("input-picker", "input-picker"), page("logos", "logos")]);
             v
+        }
+        "input-picker" => vec![
+            named(pick("layouts.picker"), "Layout"),
+            faint(pick("inputPickerSize"), !standard("picker"), "This picker has one size."),
+            page("picker-order", "picker-order"),
+            save("pickerLogos", on("pickerLogos", true)),
+            save("pickerDot", on("pickerDot", true)),
+            save("pickerOff", on("pickerOff", false)),
+            row("preview", Show(Inputs)).note("›"),
+        ],
+        // OK picks an input up, the arrows move it, OK puts it down.
+        "picker-order" => {
+            // As long as nobody moved one here, in the order of Home.
+            let own = |id: &str| list(&cfg["settingsRows"]["inputs"]).iter().position(|v| v == id).unwrap_or(usize::MAX);
+            let mut all = vec!["hdmi1", "hdmi2", "hdmi3", "hdmi4"];
+            all.sort_by_key(|id| own(id));
+            all.into_iter().zip(["First in the picker.", "Second in the picker.", "Third in the picker.", "Last in the picker."]).map(|(id, place)| {
+                let port = format!("com.webos.app.{id}");
+                let mut t = row(id, MoveRow);
+                t.about = place.into();
+                t.with = "The input picker";
+                if let Some(v) = list(&get(data, "inputs")["inputs"]).iter().find(|v| v["id"] == port.as_str()) {
+                    t.glyph = crate::marks::symbol(v, cfg)
+                }
+                if let Some(name) = port_name(data, &port) {
+                    t.title = format!("{} · {name}", t.title)
+                }
+                t.note("▲ ▼")
+            }).collect()
+        }
+        "logos" => {
+            let has = |logo: &str| list(&get(data, "inputs")["inputs"]).iter().any(|v| crate::marks::logo(v, cfg).starts_with(logo));
+            let pc = list(&get(data, "inputs")["inputs"]).iter().any(|v| v["shown"] == "pc");
+            vec![
+                faint(pick("appleTile"), !has("appletv"), "No input shows the Apple TV logo."),
+                faint(pick("pcLogo"), !pc, "No input is a PC."),
+                pick("hdmiSymbols"),
+                pick("hdmiOff"),
+            ]
         }
         "hdmi-home" => {
             let home = layout_of(cfg, "home");
@@ -602,21 +762,39 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 faint(pick("hdmiPlace"), home != "icons", "For the Home layout Icon inputs."),
                 faint(pick("hdmiSide"), home != "stillwater", "For the Home layout Stillwater."),
                 pick("hdmiMark"),
-                pick("hdmiOff"),
+                faint(
+                    switch("hdmiStyle", cfg["hdmiStyle"] == "glass", Save("hdmiStyle", json!(if cfg["hdmiStyle"] == "glass" { "dark" } else { "glass" }))),
+                    crate::model::midnight(cfg) || !(standard("home") || home == "icons"),
+                    if crate::model::black(cfg) { "Black has no glass." } else if crate::model::midnight(cfg) { "Midnight has no glass." } else { "This Home has shortcuts of its own." },
+                ),
             ]
         }
         "hdmi1" | "hdmi2" | "hdmi3" | "hdmi4" => {
-            let (at, key) = match id {
-                "hdmi1" => (0, "port.hdmi1"),
-                "hdmi2" => (1, "port.hdmi2"),
-                "hdmi3" => (2, "port.hdmi3"),
-                _ => (3, "port.hdmi4"),
+            let (at, key, logo, symbol) = match id {
+                "hdmi1" => (0, "port.hdmi1", "logo.hdmi1", "symbol.hdmi1"),
+                "hdmi2" => (1, "port.hdmi2", "logo.hdmi2", "symbol.hdmi2"),
+                "hdmi3" => (2, "port.hdmi3", "logo.hdmi3", "symbol.hdmi3"),
+                _ => (3, "port.hdmi4", "logo.hdmi4", "symbol.hdmi4"),
             };
             let port = PORTS[at];
             let (home, picker) = port_state(data, port);
             let mut kind = row("port.kind", Choice(key)).note(label(data, key));
             kind.id = "port.kind";
-            vec![switch("port.home", home, PortHome(at, !home)), switch("port.picker", picker, Visibility(port.into(), picker)), kind]
+            let input = list(&get(data, "inputs")["inputs"]).iter().find(|v| v["id"] == port).cloned().unwrap_or(Value::Null);
+            let tab = input["tab"] != false;
+            let mut large = row("port.logo", Choice(logo)).note(label(data, logo));
+            large.id = "port.logo";
+            let mut small = row("port.symbol", Choice(symbol)).note(label(data, symbol));
+            // The symbol itself stands before the row.
+            (small.id, small.glyph) = ("port.symbol", crate::marks::symbol(&input, cfg));
+            vec![
+                switch("port.home", home, PortHome(at, !home)),
+                faint(switch("port.quick", tab, PortTab(at, !tab)), !on("hdmiTabs", true), "HDMI tabs are off."),
+                switch("port.picker", picker, Visibility(port.into(), picker)),
+                kind,
+                large,
+                small,
+            ]
         }
         "media" => vec![
             pick("tvTab"),
@@ -701,6 +879,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             let off = get(data, "settings")["nativeTvSettings"] == false;
             let ask = v.pop().unwrap();
             v.push(faint(ask, off, "Scarlet’s own TV settings are off."));
+            v.push(faint(pick("tvButton"), off, "Scarlet’s own TV settings are off."));
             v
         }
         "power" => vec![row("screenOff", Command("screen-off")), open("sleep", Section::Sleep), row("relaunch", Command("restart-launcher")), ask("restart", "restart"), ask("off", "off")],
@@ -814,12 +993,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
 /// The name the viewer gave an input, or the TV's.
 fn port_name(data: &Data, id: &str) -> Option<String> {
     let v = list(&get(data, "inputs")["inputs"]).iter().find(|v| v["id"] == id)?;
-    let name = match strv(&v["shown"]) {
-        "ps5" => "PS5",
-        "pc" => "PC",
-        "streamer" => "Streamer",
-        _ => strv(&v["label"]),
-    };
+    let name = crate::marks::name(v);
     (!name.is_empty() && !name.starts_with("HDMI")).then(|| name.to_owned())
 }
 /// One page, its rows in the viewer's order.

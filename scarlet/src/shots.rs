@@ -1007,6 +1007,8 @@ fn homes(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(&str, &str,
         }
     }
 }
+#[path = "hdmi_shots.rs"]
+pub(super) mod hdmi;
 /// Quick Settings as a new installation has them, and with more than fits; Home with an input that is off.
 fn first_minute(s: &mut Shell, g: &mut Gpu, cam: &Camera) {
     s.data.insert("inputs".into(), json!({"inputs":[{"id":"com.webos.app.hdmi1","port":1,"shown":"ps5","connected":true,"deviceState":"off"},
@@ -1525,6 +1527,9 @@ pub fn shots(g: &mut Gpu, dir: String) {
     pictures(g);
     if std::env::var("SCARLET_PAGES").is_ok() {
         return setting_pages(&mut s, g, &cam, &settings);
+    }
+    if let Ok(what) = std::env::var("SCARLET_HDMI") {
+        return hdmi::shots(&mut s, g, &cam, &settings, &what);
     }
     if std::env::var("SCARLET_ROUND").is_ok() {
         return round(&mut s, g, &cam, &settings);

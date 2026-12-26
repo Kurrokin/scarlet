@@ -48,6 +48,13 @@ pub fn presets(d: &Data) -> (Vec<Value>, Option<usize>) {
     (options, current)
 }
 
+/// The name of a picture mode without the kind of picture it is for: "hdrCinema" and "dolbyHdrCinema" are "cinema" (as scarletd/src/picture.rs).
+pub fn base(raw: &str) -> String {
+    let rest = raw.strip_prefix("dolbyHdr").or_else(|| raw.strip_prefix("hdr")).unwrap_or(raw);
+    let mut c = rest.chars();
+    let b = if rest.len() < raw.len() { c.next().map_or(String::new(), |f| f.to_lowercase().chain(c).collect()) } else { rest.to_owned() };
+    if b == "normal" { "standard".into() } else { b }
+}
 pub fn all(data: &Data) -> Vec<Value> {
     let cfg = get(data, "settings");
     let pic = get(data, "picture");

@@ -211,11 +211,19 @@ test('a title that is let go out of sight does not open there once the service a
   assert.equal(p.frames.length, 1);
 });
 
-test('a change of the preferences in the player keeps the choices only Scarlet knows', async () => {
-  const p = player(() => ({ scarletTvPrefs: {}, ready: true, revision: 1, items: [], recent: [] }));
+test('a change of the preferences in the player goes on top of what Scarlet has now, never an old copy over it', async () => {
+  let prefs = { layout: 'Watched', hero: 'Last watched', auto: true, size: 50 };
+  const p = player(() => ({ scarletTvPrefs: prefs, ready: true, revision: 1, items: [], recent: [] }));
   p.show({ catalog: 'tv', initialId: 'tv-1', episode: 1 });
   await wait(30);
-  p.frames[0].catalog.syncPreferences({ layout: 'Watched', hero: 'Last watched', heroEvery: '5 seconds', other: 'x' });
+  // Over the playing episode "Auto next episode" is switched off in Launcher settings; then the size of the subtitles changes in the player.
+  prefs = { ...prefs, auto: false, layout: 'Netflix' };
+  p.frames[0].catalog.syncPreferences({ layout: 'Watched', hero: 'Last watched', auto: true, size: 60, other: 'x' });
+  await wait(20);
+  assert.deepEqual(plain(p.calls.at(-1)), ['/settings', { scarletTvPrefs: { layout: 'Netflix', hero: 'Last watched', auto: false, size: 60 } }]);
+  // Nothing of the player's own changed: nothing is sent.
+  const before = p.calls.length;
+  p.frames[0].catalog.syncPreferences({ layout: 'Gallery', auto: true, size: 60 });
   await wait(10);
-  assert.deepEqual(plain(p.calls.at(-1)), ['/settings', { scarletTvPrefs: { layout: 'Watched', hero: 'Last watched', heroEvery: '5 seconds' } }]);
+  assert.equal(p.calls.length, before);
 });

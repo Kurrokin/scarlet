@@ -113,6 +113,77 @@ const PAGES = [
     S('caption.hardOfHearing', 'Subtitles for hard of hearing', 'For broadcasts.')
   ] }
 ];
+/* The settings of an input, in the style of webos-quick-menu (THIRD_PARTY_NOTICES.md). The pages only name settings: the ones above and
+ * those in MORE, so both styles read, write and undo the same thing. Only the Rust service (scarletd/src/tvset.rs) has these pages.
+ * port: only for that input. app: kept for each app and input. in: the value is one place of a list, or lies under a key that depends on
+ * another one (`needs`). twin: what takes its place in Game Optimizer, which has a picture of its own. */
+const COLOURS = ['Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow'];
+const BALANCE = ['whiteBalanceMethod', 'whiteBalancePoint', 'whiteBalanceIre', 'whiteBalanceIre10pt', 'whiteBalanceCodeValue', 'whiteBalanceCodeValue10pt'];
+const balance = (id, title, about, list, two) => R('picture.' + id, title, about, { in: { list, two },
+  needs: BALANCE.concat(two ? [two + 'Gain', two + 'Offset'] : [], [list, list + '10pt']) });
+const colour = (id, title, about, key) => R('picture.' + id, title, about, { in: { colour: key }, needs: ['colorManagementColorSystem'].concat(COLOURS.map(c => key + c)) });
+const PERCENT = Object.fromEntries(['2.3', '2.5', '3', '5', '7.5', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', '60', '65', '70', '75', '80', '85', '90', '95', '100', '105', '109'].map(n => [n, n + ' %']));
+const ports = (id, make) => [1, 2, 3, 4].map(n => Object.assign(make(id + 'HDMI' + n), { port: n }));
+const MORE = [
+  C('picture.filmMakerMode', 'Filmmaker by itself', 'Switches when a film asks for it.', ON),
+  C('picture.expressionEnhancer', 'Expression enhancer', 'Lifts detail or light.', { off: 'Off', detail: 'Detail', highlight: 'Brightness' }),
+  R('picture.gammaLevel', 'Gamma adjustment', 'Fine steps around the gamma above.'),
+  R('picture.nearBlackDetail', 'Near black detail', 'Shows more or less in the darkest tones.'),
+  R('picture.skinColor', 'Skin tones', ''), R('picture.grassColor', 'Grass', ''), R('picture.skyColor', 'Sky', ''),
+  C('picture.motionProOLED', 'OLED motion', 'Sharper movement; darker, and can flicker.', AUTO),
+  C('picture.whiteBalanceColorTemperature', 'White point', 'Warm 2 is closest to what films are made for.', { cool: 'Cool', medium: 'Medium', warm1: 'Warm 1', warm2: 'Warm 2', warm3: 'Warm 3' }),
+  C('picture.whiteBalanceMethod', 'White balance points', 'How many levels, from black to white, can be corrected.', { 2: '2 points', 10: '10 points', 20: '20 points', 22: '22 points', 24: '24 points', '10code': '10 points', '22code': '22 points', '24code': '24 points' }),
+  C('picture.wbPoint', 'Level', 'The level that the rows below change.', Object.assign({ low: 'Dark tones', high: 'Bright tones' }, PERCENT), { in: { point: true }, needs: BALANCE }),
+  balance('wbRed', 'Red', 'At the level above.', 'whiteBalanceRed', 'whiteBalanceRed'),
+  balance('wbGreen', 'Green', 'At the level above.', 'whiteBalanceGreen', 'whiteBalanceGreen'),
+  balance('wbBlue', 'Blue', 'At the level above.', 'whiteBalanceBlue', 'whiteBalanceBlue'),
+  balance('wbLuminance', 'Luminance', 'At the level above.', 'adjustingLuminance', ''),
+  C('picture.colorManagementColorSystem', 'Colour', 'The colour that the rows below change.', Object.fromEntries(COLOURS.map(c => [c.toLowerCase(), c]))),
+  colour('cmsSaturation', 'Colour saturation', 'Of the colour above.', 'colorManagementSaturation'),
+  colour('cmsHue', 'Colour tint', 'Of the colour above.', 'colorManagementHue'),
+  colour('cmsLuminance', 'Colour luminance', 'Of the colour above.', 'colorManagementLuminance'),
+  C('aspectRatio.arcPerApp', 'Aspect ratio', 'The shape of the picture.', { '16x9': '16:9', original: 'Original', '4x3': '4:3', full_wide: 'Full wide', vertZoom: 'Vertical zoom', allDirZoom: 'Zoom', '32x9': '32:9', '32x12': '32:12', twinZoom: 'Twin zoom' }, { app: true }),
+  C('aspectRatio.justScan', 'Just Scan', 'Shows every pixel, without cropping the edges.', { auto: 'Auto', on: 'On', off: 'Off' }, { app: true }),
+  C('picture.motionOfApp', 'TruMotion', 'Makes movement smoother.', { off: 'Off', cinemaClear: 'Cinematic movement', natural: 'Natural', smooth: 'Smooth', user: 'Own setting', clear: 'Clear' }, { app: true, key: 'truMotionMode' }),
+  R('other.gameAdjustContrast', 'Contrast', 'In Game Optimizer.'), R('other.gameBlackLevel', 'Black level', 'In Game Optimizer.'),
+  R('other.gameColorDepth', 'Colour depth', 'In Game Optimizer.'), R('other.gameSharpness', 'Sharpness', 'In Game Optimizer.'),
+  S('other.gameOptimization', 'VRR and G-Sync', 'Follows the frame rate of a console or PC, without tearing.'),
+  ...ports('other.gameOptimization', id => S(id, 'Game optimization', 'Cuts the input delay for a console or PC.')),
+  C('other.uhdDeepColor', 'HDMI deep colour', 'Needed for 4K HDR and 120 Hz. The picture blinks once.', { off: 'Off', on: 'On', '4k': '4K', '8k': '8K' }),
+  C('other.darkMode', 'Dark room mode', 'Lowers the light for playing in the dark.', { off: 'Off', level1: 'Level 1', level2: 'Level 2' }),
+  S('other.qmsVrr', 'Quick media switching', 'No black screen when the frame rate changes.'),
+  S('other.enableQFT', 'Quick frame transport', 'Sends each frame sooner, for less delay.'),
+  S('other.freesync', 'FreeSync Premium', 'For AMD graphics.'),
+  S('other.lgLogoDisplay', 'LG logo at start', 'The picture the TV starts with.'),
+  S('sound.avSync', 'Sound sync', 'Allows the delay below.'),
+  R('sound.avSyncSpeaker', 'Speaker delay', 'When lips and sound do not match.'),
+  ...ports('sound.inputAudioFormat', id => C(id, 'Input audio', 'Bitstream keeps Dolby and Atmos as they are.', { bitstream: 'Bitstream', pcm: 'PCM' })),
+  S('sound.tvPowerSound', 'Power sound', 'When the TV turns on and off.'),
+  C('option.screenSaverTimer', 'LG’s screen saver after', 'LG’s own; Scarlet has its own time.', { 3: '3 minutes', 10: '10 minutes', 20: '20 minutes', 30: '30 minutes' }),
+  S('network.wolwowlOnOff', 'Wake from phone or computer', 'Lets other devices turn the TV on.')
+];
+const TWINS = { 'picture.contrast': 'other.gameAdjustContrast', 'picture.brightness': 'other.gameBlackLevel', 'picture.color': 'other.gameColorDepth', 'picture.sharpness': 'other.gameSharpness' };
+const act = id => ({ act: id });
+const HDMI = [
+  { id: 'picture', title: 'Picture', icon: 'picture', here: true, rows: ['picture.pictureMode', 'picture.backlight', 'picture.contrast', 'picture.brightness', 'picture.color', 'picture.sharpness',
+    'picture.colorTemperature', 'picture.hdrDynamicToneMapping', 'aspectRatio.arcPerApp', 'picture.energySaving', 'picture.eyeComfortMode', 'picture.filmMakerMode'] },
+  { id: 'sound', title: 'Sound', icon: 'volume', rows: ['sound.soundMode', 'sound.soundOutput', act('bluetooth'), 'sound.audioBalance', 'sound.autoVolume', 'sound.supportATMOS', 'sound.volumeControl',
+    'sound.avSync', 'sound.avSyncSpeaker', 'sound.eArcSupport', 'sound.soundOutputDigital', 'sound.inputAudioFormatHDMI1', 'sound.inputAudioFormatHDMI2', 'sound.inputAudioFormatHDMI3', 'sound.inputAudioFormatHDMI4',
+    'sound.tvSetupConfiguration', 'sound.tvPowerSound'] },
+  { id: 'network', title: 'Network', icon: 'wifi', rows: [act('wifi'), act('address'), act('dns'), 'network.wolwowlOnOff', act('mac')] },
+  { id: 'gaming', title: 'Gaming', icon: 'game', here: true, rows: ['other.gameOptimizationHDMI1', 'other.gameOptimizationHDMI2', 'other.gameOptimizationHDMI3', 'other.gameOptimizationHDMI4', 'other.gameOptimization',
+    'other.inputOptimization', 'other.enableALLM', 'other.gameGenre', 'other.blackStabilizer', 'other.whiteStabilizer', 'other.darkMode', 'other.fpsCounter', 'other.qmsVrr', 'other.enableQFT', 'other.freesync', 'other.uhdDeepColor'] },
+  { id: 'tone', title: 'Tone & colour', icon: 'tone', here: true, rows: ['picture.peakBrightness', 'picture.dynamicContrast', 'picture.expressionEnhancer', 'picture.gamma', 'picture.gammaLevel', 'picture.nearBlackDetail',
+    'picture.colorGamut', 'picture.tint', 'picture.dynamicColor', 'picture.skinColor', 'picture.grassColor', 'picture.skyColor'] },
+  { id: 'motion', title: 'Motion & noise', icon: 'motion', here: true, rows: ['picture.motionOfApp', 'picture.truMotionJudder', 'picture.truMotionBlur', 'picture.motionProOLED', 'picture.motionPro', 'picture.realCinema',
+    'picture.superResolution', 'picture.noiseReduction', 'picture.mpegNoiseReduction', 'picture.smoothGradation', 'aspectRatio.justScan'] },
+  { id: 'calibration', title: 'Calibration', icon: 'calibration', here: true, rows: ['picture.whiteBalanceColorTemperature', 'picture.whiteBalanceMethod', 'picture.wbPoint', 'picture.wbRed', 'picture.wbGreen', 'picture.wbBlue', 'picture.wbLuminance',
+    'picture.colorManagementColorSystem', 'picture.cmsSaturation', 'picture.cmsHue', 'picture.cmsLuminance', act('copy'), act('reset')] },
+  { id: 'tv', title: 'TV', icon: 'tv', rows: [act('sleep'), 'picture.screenShift', 'picture.logoLuminanceAdjust', 'option.screenSaverTimer', 'other.simplinkEnable', 'other.simplinkAutoPowerOn', 'option.quickStartMode',
+    'time.autoOff15Min', 'option.standByLight', 'other.lgLogoDisplay', 'option.pointerSpeed', 'option.pointerSize'] },
+  { id: 'menu', title: 'This menu', icon: 'sliders', rows: ['look', 'light', 'step', 'solo', 'info', 'arrow', 'opens'].map(act) },
+  { id: 'info', title: 'Info', icon: 'media-info', rows: ['signal', 'format', 'range', 'variable', 'usage', 'model', 'software', 'pixel', 'restart', 'lg'].map(act) }
+];
 const ITEMS = new Map(PAGES.flatMap(page => page.items.map(item => [item.id, Object.assign({ page: page.id }, item)])));
 const SERVICE = 'luna://com.webos.settingsservice/';
 const split = id => { const at = id.indexOf('.'); return [id.slice(0, at), id.slice(at + 1)]; };
@@ -245,7 +316,7 @@ module.exports = function tvSettings({ base, luna, log }) {
       let done = 0;
       for (const [place, old] of Object.entries(before)) {
         const item = ITEMS.get(old.id);
-        if (!item) continue;
+        if (!item) { left[place] = old; continue; }
         const r = await put(item, old.value, old.dimension || {});
         if (r.returnValue === false) { left[place] = old; log('TV setting', place, 'not put back:', r.errorText); } else done++;
       }
@@ -257,4 +328,4 @@ module.exports = function tvSettings({ base, luna, log }) {
   }
   return { read, write, undo };
 };
-module.exports.PAGES = PAGES;
+Object.assign(module.exports, { PAGES, MORE, HDMI, TWINS });

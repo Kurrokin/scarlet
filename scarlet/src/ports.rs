@@ -6,7 +6,7 @@ use std::{ffi::CStr, ptr, time::Duration};
 
 #[path = "ports_state.rs"]
 mod state;
-pub use state::state;
+pub use state::{names, state};
 /// The answer in the words of /inputs, by input. None: it is no list.
 pub fn read(answer: &Value) -> Option<Value> {
     if answer["returnValue"] == false {
@@ -15,7 +15,7 @@ pub fn read(answer: &Value) -> Option<Value> {
     let ports: Map<String, Value> = answer["devices"].as_array()?.iter().filter_map(|d| {
         let id = d["appId"].as_str().filter(|id| crate::model::PORTS.contains(id))?;
         Some((id.to_owned(), json!({"connected":d["connected"].as_bool(),"signalActive":d["hdmiSignalExist"].as_bool(),
-            "deviceState":state(d),"label":d["label"].as_str().unwrap_or("")})))
+            "deviceState":state(d),"label":d["label"].as_str().unwrap_or(""),"who":names(d)})))
     }).collect();
     Some(Value::Object(ports))
 }

@@ -25,7 +25,7 @@ pub(super) struct Window {
     standing: bool,
     /// The picture of this session, what is in front, and Home's wallpaper.
     shot: String,
-    front: String,
+    pub(super) front: String,
     home: String,
     asked: bool,
     /// The picture of the screen that is kept for this app: which session it is from.
@@ -158,7 +158,13 @@ impl Shell {
         self.notice = None;
         self.closing = false;
         self.slide = 0.;
-        self.wait.remove("launch");
+        // An input can be pulled out before the next time: a tab that shows and goes again would be worse than one that comes.
+        self.data.remove("inputs");
+        if self.wait.remove("launch") {
+            // Its answer may still come, and must not end the panel that is open by then.
+            self.writes.remove("launch");
+            self.outdated.insert("launch".into());
+        }
         self.glass_at = None;
         if !self.wall.is_empty() {
             self.wall.clear();
@@ -216,7 +222,7 @@ impl Shell {
     pub(super) fn read_later(&mut self, kind: Panel) -> bool {
         let Some(p) = self.panel.as_mut().filter(|p| p.resident) else { return false };
         // A page opened inside the panel has nothing to read here and must not take Quick Settings' place.
-        if !matches!(kind, Quick | Inputs | ManageInputs | Recent | Television) {
+        if !matches!(kind, Quick | Hdmi | Inputs | ManageInputs | Recent | Television) {
             return true;
         }
         // The entrance takes 0.16 s. Each read costs the TV a process, and those took its frames.
@@ -275,12 +281,19 @@ impl Shell {
         if self.volume_due.is_some() {
             self.volume_due = Some(Instant::now())
         }
-        let pending = !p.writes.is_empty()
+        // The word that this session is over needs no answer where the process stays.
+        let pending = p.writes.iter().any(|k| !p.resident || k != "panel-close")
+            || !self.tv_late.is_empty()
+            || !self.tv_waiting.is_empty()
             || self.queued_picture.is_some()
             || self.queued_settings.is_some()
             || !self.next_features.is_empty()
             || self.volume_due.is_some();
         !pending || p.draining.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2)
+    }
+    /// Its session is over, while changes may still be on their way.
+    pub fn panel_leaving(&self) -> bool {
+        self.panel.as_ref().is_some_and(|p| p.resident && p.exit)
     }
     pub(super) fn open_panel(&mut self) {
         self.panel = Some(Window::default());
@@ -324,6 +337,15 @@ impl Shell {
             state.version = version;
             state.shown = true;
             state.front = strv(&event["front"]).to_owned();
+            // What was known of the picture belongs to what was in front the last time.
+            let front = state.front.clone();
+            if !front.is_empty() && get(&self.data, "signal")["app"] != front.as_str() {
+                self.data.remove("signal");
+                if let Some(i) = self.data.get_mut("inputs").filter(|i| i.is_object()) {
+                    i["current"] = json!(if PORTS.contains(&front.as_str()) { &front } else { "" })
+                }
+            }
+            let Some(state) = self.panel.as_mut() else { return };
             if event["glass"] == true {
                 state.shot = format!("/glass-shot.jpg?panel={session}")
             }
@@ -346,7 +368,8 @@ impl Shell {
         if key == "settings" && event["settings"].is_object() {
             // The menu brightness changed: the open panel follows at once.
             self.put_settings(event["settings"].clone());
-            self.refresh_drawer()
+            self.refresh_drawer();
+            self.hdmi_again()
         }
         if key == "back" {
             self.press(Key::Back);

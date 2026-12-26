@@ -23,14 +23,182 @@ pub fn state() -> Value {
 }
 pub fn networks() -> Value {
     let r = luna::call_for("luna://com.webos.service.wifi/findnetworks", json!({}), 8000);
+    json!({ "networks": nearby(&r["foundNetworks"]) })
+}
+fn band(mhz: i64) -> &'static str {
+    if mhz >= 5925 { "6 GHz" } else if mhz > 4000 { "5 GHz" } else { "2.4 GHz" }
+}
+/// The networks around: the one in use first, then the saved ones, then by strength, twelve at most. One with several access points is one
+/// network, at its strongest; one with several bands is one for each band, where the TV can tell them apart (`group`).
+fn nearby(found: &Value) -> Vec<Value> {
+    let mut all: Vec<Value> = list(found).iter().map(|n| &n["networkInfo"]).filter(|n| n["ssid"].as_str().is_some_and(|s| !s.is_empty())).map(|n| {
+        let bands: Vec<&str> = list(&n["bssInfo"]).iter().filter_map(|b| b["frequency"].as_i64()).map(band).collect();
+        let one = n["group"].is_string() && bands.first().is_some_and(|b| bands.iter().all(|x| x == b));
+        let security = store::strings(&n["availableSecurityTypes"]).find(|t| !matches!(*t, "none" | "wps")).unwrap_or("");
+        json!({"ssid":n["ssid"],"bars":n["signalBars"].as_i64().unwrap_or(0),"secure":!security.is_empty(),"security":security,"profile":n["profileId"],
+            "band":if one { bands[0] } else { "" },"group":n["group"],"on":n["connectState"] == "ipConfigured"})
+    }).collect();
+    let several = |ssid: &Value, all: &[Value]| {
+        let mut b: Vec<&str> = all.iter().filter(|n| n["ssid"] == *ssid).filter_map(|n| n["band"].as_str()).collect();
+        b.sort_unstable();
+        b.dedup();
+        b.len() > 1 && !b.contains(&"")
+    };
+    let split: Vec<bool> = all.iter().map(|n| several(&n["ssid"], &all)).collect();
     let mut out: Vec<Value> = vec![];
-    for n in list(&r["foundNetworks"]).iter().map(|n| &n["networkInfo"]) {
-        if n["ssid"].as_str().is_some_and(|s| !s.is_empty()) && !out.iter().any(|o| o["ssid"] == n["ssid"]) && out.len() < 6 {
-            let secure = store::strings(&n["availableSecurityTypes"]).any(|t| t != "none");
-            out.push(json!({"ssid":n["ssid"],"bars":n["signalBars"].as_i64().unwrap_or(0),"secure":secure}))
+    for (mut n, split) in all.drain(..).zip(split) {
+        if !split {
+            (n["band"], n["group"]) = (json!(""), Value::Null)
+        }
+        match out.iter_mut().find(|o| o["ssid"] == n["ssid"] && o["band"] == n["band"]) {
+            Some(o) => {
+                if o["profile"].is_null() {
+                    o["profile"] = n["profile"].clone()
+                }
+                if n["on"] == true || o["on"] != true && n["bars"].as_i64() > o["bars"].as_i64() {
+                    for k in ["bars", "group", "on"] {
+                        o[k] = n[k].clone()
+                    }
+                }
+            }
+            None => out.push(n),
         }
     }
-    json!({ "networks": out })
+    out.sort_by_key(|n| (n["on"] != true, n["profile"].is_null(), -n["bars"].as_i64().unwrap_or(0)));
+    out.truncate(12);
+    out
+}
+/// Connects to a network nearby, a saved one (`profile`), or a hidden one. What is typed is handed to the TV and kept and logged nowhere.
+pub fn connect(b: &Value) -> Result<Value, String> {
+    let ssid = b["ssid"].as_str().filter(|s| (1..=32).contains(&s.len())).ok_or("Which network?")?;
+    let key = b["key"].as_str().unwrap_or("");
+    let _mine = take().ok_or("Wi-Fi is already switching")?;
+    let p = match b["profile"].as_i64() {
+        Some(id) if key.is_empty() => json!({"profileId":id}),
+        _ => {
+            let mut p = json!({"ssid":ssid});
+            if b["group"].is_string() {
+                p["group"] = b["group"].clone()
+            }
+            if b["hidden"] == true {
+                p["wasCreatedWithJoinOther"] = json!(true)
+            }
+            if !key.is_empty() {
+                if !(8..=64).contains(&key.len()) && b["security"] != "wep" {
+                    return Err("A password has 8 characters or more".into());
+                }
+                let kind = b["security"].as_str().filter(|s| settings::re!("^[a-z0-9-]{1,20}$").is_match(s)).unwrap_or("psk");
+                p["security"] = json!({"securityType":kind,"simpleSecurity":{"passKey":key}})
+            }
+            p
+        }
+    };
+    // The TV answers when it is connected, or has given up.
+    let r = luna::call_for("luna://com.webos.service.wifi/connect", p, 45_000);
+    let ok = r["returnValue"] != false;
+    log!("Wi-Fi: another network was chosen: {}", if ok { "connected" } else { "refused" });
+    if ok { Ok(state()) } else { Err("Could not connect. Check the password".into()) }
+}
+pub fn forget(profile: i64) -> bool {
+    luna::done(&luna::call_for("luna://com.webos.service.wifi/deleteprofile", json!({"profileId":profile}), 6000))
+}
+const SERVERS: [(&str, [&str; 2]); 4] = [("cloudflare", ["1.1.1.1", "1.0.0.1"]), ("quad9", ["9.9.9.9", "149.112.112.112"]), ("adguard", ["94.140.14.14", "94.140.15.15"]), ("google", ["8.8.8.8", "8.8.4.4"])];
+/// The connection in use, wired before wireless.
+fn link(c: &Value) -> Option<(&'static str, &Value)> {
+    ["wired", "wifi"].into_iter().map(|k| (k, &c[k])).find(|(_, l)| l["state"] == "connected")
+}
+/// The TV's address, how it got it, and its name servers.
+pub fn address() -> Value {
+    static MAC: Mutex<Value> = Mutex::new(Value::Null);
+    let c = connection();
+    let Some((kind, l)) = link(&c) else { return json!({"kind":""}) };
+    let mut mac = lock(&MAC);
+    if mac.is_null() {
+        let r = luna::call_for("luna://com.webos.service.connectionmanager/getinfo", json!({}), 3000);
+        if luna::done(&r) {
+            *mac = json!({"wired":r["wiredInfo"]["macAddress"],"wifi":r["wifiInfo"]["macAddress"]})
+        }
+    }
+    let first = l["dns1"].as_str().unwrap_or("");
+    let dns = SERVERS.iter().find(|s| s.1[0] == first).map_or(if l["gateway"] == first { "auto" } else { "own" }, |s| s.0);
+    json!({"kind":kind,"ip":l["ipAddress"],"gateway":l["gateway"],"fixed":l["method"] == "manual","dns":dns,"server":first,"mac":mac[kind].as_str().unwrap_or("").to_uppercase(),
+        "online":l["onInternet"] == "yes","busy":TRYING.load(Ordering::SeqCst)})
+}
+/// Four numbers a single device can have.
+fn is_address(a: &str) -> bool {
+    a.parse::<std::net::Ipv4Addr>().is_ok_and(|a| { let [n, ..] = a.octets(); n != 0 && n != 127 && n < 224 && !a.is_broadcast() })
+}
+static TRYING: AtomicBool = AtomicBool::new(false);
+/// Keeps the address the TV has, takes another one, or leaves it to the router again. A wrong address cuts the TV off, and then nobody could
+/// put it right from outside: without a way to the router within 20 s the router gives the address again, by itself.
+pub fn set_address(b: &Value) -> Result<Value, String> {
+    let c = connection();
+    let (_, l) = link(&c).ok_or("The TV is not connected")?;
+    let fixed = b["fixed"].as_bool().ok_or("expected {fixed}")?;
+    let ssid = l["ssid"].clone();
+    let send = move |mut p: Value| {
+        if ssid.as_str().is_some_and(|s| !s.is_empty()) {
+            p["ssid"] = ssid.clone()
+        }
+        luna::done(&luna::call_for("luna://com.webos.service.connectionmanager/setipv4", p, 8000))
+    };
+    if !fixed {
+        return if send(json!({"method":"dhcp"})) { Ok(address()) } else { Err("The TV refused it".into()) };
+    }
+    let text = |v: &Value| v.as_str().unwrap_or("").to_owned();
+    let (mask, gateway) = (text(&l["netmask"]), text(&l["gateway"]));
+    let ip = b["ip"].as_str().map_or_else(|| text(&l["ipAddress"]), |i| i.trim().to_owned());
+    let number = |a: &str| a.parse::<std::net::Ipv4Addr>().map(u32::from).unwrap_or(0);
+    // Outside the router's own network nothing would answer; its own number is taken, and so are the first and the last one.
+    let (m, i, g) = (number(&mask), number(&ip), number(&gateway));
+    if !is_address(&ip) || m == 0 || g == 0 || i & m != g & m || i == g || i & !m == 0 || i & !m == !m {
+        return Err(format!("Not an address of this network ({gateway})"));
+    }
+    if TRYING.swap(true, Ordering::SeqCst) {
+        return Err("One moment: the last change is being tried".into());
+    }
+    let servers: Vec<String> = ["dns1", "dns2"].iter().map(|k| text(&l[*k])).filter(|s| !s.is_empty()).collect();
+    let name = l["ssid"].clone();
+    if !send(json!({"method":"manual","address":ip,"netmask":mask,"gateway":gateway})) {
+        TRYING.store(false, Ordering::SeqCst);
+        return Err("The TV refused it".into());
+    }
+    // A fixed address brings no name servers with it: the ones in use stay.
+    if !servers.is_empty() {
+        name_servers(&servers, &name);
+    }
+    log!("the TV keeps a fixed address now");
+    spawn(move || {
+        let end = now() + 20_000.;
+        let mut there = false;
+        while !there && now() < end {
+            sleep(1500);
+            there = run("ping", &["-c", "1", "-W", "2", &gateway], 4000).ok
+        }
+        if !there {
+            log!("no way to the router with the fixed address: the router gives it again");
+            send(json!({"method":"dhcp"}));
+        }
+        TRYING.store(false, Ordering::SeqCst)
+    });
+    Ok(address())
+}
+fn name_servers(all: &[String], ssid: &Value) -> bool {
+    let mut p = json!({"dns":all});
+    if ssid.as_str().is_some_and(|s| !s.is_empty()) {
+        p["ssid"] = ssid.clone()
+    }
+    luna::done(&luna::call_for("luna://com.webos.service.connectionmanager/setdns", p, 8000))
+}
+pub fn set_dns(name: &str) -> Result<Value, String> {
+    let c = connection();
+    let (_, l) = link(&c).ok_or("The TV is not connected")?;
+    let all: Vec<String> = match SERVERS.iter().find(|s| s.0 == name) {
+        Some(s) => s.1.map(str::to_owned).into(),
+        None if name == "auto" => vec![l["gateway"].as_str().ok_or("No router")?.to_owned()],
+        None => return Err("Not one of the list".into()),
+    };
+    if name_servers(&all, &l["ssid"]) { Ok(address()) } else { Err("The TV refused it".into()) }
 }
 /// What Quick Settings shows. From the running subscription; the radio is asked only when Wi-Fi is not connected.
 pub fn status(ask: bool) -> Option<Value> {
@@ -180,6 +348,40 @@ pub fn start() {
         log!("Wi-Fi was off for a new connection when the service ended");
         after(0, repair);
     }
+}
+#[cfg(test)]
+#[test]
+fn networks_nearby() {
+    let n = |ssid: &str, bars: i64, mhz: i64, group: &str, more: Value| {
+        let mut v = json!({"ssid":ssid,"signalBars":bars,"bssInfo":[{"frequency":mhz}],"group":group,"availableSecurityTypes":["psk"]});
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"networkInfo":v})
+    };
+    let all = nearby(&json!([n("B", 3, 2412, "b1", json!({})), n("A", 1, 2412, "a1", json!({"profileId":7})), n("A", 2, 5180, "a2", json!({"connectState":"ipConfigured"})), n("B", 1, 2437, "b2", json!({})), n("", 3, 2412, "", json!({}))]));
+    assert_eq!(all.iter().map(|n| (n["ssid"].as_str().unwrap(), n["band"].as_str().unwrap(), n["bars"].as_i64().unwrap())).collect::<Vec<_>>(), [("A", "5 GHz", 2), ("A", "2.4 GHz", 1), ("B", "", 3)]);
+    for bad in ["0.1.1.1", "127.0.0.1", "224.0.0.1", "1.2.3", "300.1.1.1", ""] {
+        assert!(!is_address(bad), "{bad}")
+    }
+    assert!(is_address("192.168.1.20"))
+}
+#[cfg(test)]
+#[test]
+fn a_wrong_address_is_never_sent() {
+    let sent = std::sync::Arc::new(Mutex::new(vec![]));
+    let mine = std::sync::Arc::clone(&sent);
+    let _tv = luna::tests::plug(move |uri, p| {
+        if uri.ends_with("setipv4") || uri.ends_with("setdns") {
+            lock(&mine).push(p.clone())
+        }
+        json!({"returnValue":true,"wifi":{"state":"connected","ssid":"n","ipAddress":"192.168.1.20","netmask":"255.255.255.0","gateway":"192.168.1.1","dns1":"192.168.1.1","method":"dhcp"}})
+    });
+    for ip in ["10.0.0.5", "192.168.1.1", "192.168.1.255", "192.168.1.0", "x", "192.168.2.20"] {
+        assert!(set_address(&json!({"fixed":true,"ip":ip})).is_err(), "{ip}")
+    }
+    assert!(set_dns("x").is_err() && lock(&sent).is_empty());
+    set_address(&json!({"fixed":false})).unwrap();
+    set_dns("quad9").unwrap();
+    assert_eq!(*lock(&sent), [json!({"method":"dhcp","ssid":"n"}), json!({"dns":["9.9.9.9","149.112.112.112"],"ssid":"n"})])
 }
 #[cfg(test)]
 #[test]

@@ -67,6 +67,21 @@
     if (hosts.indexOf(prefs.host) >= 0) out.host = prefs.host;
     return out;
   }
+  /* What can be changed in the player itself, and what this page began with. Everything else is Scarlet's: an old copy of it must not
+     go back over what the viewer changed in Launcher settings meanwhile. */
+  var OWN = { size: 50, auto: true, nextSeason: true, autoplay: true, skip: false, lang: 'dub' }, known = {}, keeping = Promise.resolve();
+  function keepOwn(prefs, kind) {
+    var now = options(prefs, kind), change = {}, key = prefsKey(kind);
+    Object.keys(OWN).forEach(function (k) { if (k in now && now[k] !== known[k]) change[k] = known[k] = now[k]; });
+    if (!Object.keys(change).length) return;
+    // One after the other: a second change must not read the settings before the first one has written.
+    keeping = keeping.then(function () { return api('/settings', null, 3000); }).then(function (s) {
+      var all = {};
+      settings = s;
+      all[key] = Object.assign({}, s[key], change);
+      return save(all);
+    }).catch(function () { /* it stays so in this page */ });
+  }
   function save(change) { Object.assign(settings, change); return api('/settings', change).catch(function () {}); }
 
   /* Dim menus: the player's own menus follow the setting, the picture stays as it is. */
@@ -120,6 +135,7 @@
     seeded = JSON.stringify(first(kind));
     seed(kind).catch(function () { /* plays with what this page still knows */ }).then(function () {
       if (mine !== turn) return;
+      known = Object.assign({}, OWN, options(stored(kind, 'preferences', {}), kind));
       frame = document.createElement('iframe');
       frame.title = kind === 'tv' ? 'TV' : 'Anime';
       frame.allow = 'autoplay; fullscreen';
@@ -139,7 +155,7 @@
           if (Date.now() - pushAt > 30000) push(kind);
           else if (!pushLater) pushLater = setTimeout(function () { push(kind); }, 30000);
         },
-        syncPreferences: function (prefs) { var change = {}; change[prefsKey(kind)] = options(prefs, kind); save(change); },
+        syncPreferences: function (prefs) { keepOwn(prefs, kind); },
         syncWheel: function (layout) { var wheel = Object.assign({}, settings.wheel); wheel[kind] = layout; save({ wheel: wheel }); },
         browser: function () { return Promise.resolve(false); },
         // A page that only plays in its own window: Scarlet's title page is what comes back after it.

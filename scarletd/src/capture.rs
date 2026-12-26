@@ -117,6 +117,17 @@ fn tail(file: &str, most: usize) -> String {
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(most)..].join("\n")
 }
+/// A Wi-Fi password is being typed on Scarlet's keyboard, or was: no picture is taken then, and the arrows that chose its letters are left
+/// out for as long as they can stand in the last lines.
+static SECRET: Mutex<Option<(bool, f64)>> = Mutex::new(None);
+pub fn secret(on: bool) {
+    *lock(&SECRET) = Some((on, now()))
+}
+/// (typing now, the presses can tell what was typed)
+fn hidden() -> (bool, bool) {
+    // A Scarlet that ended meanwhile never says that it is over.
+    lock(&SECRET).map_or((false, false), |(on, at)| (on && now() - at < 600_000., now() - at < 1_800_000.))
+}
 /// The digits can be a PIN.
 fn without_digits(log: &str) -> String {
     settings::re!(r"keyid=\d+, state=(\d) uinput_code=(?:[2-9]|1[01])\b").replace_all(log, "state=$1 uinput_code=<digit>").into_owned()
@@ -135,6 +146,10 @@ pub fn record(how: &str) {
         return;
     }
     let _free = Free;
+    let (typing, presses_tell) = hidden();
+    if typing {
+        return log!("bug: not recorded, a password is being typed");
+    }
     let (at, start) = (unix_ms(), now());
     log!("bug: recording ({how})");
     // The TV can need seconds for its answers; what was in front when it began stands here.
@@ -177,7 +192,7 @@ pub fn record(how: &str) {
     let write = |name: &str, text: &str| store::save_at(&folder.join(name), text);
     report::clean_value(&mut state, &clean);
     let mut ok = write("service.log", &clean(&tail(report::LOG, 400)));
-    ok &= write("buttons.log", &without_digits(&tail(keys::HOOK_LOG, 160)));
+    ok &= write("buttons.log", &if presses_tell { "left out: a password was typed a short while ago".into() } else { without_digits(&tail(keys::HOOK_LOG, 160)) });
     // Last: where it is, the bug is whole (tools/get-bugs.ps1).
     ok &= write("state.json", &format!("{state:#}\n"));
     ok &= fs::rename(&folder, dir().join(format!("bug-{at}"))).is_ok();

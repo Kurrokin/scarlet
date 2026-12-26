@@ -1,0 +1,20 @@
+[
+ {"kind":"ps5","device":{"label":"PS5 Game Console","subList":[{"id":"SIMPLINK","osdName":"PlayStation 5"},{"id":"URCU","brandName":"PS5"}]}},
+ {"kind":"ps5","device":{"label":"HDMI 1","subList":[{"id":"SIMPLINK","osdName":"PlayStation 4"}]}},
+ {"kind":"pc","device":{"label":"PC","spdProductDescription":"GeForce RTX 5060","spdSourceDeviceInfo":"PC general","spdVendorName":"NVIDIA","subList":[]}},
+ {"kind":"pc","device":{"label":"HDMI 2","spdSourceDeviceInfo":"PC general","spdVendorName":"AMD"}},
+ {"kind":"streamer","device":{"label":"HDMI 2","subList":[{"id":"SIMPLINK","osdName":"SHIELD"}],"spdVendorName":"NVIDIA"}},
+ {"kind":"switch","device":{"label":"Nintendo Switch"}},
+ {"kind":"switch","device":{"label":"HDMI 4","spdVendorName":"Nintendo"}},
+ {"kind":"switch2","device":{"label":"Nintendo Switch 2"}},
+ {"kind":"switch2","device":{"label":"HDMI 1","spdProductDescription":"Switch2"}},
+ {"kind":"xbox","device":{"label":"HDMI 3","subList":[{"id":"SIMPLINK","osdName":"Xbox Series X"}]}},
+ {"kind":"appletv","device":{"label":"Apple TV"}},
+ {"kind":"appletv","device":{"label":"HDMI 2","subList":[{"id":"SIMPLINK","osdName":"AppleTV"}]}},
+ {"kind":"streamer","device":{"label":"Chromecast"}},
+ {"kind":"streamer","device":{"label":"Fire TV Stick"}},
+ {"kind":"console","device":{"label":"N.A Game Console"}},
+ {"kind":"","device":{"label":"HDMI 4","subList":[]}},
+ {"kind":"","device":{"label":"SPCA"}},
+ {"kind":"","device":{"label":"Network switch box","subList":[]}}
+]

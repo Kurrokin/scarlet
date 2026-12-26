@@ -1,4 +1,4 @@
-//! The dot of an HDMI input, for Scarlet (ports.rs) and its service (scarletd, /inputs).
+//! The dot of an HDMI input, for Scarlet (ports.rs) and its service (scarletd, /inputs), and which device it is.
 use serde_json::Value;
 
 /// The dot's state of one device as the input service describes it.
@@ -26,4 +26,11 @@ pub fn state(device: &Value) -> &'static str {
     } else {
         "unknown"
     }
+}
+
+/// Everything the TV says about who is there: the name it shows, and what the device says of itself over CEC and in its signal.
+pub fn names(device: &Value) -> String {
+    const SAID: [&str; 6] = ["label", "spdProductDescription", "spdSourceDeviceInfo", "spdVendorName", "osdName", "brandName"];
+    let parts = std::iter::once(device).chain(device["subList"].as_array().into_iter().flatten());
+    parts.flat_map(|d| SAID.iter().filter_map(|k| d[*k].as_str())).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" | ")
 }

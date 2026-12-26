@@ -28,12 +28,15 @@ fn ask(id: &str) -> Question {
         "pixel" => (
             "Run Pixel Cleaning?",
             "Cancel",
-            &[("When the TV is off", "pixel-later"), ("Now", "pixel-now")],
-            "It takes about ten minutes. The screen goes dark and the TV must stay plugged in.",
+            &[("When the TV is off", "pixel-later"), ("Light, now", "pixel-light"), ("Now", "pixel-now")],
+            "It takes about ten minutes. The screen goes dark and the TV must stay plugged in. Light is the TV’s gentler run.",
         ),
         "lg" => ("Open LG’s own settings?", "Cancel", &[("Open", "lg")], "Scarlet’s TV settings do not have this."),
         "buttons" => ("Change all buttons?", "Cancel", &[("Scarlet’s preset", "buttons-on"), ("As LG has them", "buttons-off")], "Your own choices on this page are replaced."),
         "remove" => ("Delete this app?", "Cancel", &[("Delete", "remove")], "The app and what it saved on this TV go. It can be installed again from its store."),
+        "copy" => ("Copy this picture to the other inputs?", "Cancel", &[("Copy", "copy")], "The values of this picture mode go to the same mode of the other HDMI inputs. Home and the apps keep theirs."),
+        "mode" => ("Reset this picture mode?", "Cancel", &[("Reset", "mode")], "Only the mode in use now, on this input. LG’s values come back."),
+        "forget" => ("Forget this network?", "Cancel", &[("Forget", "forget")], "The TV forgets its password, and leaves the network if it is on it now."),
         "skin-on" => ("Use the Blue Crimson layouts too?", "Only the colours", &[("Layouts too", "skin-on")], "Each one can be changed under Layouts."),
         "skin-off" => ("Put the ordinary layouts back too?", "Keep them", &[("Put back", "skin-off")], "Some parts still have the Blue Crimson layout."),
         _ => (
@@ -47,7 +50,14 @@ fn ask(id: &str) -> Question {
 pub(crate) fn question(data: &Data, id: &'static str) -> Row {
     let (title, no, yes, _) = ask(id);
     let name = strv(&get(data, "removing")["title"]);
-    let title = if id == "remove" && !name.is_empty() { format!("Delete {name}?") } else { title.into() };
+    let network = strv(&get(data, "forgetting")["ssid"]);
+    let title = if id == "remove" && !name.is_empty() {
+        format!("Delete {name}?")
+    } else if id == "forget" && !network.is_empty() {
+        format!("Forget {network}?")
+    } else {
+        title.into()
+    };
     let mut v = vec![Tile::new(no, ClosePanel)];
     v.extend(yes.iter().map(|(label, what)| Tile::new(label, Confirm(what))));
     Row::new(&title, v)
@@ -82,7 +92,8 @@ pub(super) fn detail(data: &Data, kind: Panel) -> String {
             _ if data.contains_key("wifi-switching") => "Switching Wi-Fi…",
             v if v["switching"] == true => "Switching Wi-Fi…",
             v if v["enabled"] == false => "Wi-Fi is off.",
-            _ => "Joining another network needs its password; LG’s page asks for it.",
+            _ if data.contains_key("wifi-joining") => "Connecting… This can take half a minute.",
+            _ => "OK joins a network. On a known one it also offers to forget it.",
         }
         .into(),
         Options(Section::Picture) => "Hold OK on a preset to rename, hide or remove it.".into(),
@@ -125,12 +136,14 @@ pub(super) fn draw(g: &mut Gpu, m: &Menu, hits: &mut Vec<(Rect, Focus)>, progres
     } else {
         let help = if help > 0. { 16. + 24. * help } else { 0. };
         let title = 30. * m.wrapped.title.len().max(1) as f32;
-        (640., 34. + title + help + 22. + 56. + 34.)
+        // Wider where the buttons need it.
+        let buttons: f32 = row.items.iter().map(|t| g.measure(&t.title, 20) + 74.).sum::<f32>() - 14.;
+        ((buttons + 68.).max(640.), 34. + title + help + 22. + 56. + 34.)
     };
     let s = 0.96 + 0.04 * progress;
     let (x, y) = (960. - w / 2., 540. - h / 2.);
     let card = [960. - w * s / 2., 540. - h * s / 2., w * s, h * s];
-    if g.look.skin.is_some() {
+    if g.navy() {
         g.rect(card, 34., render::preferences::UNDER)
     }
     g.panel(card, 34., false);
@@ -164,7 +177,7 @@ pub(super) fn draw(g: &mut Gpu, m: &Menu, hits: &mut Vec<(Rect, Focus)>, progres
     if help > 0. {
         top += 16.;
         for line in &m.wrapped.help {
-            g.text(line, [x + 34., top, w - 68., 24.], 18, [1., 1., 1., 0.65], true);
+            g.text(line, [x + 34., top, w - 68., 24.], 18, [1., 1., 1., 0.78], false);
             top += 24.;
         }
     }
@@ -232,8 +245,21 @@ impl Shell {
                 self.request("report", "/report", Some(json!({"kind":"report"})));
                 self.say("Preparing the report…")
             }
-            "pixel-now" | "pixel-later" => {
-                let body = if id == "pixel-now" { json!({"start":true}) } else { json!({"schedule":true}) };
+            "copy" | "mode" => {
+                let at = self.data.remove("asked-for").unwrap_or_default();
+                self.request("tvset-write", "/tv-settings", Some(json!({(if id == "copy" { "copy" } else { "reset" }):true,"at":at})));
+                self.say(if id == "copy" { "Copying to the other inputs…" } else { "Resetting this picture mode…" })
+            }
+            "forget" => {
+                let n = self.data.remove("forgetting").unwrap_or_default();
+                self.request("wifi-forget", "/wifi/forget", Some(json!({"profile":n["profile"]})))
+            }
+            "pixel-now" | "pixel-later" | "pixel-light" => {
+                let body = match id {
+                    "pixel-now" => json!({"start":true}),
+                    "pixel-light" => json!({"light":true}),
+                    _ => json!({"schedule":true}),
+                };
                 self.request("pixel-set", "/pixel-cleaning", Some(body))
             }
             "remove" => {

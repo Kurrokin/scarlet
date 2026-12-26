@@ -48,7 +48,8 @@ impl Shell {
             data: KEPT.iter().filter_map(|k| self.data.get(*k).map(|v| (*k, v.clone()))).collect(),
             pc: (self.pc.scroll, self.pc.goal),
         };
-        self.rows = rows(&self.data, p);
+        // `go` builds those of the next page.
+        self.rows = vec![Row::new("", vec![])];
         self.places.push(place)
     }
     /// The page is open: what waited there comes back. False when nothing did.

@@ -109,6 +109,8 @@ impl Worker {
 pub struct Pipeline(
     Option<Worker>,
     Option<std::collections::HashMap<char, Vec<u8>>>,
+    /// When the worker was started last.
+    std::time::Instant,
 );
 impl Pipeline {
     #[cfg(feature = "diagnostics")]
@@ -127,13 +129,22 @@ impl Pipeline {
         }
     }
     pub fn new() -> Self {
-        Self(Worker::start(), None)
+        Self(Worker::start(), None, std::time::Instant::now())
+    }
+    /// The 64-bit worker. One that was lost, as after a silence right after power-on, is started again, at most once a minute: without
+    /// it every later picture is decoded in this 32-bit process.
+    fn worker(&mut self) -> Option<&mut Worker> {
+        if self.0.is_none() && self.2.elapsed().as_secs() >= 60 {
+            self.2 = std::time::Instant::now();
+            self.0 = Worker::start()
+        }
+        self.0.as_mut()
     }
     pub fn avatar(&mut self, c: char) -> Option<Pixels> {
         if !decode::FACES.contains(c) {
             return None;
         }
-        if let Some(worker) = self.0.as_mut() {
+        if let Some(worker) = self.worker() {
             match worker.request(&[], c as u32, 0) {
                 Ok(Some(p)) => return Some(p),
                 Err(_) => {
@@ -149,7 +160,7 @@ impl Pipeline {
         if b.is_empty() || !decode::valid(w, h) || b.len() > decode::MAX_SOURCE {
             return None;
         }
-        if let Some(ref mut worker) = self.0 {
+        if let Some(worker) = self.worker() {
             if let Ok(result) = worker.request(b, w, h) {
                 return result;
             }

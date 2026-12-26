@@ -127,10 +127,27 @@ pub fn options(data: &Data, section: Section) -> Row {
             for (id, label) in crate::settings::choices(key, cfg) {
                 let mut t = Tile::new(label, SetZone(key, id)).note(if id == now { "✓" } else { "" });
                 t.checked = id == now;
+                // Each logo and symbol shows itself; "As the device" shows which one that is.
+                let input = |own: &str| {
+                    let port = key.split_once('.').map_or("", |k| k.1);
+                    let mut v = list(&get(data, "inputs")["inputs"]).iter().find(|v| strv(&v["id"]).ends_with(port)).cloned().unwrap_or_else(|| json!({}));
+                    v[own] = json!(id);
+                    v
+                };
+                match key {
+                    k if k.starts_with("logo.") => t.logo = crate::marks::logo(&input("logo"), cfg),
+                    k if k.starts_with("symbol.") => t.glyph = crate::marks::symbol(&input("symbol"), cfg),
+                    // "Automatic" shows what it takes the device for now.
+                    k if k.starts_with("port.") && id == "auto" => t.logo = crate::marks::logo(&input("kind"), cfg),
+                    k if k.starts_with("port.") => t.logo = crate::marks::logo(&json!({"shown":if id == "tv" { "hdmi" } else { id }}), cfg),
+                    "pcLogo" => t.logo = crate::marks::logo(&json!({"shown":"pc"}), &json!({"pcLogo":id})),
+                    "appleTile" => t.logo = crate::marks::logo(&json!({"shown":"appletv"}), &json!({"appleTile":id})),
+                    _ => {}
+                }
                 v.push(t)
             }
             let rows = &crate::settings::spec()["rows"];
-            let id = if key.starts_with("port.") { "port.kind" } else { key };
+            let id = match key.split_once('.') { Some(("port", _)) => "port.kind", Some(("logo", _)) => "port.logo", Some(("symbol", _)) => "port.symbol", _ => key };
             // The name of a part alone does not say what of it is chosen here.
             let name = strv(&rows[id][0]);
             let title = match key.split_once('.') {

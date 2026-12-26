@@ -18,7 +18,23 @@ pub struct Skin {
     pub accent: Color,
     /// The accent as text.
     pub kicker: Color,
+    /// Black: nothing but true black, a warm white and thin lines; what has the focus has an outline (gl.rs `blacken`).
+    pub black: bool,
 }
+/// The theme Black, after the menu of webos-quick-menu: pixels that are off, on an OLED.
+pub const BLACK_SKIN: Skin = Skin {
+    sub: [0.659, 0.643, 0.620, 1.],
+    ink: [0.925, 0.906, 0.875, 1.],
+    rest: [0.169, 0.165, 0.157, 1.],
+    chosen: [0.290, 0.278, 0.267, 1.],
+    on: [0.227, 0.216, 0.204, 1.],
+    focus: [0.925, 0.906, 0.875, 1.],
+    halo: [0., 0., 0., 0.],
+    accent: [0.925, 0.906, 0.875, 1.],
+    kicker: [0.659, 0.643, 0.620, 1.],
+    black: true,
+};
+pub static BLACK: Look = Look { skin: Some(&BLACK_SKIN), ..PLAIN };
 pub const CRIMSON: Skin = Skin {
     sub: [0.80, 0.84, 1., 0.74],
     ink: [0.043, 0.055, 0.133, 1.],
@@ -29,6 +45,7 @@ pub const CRIMSON: Skin = Skin {
     halo: [1., 0.18, 0.33, 0.42],
     accent: [1., 0.302, 0.416, 1.],
     kicker: [1., 0.478, 0.565, 1.],
+    black: false,
 };
 /// What a coloured glass does with the picture behind it (ui.frag `stain`), and the colours of the parts that lie on it.
 #[derive(Clone, Copy, PartialEq)]
@@ -123,6 +140,10 @@ impl Gpu {
     }
     /// A large thing that is switched on: the tint's colour, calmer than on its small round button.
     pub fn switched_on(&mut self, q: crate::gl::Rect, r: f32, usual: Color) {
+        if let Some(skin) = self.look.skin.filter(|s| s.black) {
+            self.rect(q, r, [0.086, 0.082, 0.078, 1.]);
+            return self.outline(q, r, skin.chosen, 0.)
+        }
         match self.look.on {
             Some([red, green, blue, _]) => {
                 self.leaf_of(q, r, [red, green, blue, 0.45]);

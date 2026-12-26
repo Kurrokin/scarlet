@@ -305,22 +305,63 @@ pub fn close_all() -> Result<Value, String> {
 #[path = "../../scarlet/src/ports_state.rs"]
 mod state;
 const INPUTS: &str = "inputs.json";
-const KINDS: [&str; 6] = ["auto", "ps5", "pc", "streamer", "tv", "hdmi"];
+const KINDS: [&str; 10] = ["auto", "ps5", "switch", "switch2", "xbox", "appletv", "pc", "streamer", "tv", "hdmi"];
+/// The large coloured logos and the small symbols an input can have instead of its device's (scarlet/src/marks.rs draws them).
+const LOGOS: [&str; 13] = ["auto", "playstation", "switch", "switch2", "xbox", "windows", "windows4", "appletv", "pc", "desk", "streamer", "earlier", "hdmi"];
+const SYMBOLS: [&str; 14] = ["auto", "playstation", "ps5", "switch", "switch2", "xbox", "windows", "appletv", "pc", "tower", "desk", "stream", "streamer", "hdmi"];
 pub fn is_port(id: &str) -> bool {
     matches!(id.strip_prefix("com.webos.app.hdmi"), Some("1" | "2" | "3" | "4"))
 }
-/// What is plugged in, guessed from the name the TV shows for the input.
-fn guess(label: &str) -> &'static str {
+/// What is plugged in, out of everything the TV and the device say (ports_state.rs). Empty: nothing that tells. The same list is in
+/// tv/aurorad.js; test/input-devices.json holds both to it.
+fn guess(names: &str) -> &'static str {
     use settings::re;
-    if re!(r"(?i)ps ?[45]|playstation").is_match(label) {
+    if re!(r"(?i)switch ?2\b").is_match(names) {
+        "switch2"
+    } else if re!(r"(?i)nintendo|(^|\| )switch( oled| lite)?( \||$)").is_match(names) {
+        "switch"
+    } else if re!(r"(?i)\bps ?[345]\b|playstation|\bscei\b").is_match(names) {
         "ps5"
-    } else if re!(r"(?i)\b(pc|computer|desktop|laptop)\b").is_match(label) {
-        "pc"
-    } else if re!(r"(?i)stream|apple ?tv|chromecast|google ?tv|fire ?tv|firestick|shield|roku|mi ?box").is_match(label) {
+    } else if re!(r"(?i)xbox").is_match(names) {
+        "xbox"
+    } else if re!(r"(?i)apple ?tv").is_match(names) {
+        "appletv"
+    // SHIELD is made by the maker of many PCs' graphics.
+    } else if re!(r"(?i)stream|chromecast|google ?tv|fire ?tv|firestick|shield|\broku\b|mi ?box").is_match(names) {
         "streamer"
+    } else if re!(r"(?i)\b(pc|computer|desktop|laptop|windows|nvidia|geforce|radeon|amd|intel)\b").is_match(names) {
+        "pc"
+    } else if re!(r"(?i)\bconsole\b").is_match(names) {
+        "console"
     } else {
-        "hdmi"
+        ""
     }
+}
+/// The device at a port. Switched off, or after a restart, the TV often only says "HDMI 3": then it is what it was the last time.
+fn device_at(port: i32, d: &Value) -> String {
+    let now = guess(&state::names(d));
+    if d["hdmiPlugIn"] == false || d["connected"] == false && d["hdmiPlugIn"].is_null() {
+        // Pulled out: whatever comes next is not this one.
+        store::state(|s| s.get_mut("portKinds").and_then(Value::as_object_mut).is_some_and(|all| all.remove(&port.to_string()).is_some()));
+        return if now.is_empty() { "hdmi".into() } else { now.into() };
+    }
+    let mut out = now.to_owned();
+    store::state(|s| {
+        let all = s.entry("portKinds").or_insert_with(|| json!({}));
+        let key = port.to_string();
+        if matches!(now, "" | "console") {
+            if let Some(k) = all[&key].as_str() {
+                out = k.to_owned()
+            }
+            return false;
+        }
+        if !all.is_object() || all[&key] == now {
+            return false;
+        }
+        all[&key] = json!(now);
+        true
+    });
+    if out.is_empty() { "hdmi".into() } else { out }
 }
 /// The devices as the TV told them just now. Several who ask at once share one question.
 static PORTS: Mutex<(f64, Value)> = Mutex::new((f64::MIN, Value::Null));
@@ -336,7 +377,17 @@ fn ports() -> Value {
     kept.1.clone()
 }
 pub fn inputs() -> Value {
-    let devices = ports();
+    inputs_of(ports())
+}
+/// The same out of what the TV said last, for the first picture of a panel: nobody waits for it, and the panel asks anew by itself.
+pub fn known_inputs() -> Option<Value> {
+    // Being asked right now: then the answer is about to come anyway. An old one could show a tab of what is gone.
+    let kept = PORTS.try_lock().ok().filter(|k| now() - k.0 < 60_000.)?;
+    let devices = kept.1.clone();
+    drop(kept);
+    devices.is_array().then(|| inputs_of(devices))
+}
+fn inputs_of(devices: Value) -> Value {
     let saved = store::json(INPUTS);
     let mut logos = json!({});
     for k in ["ps5", "pc", "streamer"] {
@@ -358,8 +409,10 @@ pub fn inputs() -> Value {
             _ => String::new(),
         };
         let kind = mine["kind"].as_str().filter(|k| KINDS.contains(k)).unwrap_or("auto");
+        let own = |key: &str, all: &[&'static str]| mine[key].as_str().and_then(|v| all.iter().find(|a| **a == v)).copied().unwrap_or("auto");
         json!({"id":id,"port":port,"label":label,"tvIcon":icon,"connected":d["connected"].as_bool(),"signalActive":d["hdmiSignalExist"].as_bool(),
-            "deviceState":state::state(d),"kind":kind,"shown":if kind == "auto" { guess(label) } else { kind },"hidden":mine["hidden"] == true})
+            "deviceState":state::state(d),"kind":kind,"shown":if kind == "auto" { device_at(port, d) } else { kind.into() },"hidden":mine["hidden"] == true,
+            "logo":own("logo", &LOGOS),"symbol":own("symbol", &SYMBOLS),"tab":mine["tab"] != false})
     }).collect();
     json!({"logos":logos,"current":if is_port(&under) { under } else { String::new() },"inputs":ports})
 }
@@ -372,8 +425,15 @@ pub fn set_input(b: &Value) {
     if b["kind"].as_str().is_some_and(|k| KINDS.contains(&k)) {
         mine["kind"] = b["kind"].clone()
     }
-    if b["hidden"].is_boolean() {
-        mine["hidden"] = b["hidden"].clone()
+    for (key, all) in [("logo", &LOGOS[..]), ("symbol", &SYMBOLS[..])] {
+        if b[key].as_str().is_some_and(|k| all.contains(&k)) {
+            mine[key] = b[key].clone()
+        }
+    }
+    for key in ["hidden", "tab"] {
+        if b[key].is_boolean() {
+            mine[key] = b[key].clone()
+        }
     }
     store::save(INPUTS, &all);
 }
@@ -385,6 +445,9 @@ fn removable_and_guessed() {
     assert_eq!(removal(&app("a.b", "/media/cryptofs/apps")), Some("remove"));
     assert_eq!(removal(&app("a.b", "/usr/palm")), None);
     assert_eq!(removal(&app(SCARLET, "/media/developer/apps")), None);
-    assert_eq!((guess("PS5 Game Console"), guess("My PC"), guess("SPCA"), guess("Apple TV")), ("ps5", "pc", "hdmi", "streamer"));
+    let all: Value = serde_json::from_str(include_str!("../../test/input-devices.json")).unwrap();
+    for t in list(&all) {
+        assert_eq!(guess(&state::names(&t["device"])), t["kind"], "{}", t["device"])
+    }
     assert!(is_port("com.webos.app.hdmi3") && !is_port("com.webos.app.hdmi5") && !is_port("com.webos.app.hdmi33"));
 }

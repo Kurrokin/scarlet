@@ -8,7 +8,7 @@ The Watched webOS tile uses the Watched logo from the owner-supplied Watched And
 
 Scarlet embeds [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) under the [SIL Open Font License 1.1](scarlet/assets/OFL.txt). LG fonts are read from the TV at runtime. The native package includes license files and a dependency list generated from the locked Cargo graph, including image, fontdue, serde_json and libc. The shell uses the installed SDL2, OpenGL ES and libcurl libraries. The webOS SDK is a build dependency and is excluded from the package.
 
-The mark on the PS5's tile in Recently opened follows the drawing in [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0). “PlayStation” and its mark are trademarks of Sony Interactive Entertainment Inc.; they name the console on the input and nothing else.
+The marks of PlayStation, Xbox, Nintendo Switch, Apple and Apple TV on the HDMI inputs follow the drawings in [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0); the four panes of Windows, the PC, the streamer and the other drawings in `scarlet/assets/marks` were made for Scarlet. “PlayStation” and its mark are trademarks of Sony Interactive Entertainment Inc., “Nintendo Switch” and “Nintendo Switch 2” of Nintendo, “Xbox” and “Windows” of the Microsoft group of companies, “Apple” and “Apple TV” of Apple Inc. They name the device on an input and nothing else; none of these companies made, checked or supports Scarlet.
 
 ## scarletd (the Rust service, 3.0.0)
 
@@ -52,6 +52,34 @@ Scarlet's PC player is Plyn 0.11.0, formerly PlxNative, by Gleb Linnik and contr
 ## MyMemory (translation)
 
 Scarlet translates wallpaper captions that exist only in other languages with the MyMemory service (https://mymemory.translated.net). Only a caption and its language pair are sent, nothing else (`tv/wallpapers.js`). Its terms apply to that service.
+
+## webos-quick-menu
+
+The menu of an HDMI input and of the TV settings in Quick Settings follows [webos-quick-menu](https://github.com/Luciano-Gert/webos-quick-menu), released under the MIT License. It was written anew in Rust for Scarlet; the arrangement of the layout “Original”, the choice of pages and settings, and the names of the TV’s keys behind them come from there.
+
+```text
+MIT License
+
+Copyright (c) 2026 webos-quick-menu contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Glasshouse
 

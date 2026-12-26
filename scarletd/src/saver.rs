@@ -20,6 +20,7 @@ pub fn start(automatic: bool) -> Value {
     };
     // The panel is a window of its own and has to be told.
     panel::stop();
+    crate::signal::stop("screensaver");
     let token = random(8);
     let app = if before == SCARLET { SCARLET } else { OVERLAY };
     core().saver = Some(Saver { app: app.into(), token: token.clone(), since: now(), confirmed: false, guard: automatic.then(|| (before.clone(), user)) });

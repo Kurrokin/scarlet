@@ -151,7 +151,7 @@ pub(super) fn horizon(
         g.glass([0., 826., 1920., 254.], 0.)
     }
     g.edge = edge;
-    if g.look.skin.is_some() {
+    if g.navy() {
         g.horizon_line([0., 825., 1920., 2.])
     } else {
         let [bright, soft] = [0.22, 0.10].map(|a| g.line(a));
@@ -214,13 +214,21 @@ pub(super) fn horizon(
 }
 
 /// The inputs as cards along the bottom.
-pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, current: Option<&str>, progress: f32, waiting: bool, dt: f32, hits: &mut Vec<(Rect, Focus)>) -> bool {
+pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, cfg: &Value, current: Option<&str>, progress: f32, waiting: bool, dt: f32, hits: &mut Vec<(Rect, Focus)>) -> bool {
+    let (logos, dots) = (cfg["pickerLogos"] != false, cfg["pickerDot"] != false);
+    let (back, arrow) = (menu.back, menu.arrow && !g.unlit);
     let row = menu.groups.first_mut().unwrap();
     row.prepare_zoom();
     let n = row.items.len();
     let empty = n <= 1;
     let mut x = (1920. - if empty { 560. + 140. } else { (n - 1) as f32 * 320. + 120. }) * 0.5;
     let y = 806. + 32. * (1. - progress);
+    if back {
+        let a = [x - 78., y + 61., 58., 58.];
+        plate(g, a, 29.);
+        super::quick::arrow(g, a, 26., arrow);
+        hits.push((grow(a, 6.), Focus::Arrow))
+    }
     if empty {
         let q = [x, y + 40., 560., 100.];
         plate(g, q, 28.);
@@ -230,7 +238,7 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
     let mut moving = false;
     for (i, t) in row.items.iter().enumerate() {
         let manage = i + 1 == n;
-        let on = row.at == i && !g.unlit;
+        let on = row.at == i && !g.unlit && !arrow;
         moving |= ease(&mut row.zoom[i], if on { 100. } else { 0. }, dt);
         let k = 1. + row.zoom[i] * 0.0006;
         let w = if manage { 120. } else { 300. };
@@ -254,15 +262,24 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
             g.text("Manage", [rest[0], y + 104., w, 26.], 18, c, true)
         } else {
             let icon = [at(rest[0] + 24.), down(y + 22.), 64. * k, 64. * k];
-            if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
+            if t.icon.is_empty() && logos {
+                crate::marks::draw(g, t.logo, icon, 18. * k)
+            } else if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
                 images.want(&t.icon, 96, 96);
                 g.icon(t.glyph, icon, c)
             }
             // "HDMI 3 · PC" in the list: the name is the card's title, the number goes with its state.
             let (port, name) = t.title.split_once(" · ").unwrap_or((&t.title, &t.title));
             g.text(name, [rest[0] + 24., y + 96., 252., 34.], 26, c, false);
-            let state = if port == name { t.note.clone() } else { format!("{port} · {}", t.note) };
-            g.text(&state, [rest[0] + 24., y + 134., 252., 26.], 18, [c[0], c[1], c[2], 0.76], false);
+            let here = matches!(&t.action, Launch(id) if Some(id.as_str()) == current);
+            let note = if here { "On the screen" } else { &t.note };
+            let state = if port == name { note.to_owned() } else { format!("{port} · {note}") };
+            let dot = t.dot.filter(|_| dots);
+            g.text(&state, [rest[0] + if dot.is_some() { 46. } else { 24. }, y + 134., if dot.is_some() { 230. } else { 252. }, 26.], 18, [c[0], c[1], c[2], 0.76], false);
+            if let Some([r, gr, b, _]) = dot {
+                let m = if on && !g.black() { 0.6 } else { 1. };
+                g.rect([at(rest[0] + 24.), down(y + 141.), 12. * k, 12. * k], 6. * k, [r * m, gr * m, b * m, 1.])
+            }
             if matches!(&t.action, Launch(id) if Some(id.as_str()) == current) {
                 let c = g.accent();
                 let c = if on && c == WHITE { INK } else { c };
@@ -349,13 +366,12 @@ pub(super) fn recents(
             images.card(g, tile, t, false, false, 14.);
             images.bare = false
         } else {
-            // The PlayStation has its own blue.
-            let own = t.glyph == "playstation";
-            g.rect(tile, 14., if own { t.background } else if on { [0., 0., 0., 0.10] } else { [1., 1., 1., 0.08] });
+            let own = t.icon.is_empty() && !t.logo.is_empty();
+            if own { crate::marks::draw(g, t.logo, tile, 14.) } else { g.rect(tile, 14., if on { [0., 0., 0., 0.10] } else { [1., 1., 1., 0.08] }) }
             let icon = [tile[0] + 40., tile[1] + 12., 48., 48.];
-            if !g.image(&t.icon, icon, 0., false) {
+            if !own && !g.image(&t.icon, icon, 0., false) {
                 images.want(&t.icon, 96, 96);
-                g.icon(t.glyph, icon, if on && !own { INK } else { WHITE })
+                g.icon(t.glyph, icon, if on { INK } else { WHITE })
             }
         }
         let name = if t.icon == "@youtube" { "YouTube" } else { &t.title };

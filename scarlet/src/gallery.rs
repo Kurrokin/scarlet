@@ -9,7 +9,7 @@ pub(super) fn context(
 ) {
     hits.clear();
     g.alpha = shown;
-    let mut w = (g.measure(&menu.title, 15) + 56.).max(260.);
+    let mut w = (g.measure(&menu.title, 17) + 56.).max(260.);
     let first = menu
         .at
         .saturating_sub(8)
@@ -39,8 +39,8 @@ pub(super) fn context(
     }
     g.text(
         &menu.title,
-        [x + 27., y + 14., w - 54., 19.],
-        15,
+        [x + 27., y + 13., w - 54., 21.],
+        17,
         SUB,
         false,
     );
@@ -146,8 +146,12 @@ pub(super) fn header(
 pub(super) fn badges(g: &mut Gpu, t: &Tile, q: Rect) {
     if t.checked {
         let c = [q[0] + q[2] - 22., q[1] - 10., 30., 30.];
-        g.rect(c, 15., [0.239, 0.545, 1., 1.]);
-        g.text("✓", c, 17, WHITE, true);
+        if g.black() {
+            g.on_disc(c, 15., WHITE, "media-check", 6.)
+        } else {
+            g.rect(c, 15., [0.239, 0.545, 1., 1.]);
+            g.text("✓", c, 17, WHITE, true)
+        }
     }
     if t.favorite {
         let c = [q[0] + 10., q[1] + 10., 30., 30.];

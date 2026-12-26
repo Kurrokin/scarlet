@@ -34,24 +34,13 @@ pub(super) fn heading(g: &mut Gpu, m: &Menu, [x, y, w, h]: Rect) {
 }
 /// Aurora's switch: 68 x 40 with a 32 px knob that slides.
 pub(in crate::shell) fn switch(g: &mut Gpu, q: Rect, checked: bool, on: bool, knob: f32) {
-    let plate = match (checked, on) {
-        (true, false) => [0.204, 0.78, 0.349, 1.],
-        (true, true) => [0.184, 0.694, 0.31, 1.],
-        (false, false) => [1., 1., 1., 0.22],
-        (false, true) => [0., 0., 0., 0.4],
-    };
-    if checked {
-        g.picked(q, 20., plate)
-    } else {
-        g.rect(q, 20., plate)
-    }
-    g.rect([q[0] + 4. + 28. * knob, q[1] + 4., 32., 32.], 16., WHITE);
+    g.toggle(q, checked, on, knob)
 }
 /// A switch that does nothing now is as faint as its name.
 pub(super) fn dimmed(g: &mut Gpu, dim: bool, draw: impl FnOnce(&mut Gpu)) {
     let alpha = g.alpha;
     if dim {
-        g.alpha *= 0.45
+        g.alpha *= 0.55
     }
     draw(g);
     g.alpha = alpha
@@ -95,6 +84,7 @@ pub(super) fn hint(m: &Menu, tiles: bool) -> &'static str {
     match (m.reordering, m.side) {
         (true, false) if tiles => "◀ ▶ ▲ ▼ move it · OK saves · BACK cancels",
         (true, _) => "▲ ▼ move it · OK saves · BACK cancels",
+        (false, false) if row.key == "picker-order" => "OK picks it up · ▲ ▼ move it · OK puts it down",
         (_, true) if m.groups[m.group].key != "power" => "Hold OK on a category to move it",
         (_, false) if !crate::shell::shelves::fixed(row.key) && row.items.len() > 1 && row.selected().is_some_and(|t| !t.id.is_empty()) => HOLD_HINT,
         _ => "",
@@ -105,7 +95,7 @@ fn control(g: &mut Gpu, t: &Tile, q: Rect, on: bool, knob: f32, tiles: bool, cla
     let c = if on { INK } else { WHITE };
     let sub = if on { [0.12, 0.12, 0.12, 0.76] } else { SUB };
     // A setting that does nothing now stays in its place, faint.
-    let c = [c[0], c[1], c[2], if t.dim { 0.45 } else { 1. }];
+    let c = [c[0], c[1], c[2], if t.dim { 0.55 } else { 1. }];
     let about = t.about.as_str();
     let toggle = switched(t);
     let radius = if tiles { 28. } else { 20. };
@@ -512,14 +502,48 @@ pub(super) fn options(
     g.lift += drop;
     let panel = [x, 28., pw, h];
     // Blue Crimson's glass over its own light is thin: the rows beside it must not show through.
-    if m.beside.is_some() && (bind || g.look.skin.is_some()) {
+    if m.beside.is_some() && (bind || g.navy()) {
         g.rect(panel, 34., UNDER)
     }
     g.panel(panel, 34., false);
     hits.push((panel, Focus::Card));
-    for (i, line) in m.wrapped.title.iter().take(2).enumerate() {
-        g.text(line, [x + 23., 55. + 30. * i as f32, pw - 46., 30.], 24, WHITE, false);
+    // The way back stands before the title; without it the title is where it always was.
+    let left = if m.back { 83. } else { 23. };
+    if m.back {
+        let q = [x + 23., 46., 48., 48.];
+        super::quick::arrow(g, q, 24., m.arrow && !g.unlit);
+        hits.push((grow(q, 6.), Focus::Arrow))
     }
+    for (i, line) in m.wrapped.title.iter().take(2).enumerate() {
+        g.text(line, [x + left, 55. + 30. * i as f32, pw - 23. - left, 30.], 24, WHITE, false);
+    }
+    // While it has the focus no row is lit.
+    let unlit = g.unlit;
+    g.unlit |= m.arrow;
+    let moving = rest(g, m, wheel, data, hits, Rest { section, x, pw, h, inside, bind, pc, profiles, head, reserve, lower, drop, first_hit, dt });
+    g.unlit = unlit;
+    moving | sliding
+}
+struct Rest {
+    section: Section,
+    x: f32,
+    pw: f32,
+    h: f32,
+    inside: bool,
+    bind: bool,
+    pc: bool,
+    profiles: bool,
+    head: usize,
+    reserve: f32,
+    lower: f32,
+    drop: f32,
+    first_hit: usize,
+    dt: f32,
+}
+/// What stands under the title of a panel.
+fn rest(g: &mut Gpu, m: &mut Menu, wheel: &timer::Wheel, data: &Data, hits: &mut Vec<(Rect, Focus)>, r: Rest) -> bool {
+    let Rest { section, x, pw, h, inside, bind, pc, profiles, head, reserve, lower, drop, first_hit, dt } = r;
+    let row = &m.groups[0];
     if section == Section::Volume || section == Section::TvBar {
         let volume = section == Section::Volume;
         let level = if volume {
@@ -527,10 +551,11 @@ pub(super) fn options(
         } else {
             tv_settings::level(data)
         };
-        let thumbs = !volume && tv_settings::open_item(data)["id"] == "youtubeThumbs";
-        if thumbs {
-            // The word and its share, across from the title.
-            let name = crate::settings::thumbs(&json!({"youtubeThumbs":tv_settings::open_item(data)["value"].to_string()})).1;
+        let steps = if volume { None } else { tv_settings::stepped(data) };
+        let thumbs = steps.is_some();
+        let count = steps.as_ref().map_or(10, |s| s.0);
+        if let Some((_, name)) = steps {
+            // The word for the step, across from the title.
             let w = g.measure(&name, 20);
             g.text(&name, [x + pw - 23. - w, 55., w + 1., 30.], 20, WHITE, false)
         }
@@ -542,22 +567,27 @@ pub(super) fn options(
                 ([x + 17., 112., 406., 72.], x + 36., 305., [x + 355., 112., 48., 72.], 394.)
             };
             let small = if inside || thumbs { 18 } else { 15 };
-            if inside {
+            // On the way back nothing here is lit.
+            let on = !g.unlit;
+            if !on {
+                g.leaf(q, 23.)
+            } else if inside {
                 g.focus(q, 23.)
             } else {
                 g.rect(q, 23., WHITE)
             }
+            let ground = if on { [0., 0., 0., 0.16] } else { [1., 1., 1., 0.2] };
             if !thumbs {
-                g.rect([left, 142., long, 12.], 6., [0., 0., 0., 0.16]);
+                g.rect([left, 142., long, 12.], 6., ground);
             }
             let fill = if g.look.skin.is_some() { g.accent() } else { [0.184, 0.486, 0.941, 1.] };
             let width = long * share;
             if thumbs {
-                let part = (long - 9. * 4.) / 10.;
-                let n = (share * 10.).round() as usize;
-                for i in 0..10 {
+                let part = (long - (count - 1) as f32 * 4.) / count as f32;
+                let n = (share * count as f32).round() as usize;
+                for i in 0..count {
                     let q = [left + i as f32 * (part + 4.), 142., part, 12.];
-                    g.rect(q, 4., if i < n { fill } else { [0., 0., 0., 0.16] })
+                    g.rect(q, 4., if i < n { fill } else { ground })
                 }
             } else if width > 0. {
                 g.rect(
@@ -566,7 +596,7 @@ pub(super) fn options(
                     fill,
                 )
             }
-            g.text(&text, number, 18, INK, true);
+            g.text(&text, number, 18, if on { INK } else { WHITE }, true);
             if !volume {
                 // Where the zero is, for values on both sides of it.
                 let i = tv_settings::open_item(data);
@@ -756,7 +786,7 @@ pub(super) fn options(
         }
         let on = i == row.at && !g.unlit;
         let c = if on { INK } else { WHITE };
-        let color = [c[0], c[1], c[2], if t.dim { 0.45 } else { 1. }];
+        let color = [c[0], c[1], c[2], if t.dim { 0.55 } else { 1. }];
         let q = [x + 23., y, pw - 46., tall];
         if on {
             g.focus(q, 18.)
@@ -774,6 +804,13 @@ pub(super) fn options(
             let c = if on { INK } else { g.accent() };
             g.icon("media-check", [x + pw - 44. - w, y + (tall - 24.) / 2., 24., 24.], c)
         }
+        // A logo to choose stands before its name.
+        let mark = if !t.logo.is_empty() { 52. } else if !t.glyph.is_empty() && matches!(section, Section::Pick(_)) { 42. } else { 0. };
+        if !t.logo.is_empty() {
+            crate::marks::draw(g, t.logo, [x + 33., y + (tall - 40.) / 2., 40., 40.], 11.)
+        } else if mark > 0. {
+            g.icon(t.glyph, [x + 40., y + (tall - 28.) / 2., 28., 28.], color)
+        }
         // PC's episodes have the time left, or that they were watched, under the name; a button of the remote what it does.
         let under = if pc { &t.note } else if bind { &t.about } else { "" };
         let two = !under.is_empty();
@@ -782,7 +819,7 @@ pub(super) fn options(
         }
         g.text(
             &t.title,
-            [x + 43., if two { y + 5. } else { y }, if pc { pw - 86. } else { pw - 102. - w }, if two { 28. } else { tall }],
+            [x + 43. + mark - if mark > 50. { 8. } else { 0. }, if two { y + 5. } else { y }, if pc { pw - 86. } else { pw - 102. - w - mark }, if two { 28. } else { tall }],
             20,
             color,
             false,
@@ -816,7 +853,7 @@ pub(super) fn options(
     g.clip(None);
     let mut ty = start + ((row.items.len() - head) as f32 * step - 10.).min(height) + 14.;
     if goal + height + 1. < (row.items.len() - head) as f32 * step - (step - tall) {
-        g.text("▼", [x + 23., end + 4., pw - 46., 14.], 14, SUB, true)
+        g.text("▼", [x + 23., end + 1., pw - 46., 20.], 20, [1., 1., 1., 0.85], true)
     }
     if long {
         ty += 14.
@@ -826,7 +863,7 @@ pub(super) fn options(
         ty += 24.;
     }
     lower_hits(g, &mut hits[first_hit..], drop);
-    moving | sliding
+    moving
 }
 /// Ends the way down that a list beside a settings page lies lower.
 fn lower_hits(g: &mut Gpu, hits: &mut [(Rect, Focus)], drop: f32) {

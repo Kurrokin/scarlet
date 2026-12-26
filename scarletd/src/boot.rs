@@ -372,6 +372,7 @@ fn update(r: &Value) {
     if state != "Active" {
         // A panel left open must not lie over the picture after the next power-on.
         panel::stop();
+        crate::signal::stop("the TV turns off");
         if before == "Active" {
             spawn(arm)
         }

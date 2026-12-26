@@ -167,10 +167,11 @@ impl Captions {
         }
         let mut choices = Vec::new();
         let mut preferred = 0;
-        for item in list(&response["result"]["tracks"]) {
+        // Some titles have more than anybody looks through.
+        for item in list(&response["result"]["tracks"]).iter().take(20) {
             let url = item["caption"].as_str()?;
             let id = url.strip_prefix("/scarlet/caption/")?;
-            if choices.len() >= 20 || id.len() != 36 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+            if id.len() != 36 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
                 return None;
             }
             let label = [strv(&item["label"]), strv(&item["lang"]), "Subtitles"]

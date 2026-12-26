@@ -51,20 +51,26 @@ module.exports = function places(settings) {
 Object.assign(module.exports, { SCARLET, PLAYER, MENUS, PAGES });
 
 /* The settings only Scarlet has. Everything that is not one of the known values goes. */
-const THEMES = ['aurora', 'glass', 'midnight', 'crimson', 'mylook', 'dynamic'];
+const THEMES = ['aurora', 'glass', 'midnight', 'black', 'crimson', 'mylook', 'dynamic'];
 const PARTS = ['home', 'quick', 'picker', 'recents', 'tv', 'anime', 'pc', 'settings'];
-const LAYOUTS = { home: ['crimson', 'tempest', 'stillwater', 'icons'], quick: ['crimson', 'tempest', 'square'], picker: ['crimson', 'tempest'], recents: ['crimson', 'tempest'],
+const LAYOUTS = { home: ['crimson', 'tempest', 'stillwater', 'icons'], quick: ['crimson', 'tempest'], picker: ['crimson', 'tempest'], recents: ['crimson', 'tempest'],
   tv: ['crimson'], anime: ['crimson'], pc: ['crimson'], settings: ['crimson'] };
 const INPUTS = ['com.webos.app.hdmi1', 'com.webos.app.hdmi2', 'com.webos.app.hdmi3', 'com.webos.app.hdmi4'];
 const HEADERS = ['home', 'pc', 'tv', 'anime'];
 const TYPES = { ccTime: 'boolean', ccDate: 'boolean', clockDate: 'boolean', headerModes: 'object', themes: 'object', layouts: 'object', recentMenus: 'object', homeInputs: 'object', settingsRows: 'object', wheel: 'object',
   clockWeather: 'string', keepPlaces: 'boolean', homeReturns: 'boolean',
   // Scarlet's newer ones: scarletd checks their values (scarletd/src/settings.rs); this fallback only keeps them.
-  pcEpisodes: 'string', submenuSettings: 'string', hdmiButtons: 'string', hdmiPlace: 'string', hdmiSide: 'string', pointerNav: 'string', settingsGlass: 'string', headerArrow: 'boolean', youtubeThumbsAll: 'boolean', animeShelves: 'object', animeHidden: 'object', buttonHolds: 'object' };
+  pcEpisodes: 'string', submenuSettings: 'string', hdmiButtons: 'string', hdmiPlace: 'string', hdmiSide: 'string', pointerNav: 'string', settingsGlass: 'string', headerArrow: 'boolean', youtubeThumbsAll: 'boolean', animeShelves: 'object', animeHidden: 'object', buttonHolds: 'object',
+  hdmiTabs: 'boolean', hdmiTabDynamic: 'boolean', hdmiTabColour: 'boolean', hdmiTabDot: 'boolean', quickInfo: 'boolean', hdmiShrink: 'boolean', hdmiMenuEdge: 'boolean', hdmiTvInfo: 'boolean', pickerLogos: 'boolean',
+  pickerDot: 'boolean', pickerOff: 'boolean', hdmiTabPress: 'string', hdmiTabSize: 'string', hdmiTabLookSlim: 'string', hdmiTabLookMedium: 'string', hdmiTabLookLarge: 'string', hdmiTabLookFull: 'string', hdmiTabLookDynamic: 'string', hdmiMenuLayout: 'string', hdmiMenuLook: 'string', hdmiMenuLight: 'string', brightStep: 'string', quickSide: 'string',
+  quickArrow: 'string', tvButton: 'string', quickSize: 'string', quickSlider: 'boolean', quickSliderStyle: 'string', appleTile: 'string', pcLogo: 'string', hdmiSymbols: 'string', quickPins: 'object', hdmiLooks: 'object', squares: 'object' };
 const pickOf = (from, keys, ok) => Object.fromEntries(keys.filter(k => ok(from[k], k)).map(k => [k, from[k]]));
 function clean(settings) {
   const plain = v => v && typeof v === 'object' && !Array.isArray(v);
   const part = (name, make) => { if (!(name in settings)) return; const v = plain(settings[name]) ? make(settings[name]) : null; if (v) settings[name] = v; else delete settings[name]; };
+  if (settings.layouts?.quick === 'square' || settings.inputPickerTheme === 'regular') settings.squares = { ...(plain(settings.squares) ? settings.squares : {}),
+    ...(settings.layouts?.quick === 'square' ? { quick: true } : {}), ...(settings.inputPickerTheme === 'regular' ? { picker: true } : {}) };
+  part('squares', v => pickOf(v, PARTS, x => x === true));
   part('themes', v => pickOf(v, PARTS, x => THEMES.includes(x)));
   part('layouts', v => pickOf(v, PARTS, (x, k) => LAYOUTS[k].includes(x)));
   part('headerModes', v => pickOf(v, HEADERS, x => x === 'glass' || x === 'blend'));

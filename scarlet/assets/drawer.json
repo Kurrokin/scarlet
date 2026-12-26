@@ -119,6 +119,10 @@
     [
       "pointerLeaves",
       "remote"
+    ],
+    [
+      "hdmiLayout",
+      "media-layers"
     ]
   ],
   "defaults": [
@@ -192,7 +196,10 @@
     "thumbs": "YouTube thumbnails",
     "relaunch": "Restart Scarlet",
     "bug": "Record a bug",
-    "pointerLeaves": "Highlight follows the pointer"
+    "pointerLeaves": "Highlight follows the pointer",
+    "hdmiLayout": "HDMI menu layout",
+    "quickSize": "Size",
+    "sizeBar": "Size"
   },
   "hints": {
     "cinema": "Help picking something",
@@ -234,7 +241,10 @@
     "thumbs": "The size of YouTube’s thumbnails",
     "relaunch": "Closes Scarlet and opens it again",
     "bug": "Record a bug · or hold the wheel button for 4.5 s",
-    "pointerLeaves": "Nothing stays lit when the pointer leaves it"
+    "pointerLeaves": "Nothing stays lit when the pointer leaves it",
+    "hdmiLayout": "Original, Hybrid or Scarlet",
+    "quickSize": "OK, then ◀ ▶ changes the size",
+    "sizeBar": "OK, then ◀ ▶ changes the size"
   },
   "modes": {
     "standard": "Standard",

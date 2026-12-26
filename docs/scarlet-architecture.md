@@ -18,6 +18,8 @@ controls and application management.
 | Hosted provider pages and episodes | Chromium (LG's WebAppMgr), 32-bit | `com.aurora.scarlet.player`, `com.aurora.tvplayer` | a provider's page must run here. YouTube is LG's app. |
 | Aurora's `com.aurora.launcher` and `com.aurora.cc` | Chromium and JavaScript (old launcher) | installed as the fallback, not running | |
 
+Service 3.6.0 (not yet on the TV): the settings of the TV go through one store (`tvset.rs`) for both menus; the live signal is a long question that holds subscriptions only while it is open (`signal.rs`); Wi-Fi joins, forgets and sets addresses (`wifi.rs`). Routes: see `scarletd/README.md`.
+
 Luna calls: `scarletd` calls webOS through `luna-send` (a process), not through `libluna-service2` linked into Rust, as the 2026-12-21 plan had. Left out on purpose: `/media`, `/tvplayer/last`, `/launcher-event`, `/plex/play`, `/plex/subtitle`, `/plex/progress` and Aurora's launcher pages.
 
 The table below is the plan of 2026-12-21, kept as history.

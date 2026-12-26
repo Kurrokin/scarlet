@@ -1,6 +1,79 @@
 # Tasks
 
-## Now (2026-12-26)
+## Now (2026-12-26, Scarlet 0.11.0 and service 3.6.0): built, not deployed
+
+- [ ] Deploy: `.\deploy.ps1` with the TV on and an app or input in front (`deploy.ps1`; 53d).
+- [ ] Live checks: the list "To see on the real TV" below. Create `picture-locked` in /media/developer/aurora before a test that changes the picture; remove it after (`scarletd/src/luna.rs`).
+- [ ] Push main (committed locally on 2026-12-26) after the deploy, then watch the release run on GitHub (`.github/workflows/release.yml`).
+- [x] Records for 0.11.0: HANDOFF.md stop point, this file, `docs/release-notes.md`, `docs/ARCHITECTURE.md`, checked against the code (2026-12-26).
+
+## To see on the real TV (open)
+
+- [ ] Quick Settings over HDMI: the tabs, the tiles and the menus of an input; no flicker or gap in the sound as the live frame rate starts; the log has no "the picture went" (`scarletd/src/signal.rs`).
+- [ ] One change of a TV setting made by the owner in the input's menu, and its Undo (`scarletd/src/tvset.rs`).
+- [ ] Joining a Wi-Fi network: not tried on the TV yet (`scarletd/src/wifi.rs`).
+- [ ] A real console turned on and off with Quick Settings open (`scarletd/src/apps.rs`).
+- [ ] The pointer on the size slider of Quick Settings.
+- [ ] Closing Quick Settings after switching AirPlay: the arrows reach the input at once (`scarlet/src/panel.rs` `panel_leaving`).
+- [ ] `voluntary_ctxt_switches` of hidden Home: about 300 per 10 s expected.
+- [ ] A jump while paused in Scarlet's player (`scarlet/src/player.rs`).
+- [ ] `picture-locked` removed from /media/developer/aurora after the tests.
+
+## 2026-12-26, second list of the day: HDMI logos, HDMI tabs, HDMI tab quick settings (Scarlet 0.11.0)
+
+Checked in pictures and tests (hidden checks), not yet seen on the real screen; the live checks are in "To see on the real TV" above. Lines below name only what differs from the wish.
+
+The owner: the streaming app tasks are done, all of them. No questions; nothing below 9.5; Rust, native, 64-bit where the rules say so; Scarlet's own visual style; **do not change the TV's picture** (no picture setting is written in a test, and what is on the screen stays).
+
+**Logos**
+- [x] 49a. Large coloured logos in the style of the PlayStation's for: Switch, Switch 2, Xbox, Windows 11 (blue, symmetrical), Windows in the four old colours (same symmetrical shape), Apple TV (the coloured glass logo; background white, black or glass with a slight rainbow, chosen in Launcher settings), PC, keyboard and mouse with a screen, streamer.
+- [x] 49b. Small button logos for all of them: white outlines like the ones there are; for the consoles their real logos. All in one style, the consoles above all.
+- [x] 49c. The old logos stay to be chosen.
+- [x] 49d. Every logo applies by itself to its device (a PC gets the blue Windows one).
+- [x] 49e. Launcher settings: swap the logo of each HDMI input, and of its small button.
+- [x] 49g. (added by the owner the same day) Screen with keyboard and mouse: both end flush with the sides of the screen.
+- [x] 49h. (added by the owner the same day) Layouter looks at all logos made for the PC and the streamer.
+- [x] 49f. The input picker has the logos and the dot.
+
+- [x] 49i. (added by the owner the same day) Launcher settings: the order of the inputs in the input picker.
+
+**HDMI tabs in Quick Settings**
+- [x] 50a. All tiles move down a little; above them slim tabs for the HDMI inputs that are connected. Together they always fill the width of two tiles, symmetrically, however many there are. With none connected they are gone and the tiles move up again.
+- [x] 50b. Launcher settings: thickness of the tabs, from slim to full icon size (all four still on one line; it changes the thickness only).
+- [x] 50c. "Dynamic HDMI tab": tabs fully dynamic in size.
+- [x] 50d. Switches: HDMI tabs on or off; coloured logo on or off; dot on or off.
+- [x] 50e. A press on a tab opens the input, or opens the HDMI tab quick settings (setting).
+- [x] 50f. (added by the owner the same day) Launcher settings: how the HDMI tabs look, for every size on its own: with the input name; without the name; logo only; the logo filling all of the glass, with the glass effect on it; the logo filling it without the effect.
+  Result: a dynamic tab has no choice of its own for the name: the chosen one always shows its name, and the others have the logo-only, plain, glass and solid looks. Auto (the default) shows the name only where it fits.
+
+**HDMI tab quick settings** (after https://github.com/Luciano-Gert/webos-quick-menu, MIT; made our own, every feature kept)
+- [x] 51a. A press on an HDMI tab changes the tiles and all below them to the menus of that input.
+- [x] 51b. The TV settings button of Quick Settings opens the TV settings in the new style.
+  Result: the button opens the input's menu by default; the setting "TV settings button" makes it open the TV settings pages instead.
+- [x] 51c. At the bottom of Quick Settings: what is on the screen now (SDR, HDR, Dolby Vision, resolution, frames a second live, VRR, game mode with the gamepad, low latency, PCM and so on). In the HDMI tab quick settings: the same for that input.
+- [x] 51d. Three layouts: Original, Hybrid, Scarlet; in Launcher settings, and a Quick Settings button.
+- [x] 51e. (added by the owner the same day) Quick Settings: inside a tab, an arrow in the top left corner leads back. Launcher settings: the arrow on, off, or only in the HDMI tabs.
+
+**Size of Quick Settings** (added by the owner the same day)
+- [x] 54a. Launcher settings: the size of Quick Settings on a slider with 5 steps; the size of today is step 4, one before the largest.
+- [x] 54b. A slider for that in Quick Settings itself, switched on or off in Launcher settings. A press activates it; only then the arrows or the pointer change the size. Another press, or BACK, leaves it.
+- [x] 54c. Also a big tab (large tile) for the slider.
+- [x] 54d. Three styles for the slider of Quick Settings (not for the big tab).
+
+**Looks and settings**
+- [x] 52a. A square layout for everything.
+- [x] 52b. A black theme for the launcher in the style of the HDMI tab quick settings.
+- [x] 52c. Input picker, smallest size, as a list: layouter goes over it; words are cut in half.
+- [x] 52d. Launcher settings, menus and submenus, reordered where needed; new things explained; grey where they cannot be used now.
+- [x] 52e. No conflicts: two styles of the TV settings save to the same place, and nothing works against something else (as HDMI 3 and Home once did).
+
+**Reviews and the end**
+- [x] 53a. Layouter and coder plan it first, then are part of each step.
+- [x] 53b. Layouter, coder and debugger sweep these tasks, then all of the launcher's code.
+- [x] 53c. After the usual checks the debugger hunts for bugs and tries to cause them.
+- [ ] 53d. Deploy, records, push to main. Waits for the TV to be on.
+
+## Earlier (2026-12-26, first list; the streaming app items are closed by the owner)
 
 - [x] Scarlet app 0.10.0, web player 3.5.0 and then 3.5.1, and the PC player of GitHub's build (`pc-player-build-3`, sha256 checked) are on the TV.
 - [x] A real update from GitHub: the TV found 3.5.0, installed it in about 20 s and showed "complete".
@@ -9,14 +82,14 @@
 - [x] The last lines of YouTube's extended settings hung out of the panel (`tv/youtube-page.js`).
 - [x] Aurora's measuring tools, `scarlet/bundle.sh` and `scarlet/verify-kits.sh` are gone.
 - [x] Prime Video retested with the last review fixes: green, blue, and BACK, an arrow, then green (2026-12-26).
-- [ ] Netflix: the first press stopped one row short; a third DOWN is in (3.5.2), not yet pressed on the TV. Apple TV: not pressed again since 3.5.1.
-- [ ] Highest quality (blue held 1 s) does nothing in Netflix, Prime Video and Apple TV: none of the apps has a quality setting on the TV. Measured with `com.webos.service.videooutput/getStatus` (sourceInput): Apple TV 3840x1920 Dolby Vision, Prime Video 3840x2160 HDR10, Netflix 1920x1080 Dolby Vision for 40 s on a fast line. Netflix's limit is the account's (plan, or "Data usage per screen" on the website): the owner has to look there.
+- [x] (closed by the owner 2026-12-26) Netflix: the first press stopped one row short; a third DOWN is in (3.5.2), not yet pressed on the TV. Apple TV: not pressed again since 3.5.1.
+- [x] (closed by the owner 2026-12-26) Highest quality (blue held 1 s) does nothing in Netflix, Prime Video and Apple TV: none of the apps has a quality setting on the TV. Measured with `com.webos.service.videooutput/getStatus` (sourceInput): Apple TV 3840x1920 Dolby Vision, Prime Video 3840x2160 HDR10, Netflix 1920x1080 Dolby Vision for 40 s on a fast line. Netflix's limit is the account's (plan, or "Data usage per screen" on the website): the owner has to look there.
 - [x] Owner's decision 2026-12-26: no work on previews in the streaming apps.
 - [ ] PC player: a film from the PC page, resume, Next, left and right with the bar hidden, back to the PC page. Its own tests were not run.
 - [ ] Quick Settings: press "Record a bug" and "Restart Scarlet" there. A coloured button with an own shortcut outside a video. Left and right in Scarlet's TV player with 3.5.1.
 - [ ] Glass over a visible HDMI picture.
 - [ ] With the owner's hand: the pointer highlight (`pointerLeaves`), the real wheel held 4.5 s, the real ••• held 2 s.
-- [ ] Disney+: skipped by the owner; green, yellow and blue do nothing known there.
+- [x] (closed by the owner 2026-12-26) Disney+: skipped by the owner; green, yellow and blue do nothing known there.
 - [ ] Bugs: when the owner says bugs were recorded, run `tools\get-bugs.ps1`, read `bugs\`, find the cause, fix (46c).
 - [ ] GitHub Support answer; old YouTube apps on a first install (unit tests only); LG's panels in the first 16 s after power-on (33j); switching an LG service on whose mask systemd has read still reloads (42e).
 
@@ -63,7 +136,7 @@
 
 ## Open after Scarlet 0.9.0 (2026-12-25, not proven)
 
-- [ ] Coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays (39q). Not seen live.
+- [x] (closed by the owner 2026-12-26) Coloured buttons in Netflix, Prime Video, Apple TV and Disney+ while something plays (39q).
 - [ ] Glass over a visible HDMI picture (40f, 39e): not seen live; the computer on HDMI 3 showed black then.
 - [ ] Subscriptions of YouTube seen signed in (39v).
 - [ ] A real update from GitHub (39k; the release is there, seen with the version after 3.4.1). `scarletd/src/update.rs`

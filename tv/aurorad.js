@@ -365,7 +365,7 @@ const uiLight = () => UI_LIGHTS.includes(settings.uiLight) ? settings.uiLight : 
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'anime', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig',
-  'airplayBig', 'chromecastBig', 'miracastBig', 'discoveryBig', 'voiceBig', 'webosBig'];
+  'airplayBig', 'chromecastBig', 'miracastBig', 'discoveryBig', 'voiceBig', 'webosBig', 'quickSize'];
 const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'remote', 'streaming', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
@@ -423,12 +423,12 @@ function saveSettings(change) {
   if (!['integrated', 'app'].includes(settings.animeTab)) delete settings.animeTab;
   if (!scarletLib.THEMES.includes(settings.overallTheme) || (settings.overallTheme === 'mylook' && !mylookTheme))
     delete settings.overallTheme;
-  if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
   if (!GLASS_TINTS.includes(settings.glassTint)) delete settings.glassTint;
   if (!['light', 'medium', 'strong'].includes(settings.glassTintStrength)) delete settings.glassTintStrength;
   if (!['split', 'tiles', 'sidebar', 'classic'].includes(settings.settingsDesign)) delete settings.settingsDesign;
   scarletLib.clean(settings);
+  if (!['overall', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['dark', 'glass'].includes(settings.hdmiStyle)) delete settings.hdmiStyle;
   if (!['0', '10', '30', '50', '100'].includes(settings.glassClear)) delete settings.glassClear;
   if (!['0', '10', '30', '50', '100'].includes(settings.screenGlass)) delete settings.screenGlass;
@@ -583,23 +583,26 @@ function checkWifiMark() {
 }
 
 /* ------------------------------------------------------------ picture */
-let brightCache = null, brightAt = 0, brightBeforeZero = null;
+// Every input and app has a brightness of its own: what was read counts only while the same one is in front.
+let brightCache = null, brightAt = 0, brightApp = '', brightBeforeZero = null;
 let brightQueue = Promise.resolve();
 
 async function getBacklight() {
-  if (brightCache !== null && Date.now() - brightAt < 10000) return brightCache;
+  if (brightCache !== null && brightApp === actualForeground && Date.now() - brightAt < 10000) return brightCache;
   const r = await luna('luna://com.webos.settingsservice/getSystemSettings',
     { category: 'picture', keys: ['backlight'] });
   const v = r && r.settings ? parseInt(r.settings.backlight, 10) : NaN;
-  brightCache = isNaN(v) ? 50 : v;
-  brightAt = Date.now();
+  if (isNaN(v)) throw new Error('The TV did not say its brightness');
+  brightCache = v;
+  brightAt = Date.now(); brightApp = actualForeground;
   return brightCache;
 }
 async function setBacklight(v) {
   v = Math.max(0, Math.min(100, Math.round(v)));
   const r = await luna('luna://com.webos.settingsservice/setSystemSettings',
     { category: 'picture', settings: { backlight: v } });
-  brightCache = v; brightAt = Date.now();
+  if (r && r.returnValue === false) brightCache = null;
+  else { brightCache = v; brightAt = Date.now(); brightApp = actualForeground; }
   if (cfg.brightnessToasts) toast('Brightness ' + v);
   return Object.assign({ backlight: v }, r);
 }
@@ -2168,15 +2171,27 @@ async function getDock() {
 const INPUTS_FILE = path.join(BASE, 'inputs.json');       // per-input choices made in the launcher
 const LOGO_DIR = path.join(BASE, 'logos');                // optional <kind>.png supplied by the owner
 const HDMI_PORTS = [1, 2, 3, 4];
-const INPUT_KINDS = ['auto', 'ps5', 'pc', 'streamer', 'tv', 'hdmi'];
+const INPUT_KINDS = ['auto', 'ps5', 'switch', 'switch2', 'xbox', 'appletv', 'pc', 'streamer', 'tv', 'hdmi'];
+// The same as in scarletd/src/apps.rs.
+const INPUT_LOGOS = ['auto', 'playstation', 'switch', 'switch2', 'xbox', 'windows', 'windows4', 'appletv', 'pc', 'desk', 'streamer', 'earlier', 'hdmi'];
+const INPUT_SYMBOLS = ['auto', 'playstation', 'ps5', 'switch', 'switch2', 'xbox', 'windows', 'appletv', 'pc', 'tower', 'desk', 'stream', 'streamer', 'hdmi'];
 const INPUT_ID = /^com\.webos\.app\.hdmi[1-4]$/;
 
-// "auto": guess what is plugged in from the name the TV shows for the input
-function guessKind(label) {
-  if (/ps ?[45]|playstation/i.test(label)) return 'ps5';
-  if (/\b(pc|computer|desktop|laptop)\b/i.test(label)) return 'pc';
-  if (/stream|apple ?tv|chromecast|google ?tv|fire ?tv|firestick|shield|roku|mi ?box/i.test(label)) return 'streamer';
-  return 'hdmi';
+// "auto": what is plugged in, out of everything the TV and the device say; empty when nothing tells. The list of scarletd/src/apps.rs.
+function deviceNames(d) {
+  return [d].concat(Array.isArray(d.subList) ? d.subList : []).flatMap(x => ['label', 'spdProductDescription', 'spdSourceDeviceInfo', 'spdVendorName', 'osdName', 'brandName'].map(k => x[k]))
+    .filter(v => typeof v === 'string' && v).join(' | ');
+}
+function guessKind(names) {
+  if (/switch ?2\b/i.test(names)) return 'switch2';
+  if (/nintendo|(^|\| )switch( oled| lite)?( \||$)/i.test(names)) return 'switch';
+  if (/\bps ?[345]\b|playstation|\bscei\b/i.test(names)) return 'ps5';
+  if (/xbox/i.test(names)) return 'xbox';
+  if (/apple ?tv/i.test(names)) return 'appletv';
+  if (/stream|chromecast|google ?tv|fire ?tv|firestick|shield|\broku\b|mi ?box/i.test(names)) return 'streamer';
+  if (/\b(pc|computer|desktop|laptop|windows|nvidia|geforce|radeon|amd|intel)\b/i.test(names)) return 'pc';
+  if (/\bconsole\b/i.test(names)) return 'console';
+  return '';
 }
 function logoURLs() {
   const out = {};
@@ -2233,7 +2248,8 @@ async function listInputs() {
         connected: typeof dev.connected === 'boolean' ? dev.connected : null,
         signalActive: typeof dev.hdmiSignalExist === 'boolean' ? dev.hdmiSignalExist : null,
         deviceState: hdmiState(dev),
-        kind: kind, shown: kind === 'auto' ? guessKind(label) : kind, hidden: !!mine.hidden
+        kind: kind, shown: kind === 'auto' ? guessKind(deviceNames(dev)) || 'hdmi' : kind, hidden: !!mine.hidden,
+        logo: INPUT_LOGOS.includes(mine.logo) ? mine.logo : 'auto', symbol: INPUT_SYMBOLS.includes(mine.symbol) ? mine.symbol : 'auto', tab: mine.tab !== false
       };
     })
   };
@@ -2242,7 +2258,10 @@ function saveInput(change) {
   const saved = readObject(INPUTS_FILE);
   const cur = Object.assign({}, saved[change.id]);
   if (INPUT_KINDS.indexOf(change.kind) >= 0) cur.kind = change.kind;
+  if (INPUT_LOGOS.includes(change.logo)) cur.logo = change.logo;
+  if (INPUT_SYMBOLS.includes(change.symbol)) cur.symbol = change.symbol;
   if (typeof change.hidden === 'boolean') cur.hidden = change.hidden;
+  if (typeof change.tab === 'boolean') cur.tab = change.tab;
   saved[change.id] = cur;
   writeJSON(INPUTS_FILE, saved);
 }
@@ -2589,7 +2608,7 @@ try {
 const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
 // Screen glass (2.6.5, Launcher settings → Appearance): Off, or how much of the blurred screen shows through Quick Settings and
 // the input picker over other apps and HDMI (30 % is the picker's look before 2.6.5). Off: no capture at all.
-const screenGlassOn = () => (settings.overallTheme === 'mylook' ? mylookTheme?.appearance?.overallTheme : settings.overallTheme) !== 'midnight' && (settings.screenGlass || '30') !== '0';
+const screenGlassOn = () => !['midnight', 'black'].includes(settings.overallTheme === 'mylook' ? mylookTheme?.appearance?.overallTheme : settings.overallTheme) && (settings.screenGlass || '30') !== '0';
 let glassShotAt = 0, overlayStamp = 0, overlayVisible = false, openingPicture;
 async function drawerPicture(stamp) {
   const entry = openingPicture;
@@ -2867,11 +2886,14 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/picture' && req.method === 'POST') {
       openingPicture = null;
       const b = await readBody(req) || {};
+      // Chosen for another app or input than the one there now (scarletd/src/picture.rs): nothing is written.
+      const gone = () => typeof b.front === 'string' && !!actualForeground && b.front !== actualForeground;
+      if (gone()) return send(res, 409, { error: 'The picture changed meanwhile' });
       if (typeof b.pictureMode === 'string' && /^[a-zA-Z0-9]+$/.test(b.pictureMode)) {
         const changed = await setPictureMode(b.pictureMode, true);
         if (changed && changed.returnValue === false) return send(res, 409, { error: 'Picture mode is unavailable for this picture' });
       }
-      if (typeof b.backlight === 'number') await queueBright(function () { return setBacklight(b.backlight); });
+      if (typeof b.backlight === 'number') await queueBright(function () { return gone() ? null : setBacklight(b.backlight); });
       const picture = await getPicture();
       if (typeof b.presetId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(b.presetId) && picture.pictureMode === baseMode(b.pictureMode || '')) {
         chosenPreset = { id: b.presetId, mode: picture.pictureMode, range: picture.range };
@@ -2932,6 +2954,7 @@ const server = http.createServer(async function (req, res) {
       if (req.method === 'POST') {
         const b = await readBody(req) || {};
         try {
+          if (b.undo !== true && typeof b.at?.front === 'string' && !!actualForeground && b.at.front !== actualForeground) return send(res, 409, { error: 'The picture changed meanwhile' });
           if (b.undo !== true) return send(res, 200, await tvSettings.write(b.id, b.value));
           const moment = !!state.momentPictureWas && await steadyPicture?.restore(state.momentPictureWas) === true;
           if (moment) { delete state.momentPictureWas; state.momentPictureOff = true; saveState(); }

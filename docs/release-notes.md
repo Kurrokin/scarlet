@@ -1,3 +1,22 @@
+## Scarlet 0.11.0, service 3.6.0 (2026-12-26)
+
+- **HDMI tabs in Quick Settings.** One slim tab for every connected input, above the tiles and as wide as two of them; with none connected they are gone. Launcher settings: how thick they are (slim to a full icon), dynamic ones that grow and shrink, coloured logos, the status dot, and whether OK opens the input's menu or switches to it.
+- **The look of the tabs, for every size on its own:** with the input name, without it, logo only, or the logo over the whole tab, as glass or in plain colour.
+- **The menu of an HDMI input.** A press on a tab turns the tiles into the settings of that input: picture, sound, network, gaming, tone and colour, motion, calibration, the TV. The TV settings button opens the same menu. Three layouts: Original, Hybrid and Scarlet. Hold OK on a setting to keep it on the first page. After [webos-quick-menu](https://github.com/Luciano-Gert/webos-quick-menu) (MIT).
+- **What is on the screen**, at the bottom of Quick Settings: resolution, frames a second as they come, SDR, HDR or Dolby Vision, VRR, low latency, game mode and the sound format.
+- **Back arrow** at the top left of what Quick Settings opens: on, off, or only in the menus of the inputs.
+- **Size of Quick Settings** in five steps, on a slider in Launcher settings and in Quick Settings itself. A press takes the slider, the arrows or the pointer move it, another press or BACK leaves it. Three styles, and a large tile.
+- **Logos** in colour for PlayStation, Xbox, Switch, Switch 2, Windows (blue, or in four colours), Apple TV (on black, white or glass), PC, streamer, and a screen with keyboard and mouse; small white ones for the buttons. The device is told by itself; every input can have another logo. The earlier drawings can still be chosen.
+- **Input picker:** three sizes drawn anew, in which no name is cut; logos, the status dot, inputs that are off, and an order of its own.
+- **Black**, a new theme, and **square corners** for every part.
+- **Wi-Fi:** networks are joined and forgotten in Scarlet's own panel, hidden ones too. A fixed address and other name servers under Network; an address that cuts the TV off is taken back by itself.
+- **Launcher settings** in a new order, with what each one does and works with, and grey where it has no effect now.
+- **Both styles of the TV settings show and save the same values.** A change goes only to the input and picture mode it was made for: if the picture changed meanwhile, nothing is written.
+- **Fixed:** the brightness in Quick Settings could belong to the input that was open before.
+- **Wi-Fi password:** it shows as dots while it is typed, unless you press Show. It is kept out of the log, and no bug can be recorded meanwhile.
+- **The largest size** scrolls while the clock stands still.
+- **Fixed:** the end of an episode after a slow jump; TV and Anime no longer wait for a PC that is off; the lit app keeps its size; the remote works at once after Quick Settings closes over HDMI.
+
 ## Service 3.5.2 (2026-12-26)
 
 - **Netflix:** green, yellow and blue reach the row with soundtracks and subtitles on the first press.

@@ -12,6 +12,7 @@ mod filters;
 mod first;
 mod gl;
 mod icons;
+mod marks;
 #[cfg(feature = "frame-meter")]
 mod meter;
 mod model;
@@ -166,16 +167,23 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
         let wait = if parked || away {
             if warm || away {
                 let rung = BELL.0.lock().unwrap();
-                let time = std::time::Duration::from_millis(500);
+                // The last step of the volume waits for its moment, not for half a second.
+                let time = std::time::Duration::from_millis(if app.panel_leaving() { 30 } else { 500 });
                 *BELL.1.wait_timeout_while(rung, time, |rung| !*rung).unwrap().0 = false
             }
             0
         } else if visible && (draw || motion) {
             0
         } else if !visible {
-            500
+            // Behind an app or an input for hours: SDL's own waiting would wake the processor every millisecond.
+            let rung = BELL.0.lock().unwrap();
+            *BELL.1.wait_timeout_while(rung, std::time::Duration::from_millis(33), |rung| !*rung).unwrap().0 = false;
+            0
         } else if app.drain_replies {
             0
+        } else if !panel && !warm {
+            // Its letters are made ready a few at a time, before anybody opens a page that needs them.
+            8
         } else {
             250
         };
@@ -319,6 +327,15 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
             #[cfg(feature = "frame-meter")]
             opening.left();
             app.park(&mut gpu)?;
+            (draw, motion) = (false, false);
+            continue;
+        }
+        if app.panel_leaving() {
+            // The last answers need no window: it would keep the remote from what lies under it.
+            if let Some(over) = over.as_ref().filter(|_| !away) {
+                over.hide();
+                away = true
+            }
             (draw, motion) = (false, false);
             continue;
         }

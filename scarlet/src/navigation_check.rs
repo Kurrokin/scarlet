@@ -1,5 +1,37 @@
 //! Isolated interaction checks. Excluded from the packaged application.
 use super::*;
+/// Expectations that were not met. A check goes on after one, so a single run on the TV shows them all; `verdict` ends the run.
+static MISSED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn missed(file: &str, line: u32, text: String) {
+    MISSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    println!("NOT MET {file}:{line}: {}", text.chars().take(700).collect::<String>())
+}
+pub fn verdict() {
+    let n = MISSED.load(std::sync::atomic::Ordering::Relaxed);
+    if n > 0 {
+        println!("{n} expectations were not met");
+        std::process::exit(1)
+    }
+}
+macro_rules! assert {
+    ($ok:expr $(,)?) => { if !$ok { missed(file!(), line!(), stringify!($ok).into()) } };
+    ($ok:expr, $($more:tt)+) => { if !$ok { missed(file!(), line!(), format!("{}: {}", stringify!($ok), format!($($more)+))) } };
+}
+macro_rules! assert_eq {
+    ($a:expr, $b:expr $(,)?) => { match (&$a, &$b) { (a, b) => if *a != *b { missed(file!(), line!(), format!("is {a:?}, not {b:?}")) } } };
+    ($a:expr, $b:expr, $($more:tt)+) => { match (&$a, &$b) { (a, b) => if *a != *b { missed(file!(), line!(), format!("is {a:?}, not {b:?}: {}", format!($($more)+))) } } };
+}
+macro_rules! assert_ne {
+    ($a:expr, $b:expr $(,)?) => { match (&$a, &$b) { (a, b) => if *a == *b { missed(file!(), line!(), format!("is {a:?} still")) } } };
+    ($a:expr, $b:expr, $($more:tt)+) => { match (&$a, &$b) { (a, b) => if *a == *b { missed(file!(), line!(), format!("is {a:?} still: {}", format!($($more)+))) } } };
+}
+#[path = "hdmi_check.rs"]
+mod hdmi_check;
+#[path = "chaos.rs"]
+mod chaos;
+pub fn cause_bugs(g: &mut Gpu, seconds: u64, seed: u64) {
+    chaos::run(g, seconds, seed)
+}
 /// A layer over another one leaves nothing of an old frame on screen (the back buffer is not cleared).
 fn check_layers(g: &mut Gpu, data: &Data) {
     for stack in [
@@ -253,13 +285,18 @@ fn check_places(g: &mut Gpu, base: &Data) {
         let group = s.menus[0].groups.iter().position(|r| r.key == "inputs").unwrap();
         (s.menus[0].group, s.menus[0].side) = (group, false);
         let notes: Vec<_> = s.menus[0].current().items.iter().take(4).map(|t| t.note.clone()).collect();
-        assert_eq!(notes, ["Home and picker", "Home only", "Home and picker", "Hidden"]);
+        assert_eq!(notes, ["Everywhere", "Home and Quick Settings", "Everywhere", "Quick Settings only"]);
         s.open_page("hdmi4");
         s.press(Key::Ok);
         let on = jobs.try_recv().unwrap().body.unwrap();
         assert_eq!(on["homeInputs"], json!({"com.webos.app.hdmi4":true}));
         let stored = get(&s.data, "settings").clone();
         reply(&mut s, g, "settings", stored);
+        // Its tab in Quick Settings, then the picker.
+        s.press(Key::Down);
+        s.press(Key::Ok);
+        assert_eq!(jobs.try_recv().unwrap().body.unwrap(), json!({"id":"com.webos.app.hdmi4","tab":false}));
+        s.wait.clear();
         s.press(Key::Down);
         s.press(Key::Ok);
         assert_eq!(jobs.try_recv().unwrap().body.unwrap(), json!({"id":"com.webos.app.hdmi4","hidden":false}));
@@ -267,7 +304,7 @@ fn check_places(g: &mut Gpu, base: &Data) {
         shown["inputs"][3]["hidden"] = json!(false);
         reply(&mut s, g, "inputs", shown);
         s.press(Key::Back);
-        assert_eq!(s.menus[0].current().items[3].note, "Home and picker");
+        assert_eq!(s.menus[0].current().items[3].note, "Everywhere");
         s.go(Home);
         assert_eq!(ports(&s), 4);
         for _ in 0..3 {
@@ -1179,13 +1216,13 @@ fn check_square(g: &mut Gpu) {
     quiet(&mut b);
     b.0.store("layouts.quick", "square");
     let sent = b.1.try_iter().find(|j| j.url == "/settings").unwrap().body.unwrap();
-    assert_eq!(sent["layouts"]["quick"], "square");
+    assert_eq!(sent["squares"]["quick"], true);
     assert_eq!(crate::settings::current(&b.0.data, "layouts.quick"), "square");
     b.0.show(Quick);
     assert!(b.0.drawer.square && !b.0.drawer.deck && !b.0.drawer.card);
     b.0.frame(g, 1. / 60.);
     assert!(!g.square);
-    b.0.data.get_mut("settings").unwrap()["inputPickerTheme"] = json!("regular");
+    b.0.data.get_mut("settings").unwrap()["squares"]["picker"] = json!(true);
     b.0.menus.clear();
     b.0.show(Inputs);
     b.0.frame(g, 1. / 60.);
@@ -1862,6 +1899,8 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     panel::check(g, &data);
     check_layers(g, &data);
     crate::settings::check();
+    crate::marks::check();
+    signal::check();
     check_places(g, &data);
     let mut s = Shell::with_data(svc, data);
     intro::check(&mut s, g);
@@ -1876,7 +1915,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         );
         s.go(Home);
         assert_eq!(s.rows[1].items.len(), 3);
-        assert_eq!(s.rows[1].items[0].glyph, "ps5");
+        assert_eq!(s.rows[1].items[0].glyph, "playstation");
         assert!(s.rows[1].items[1].dot.is_some());
         s.begin_ok(false);
         assert!(s.held.is_some());
@@ -2067,12 +2106,12 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     ]});
     reply(&mut s, g, "inputs", list.clone());
     for (theme, size, width) in [
-        ("regular", "small", 465. * 0.84),
-        ("regular", "medium", 465.),
-        ("regular", "large", 465. * 1.24),
-        ("glass", "small", 510. * 0.84),
-        ("glass", "medium", 510.),
-        ("glass", "large", 510. * 1.24),
+        ("aurora", "small", 364.),
+        ("aurora", "medium", 436.),
+        ("aurora", "large", 528.),
+        ("glass", "small", 364.),
+        ("glass", "medium", 436.),
+        ("glass", "large", 528.),
     ] {
         s.data.insert(
             "settings".into(),
@@ -2080,7 +2119,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
         );
         frame(&mut s, g);
         assert_eq!(s.hits.len(), 3);
-        assert!((s.hits[1].0[2] - width * (1. - 50. / if theme == "glass" { 510. } else { 465. })).abs() < 0.1);
+        assert_eq!(s.hits[1].0[2], width, "{theme} {size}");
     }
     s.press(Key::Down);
     s.press(Key::Ok);
@@ -2109,7 +2148,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     );
     frame(&mut s, g);
     assert_eq!(s.menus.last().unwrap().current().items.len(), 7);
-    assert_eq!(s.menus.last().unwrap().current().items[0].glyph, "pc");
+    assert_eq!(s.menus.last().unwrap().current().items[0].glyph, "windows");
     for _ in 0..6 {
         s.press(Key::Right)
     }
@@ -3866,6 +3905,7 @@ pub fn check_frames(g: &mut Gpu, mut data: Data) {
     check_early(g);
     check_cast(g);
     check_tabs(g);
+    hdmi_check::all(g);
     check_wall_icon(g);
     check_dynamic(g);
     check_still(g);
@@ -4558,8 +4598,8 @@ fn check_last_list(g: &mut Gpu) {
         b.0.data.insert("recent".into(), json!({"recent":["com.webos.app.hdmi1","com.webos.app.hdmi3"]}));
         b.0.show(Recent);
         let r = b.0.menus.last().unwrap().current();
-        assert_eq!((r.items[0].glyph, r.items[1].glyph), (if logo.is_empty() { "playstation" } else { "ps5" }, "pc"));
-        assert_eq!(r.items[0].background == crate::model::PLAYSTATION, logo.is_empty())
+        // Every input has the logo of its device; a picture of the owner's own is drawn instead.
+        assert_eq!((r.items[0].logo, r.items[1].logo, r.items[0].icon.is_empty()), ("playstation", "windows", logo.is_empty()))
     }
     // YouTube's thumbnails: a bar of ten, sent when the hand rests.
     let mut b = bench(json!({"youtubeThumbs":"2"}));
@@ -4722,10 +4762,10 @@ fn check_light_and_bugs(g: &mut Gpu) {
     };
     for (cfg, page, id) in [(json!({"tvTab":"app"}), "media", "tv-tab"), (json!({"animeTab":"app"}), "layouts", "layouts.anime"), (json!({"dnd":true}), "messages", "notifications"), (json!({"idleSeconds":0}), "saver", "pausedIdleSeconds"),
         (json!({}), "media", "youtubeThumbsAll"), (json!({"mediaColours":false}), "remote-page", "coloursShow"), (json!({"settingsDesign":"split","submenuSettings":"tiles"}), "remote-page", "pointerNav"), (json!({"overallTheme":"midnight"}), "glass", "glassTint"),
-        (json!({"scarletTvPrefs":{"auto":false}}), "tv-play", "nextSeason"), (json!({"scarletTvPrefs":{"layout":"Gallery"}}), "tv-look", "hero")] {
+        (json!({"scarletTvPrefs":{"autoplay":false}}), "tv-play", "nativeVideo"), (json!({"scarletTvPrefs":{"layout":"Gallery"}}), "tv-look", "hero")] {
         assert!(gone(cfg.clone(), page, id), "{id} does nothing with {cfg}")
     }
-    for (cfg, page, id) in [(json!({}), "media", "tv-tab"), (json!({}), "messages", "notifications"), (json!({}), "saver", "pausedIdleSeconds"), (json!({"youtubeThumbs":"6"}), "media", "youtubeThumbsAll"), (json!({}), "remote-page", "coloursShow"), (json!({"settingsDesign":"split"}), "remote-page", "pointerNav"), (json!({"overallTheme":"midnight","themes":{"tv":"glass"}}), "glass", "glassTint"), (json!({}), "tv-look", "hero")] {
+    for (cfg, page, id) in [(json!({}), "media", "tv-tab"), (json!({}), "messages", "notifications"), (json!({}), "saver", "pausedIdleSeconds"), (json!({"youtubeThumbs":"6"}), "media", "youtubeThumbsAll"), (json!({}), "remote-page", "coloursShow"), (json!({"settingsDesign":"split"}), "remote-page", "pointerNav"), (json!({"overallTheme":"midnight","themes":{"tv":"glass"}}), "glass", "glassTint"), (json!({}), "tv-look", "hero"), (json!({"scarletTvPrefs":{"auto":false}}), "tv-play", "nextSeason")] {
         assert!(!gone(cfg.clone(), page, id), "{id} works with {cfg}")
     }
     println!("Light under the pointer, recorded bugs, coloured buttons on the remote's page, greyed settings OK");
@@ -4742,7 +4782,8 @@ fn check_first_minute(g: &mut Gpu) {
         b.0.show(Quick);
         b.0.frame(g, 1. / 60.);
         let d = &b.0.drawer;
-        assert!(d.height <= 1024. && d.buttons.iter().all(|k| k.q[1] + k.q[3] <= d.height - 40. && d.cut(k.q[1], k.q[3], 1023.) == 1.), "{look}: {}", d.height);
+        let least = if look["layouts"]["quick"] == "tempest" { 0.99 } else { 0.95 };
+        assert!(d.height <= d.most && d.height * d.scale <= 1024.5 && d.scale >= least && d.buttons.iter().all(|k| k.q[1] + k.q[3] <= d.height - 40. && d.cut(k.q[1], k.q[3], d.most - 1.) == 1.), "{look}: {} of {} at {}", d.height, d.most, d.scale);
         for (i, a) in d.buttons.iter().enumerate() {
             for c in &d.buttons[i + 1..] {
                 assert!(a.q[0] + a.q[2] <= c.q[0] || c.q[0] + c.q[2] <= a.q[0] || a.q[1] + a.q[3] <= c.q[1] || c.q[1] + c.q[3] <= a.q[1], "{look}: {} on {}", a.id, c.id)

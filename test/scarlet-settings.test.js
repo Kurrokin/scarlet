@@ -71,7 +71,7 @@ test('restoring the default look changes what it names, and neither the wallpape
 test('the icon check sees a changed drawing, a changed name and a changed picture', t => {
   const root = path.join(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scarlet-icons-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const files = ['scarlet/icons.cjs', 'scarlet/src/icons.rs', 'scarlet/assets/icons.png', 'app/main.js', 'app/settings-ui.js', 'app/catalog/tv.js', 'app/catalog/anime.js'];
+  const files = ['scarlet/icons.cjs', 'scarlet/src/icons.rs', 'scarlet/assets/icons.png', 'scarlet/assets/marks.png', ...fs.readdirSync(path.join(root, 'scarlet/assets/marks')).map(f => 'scarlet/assets/marks/' + f), 'app/main.js', 'app/settings-ui.js', 'app/catalog/tv.js', 'app/catalog/anime.js'];
   for (const f of files) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.copyFileSync(path.join(root, f), path.join(dir, f)); }
   const check = () => require('node:child_process').spawnSync(process.execPath, [path.join(dir, 'scarlet/icons.cjs'), '--check'], { encoding: 'utf8' }).status;
   const change = (f, edit) => {
@@ -87,6 +87,8 @@ test('the icon check sees a changed drawing, a changed name and a changed pictur
   change('app/main.js', s => s.replace(/(var UI =[\s\S]*?<path d="M)(\d)/, (all, a, n) => a + (n + 1) % 10));
   change('scarlet/src/icons.rs', s => s.replace('"airplay"', '"airplane"'));
   change('scarlet/assets/icons.png', s => s + 'x');
+  change('scarlet/assets/marks.png', s => s + 'x');
+  change('scarlet/assets/marks/mark-pc.svg', s => s.replace(/\d(?=[^\d]*$)/, n => (Number(n) + 1) % 10));
   // Windows line ends are no change.
   const map = path.join(dir, 'scarlet/src/icons.rs');
   fs.writeFileSync(map, fs.readFileSync(map, 'utf8').replace(/\r?\n/g, '\r\n'));
@@ -99,10 +101,17 @@ test('the parts of the clock are switches, nothing else', async () => {
   const next = await s.post({ ccTime: 'no', ccDate: null, clockDate: true });
   assert.deepEqual([next.body.ccTime, next.body.ccDate, next.body.clockDate], [false, false, true]);
 });
-test('Quick Settings can have square corners, no other part has that name', async () => {
+test('square corners belong to every part, beside its layout; the old names for them move there', async () => {
   const s = service(MINE, null);
   const { body } = await s.post({ layouts: { quick: 'square', recents: 'square', home: 'crimson' } });
-  assert.deepEqual(body.layouts, { quick: 'square', home: 'crimson' });
+  assert.deepEqual([body.layouts, body.squares], [{ home: 'crimson' }, { quick: true }]);
+  const next = await s.post({ squares: { home: true, tv: false, fridge: true, picker: 'yes' } });
+  assert.deepEqual(next.body.squares, { home: true });
+});
+test('the looks of the HDMI tabs are kept, one for every size', async () => {
+  const s = service(MINE, null);
+  const { body } = await s.post({ hdmiTabLookSlim: 'fill', hdmiTabLookFull: 'glass', hdmiTabLookDynamic: 'logo', hdmiTabLookLarge: 7 });
+  assert.deepEqual([body.hdmiTabLookSlim, body.hdmiTabLookFull, body.hdmiTabLookDynamic, body.hdmiTabLookLarge], ['fill', 'glass', 'logo', undefined]);
 });
 
 test('the service\'s table is the one made from these lists', { skip: !fs.existsSync(path.join(__dirname, '../scarletd/tables.cjs')) && 'only with the source' }, () => {

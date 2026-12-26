@@ -1,96 +1,133 @@
 //! Match the launcher panel insets and the two Recently opened layouts.
 use super::*;
-pub(super) fn picker(
-    g: &mut Gpu,
-    cfg: &Value,
-    menu: &Menu,
-    progress: f32,
-    waiting: bool,
-    hits: &mut Vec<(Rect, Focus)>,
-) {
+/// The input picker and its page Manage inputs, for each of the picker's sizes: every number of its own, none worked out from another size.
+/// The panel is as high as its rows. Nothing is cut and nothing scrolls: four inputs and the last row are 572 high at most.
+struct Size {
+    w: f32,
+    r: f32,
+    pad: f32,
+    title: (f32, f32, u16),
+    list: f32,
+    row: f32,
+    gap: f32,
+    round: f32,
+    /// The logo: side, corner, and its place in the row.
+    chip: (f32, f32, f32),
+    text: f32,
+    name: (f32, f32, u16),
+    state: (f32, f32, u16),
+    dot: (f32, f32),
+    manage: f32,
+    bottom: f32,
+}
+const SMALL: Size = Size { w: 400., r: 30., pad: 18., title: (20., 30., 22), list: 66., row: 64., gap: 8., round: 16., chip: (44., 12., 10.), text: 66., name: (8., 26., 20), state: (35., 22., 17), dot: (10., 18.), manage: 48., bottom: 18. };
+const MEDIUM: Size = Size { w: 480., r: 34., pad: 22., title: (24., 32., 24), list: 76., row: 72., gap: 8., round: 18., chip: (52., 14., 10.), text: 74., name: (10., 28., 22), state: (39., 23., 18), dot: (10., 20.), manage: 52., bottom: 22. };
+const LARGE: Size = Size { w: 580., r: 40., pad: 26., title: (28., 38., 30), list: 92., row: 88., gap: 10., round: 22., chip: (64., 18., 12.), text: 90., name: (12., 34., 27), state: (48., 28., 21), dot: (12., 24.), manage: 62., bottom: 26. };
+pub(super) struct Picker<'a> {
+    pub cfg: &'a Value,
+    /// The input on the screen.
+    pub current: Option<&'a str>,
+    pub progress: f32,
+    pub waiting: bool,
+}
+pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &Menu, p: Picker, hits: &mut Vec<(Rect, Focus)>) {
+    let Picker { cfg, current, progress, waiting } = p;
     let manage = menu.kind == ManageInputs;
-    let theme = match strv(&cfg["inputPickerTheme"]) {
-        "" | "overall" => {
-            crate::model::theme(cfg)
-        }
-        theme => theme,
+    let s = match strv(&cfg["inputPickerSize"]) {
+        "small" if !manage => &SMALL,
+        "large" if !manage => &LARGE,
+        _ => &MEDIUM,
     };
-    let glass = !manage && theme == "glass";
-    // Small, medium and large: the panel, its rows and its letters together, in every theme.
-    let k = match strv(&cfg["inputPickerSize"]) {
-        _ if manage => 1.,
-        "small" => 0.84,
-        "large" => 1.24,
-        _ => 1.,
-    };
-    let font = |size: f32| (size * k).round() as u16;
-    let (w, h, r) = if manage { (440., 1024., 34.) } else if glass { (510. * k, 460. * k, 38. * k) } else { (465. * k, 480. * k, 34. * k) };
-    // As tall as its inputs need, up to Aurora's height: no empty glass below a short list.
-    let rows = menu.current().items.len().max(1) as f32;
-    let empty = if menu.current().items.len() <= usize::from(!manage) { 58. } else { 0. };
-    let h: f32 = if manage { f32::min(h, 102. + rows * 70.) } else { f32::min(h, (109. + empty + rows * if glass { 74. } else { 70. }) * k) };
-    g.square = theme == "regular" && crate::model::layout_of(cfg, "picker").is_empty();
-    let x = 1892. - w + (1. - progress) * 40.;
-    let rect = [x, 28., w, h];
-    hits.push((rect, Focus::Card));
-    g.shadow(rect, r, 18., 48., 0.30);
-    if manage && !g.liquid {
-        g.rect(rect, r, [0.114, 0.114, 0.114, 1.]);
-    } else {
-        g.glass(rect, r);
-    }
     let row = menu.current();
-    g.text(&row.title, [x + 23. * k, 28. + 28. * k, w - 46. * k, 31. * k], font(24.), WHITE, false);
-    let height = if glass { 64. } else { 60. } * k;
-    let pitch = height + 10. * k;
-    let top = if manage { 112. } else { 28. + 91. * k };
-    let room = h - 28. - (top - 28.);
-    let offset = ((row.at + 1) as f32 * pitch - 10. * k - room).max(0.);
-    let mut y = top - offset;
-    // Room for Midnight's focus ring.
-    g.clip(Some([x, top - 8., w, room + 8.]));
-    if row.items.len() <= usize::from(!manage) {
-        let text = if waiting {
-            "Looking for HDMI inputs…"
-        } else {
-            "No HDMI inputs are visible."
-        };
-        g.text(text, [x + 22. * k, y, w - 44. * k, 50. * k], font(15.), SUB, true);
-        y += 58. * k;
+    // The last row of the picker leads to its other page and is lower.
+    let n = row.items.len();
+    let inputs = if manage { n } else { n.saturating_sub(1) };
+    let shown = inputs.max(1) as f32;
+    let h = s.list + shown * (s.row + s.gap) - if manage { s.gap } else { 0. } + if manage { 0. } else { s.manage } + s.bottom;
+    let x = 1892. - s.w + (1. - progress) * 40.;
+    let y = 28.;
+    let rect = [x, y, s.w, h];
+    hits.push((rect, Focus::Card));
+    g.shadow(rect, s.r, 18., 48., 0.30);
+    if manage && !g.liquid {
+        g.rect(rect, s.r, [0.114, 0.114, 0.114, 1.])
+    } else {
+        g.glass(rect, s.r)
     }
+    let (ty, th, size) = s.title;
+    let side = if s.w > 500. { 52. } else { 44. };
+    let left = if menu.back {
+        let q = [x + s.pad, y + ty + (th - side) * 0.5, side, side];
+        super::quick::arrow(g, q, 22., menu.arrow && !g.unlit);
+        hits.push((grow(q, 6.), Focus::Arrow));
+        s.pad + side + 14.
+    } else {
+        s.pad + 2.
+    };
+    g.text(&row.title, [x + left, y + ty, s.w - left - s.pad, th], size, WHITE, false);
+    let inner = s.w - 2. * s.pad;
+    let mut top = y + s.list;
+    if inputs == 0 {
+        let text = if waiting { "Looking for HDMI inputs…" } else { "No HDMI inputs are visible." };
+        let c = if g.look.skin.is_some() { SUB } else { [1., 1., 1., 0.84] };
+        g.text(text, [x + s.pad, top, inner, s.row], 20, c, true);
+        top += s.row + s.gap
+    }
+    let logos = cfg["pickerLogos"] != false;
+    let dots = cfg["pickerDot"] != false;
     for (i, t) in row.items.iter().enumerate() {
-        let q = [x + 25. * k, y, w - 50. * k, height];
-        let active = row.at == i && !g.unlit;
-        let size = font(18.);
-        let note = g.measure(&t.note, size).min(q[2] * 0.52);
-        if active {
-            g.focus(q, 18. * k)
+        let last = !manage && i + 1 == n;
+        let q = [x + s.pad, top, inner, if last { s.manage } else { s.row }];
+        let on = row.at == i && !g.unlit && !menu.arrow;
+        let here = !last && !manage && matches!(&t.action, Launch(id) if Some(id.as_str()) == current);
+        if on {
+            g.focus(q, s.round)
+        } else if here {
+            g.switched_on(q, s.round, [1., 1., 1., 0.26])
         } else {
-            g.leaf(q, 18. * k)
+            g.leaf(q, s.round)
         }
-        g.text(
-            &t.title,
-            [q[0] + 20. * k, y, q[2] - 56. * k - note, height],
-            font(20.),
-            if active { INK } else { WHITE },
-            false,
-        );
-        g.text(
-            &t.note,
-            [x + w - note - 45. * k, y, note, height],
-            size,
-            if active { INK } else { SUB },
-            false,
-        );
-        let start = y.max(top);
-        let end = (y + height).min(top + room);
-        if end > start {
-            hits.push(([q[0], start, q[2], end - start], Focus::Option(0, i)));
+        let c = if on { INK } else { WHITE };
+        if last {
+            g.text(&t.title, [q[0] + 20., top, inner - 40., s.manage], s.name.2 - 2, c, false);
+        } else {
+            let whole = g.alpha;
+            g.alpha *= if t.dim { 0.70 } else { 1. };
+            let (side, r, inset) = s.chip;
+            let chip = [q[0] + inset, top + (s.row - side) * 0.5, side, side];
+            if t.icon.is_empty() && logos {
+                crate::marks::draw(g, t.logo, chip, r)
+            } else {
+                let small = grow(chip, -side * 0.19);
+                if t.icon.is_empty() || !g.image(&t.icon, small, 0., false) {
+                    g.icon(t.glyph, small, c);
+                    images.want(&t.icon, 96, 96)
+                }
+            }
+            // "HDMI 3 · PC" in the list: the name alone is the title, the port goes with the state.
+            let (port, name) = t.title.split_once(" · ").unwrap_or(("", &t.title));
+            let state = if here { "On the screen" } else { &t.note };
+            let line = if port.is_empty() { state.to_owned() } else { format!("{port} · {state}") };
+            let (wide, from) = s.dot;
+            let dot = t.dot.filter(|_| dots && !manage);
+            let room = inner - s.text - if dot.is_some() { from + wide + 12. } else { 20. };
+            g.text(name, [q[0] + s.text, top + s.name.0, room, s.name.1], s.name.2, c, false);
+            let faint = if on { [c[0], c[1], c[2], 0.80] } else if here { g.accent() } else if g.look.skin.is_some() { SUB } else { [1., 1., 1., 0.78] };
+            g.text(&line, [q[0] + s.text, top + s.state.0, room, s.state.1], s.state.2, faint, false);
+            if let Some([r, gr, b, _]) = dot {
+                let k = if on && !g.black() { 0.6 } else { 1. };
+                g.rect([q[0] + inner - from - wide, top + (s.row - wide) * 0.5, wide, wide], wide * 0.5, [r * k, gr * k, b * k, 1.])
+            }
+            g.alpha = whole
         }
-        y += pitch;
+        hits.push((q, Focus::Option(0, i)));
+        top += q[3] + s.gap
     }
-    g.square = false;
-    g.clip(None);
+}
+#[cfg(feature = "diagnostics")]
+pub(super) fn picker_height(size: &str, inputs: usize) -> [f32; 2] {
+    let s = match size { "small" => &SMALL, "large" => &LARGE, _ => &MEDIUM };
+    [s.w, s.list + inputs.max(1) as f32 * (s.row + s.gap) + s.manage + s.bottom]
 }
 
 pub(super) fn recent(
@@ -217,8 +254,9 @@ pub(super) fn recent(
             }
             // The inputs' own dark grey is the panel's: the tile would have no shape.
             let [red, green, blue, _] = g.tint.map(|v| v + 0.09);
-            if t.glyph == "playstation" {
-                g.rect(q, radius, t.background)
+            let own = t.icon.is_empty() && !t.logo.is_empty();
+            if own {
+                crate::marks::draw(g, t.logo, q, radius)
             } else if g.look.on.is_some() {
                 // Opaque first: under focus a white ring lies behind it.
                 let [red, green, blue] = g.look.fill;
@@ -230,7 +268,7 @@ pub(super) fn recent(
             // It grows with its tile.
             let side = 80. * (1. + 2. * k);
             let icon = [cx - side * 0.5, top + 62. + h / 2. - side * 0.5, side, side];
-            if !g.image(&t.icon, icon, 0., false) {
+            if !own && !g.image(&t.icon, icon, 0., false) {
                 images.want(&t.icon, 96, 96);
                 g.icon(t.glyph, icon, WHITE);
             }

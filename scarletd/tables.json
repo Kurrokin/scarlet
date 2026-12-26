@@ -1203,5 +1203,780 @@
     }
    ]
   }
- ]
+ ],
+ "tvMore": [
+  {
+   "id": "picture.filmMakerMode",
+   "title": "Filmmaker by itself",
+   "about": "Switches when a film asks for it.",
+   "kind": "choice",
+   "labels": {
+    "on": "On",
+    "off": "Off"
+   }
+  },
+  {
+   "id": "picture.expressionEnhancer",
+   "title": "Expression enhancer",
+   "about": "Lifts detail or light.",
+   "kind": "choice",
+   "labels": {
+    "off": "Off",
+    "detail": "Detail",
+    "highlight": "Brightness"
+   }
+  },
+  {
+   "id": "picture.gammaLevel",
+   "title": "Gamma adjustment",
+   "about": "Fine steps around the gamma above.",
+   "kind": "range"
+  },
+  {
+   "id": "picture.nearBlackDetail",
+   "title": "Near black detail",
+   "about": "Shows more or less in the darkest tones.",
+   "kind": "range"
+  },
+  {
+   "id": "picture.skinColor",
+   "title": "Skin tones",
+   "about": "",
+   "kind": "range"
+  },
+  {
+   "id": "picture.grassColor",
+   "title": "Grass",
+   "about": "",
+   "kind": "range"
+  },
+  {
+   "id": "picture.skyColor",
+   "title": "Sky",
+   "about": "",
+   "kind": "range"
+  },
+  {
+   "id": "picture.motionProOLED",
+   "title": "OLED motion",
+   "about": "Sharper movement; darker, and can flicker.",
+   "kind": "choice",
+   "labels": {
+    "off": "Off",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "auto": "Auto"
+   }
+  },
+  {
+   "id": "picture.whiteBalanceColorTemperature",
+   "title": "White point",
+   "about": "Warm 2 is closest to what films are made for.",
+   "kind": "choice",
+   "labels": {
+    "cool": "Cool",
+    "medium": "Medium",
+    "warm1": "Warm 1",
+    "warm2": "Warm 2",
+    "warm3": "Warm 3"
+   }
+  },
+  {
+   "id": "picture.whiteBalanceMethod",
+   "title": "White balance points",
+   "about": "How many levels, from black to white, can be corrected.",
+   "kind": "choice",
+   "labels": {
+    "2": "2 points",
+    "10": "10 points",
+    "20": "20 points",
+    "22": "22 points",
+    "24": "24 points",
+    "10code": "10 points",
+    "22code": "22 points",
+    "24code": "24 points"
+   }
+  },
+  {
+   "id": "picture.wbPoint",
+   "title": "Level",
+   "about": "The level that the rows below change.",
+   "kind": "choice",
+   "labels": {
+    "3": "3 %",
+    "5": "5 %",
+    "10": "10 %",
+    "15": "15 %",
+    "20": "20 %",
+    "25": "25 %",
+    "30": "30 %",
+    "35": "35 %",
+    "40": "40 %",
+    "45": "45 %",
+    "50": "50 %",
+    "55": "55 %",
+    "60": "60 %",
+    "65": "65 %",
+    "70": "70 %",
+    "75": "75 %",
+    "80": "80 %",
+    "85": "85 %",
+    "90": "90 %",
+    "95": "95 %",
+    "100": "100 %",
+    "105": "105 %",
+    "109": "109 %",
+    "low": "Dark tones",
+    "high": "Bright tones",
+    "2.3": "2.3 %",
+    "2.5": "2.5 %",
+    "7.5": "7.5 %"
+   },
+   "in": {
+    "point": true
+   },
+   "needs": [
+    "whiteBalanceMethod",
+    "whiteBalancePoint",
+    "whiteBalanceIre",
+    "whiteBalanceIre10pt",
+    "whiteBalanceCodeValue",
+    "whiteBalanceCodeValue10pt"
+   ]
+  },
+  {
+   "id": "picture.wbRed",
+   "title": "Red",
+   "about": "At the level above.",
+   "kind": "range",
+   "in": {
+    "list": "whiteBalanceRed",
+    "two": "whiteBalanceRed"
+   },
+   "needs": [
+    "whiteBalanceMethod",
+    "whiteBalancePoint",
+    "whiteBalanceIre",
+    "whiteBalanceIre10pt",
+    "whiteBalanceCodeValue",
+    "whiteBalanceCodeValue10pt",
+    "whiteBalanceRedGain",
+    "whiteBalanceRedOffset",
+    "whiteBalanceRed",
+    "whiteBalanceRed10pt"
+   ]
+  },
+  {
+   "id": "picture.wbGreen",
+   "title": "Green",
+   "about": "At the level above.",
+   "kind": "range",
+   "in": {
+    "list": "whiteBalanceGreen",
+    "two": "whiteBalanceGreen"
+   },
+   "needs": [
+    "whiteBalanceMethod",
+    "whiteBalancePoint",
+    "whiteBalanceIre",
+    "whiteBalanceIre10pt",
+    "whiteBalanceCodeValue",
+    "whiteBalanceCodeValue10pt",
+    "whiteBalanceGreenGain",
+    "whiteBalanceGreenOffset",
+    "whiteBalanceGreen",
+    "whiteBalanceGreen10pt"
+   ]
+  },
+  {
+   "id": "picture.wbBlue",
+   "title": "Blue",
+   "about": "At the level above.",
+   "kind": "range",
+   "in": {
+    "list": "whiteBalanceBlue",
+    "two": "whiteBalanceBlue"
+   },
+   "needs": [
+    "whiteBalanceMethod",
+    "whiteBalancePoint",
+    "whiteBalanceIre",
+    "whiteBalanceIre10pt",
+    "whiteBalanceCodeValue",
+    "whiteBalanceCodeValue10pt",
+    "whiteBalanceBlueGain",
+    "whiteBalanceBlueOffset",
+    "whiteBalanceBlue",
+    "whiteBalanceBlue10pt"
+   ]
+  },
+  {
+   "id": "picture.wbLuminance",
+   "title": "Luminance",
+   "about": "At the level above.",
+   "kind": "range",
+   "in": {
+    "list": "adjustingLuminance",
+    "two": ""
+   },
+   "needs": [
+    "whiteBalanceMethod",
+    "whiteBalancePoint",
+    "whiteBalanceIre",
+    "whiteBalanceIre10pt",
+    "whiteBalanceCodeValue",
+    "whiteBalanceCodeValue10pt",
+    "adjustingLuminance",
+    "adjustingLuminance10pt"
+   ]
+  },
+  {
+   "id": "picture.colorManagementColorSystem",
+   "title": "Colour",
+   "about": "The colour that the rows below change.",
+   "kind": "choice",
+   "labels": {
+    "red": "Red",
+    "green": "Green",
+    "blue": "Blue",
+    "cyan": "Cyan",
+    "magenta": "Magenta",
+    "yellow": "Yellow"
+   }
+  },
+  {
+   "id": "picture.cmsSaturation",
+   "title": "Colour saturation",
+   "about": "Of the colour above.",
+   "kind": "range",
+   "in": {
+    "colour": "colorManagementSaturation"
+   },
+   "needs": [
+    "colorManagementColorSystem",
+    "colorManagementSaturationRed",
+    "colorManagementSaturationGreen",
+    "colorManagementSaturationBlue",
+    "colorManagementSaturationCyan",
+    "colorManagementSaturationMagenta",
+    "colorManagementSaturationYellow"
+   ]
+  },
+  {
+   "id": "picture.cmsHue",
+   "title": "Colour tint",
+   "about": "Of the colour above.",
+   "kind": "range",
+   "in": {
+    "colour": "colorManagementHue"
+   },
+   "needs": [
+    "colorManagementColorSystem",
+    "colorManagementHueRed",
+    "colorManagementHueGreen",
+    "colorManagementHueBlue",
+    "colorManagementHueCyan",
+    "colorManagementHueMagenta",
+    "colorManagementHueYellow"
+   ]
+  },
+  {
+   "id": "picture.cmsLuminance",
+   "title": "Colour luminance",
+   "about": "Of the colour above.",
+   "kind": "range",
+   "in": {
+    "colour": "colorManagementLuminance"
+   },
+   "needs": [
+    "colorManagementColorSystem",
+    "colorManagementLuminanceRed",
+    "colorManagementLuminanceGreen",
+    "colorManagementLuminanceBlue",
+    "colorManagementLuminanceCyan",
+    "colorManagementLuminanceMagenta",
+    "colorManagementLuminanceYellow"
+   ]
+  },
+  {
+   "id": "aspectRatio.arcPerApp",
+   "title": "Aspect ratio",
+   "about": "The shape of the picture.",
+   "kind": "choice",
+   "labels": {
+    "16x9": "16:9",
+    "original": "Original",
+    "4x3": "4:3",
+    "full_wide": "Full wide",
+    "vertZoom": "Vertical zoom",
+    "allDirZoom": "Zoom",
+    "32x9": "32:9",
+    "32x12": "32:12",
+    "twinZoom": "Twin zoom"
+   },
+   "app": true
+  },
+  {
+   "id": "aspectRatio.justScan",
+   "title": "Just Scan",
+   "about": "Shows every pixel, without cropping the edges.",
+   "kind": "choice",
+   "labels": {
+    "auto": "Auto",
+    "on": "On",
+    "off": "Off"
+   },
+   "app": true
+  },
+  {
+   "id": "picture.motionOfApp",
+   "title": "TruMotion",
+   "about": "Makes movement smoother.",
+   "kind": "choice",
+   "labels": {
+    "off": "Off",
+    "cinemaClear": "Cinematic movement",
+    "natural": "Natural",
+    "smooth": "Smooth",
+    "user": "Own setting",
+    "clear": "Clear"
+   },
+   "app": true,
+   "key": "truMotionMode"
+  },
+  {
+   "id": "other.gameAdjustContrast",
+   "title": "Contrast",
+   "about": "In Game Optimizer.",
+   "kind": "range"
+  },
+  {
+   "id": "other.gameBlackLevel",
+   "title": "Black level",
+   "about": "In Game Optimizer.",
+   "kind": "range"
+  },
+  {
+   "id": "other.gameColorDepth",
+   "title": "Colour depth",
+   "about": "In Game Optimizer.",
+   "kind": "range"
+  },
+  {
+   "id": "other.gameSharpness",
+   "title": "Sharpness",
+   "about": "In Game Optimizer.",
+   "kind": "range"
+  },
+  {
+   "id": "other.gameOptimization",
+   "title": "VRR and G-Sync",
+   "about": "Follows the frame rate of a console or PC, without tearing.",
+   "kind": "switch"
+  },
+  {
+   "id": "other.gameOptimizationHDMI1",
+   "title": "Game optimization",
+   "about": "Cuts the input delay for a console or PC.",
+   "kind": "switch",
+   "port": 1
+  },
+  {
+   "id": "other.gameOptimizationHDMI2",
+   "title": "Game optimization",
+   "about": "Cuts the input delay for a console or PC.",
+   "kind": "switch",
+   "port": 2
+  },
+  {
+   "id": "other.gameOptimizationHDMI3",
+   "title": "Game optimization",
+   "about": "Cuts the input delay for a console or PC.",
+   "kind": "switch",
+   "port": 3
+  },
+  {
+   "id": "other.gameOptimizationHDMI4",
+   "title": "Game optimization",
+   "about": "Cuts the input delay for a console or PC.",
+   "kind": "switch",
+   "port": 4
+  },
+  {
+   "id": "other.uhdDeepColor",
+   "title": "HDMI deep colour",
+   "about": "Needed for 4K HDR and 120 Hz. The picture blinks once.",
+   "kind": "choice",
+   "labels": {
+    "off": "Off",
+    "on": "On",
+    "4k": "4K",
+    "8k": "8K"
+   }
+  },
+  {
+   "id": "other.darkMode",
+   "title": "Dark room mode",
+   "about": "Lowers the light for playing in the dark.",
+   "kind": "choice",
+   "labels": {
+    "off": "Off",
+    "level1": "Level 1",
+    "level2": "Level 2"
+   }
+  },
+  {
+   "id": "other.qmsVrr",
+   "title": "Quick media switching",
+   "about": "No black screen when the frame rate changes.",
+   "kind": "switch"
+  },
+  {
+   "id": "other.enableQFT",
+   "title": "Quick frame transport",
+   "about": "Sends each frame sooner, for less delay.",
+   "kind": "switch"
+  },
+  {
+   "id": "other.freesync",
+   "title": "FreeSync Premium",
+   "about": "For AMD graphics.",
+   "kind": "switch"
+  },
+  {
+   "id": "other.lgLogoDisplay",
+   "title": "LG logo at start",
+   "about": "The picture the TV starts with.",
+   "kind": "switch"
+  },
+  {
+   "id": "sound.avSync",
+   "title": "Sound sync",
+   "about": "Allows the delay below.",
+   "kind": "switch"
+  },
+  {
+   "id": "sound.avSyncSpeaker",
+   "title": "Speaker delay",
+   "about": "When lips and sound do not match.",
+   "kind": "range"
+  },
+  {
+   "id": "sound.inputAudioFormatHDMI1",
+   "title": "Input audio",
+   "about": "Bitstream keeps Dolby and Atmos as they are.",
+   "kind": "choice",
+   "labels": {
+    "bitstream": "Bitstream",
+    "pcm": "PCM"
+   },
+   "port": 1
+  },
+  {
+   "id": "sound.inputAudioFormatHDMI2",
+   "title": "Input audio",
+   "about": "Bitstream keeps Dolby and Atmos as they are.",
+   "kind": "choice",
+   "labels": {
+    "bitstream": "Bitstream",
+    "pcm": "PCM"
+   },
+   "port": 2
+  },
+  {
+   "id": "sound.inputAudioFormatHDMI3",
+   "title": "Input audio",
+   "about": "Bitstream keeps Dolby and Atmos as they are.",
+   "kind": "choice",
+   "labels": {
+    "bitstream": "Bitstream",
+    "pcm": "PCM"
+   },
+   "port": 3
+  },
+  {
+   "id": "sound.inputAudioFormatHDMI4",
+   "title": "Input audio",
+   "about": "Bitstream keeps Dolby and Atmos as they are.",
+   "kind": "choice",
+   "labels": {
+    "bitstream": "Bitstream",
+    "pcm": "PCM"
+   },
+   "port": 4
+  },
+  {
+   "id": "sound.tvPowerSound",
+   "title": "Power sound",
+   "about": "When the TV turns on and off.",
+   "kind": "switch"
+  },
+  {
+   "id": "option.screenSaverTimer",
+   "title": "LG’s screen saver after",
+   "about": "LG’s own; Scarlet has its own time.",
+   "kind": "choice",
+   "labels": {
+    "3": "3 minutes",
+    "10": "10 minutes",
+    "20": "20 minutes",
+    "30": "30 minutes"
+   }
+  },
+  {
+   "id": "network.wolwowlOnOff",
+   "title": "Wake from phone or computer",
+   "about": "Lets other devices turn the TV on.",
+   "kind": "switch"
+  }
+ ],
+ "hdmiPages": [
+  {
+   "id": "picture",
+   "title": "Picture",
+   "icon": "picture",
+   "here": true,
+   "rows": [
+    "picture.pictureMode",
+    "picture.backlight",
+    "picture.contrast",
+    "picture.brightness",
+    "picture.color",
+    "picture.sharpness",
+    "picture.colorTemperature",
+    "picture.hdrDynamicToneMapping",
+    "aspectRatio.arcPerApp",
+    "picture.energySaving",
+    "picture.eyeComfortMode",
+    "picture.filmMakerMode"
+   ]
+  },
+  {
+   "id": "sound",
+   "title": "Sound",
+   "icon": "volume",
+   "rows": [
+    "sound.soundMode",
+    "sound.soundOutput",
+    {
+     "act": "bluetooth"
+    },
+    "sound.audioBalance",
+    "sound.autoVolume",
+    "sound.supportATMOS",
+    "sound.volumeControl",
+    "sound.avSync",
+    "sound.avSyncSpeaker",
+    "sound.eArcSupport",
+    "sound.soundOutputDigital",
+    "sound.inputAudioFormatHDMI1",
+    "sound.inputAudioFormatHDMI2",
+    "sound.inputAudioFormatHDMI3",
+    "sound.inputAudioFormatHDMI4",
+    "sound.tvSetupConfiguration",
+    "sound.tvPowerSound"
+   ]
+  },
+  {
+   "id": "network",
+   "title": "Network",
+   "icon": "wifi",
+   "rows": [
+    {
+     "act": "wifi"
+    },
+    {
+     "act": "address"
+    },
+    {
+     "act": "dns"
+    },
+    "network.wolwowlOnOff",
+    {
+     "act": "mac"
+    }
+   ]
+  },
+  {
+   "id": "gaming",
+   "title": "Gaming",
+   "icon": "game",
+   "here": true,
+   "rows": [
+    "other.gameOptimizationHDMI1",
+    "other.gameOptimizationHDMI2",
+    "other.gameOptimizationHDMI3",
+    "other.gameOptimizationHDMI4",
+    "other.gameOptimization",
+    "other.inputOptimization",
+    "other.enableALLM",
+    "other.gameGenre",
+    "other.blackStabilizer",
+    "other.whiteStabilizer",
+    "other.darkMode",
+    "other.fpsCounter",
+    "other.qmsVrr",
+    "other.enableQFT",
+    "other.freesync",
+    "other.uhdDeepColor"
+   ]
+  },
+  {
+   "id": "tone",
+   "title": "Tone & colour",
+   "icon": "tone",
+   "here": true,
+   "rows": [
+    "picture.peakBrightness",
+    "picture.dynamicContrast",
+    "picture.expressionEnhancer",
+    "picture.gamma",
+    "picture.gammaLevel",
+    "picture.nearBlackDetail",
+    "picture.colorGamut",
+    "picture.tint",
+    "picture.dynamicColor",
+    "picture.skinColor",
+    "picture.grassColor",
+    "picture.skyColor"
+   ]
+  },
+  {
+   "id": "motion",
+   "title": "Motion & noise",
+   "icon": "motion",
+   "here": true,
+   "rows": [
+    "picture.motionOfApp",
+    "picture.truMotionJudder",
+    "picture.truMotionBlur",
+    "picture.motionProOLED",
+    "picture.motionPro",
+    "picture.realCinema",
+    "picture.superResolution",
+    "picture.noiseReduction",
+    "picture.mpegNoiseReduction",
+    "picture.smoothGradation",
+    "aspectRatio.justScan"
+   ]
+  },
+  {
+   "id": "calibration",
+   "title": "Calibration",
+   "icon": "calibration",
+   "here": true,
+   "rows": [
+    "picture.whiteBalanceColorTemperature",
+    "picture.whiteBalanceMethod",
+    "picture.wbPoint",
+    "picture.wbRed",
+    "picture.wbGreen",
+    "picture.wbBlue",
+    "picture.wbLuminance",
+    "picture.colorManagementColorSystem",
+    "picture.cmsSaturation",
+    "picture.cmsHue",
+    "picture.cmsLuminance",
+    {
+     "act": "copy"
+    },
+    {
+     "act": "reset"
+    }
+   ]
+  },
+  {
+   "id": "tv",
+   "title": "TV",
+   "icon": "tv",
+   "rows": [
+    {
+     "act": "sleep"
+    },
+    "picture.screenShift",
+    "picture.logoLuminanceAdjust",
+    "option.screenSaverTimer",
+    "other.simplinkEnable",
+    "other.simplinkAutoPowerOn",
+    "option.quickStartMode",
+    "time.autoOff15Min",
+    "option.standByLight",
+    "other.lgLogoDisplay",
+    "option.pointerSpeed",
+    "option.pointerSize"
+   ]
+  },
+  {
+   "id": "menu",
+   "title": "This menu",
+   "icon": "sliders",
+   "rows": [
+    {
+     "act": "look"
+    },
+    {
+     "act": "light"
+    },
+    {
+     "act": "step"
+    },
+    {
+     "act": "solo"
+    },
+    {
+     "act": "info"
+    },
+    {
+     "act": "arrow"
+    },
+    {
+     "act": "opens"
+    }
+   ]
+  },
+  {
+   "id": "info",
+   "title": "Info",
+   "icon": "media-info",
+   "rows": [
+    {
+     "act": "signal"
+    },
+    {
+     "act": "format"
+    },
+    {
+     "act": "range"
+    },
+    {
+     "act": "variable"
+    },
+    {
+     "act": "usage"
+    },
+    {
+     "act": "model"
+    },
+    {
+     "act": "software"
+    },
+    {
+     "act": "pixel"
+    },
+    {
+     "act": "restart"
+    },
+    {
+     "act": "lg"
+    }
+   ]
+  }
+ ],
+ "tvTwins": {
+  "picture.contrast": "other.gameAdjustContrast",
+  "picture.brightness": "other.gameBlackLevel",
+  "picture.color": "other.gameColorDepth",
+  "picture.sharpness": "other.gameSharpness"
+ }
 }

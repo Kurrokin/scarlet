@@ -76,9 +76,10 @@ fn with(key: &str) -> &'static str {
         "episodeLayout" => "The page of a film or series",
         "titles" => "Every list and title page of this tab",
         "lang" => "Episodes that have both",
-        "autoplay" | "skip" => "The player of this tab",
+        "autoplay" => "The player of this tab",
+        "skip" => "The web players; not Scarlet’s own",
         "auto" => "Series, in the player of this tab",
-        "nextSeason" => "Auto next episode",
+        "nextSeason" => "The last episode of a season; also with Auto next episode off",
         "host" => "Everything this tab reads",
         "showFallback" => "The settings of this tab",
         "size" => "Subtitles of the TV tab; Green held changes it too",
@@ -161,9 +162,12 @@ pub(crate) fn rows(d: &Data, id: &str) -> Vec<Tile> {
             v
         }
         "tv-play" | "anime-play" => {
-            let next = value(d, p, "auto").0 == true;
+            let starts = value(d, p, "autoplay").0 == true;
             change(&["lang", "autoplay", "auto", "nextSeason", "skip", "size", "bar", "nativeVideo"]).into_iter()
-                .map(|t| { let rests = !next && t.id == "nextSeason"; crate::settings::faint(t, rests, "Auto next episode is off.") }).collect()
+                .map(|t| match t.id {
+                    "nativeVideo" => crate::settings::faint(t, !starts, "Autoplay is off: the web player waits for OK."),
+                    _ => t,
+                }).collect()
         }
         "tv-list" => {
             let mut v = vec![about(glyph(Tile::new("Streaming services", Show(Options(Section::Providers))).note("›"), "apps"), "The titles of one service.")];
@@ -209,7 +213,10 @@ impl Shell {
             return;
         };
         self.save_pref(p, key, next);
-        self.catalog_changed(p, matches!(key, "api" | "host"))
+        // Only these change what stands on the page; for the others it stays where it is.
+        if matches!(key, "hero" | "titles" | "showLive" | "showAnime" | "host" | "api") {
+            self.catalog_changed(p, matches!(key, "api" | "host"))
+        }
     }
     /// The page of a catalog follows its settings, also one that waits behind another page.
     pub(super) fn catalog_changed(&mut self, p: Page, again: bool) {

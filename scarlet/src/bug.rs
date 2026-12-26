@@ -23,8 +23,16 @@ fn row(r: &Row) -> Value {
     json!({"title":r.title,"key":r.key,"items":r.items.len(),"at":r.at,"on":r.selected().map(|t| &t.title),"action":r.selected().map(|t| format!("{:?}", t.action).chars().take(160).collect::<String>()),"scroll":r.scroll})
 }
 impl Shell {
+    /// A password or the name of a network is being typed.
+    fn secret_keys(&self) -> bool {
+        self.menus.last().is_some_and(|m| m.kind == Keyboard) && self.data.get("keyboard-for").is_some_and(typing::exact)
+    }
     /// One press, with where it was made: holding OK itself can change the page before the bug is recorded.
     pub(super) fn trace(&mut self, what: &str) {
+        // The arrows tell which keys were chosen.
+        if self.secret_keys() {
+            return;
+        }
         if self.trail.len() == 120 {
             self.trail.pop_front();
         }
@@ -67,7 +75,7 @@ impl Shell {
         json!({
             "version":env!("CARGO_PKG_VERSION"),"runs":self.start.elapsed().as_secs(),"page":self.page.kind(),"row":self.at,"scroll":self.vertical,"unlit":self.unlit,
             "rows":self.rows.iter().take(12).map(row).collect::<Vec<_>>(),
-            "menus":self.menus.iter().map(|m| json!({"kind":format!("{:?}", m.kind),"group":m.group,"side":m.side,"pages":m.sub.iter().map(|r| r.key).collect::<Vec<_>>(),"row":row(m.current()),"scroll":m.scroll,"moving":m.reordering})).collect::<Vec<_>>(),
+            "menus":self.menus.iter().map(|m| json!({"kind":format!("{:?}", m.kind),"group":m.group,"side":m.side,"pages":m.sub.iter().map(|r| r.key).collect::<Vec<_>>(),"row":if self.secret_keys() { Value::Null } else { row(m.current()) },"scroll":m.scroll,"moving":m.reordering})).collect::<Vec<_>>(),
             "closing":self.closing,"drawer":self.drawer.buttons.get(self.drawer.at).filter(|_| self.menus.iter().any(|m| m.kind == Quick)).map(|b| &b.id),
             "context":self.context_menu.as_ref().map(|m| json!({"title":m.title,"at":m.at})),"says":self.notice.as_ref().map(|n| &n.0),
             "pointer":self.magic.pointer.map(|p| [p.0, p.1]),"pointerRests":self.pointer_rest.is_some(),"serviceAnswered":self.answered,

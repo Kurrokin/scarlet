@@ -204,4 +204,5 @@ pub fn check() {
     if std::env::var_os("SCARLET_PBUFFER").is_some() {
         unsafe { crate::offscreen::check(data) }
     }
+    crate::shell::verdict();
 }

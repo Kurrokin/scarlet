@@ -105,6 +105,9 @@ impl Client {
                     45000 as c_long
                 } else if path == "/privacy" {
                     26000 as c_long
+                } else if path == "/wifi/connect" {
+                    // The TV answers when it is connected, or has given up.
+                    60000 as c_long
                 } else if path == "/wifi/power" {
                     // Switching on joins the saved network, a refused switch tries a second way: up to 95 s in aurorad.
                     100000 as c_long
@@ -157,6 +160,12 @@ impl Client {
             }
             let mut http = 0 as c_long;
             curl_easy_getinfo(h, 0x200002, &mut http);
+            if code == 0 && http == 409 && (path.starts_with("/tv-settings") || path.starts_with("/wifi/")) {
+                // Refused, and the service says why: that is what the viewer reads.
+                if let Some(why) = serde_json::from_slice::<Value>(&out.bytes).ok().and_then(|v| v["error"].as_str().map(str::to_owned)) {
+                    return Err(why);
+                }
+            }
             if code != 0 || !(200..300).contains(&http) {
                 return Err(format!("Service unavailable ({http}/{code})"));
             }
@@ -215,6 +224,8 @@ pub struct Service {
     detail: SyncSender<Job>,
     detail_cancel: RefCell<Option<Arc<AtomicBool>>>,
     browse_cancel: RefCell<Option<Arc<AtomicBool>>>,
+    signal_cancel: RefCell<Option<Arc<AtomicBool>>>,
+    pc_cancel: RefCell<Option<Arc<AtomicBool>>>,
     cmd: SyncSender<Job>,
     catalog: SyncSender<Job>,
     browse: SyncSender<Job>,
@@ -292,13 +303,15 @@ impl Service {
                 detail: tx.clone(),
                 detail_cancel: RefCell::default(),
                 browse_cancel: RefCell::default(),
+                signal_cancel: RefCell::default(),
+                pc_cancel: RefCell::default(),
                 catalog: tx.clone(),
                 browse: tx.clone(),
                 stills: tx.clone(),
                 events: tx.clone(),
                 controls: tx.clone(),
                 background: tx.clone(),
-                slow: RefCell::new(SLOW.into_iter().chain(["libraries", "shelves"]).map(|k| (k, tx.clone())).collect()),
+                slow: RefCell::new(SLOW.into_iter().chain(["libraries", "shelves", "signal", "pc", "anime", "close"]).map(|k| (k, tx.clone())).collect()),
                 replies: replies.clone(),
                 launch: tx,
                 remote: images.clone(),
@@ -397,7 +410,8 @@ impl Service {
         let (tx, rx) = mpsc::channel();
         let replies = tx.clone();
         let cmd = requests(tx.clone(), 48);
-        let stream = requests(tx.clone(), 2);
+        // A track that was passed over costs nothing here, but a held arrow brings many of them.
+        let stream = requests(tx.clone(), 24);
         let catalog = requests(tx.clone(), 3);
         let detail = requests(tx.clone(), 4);
         let browse = requests(tx.clone(), 1);
@@ -485,6 +499,8 @@ impl Service {
             detail,
             detail_cancel: RefCell::default(),
             browse_cancel: RefCell::default(),
+            signal_cancel: RefCell::default(),
+            pc_cancel: RefCell::default(),
             browse,
             stills,
             remote,
@@ -494,6 +510,12 @@ impl Service {
     }
     pub fn cancel_browse(&self) {
         if let Some(old) = self.browse_cancel.take() {
+            old.store(true, Ordering::Release)
+        }
+    }
+    /// Nobody looks at the picture's line any more: the open question ends, and with it the service's listening.
+    pub fn cancel_signal(&self) {
+        if let Some(old) = self.signal_cancel.take() {
             old.store(true, Ordering::Release)
         }
     }
@@ -512,6 +534,9 @@ impl Service {
             &self.stream
         } else if matches!(key, "keys" | "panel" | "panel-idle") {
             &self.events
+        } else if key == "panel-close" {
+            // Behind nothing: not the reads, and not a launch that takes seconds.
+            slow.entry("close").or_insert_with(|| requests(self.replies.clone(), 4))
         } else if matches!(url, "/launch" | DIRECT | "/screensaver") {
             &self.launch
         } else if matches!(url, "/picture" | "/sleep" | "/volume") {
@@ -538,10 +563,25 @@ impl Service {
             cancel = Some(Arc::new(AtomicBool::new(false)));
             self.browse_cancel.replace(cancel.clone());
             &self.browse
+        } else if key == "signal" {
+            // It stays open for seconds: a line of its own.
+            cancel = Some(Arc::new(AtomicBool::new(false)));
+            self.signal_cancel.replace(cancel.clone());
+            slow.entry("signal").or_insert_with(|| requests(self.replies.clone(), 1))
         } else if key.starts_with("shelf-") {
             // Rows by genre or studio take seconds: PC and TV must not wait behind them.
             slow.entry("shelves").or_insert_with(|| requests(self.replies.clone(), 5))
-        } else if key.starts_with("pc-") || url.starts_with("/catalog/") {
+        } else if key.starts_with("pc-") {
+            // With the PC off an answer takes long: TV does not wait behind it, nor the next library behind the last one, whose answer
+            // nobody takes any more (pc_get).
+            cancel = body.is_none().then(|| Arc::new(AtomicBool::new(false)));
+            if let Some(old) = self.pc_cancel.replace(cancel.clone()) {
+                old.store(true, Ordering::Release)
+            }
+            slow.entry("pc").or_insert_with(|| requests(self.replies.clone(), 8))
+        } else if url.starts_with("/catalog/anime") {
+            slow.entry("anime").or_insert_with(|| requests(self.replies.clone(), 3))
+        } else if url.starts_with("/catalog/") {
             &self.catalog
         } else {
             &self.cmd

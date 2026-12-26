@@ -24,6 +24,14 @@ The TV address for `--test` and `--compare` is an argument (`[tv]`); give it on 
 
 Touch `/tmp/scarletd-failed` and end `scarletd` on the TV; the Node service then answers.
 
+## Routes added in service 3.6.0
+
+- `GET /signal?since=N`: a long question, answered at a change or after 7 s. It is a lease: ended by hang-up, by 2.5 s without a new question, or by `stop`. Only from Scarlet's own programs (`signal.rs`).
+- `GET /tv-info`: model, software and panel hours, read once (`small::about`).
+- `POST /wifi/connect`, `/wifi/forget` (`{profile}`), `/wifi/address` (a fixed address, with the way back after 20 s), `/wifi/dns` (`{name}`): only from Scarlet itself. `GET /wifi/address` reads the address.
+- `GET /tv-settings?view=hdmi&port=N&page=…&ids=…`: the menu of an input, the same items as the pages in another order. `POST /tv-settings` takes `at` (the place the value was read for; a write is refused when it has moved on), `{reset:true, at}` and `{copy:true, at}`; `{undo:true}` takes back what was changed.
+- `POST /bugs {"secret":true|false}`: Scarlet says a Wi-Fi password is being typed; no bug is recorded meanwhile (`capture.rs`).
+
 ## Left out on purpose
 
 Scarlet does not use these, so `scarletd` does not serve them: `/media`, `/tvplayer/last`, `/launcher-event`, `/plex/play`, `/plex/subtitle`, `/plex/progress`, and Aurora's launcher pages.

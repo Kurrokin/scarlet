@@ -1,4 +1,19 @@
-# Scarlet 0.10.0 for webOS
+# Scarlet 0.11.0 for webOS
+
+## Scarlet 0.11.0, service 3.6.0 (2026-12-26)
+
+- **HDMI tabs in Quick Settings.** One tab for each connected input, above the tiles. Launcher settings: how thick they are (slim to a full icon), dynamic tabs that grow and shrink, coloured logos, the status dot, and whether OK opens the input's menu or switches to it.
+- **The menu of an HDMI input.** A press on a tab puts that input's picture, sound, network, gaming, tone, motion, calibration and TV settings in place of the tiles. The TV settings button opens the same menu. Three layouts: Original, Hybrid and Scarlet. The layouts follow [webos-quick-menu](https://github.com/Luciano-Gert/webos-quick-menu) (MIT).
+- **What is on the screen**, at the bottom of Quick Settings: resolution, frames a second, SDR, HDR or Dolby Vision, VRR, low latency, game mode and the sound format.
+- **Back arrow** at the top left of what Quick Settings opens: on, off, or only in the menus of the inputs. BACK does the same.
+- **Size of Quick Settings** in five steps, and a large tile.
+- **Logos in colour** for PlayStation, Xbox, Switch, Switch 2, Windows, Apple TV, PC, streamer, and a screen with keyboard and mouse; small white ones on the buttons. The device is recognised by itself, and every input can have another logo.
+- **Input picker** in three sizes, with logos, the status dot, inputs that are off, and an order of its own.
+- **Black**, a new theme, and **square corners** for every part.
+- **Wi-Fi:** networks are joined and forgotten in Scarlet's own panel, hidden ones too. A fixed address and other name servers are under Network; an address that cuts the TV off is taken back by itself.
+- **Launcher settings** in a new order; each setting says what it does and what it works with, and is grey where it has no effect now.
+- **Both styles of the TV settings show and save the same values.** A change goes only to the input and picture mode it was made for; if the picture changed meanwhile, nothing is written.
+- **Fixed:** the brightness in Quick Settings could belong to the input that was open before.
 
 ## Scarlet 0.10.0, service 3.5.2 (2026-12-26)
 

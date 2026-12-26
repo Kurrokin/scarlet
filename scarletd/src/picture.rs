@@ -41,6 +41,7 @@ fn known(range: &str) -> Vec<String> {
     names
 }
 fn preset() -> Value {
+    let front = core::front();
     let r = luna::call(GET, json!({"category":"picture","keys":["backlight","pictureMode"]}));
     let name = r["settings"]["pictureMode"].as_str().unwrap_or("");
     let range = if name.is_empty() {
@@ -69,7 +70,9 @@ fn preset() -> Value {
         all[key] = MENU.iter().filter(|m| known.iter().any(|k| range_of(k) == r && base(k) == **m)).map(|m| json!(m)).collect()
     }
     let light = r["settings"]["backlight"].as_str().and_then(|b| b.parse::<i64>().ok()).or(r["settings"]["backlight"].as_i64());
-    json!({"backlight":light,"pictureMode":current,"raw":name,"range":match range { "dolbyHdr" => "dolby", "hdr" => "hdr", _ => "sdr" },"modes":modes,"allModes":all})
+    // Another app came in front while the TV was asked: then nobody can say whose values these are.
+    let front = if core::front() == front { json!(front) } else { Value::Null };
+    json!({"front":front,"backlight":light,"pictureMode":current,"raw":name,"range":match range { "dolbyHdr" => "dolby", "hdr" => "hdr", _ => "sdr" },"modes":modes,"allModes":all})
 }
 /// LG's Game Optimizer for the input it is set for: (mode, input, value).
 fn optimizer() -> (Value, String, String) {
@@ -100,24 +103,34 @@ pub fn toast(text: &str, important: bool) {
     }
     luna::call_for("luna://com.webos.notification/createToast", json!({"sourceId":"com.webos.service.secondscreen.gateway","message":text,"noaction":true}), 2000);
 }
-/// `mode` is a base name. False without a change where this picture does not have it.
-fn set_mode(mode: &str) -> bool {
+/// `mode` is a base name. `front` and `seen`: the app and the mode this was chosen for. With another one there by now, or where this picture
+/// does not have it, nothing is written.
+fn set_mode(mode: &str, front: &str, seen: &Value) -> Result<(), String> {
     let p = preset();
+    if p["front"] != front || seen.is_string() && p["raw"] != *seen {
+        return Err(crate::tvset::MOVED.into());
+    }
     let range = match p["range"].as_str() { Some("dolby") => "dolbyHdr", Some("hdr") => "hdr", _ => "" };
     let known = known(range);
     let name = known.iter().find(|k| range_of(k) == range && base(k) == base(mode)).cloned().unwrap_or_else(|| raw(&base(mode), range));
     if !known.is_empty() && !known.contains(&name) {
         log!("picture mode {mode} is not available for {} pictures", p["range"]);
-        return false;
+        return Err("Picture mode is unavailable for this picture".into());
+    }
+    if core::front() != front {
+        return Err(crate::tvset::MOVED.into());
     }
     let r = luna::call(SET, json!({"category":"picture","settings":{"pictureMode":name}}));
-    *lock(&LIGHT) = None;       // the brightness changes with the mode
+    forget_light();       // the brightness changes with the mode
     let refused = r["returnValue"] == false;
     log!("picture mode {} -> {name}{}", p["raw"].as_str().unwrap_or(""), if refused { format!(" refused: {}", luna::why(&r)) } else { String::new() });
     if !refused {
-        eco_light(base(mode) == "eco", true)
+        eco_light(base(mode) == "eco", true);
+        if core::is_home(&core::front()) {
+            crate::small::steady::follow()
+        }
     }
-    !refused
+    if refused { Err("Picture mode is unavailable for this picture".into()) } else { Ok(()) }
 }
 /// Counts the modes that were chosen here: what was read before one of them is old.
 static CHOICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -127,6 +140,7 @@ pub fn follow_eco() {
     crate::base::cancel(NEXT.load(std::sync::atomic::Ordering::SeqCst));
     NEXT.store(crate::base::after(1200, || if !core::dark() {
         let choices = CHOICES.load(std::sync::atomic::Ordering::SeqCst);
+        crate::tvset::learn();
         let mode = preset()["pictureMode"].as_str().unwrap_or("").to_owned();
         if !mode.is_empty() && choices == CHOICES.load(std::sync::atomic::Ordering::SeqCst) {
             eco_light(mode == "eco", false)
@@ -159,17 +173,27 @@ pub fn eco_light(eco: bool, chosen: bool) {
         core::scarlet_press("settings");
     })
 }
-/// POST /picture. None: the picture on screen does not have that mode.
-pub fn post(b: &Value) -> Option<Value> {
+/// POST /picture. `front` and `raw`: what was on the screen when the viewer chose, as `read` gave it. The change belongs to that one: with
+/// another app, input or picture mode there by now nothing is written.
+pub fn post(b: &Value) -> Result<Value, String> {
+    let front = core::front();
+    // While nobody listens to the signal the TV is asked for its mode.
+    let mode = || crate::signal::mode().or_else(|| luna::settings(json!({"category":"picture","keys":["pictureMode"]}))["pictureMode"].as_str().map(str::to_owned));
+    let gone = || b["front"].as_str().is_some_and(|f| f != core::front()) || b["raw"].as_str().is_some_and(|m| mode().is_some_and(|now| now != m));
+    if b["front"].as_str().is_some_and(|f| f != front) {
+        return Err(crate::tvset::MOVED.into());
+    }
     let word = |k: &str| b[k].as_str().filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric()));
     if let Some(mode) = word("pictureMode") {
-        if !set_mode(mode) {
-            return None;
-        }
+        set_mode(mode, &front, &b["raw"])?
     }
     if let Some(v) = b["backlight"].as_f64() {
         let _one = lock(&BRIGHT);
-        set_light(v as i64);
+        // Waited for another change, or for the mode above.
+        if core::front() != front || b["pictureMode"].is_null() && gone() {
+            return Err(crate::tvset::MOVED.into());
+        }
+        set_light(v as i64, &front);
     }
     let mut p = read();
     if let Some(id) = b["presetId"].as_str().filter(|i| settings::re!("^[a-zA-Z0-9_-]{1,64}$").is_match(i)) {
@@ -178,25 +202,42 @@ pub fn post(b: &Value) -> Option<Value> {
             p["presetId"] = json!(id)
         }
     }
-    Some(p)
+    Ok(p)
 }
 
-static LIGHT: Mutex<Option<(i64, f64)>> = Mutex::new(None);
+/// The brightness, when it was read, and what was in front then: every input and app has one of its own.
+static LIGHT: Mutex<Option<(i64, f64, String)>> = Mutex::new(None);
+/// Something else changed the brightness, or what it belongs to.
+pub fn forget_light() {
+    *lock(&LIGHT) = None
+}
 /// One change of the brightness after the other, so fast presses each count.
 static BRIGHT: Mutex<()> = Mutex::new(());
-fn light() -> i64 {
-    if let Some((v, _)) = lock(&LIGHT).filter(|l| now() - l.1 < 10_000.) {
-        return v;
+/// None: the TV did not say, and nothing may be made of that.
+fn light(front: &str) -> Option<i64> {
+    // Not for long: the TV can change the picture mode by itself, and that has a brightness of its own.
+    if let Some(l) = lock(&LIGHT).as_ref().filter(|l| now() - l.1 < 2000. && l.2 == front) {
+        return Some(l.0);
     }
     let s = luna::settings(json!({"category":"picture","keys":["backlight"]}));
-    let v = s["backlight"].as_str().and_then(|b| b.parse().ok()).or(s["backlight"].as_i64()).unwrap_or(50);
-    *lock(&LIGHT) = Some((v, now()));
-    v
+    let v = s["backlight"].as_str().and_then(|b| b.parse().ok()).or(s["backlight"].as_i64())?;
+    if core::front() != front {
+        return None;
+    }
+    *lock(&LIGHT) = Some((v, now(), front.to_owned()));
+    Some(v)
 }
-fn set_light(v: i64) -> Value {
+fn unknown() -> Value {
+    json!({"returnValue":false,"errorText":"The TV did not say its brightness"})
+}
+/// `front`: what this brightness was chosen for.
+fn set_light(v: i64, front: &str) -> Value {
+    if core::front() != front {
+        return json!({"returnValue":false,"errorText":crate::tvset::MOVED});
+    }
     let v = v.clamp(0, 100);
     let r = luna::call(SET, json!({"category":"picture","settings":{"backlight":v}}));
-    *lock(&LIGHT) = Some((v, now()));
+    *lock(&LIGHT) = (luna::done(&r) && core::front() == front).then(|| (v, now(), front.to_owned()));
     if store::config()["brightnessToasts"] == true {
         toast(&format!("Brightness {v}"), false)
     }
@@ -204,18 +245,21 @@ fn set_light(v: i64) -> Value {
 }
 pub fn brighter(up: bool) -> Value {
     let _one = lock(&BRIGHT);
-    let step = store::config()["brightnessStep"].as_i64().unwrap_or(5);
-    set_light(light() + if up { step } else { -step })
+    let step = settings::text("brightStep").parse().ok().or(store::config()["brightnessStep"].as_i64()).unwrap_or(5);
+    let front = core::front();
+    light(&front).map_or_else(unknown, |v| set_light(v + if up { step } else { -step }, &front))
 }
 pub fn bright_zero() -> Value {
     static WAS: Mutex<Option<i64>> = Mutex::new(None);
     let _one = lock(&BRIGHT);
-    let (cur, mut was) = (light(), lock(&WAS));
+    let front = core::front();
+    let Some(cur) = light(&front) else { return unknown() };
+    let mut was = lock(&WAS);
     match was.take() {
-        Some(v) if cur == 0 => set_light(v),
+        Some(v) if cur == 0 => set_light(v, &front),
         _ => {
             *was = Some(cur);
-            set_light(0)
+            set_light(0, &front)
         }
     }
 }
@@ -223,12 +267,14 @@ pub fn bright_zero() -> Value {
 pub fn eco() -> Value {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = lock(&ONE);
+    let front = core::front();
     let to = if preset()["pictureMode"] == "eco" { "cinema" } else { "eco" };
-    json!({"returnValue":set_mode(to)})
+    json!({"returnValue":set_mode(to, &front, &Value::Null).is_ok()})
 }
 pub fn game() -> Value {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = lock(&ONE);
+    let front = core::front();
     let p = preset();
     let mode = p["pictureMode"].as_str().unwrap_or("").to_owned();
     let (mut table, input, value) = optimizer();
@@ -238,6 +284,9 @@ pub fn game() -> Value {
     if supported {
         let v = json!(if on { "on" } else { "off" });
         if table.is_object() { table[&input] = v } else { table = v }
+        if core::front() != front {
+            return json!({"returnValue":false,"errorText":crate::tvset::MOVED});
+        }
         let r = luna::call(SET, json!({"category":"other","settings":{"gameMode":table}}));
         if !luna::done(&r) {
             return r;
@@ -256,14 +305,14 @@ pub fn game() -> Value {
         }
     }
     if on {
-        return json!({"returnValue":set_mode("game")});
+        return json!({"returnValue":set_mode("game", &front, &Value::Null).is_ok()});
     }
     if mode != "game" {
         return json!({"returnValue":true});
     }
     let by = store::remembered("lastNonGameModeByInput");
     let last = store::remembered("lastNonGameMode");
-    json!({"returnValue":set_mode(by[&input].as_str().or(last.as_str()).unwrap_or("cinema"))})
+    json!({"returnValue":set_mode(by[&input].as_str().or(last.as_str()).unwrap_or("cinema"), &front, &Value::Null).is_ok()})
 }
 pub fn soundbar() -> Value {
     static ONE: Mutex<()> = Mutex::new(());

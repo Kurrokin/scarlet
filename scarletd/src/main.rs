@@ -37,6 +37,7 @@ mod routes;
 mod saver;
 mod services;
 mod settings;
+mod signal;
 mod small;
 mod store;
 mod text;
@@ -190,7 +191,7 @@ fn give_tv_its_settings() {
     while core::front() != places::SCARLET {
         base::sleep(30_000)
     }
-    settings::give_tv(tvset::write)
+    settings::give_tv(|id, v| tvset::write(id, v, &serde_json::Value::Null))
 }
 fn main() {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };

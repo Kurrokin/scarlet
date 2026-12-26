@@ -47,6 +47,11 @@ pub unsafe fn check(data: crate::model::Data) {
     let c = eglCreateContext(display, cfg, null, [0x3098, 2, 0x3038].as_ptr());
     if !p.is_null() && !c.is_null() && eglMakeCurrent(display, p, p, c) != 0 {
         let mut g = crate::gl::Gpu::new(size).expect("GLES2 startup");
+        if let Some(seconds) = std::env::var("SCARLET_CHAOS").ok().and_then(|v| v.parse().ok()) {
+            let seed = std::env::var("SCARLET_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(20261226);
+            crate::shell::cause_bugs(&mut g, seconds, seed);
+            return;
+        }
         if let Some(dir) = shots {
             crate::shell::shots(&mut g, dir);
             return;

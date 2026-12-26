@@ -24,7 +24,7 @@ pub(super) struct Theme<'a> {
 impl Theme<'_> {
     /// A resting button or chip.
     fn leaf(&self, g: &Gpu) -> Color {
-        if g.look.skin.is_some() {
+        if g.navy() {
             [0.72, 0.80, 1., 0.16]
         } else if self.aurora {
             [1., 1., 1., 0.13]
@@ -149,6 +149,9 @@ pub(super) fn header(
         let on = focused && row.at == j && !g.unlit;
         let (fill, ink) = if on {
             (WHITE, INK)
+        } else if t.checked && g.black() {
+            // White would look like the focus there.
+            ([0.227, 0.216, 0.204, 1.], WHITE)
         } else if t.checked && theme.aurora {
             ([1., 1., 1., 0.3], WHITE)
         } else if t.checked {

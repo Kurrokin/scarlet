@@ -61,11 +61,13 @@ fn tile(g: &mut Gpu, images: &mut Images<'_>, t: &Tile, q: Rect, (z, on, lifted)
         images.card(g, q, t, false, false, r);
         images.bare = false
     } else {
-        // The PlayStation has its own blue.
-        let c = if t.glyph == "playstation" { t.background } else { solid(g) };
-        g.rect(q, r, c);
+        let c = solid(g);
         let k = 64. * (1. + 0.06 * z);
         let icon = [q[0] + (q[2] - k) * 0.5, q[1] + (q[3] - k) * 0.5, k, k];
+        if t.icon.is_empty() && !t.logo.is_empty() {
+            return crate::marks::draw(g, t.logo, q, r)
+        }
+        g.rect(q, r, c);
         if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
             images.want(&t.icon, 96, 96);
             g.icon(t.glyph, icon, WHITE)
@@ -74,7 +76,7 @@ fn tile(g: &mut Gpu, images: &mut Images<'_>, t: &Tile, q: Rect, (z, on, lifted)
 }
 /// The surface of an input: opaque, a little lighter than the plate.
 fn solid(g: &Gpu) -> [f32; 4] {
-    if g.look.skin.is_some() {
+    if g.navy() {
         return [0.133, 0.149, 0.271, 1.];
     }
     if g.midnight {
@@ -369,7 +371,9 @@ pub(super) fn recents(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, lan
 }
 
 /// The inputs, in the place of the dock.
-pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, current: Option<&str>, progress: f32, waiting: bool, dt: f32, hits: &mut Vec<(Rect, Focus)>) -> bool {
+pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, cfg: &Value, current: Option<&str>, progress: f32, waiting: bool, dt: f32, hits: &mut Vec<(Rect, Focus)>) -> bool {
+    let (logos, dots) = (cfg["pickerLogos"] != false, cfg["pickerDot"] != false);
+    let (back, arrow) = (menu.back, menu.arrow && !g.unlit);
     let up = 24. * (1. - progress);
     let row = &mut menu.groups[0];
     row.prepare_zoom();
@@ -379,9 +383,14 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
     let q = [960. - w * 0.5, y, w, h];
     plate(g, q);
     hits.push((q, Focus::Card));
-    g.text("Inputs", [q[0] + 28., y + 20., 320., 48.], 28, WHITE, false);
+    if back {
+        let a = [q[0] + 24., y + 22., 44., 44.];
+        super::quick::arrow(g, a, 22., arrow);
+        hits.push((grow(a, 6.), Focus::Arrow))
+    }
+    g.text("Inputs", [q[0] + if back { 84. } else { 28. }, y + 20., 260., 48.], 28, WHITE, false);
     let manage = [q[0] + w - 208., y + 20., 188., 48.];
-    let on = row.at == n && !g.unlit;
+    let on = row.at == n && !g.unlit && !arrow;
     if on {
         g.focus(manage, 24.)
     } else {
@@ -397,7 +406,7 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
     let mut moving = false;
     for i in (0..n).filter(|i| *i != row.at).chain((row.at < n).then_some(row.at)) {
         let t = &row.items[i];
-        let on = row.at == i && !g.unlit;
+        let on = row.at == i && !g.unlit && !arrow;
         moving |= ease(&mut row.zoom[i], if on { 100. } else { 0. }, dt);
         let z = row.zoom[i] / 100.;
         let k = 1. + 0.06 * z;
@@ -409,14 +418,16 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
             g.rect(grow(q, 4.), 20. * k + 4., WHITE)
         }
         let c = solid(g);
-        g.rect(q, 20. * k, if !here { c } else if g.look.skin.is_some() { [0.149, 0.216, 0.427, 1.] } else { [c[0] + 0.08, c[1] + 0.08, c[2] + 0.08, 1.] });
+        g.rect(q, 20. * k, if !here { c } else if g.navy() { [0.149, 0.216, 0.427, 1.] } else { [c[0] + 0.08, c[1] + 0.08, c[2] + 0.08, 1.] });
         g.zoom = [k, x + 120., top + 67.5, 1.06];
         let at = |q: Rect| {
             let (cx, cy) = (x + 120., top + 67.5);
             [cx + (q[0] - cx) * k, cy + (q[1] - cy) * k, q[2] * k, q[3] * k]
         };
         let icon = at([x + 20., top + 16., 44., 44.]);
-        if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
+        if t.icon.is_empty() && logos {
+            crate::marks::draw(g, t.logo, at([x + 18., top + 14., 48., 48.]), 13. * k)
+        } else if t.icon.is_empty() || !g.image(&t.icon, icon, 0., false) {
             images.want(&t.icon, 96, 96);
             g.icon(t.glyph, icon, WHITE)
         }
@@ -426,17 +437,15 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
         }
         // "HDMI 3 · PC" in the list: the name is the title here, the port goes with its state.
         let (port, name) = t.title.split_once(" · ").unwrap_or(("", &t.title));
-        g.text(name, [x + 20., top + 64., 200., 30.], 24, WHITE, false);
-        let state = match t.note.as_str() {
-            "Connected · display idle" => "Idle",
-            "Status unavailable" => "No status",
-            s => s,
-        };
+        g.text(name, [x + 20., top + 68., 200., 30.], 24, WHITE, false);
+        let state = if here { "On the screen" } else { &t.note };
         let line = if port.is_empty() { state.to_owned() } else { format!("{port} · {state}") };
         let faint = sub(g);
-        g.text(&line, [x + 38., top + 94., 182., 24.], 18, faint, false);
+        g.text(&line, [x + if dots { 38. } else { 20. }, top + 98., if dots { 182. } else { 200. }, 24.], 18, faint, false);
         g.zoom = crate::gl::PLAIN_ZOOM;
-        g.rect(at([x + 20., top + 101., 10., 10.]), 5. * k, t.dot.unwrap_or([0.6, 0.63, 0.7, 1.]));
+        if dots {
+            g.rect(at([x + 20., top + 105., 10., 10.]), 5. * k, t.dot.unwrap_or([0.6, 0.63, 0.7, 1.]))
+        }
         hits.push((q, Focus::Option(0, i)))
     }
     moving
@@ -446,9 +455,11 @@ pub(super) fn picker(g: &mut Gpu, images: &mut Images<'_>, menu: &mut Menu, curr
 pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, clock: &clock::Clock, (x, from): (f32, f32)) {
     let [_, _, width, height] = d.place();
     g.glass([x, from, width, height], 40.);
-    let pinned = if d.height > 1024. { 52. } else { 0. };
+    let pinned = d.pinned();
     g.clip(Some([x, from + 1., width, height - 2. - pinned]));
-    let y = from - d.offset;
+    // The clock stands; what scrolls has its own place.
+    let y = from;
+    let body = from - d.offset;
     let faint = sub(g);
     let (date, city) = (!clock.quick_date.is_empty(), !clock.quick.is_empty());
     // Alone it stands in one line with the buttons.
@@ -469,9 +480,17 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
         g.text(&clock.quick, [x + 20., y + if date { 98. } else { 73. }, if date { 296. } else { 224. }, 24.], 18, faint, false)
     }
     let whole = g.alpha;
-    for (i, b) in d.buttons.iter().enumerate() {
+    let mut below = false;
+    for (i, b) in d.buttons.iter().enumerate().filter(|b| b.1.tab.is_none()) {
         let [l, t, w, h] = b.q;
-        let q = [x + l, y + t, w, h];
+        let stands = d.stands(b);
+        if !stands && !std::mem::replace(&mut below, true) {
+            // From here on under the clock. Those beside it come first in the list.
+            let top = d.top();
+            g.clip(Some([x, from + top, width, height - 1. - pinned - top]));
+            quick::row(g, images, d, [x, body], whole, [from, height - 1. - pinned]);
+        }
+        let q = [x + l, if stands { y } else { body } + t, w, h];
         if q[1] + h < from || q[1] > from + height {
             continue;
         }
@@ -484,6 +503,10 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
         let r = r + big[0].max(q[0]) - big[0].min(q[0]);
         if on && d.moving {
             g.rect(grow(big, 4.), r + 4., EDGE)
+        }
+        if matches!(b.id.as_str(), "sizeBar" | "quickSize") {
+            if b.id == "sizeBar" { quick::size_bar(g, b, q, d, on) } else { quick::size_tile(g, b, q, d, on) }
+            continue;
         }
         let picture = b.id == "profile" || b.id.starts_with("app:");
         if picture {
@@ -515,6 +538,9 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
         }
         if on {
             g.focus(big, r)
+        } else if b.on && round && g.black() {
+            g.on_disc(q, r, blue, &b.icon, 17.);
+            continue;
         } else if b.on && round {
             g.picked(q, r, blue)
         } else if b.on {
@@ -531,29 +557,29 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
         }
         let disc = [q[0] + 14., q[1] + (h - 44.) * 0.5, 44., 44.];
         if b.on && b.id != "brightness" {
-            g.rect(disc, 22., blue)
+            g.on_disc(disc, 22., blue, &b.icon, 10.)
         } else {
-            g.rect(disc, 22., if on { [0., 0., 0., 0.10] } else { [1., 1., 1., 0.08] })
+            g.rect(disc, 22., if on { [0., 0., 0., 0.10] } else { [1., 1., 1., 0.08] });
+            g.icon(&b.icon, grow(disc, -10.), c)
         }
-        g.icon(&b.icon, grow(disc, -10.), if b.on && b.id != "brightness" { WHITE } else { c });
         if b.id == "brightness" {
-            let track = [q[0] + 74., q[1] + 24., w - 146., 12.];
-            g.rect(track, 6., if on { [0., 0., 0., 0.16] } else { [1., 1., 1., 0.20] });
+            let track = [q[0] + 74., q[1] + (h - 12.) * 0.5, w - 146., 12.];
+            let (rest, full) = g.track(on);
+            g.rect(track, 6., rest);
             let length = b.note.parse::<u8>().unwrap_or(0).min(100) as f32 * track[2] / 100.;
             if length > 0. {
-                let c = if g.look.skin.is_some() { g.accent() } else if on { blue } else { WHITE };
-                g.rect([track[0], track[1], length, 12.], 6f32.min(length * 0.5), c)
+                g.rect([track[0], track[1], length, 12.], 6f32.min(length * 0.5), full)
             }
             g.text(&b.note, [q[0] + w - 62., q[1], 52., h], 22, c, true);
             continue;
         }
         let arrows = w > 300. && (b.id == "pictureCycle" || (b.id == "wallpaperCycle" && d.adjusting));
         let room = w - 78. - if arrows { 58. } else { 0. };
-        g.text(&b.title, [q[0] + 68., q[1] + 11., room, 26.], 22, c, false);
+        g.text(&b.title, [q[0] + 68., q[1] + h * 0.5 - 25., room, 26.], 22, c, false);
         // One line under the name; Pixel Cleaning says when it finished.
         let note = b.note.lines().last().unwrap_or("");
         let run = note.strip_prefix("Finished · ").map(|at| format!("Last run · {at}"));
-        g.text(run.as_deref().unwrap_or(note), [q[0] + 68., q[1] + 38., room, 22.], 18, if on { [c[0], c[1], c[2], 0.80] } else if b.on { [1., 1., 1., 0.88] } else { faint }, false);
+        g.text(run.as_deref().unwrap_or(note), [q[0] + 68., q[1] + h * 0.5 + 2., room, 22.], 18, if on { [c[0], c[1], c[2], 0.80] } else if b.on { [1., 1., 1., 0.88] } else { faint }, false);
         if arrows {
             g.text("◀ ▶", [q[0] + w - 69., q[1], 58., h], 20, c, true)
         }
@@ -562,7 +588,7 @@ pub(super) fn quick(g: &mut Gpu, images: &mut Images<'_>, d: &drawer::Drawer, cl
     g.clip(None);
     let line = if d.moving {
         "◀ ▶ ▲ ▼ move it · OK puts it here"
-    } else if d.adjusting {
+    } else if d.adjusting || d.sizing {
         d.adjust_hint()
     } else if g.unlit {
         ""

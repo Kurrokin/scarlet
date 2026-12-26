@@ -6,7 +6,7 @@ mod pc_grid;
 mod title_page;
 use super::*;
 use crate::model::{catalog_layout, crimson as part, layout_of, look, skinned, tempest as storm};
-use crate::tints::{self, BLUE_CRIMSON, BLUE_CRIMSON_BRIGHT, PLAIN};
+use crate::tints::{self, BLACK, BLUE_CRIMSON, BLUE_CRIMSON_BRIGHT, PLAIN};
 #[path = "gallery.rs"]
 mod gallery;
 #[path = "home.rs"]
@@ -27,6 +27,9 @@ mod overlays;
 pub(super) mod preferences;
 #[path = "quick.rs"]
 mod quick;
+#[path = "hdmi_view.rs"]
+mod hdmi_view;
+pub(in crate::shell) use quick::spread;
 // All layout units refer to Aurora's 1920 x 1080 canvas.
 #[derive(Clone, Copy, PartialEq)]
 enum Glass {
@@ -55,6 +58,11 @@ fn surface(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
     let bar = matches!(kind, Glass::Bar | Glass::Port);
     if skinned(cfg) {
         return blue_crimson(g, cfg, kind, behind);
+    }
+    if crate::model::black(cfg) {
+        g.edge = [0.; 3];
+        (g.tint, g.shade) = ([0., 0., 0., 1.], 1.);
+        return g.set_look(BLACK);
     }
     let tint = if g.midnight { None } else { tints::of(cfg, if bar { 1. } else { 0.8 }, 1., 0.6) };
     if let Some(tint) = tint {
@@ -156,7 +164,7 @@ fn corners_of(g: &mut Gpu, bar: Option<&bar::Bar>, cfg: &Value, clock: &clock::C
 fn part_of(menus: &[Menu], i: usize, page: &'static str) -> &'static str {
     for m in menus[..=i].iter().rev() {
         return match m.kind {
-            Quick => "quick",
+            Quick | Hdmi => "quick",
             Inputs | ManageInputs => "picker",
             Recent => "recents",
             Launcher | Television => "settings",
@@ -198,6 +206,8 @@ fn veil(g: &mut Gpu, cfg: &Value, glass: bool) {
     let screen = [0., 0., 1920., 1080.];
     if skinned(cfg) {
         g.crimson_field()
+    } else if g.black() {
+        g.rect(screen, 0., [0., 0., 0., 1.])
     } else if g.midnight {
         g.rect(screen, 0., [0.047, 0.051, 0.075, 1.])
     } else if glass {
@@ -229,15 +239,11 @@ fn recent_of(cfg: &Value) -> Recents {
 }
 /// "Square corners" holds for the pages that open from that part too.
 fn squared(cfg: &Value, part: &str) -> bool {
-    match part {
-        "quick" => layout_of(cfg, "quick") == "square",
-        "picker" => layout_of(cfg, "picker").is_empty() && cfg["inputPickerTheme"] == "regular",
-        _ => false,
-    }
+    crate::model::square(cfg, part)
 }
 /// An app's picture, in one size for every place: there is one for each name, so the first who asks would decide for all.
 const APP: (u32, u32) = (336, 189);
-type Picker = fn(&mut Gpu, &mut Images<'_>, &mut Menu, Option<&str>, f32, bool, f32, &mut Vec<(Rect, Focus)>) -> bool;
+type Picker = fn(&mut Gpu, &mut Images<'_>, &mut Menu, &Value, Option<&str>, f32, bool, f32, &mut Vec<(Rect, Focus)>) -> bool;
 fn picker_of(cfg: &Value) -> Picker {
     if storm(cfg, "picker") { tempest::picker } else { crimson::picker }
 }
@@ -289,7 +295,7 @@ impl Images<'_> {
         if on {
             let k = self.scale;
             g.halo(q, radius, 12. * k, 28. * k, 0.5);
-            if g.midnight && !cover {
+            if g.midnight && !g.black() && !cover {
                 g.ring(q, radius)
             } else {
                 g.rect(grow(q, 4. * k), radius + 4. * k, [1., 1., 1., 0.95])
@@ -301,7 +307,12 @@ impl Images<'_> {
         // A cover hides its plate once it is in.
         if !cover || !g.settled(&t.icon) {
             // Midnight has a surface colour of its own.
-            g.rect(q, radius, if cover && g.midnight { [0.114, 0.118, 0.157, 1.] } else { t.background })
+            if cover {
+                g.rect(q, radius, if g.midnight { [0.114, 0.118, 0.157, 1.] } else { t.background })
+            } else {
+                // The tile of an app is part of its logo: Black leaves it as it is.
+                g.coloured(|g| g.rect(q, radius, t.background))
+            }
         }
         if !g.image(&t.icon, q, radius, cover || t.icon == "@youtube") {
             let (w, h) = if cover { ((q[2] * 1.2) as u32, (q[3] * 1.2) as u32) } else { APP };
@@ -401,6 +412,7 @@ impl Shell {
         paint_theme(g, cfg);
         let prefs = catalog_prefs(&self.data, self.page);
         let skin = skinned(cfg);
+        g.square = squared(cfg, page_part);
         g.set_crimson(skin, skin && self.panel.is_none());
         let dark = midnight(cfg);
         let liquid_catalog = self.page.catalog() && crate::model::theme(cfg) == "glass";
@@ -559,12 +571,17 @@ impl Shell {
             }
         };
         let over_page = |i: usize| settings_at.is_some_and(|s| i >= s);
-        let layer = |kind: Panel| if kind == Quick { Glass::Drawer } else { Glass::Sheet };
+        let layer = |kind: Panel| if matches!(kind, Quick | Hdmi) { Glass::Drawer } else { Glass::Sheet };
+        // The line about the picture, for Quick Settings and the menu of an input.
+        // Only for the panels that show it.
+        let signal_line = if !self.menus.iter().any(|m| matches!(m.kind, Quick | Hdmi)) { Default::default() } else { let s = get(&self.data, "signal"); crate::shell::signal::line(s, crate::shell::signal::output(s)) };
         let title_page = (catalog || self.page == Pc) && self.menus.last().is_some_and(|m| m.kind == Episodes);
         // Progress in the catalog's own accent.
         let site = self.page == Tv && matches!(layout, "Watched" | "");
         let accent = match layout {
             _ if skin => tints::CRIMSON.accent,
+            // The theme turns white into its own warm one.
+            _ if g.black() => WHITE,
             _ if liquid_catalog => [0.514, 0.925, 1., 1.],
             _ if !dark => WHITE,
             _ if !catalog => [0.584, 0.906, 0.922, 1.],
@@ -653,7 +670,8 @@ impl Shell {
             if liquid_catalog {
                 g.begin_field()
             } else if !page_scrim {
-                g.begin()
+                // Black: Home keeps its wallpaper, far back; the other pages are black.
+                if g.black() && home { g.begin_page([0., 0., 0., 1.], 0.65) } else { g.begin() }
             }
             if page_scrim {
                 let (v, a) = if glass {
@@ -1436,6 +1454,7 @@ impl Shell {
                     g.alpha = slide;
                     let cfg = look(&self.data, parts[i]);
                     g.own = own(parts[i]);
+                    g.square = squared(settings, parts[i]);
                     lay(g, self.page_glass && over_page(i), cfg, layer(m.kind));
                     match m.kind {
                         Launcher | Television => {
@@ -1492,26 +1511,39 @@ impl Shell {
                         Quick => {
                             // Over another application the glass is see-through: the drawer leaves as its panel comes in. So it does
                             // for the inputs, which are shorter than it is.
-                            let stays = if (self.panel.is_some() || self.drawer.deck || self.drawer.card || matches!(top[0].kind, Inputs | ManageInputs)) && !dialog::is(top[0].kind) { 1. - enter } else { 1. };
+                            // The menu of an input takes its place, and what opens from that lies over the menu.
+                            let menu = count > 2 && self.hdmi_over;
+                            let stays = if menu { 0. } else if (self.panel.is_some() || self.drawer.deck || self.drawer.card || self.drawer.scale != 1. || self.drawer.left || matches!(top[0].kind, Inputs | ManageInputs | Hdmi)) && !dialog::is(top[0].kind) { 1. - enter } else { 1. };
                             if stays > 0. {
                                 quick::draw(
                                     g,
                                     &mut images,
                                     &mut self.drawer,
                                     &self.clock,
+                                    &signal_line,
                                     slide * stays,
                                     0.,
                                     &mut self.idle_hits,
                                 );
                             }
                         }
+                        Hdmi => {
+                            // Beside the list that opened from it, or gone where that takes its place.
+                            let stays = if dialog::is(top[0].kind) { 1. } else { 1. - enter };
+                            if stays > 0. {
+                                g.alpha = slide * stays;
+                                let scene = hdmi_view::Scene { data: &self.data, clock: &self.clock, line: &signal_line, progress: 1., dt: 0. };
+                                hdmi_view::draw(g, &mut images, &mut self.hdmi, scene, &mut self.idle_hits);
+                            }
+                        }
                         Inputs if enter < 1. => {
                             g.alpha = slide * (1. - enter);
                             if m.kind == Inputs && own("picker") {
                                 let now = get(&self.data, "inputs")["current"].as_str();
-                                moving |= picker_of(cfg)(g, &mut images, m, now, slide, false, 0., &mut self.idle_hits)
+                                moving |= picker_of(cfg)(g, &mut images, m, cfg, now, slide, false, 0., &mut self.idle_hits)
                             } else {
-                                overlays::picker(g, cfg, m, slide, false, &mut self.idle_hits)
+                                let current = get(&self.data, "inputs")["current"].as_str();
+                                overlays::picker(g, &mut images, m, overlays::Picker { cfg, current, progress: slide, waiting: false }, &mut self.idle_hits)
                             }
                         }
                         _ => {}
@@ -1533,7 +1565,7 @@ impl Shell {
                 && !dialog::is(below.kind)
             {
                 below.wrap(g, &self.data);
-                g.square = squared(cfg, parts[count - 2]);
+                g.square = squared(settings, parts[count - 2]);
                 preferences::options(
                     g,
                     below,
@@ -1558,6 +1590,7 @@ impl Shell {
             let progress = self.slide / 100. * enter * if matches!(m.kind, Quick | Inputs) { back } else { 1. };
             g.alpha = progress;
             g.own = own(top_part);
+            g.square = squared(settings, top_part);
             lay(g, self.page_glass && over_page(count - 1), top_cfg, layer(m.kind));
             // The picture of the drawer is kept as long as it looks the same.
             let now = (g.midnight, g.liquid, g.look, g.tint);
@@ -1635,7 +1668,7 @@ impl Shell {
                 remote::draw(g, m.current(), &self.data, &mut self.hits);
             } else if let Options(_) = m.kind {
                 m.wrap(g, &self.data);
-                g.square = squared(cfg, top_part);
+                g.square = squared(settings, top_part);
                 moving |= preferences::options(
                     g,
                     m,
@@ -1664,22 +1697,20 @@ impl Shell {
                     g.rect([0., 0., 1920., 1080.], 0., [0.01, 0.015, 0.04, 0.35])
                 }
                 let now = get(&self.data, "inputs")["current"].as_str();
-                moving |= picker_of(cfg)(g, &mut images, m, now, progress, self.wait.contains("inputs"), dt, &mut self.hits)
+                moving |= picker_of(cfg)(g, &mut images, m, top_cfg, now, progress, self.wait.contains("inputs"), dt, &mut self.hits)
             } else if matches!(m.kind, Inputs | ManageInputs) {
-                overlays::picker(
-                    g,
-                    top_cfg,
-                    m,
-                    progress,
-                    self.wait.contains("inputs"),
-                    &mut self.hits,
-                );
+                let picker = overlays::Picker { cfg: top_cfg, current: get(&self.data, "inputs")["current"].as_str(), progress, waiting: self.wait.contains("inputs") };
+                overlays::picker(g, &mut images, m, picker, &mut self.hits);
+            } else if m.kind == Hdmi {
+                let scene = hdmi_view::Scene { data: &self.data, clock: &self.clock, line: &signal_line, progress, dt };
+                moving |= hdmi_view::draw(g, &mut images, &mut self.hdmi, scene, &mut self.hits);
             } else if m.kind == Quick {
                 moving |= quick::draw(
                     g,
                     &mut images,
                     &mut self.drawer,
                     &self.clock,
+                    &signal_line,
                     progress,
                     dt,
                     &mut self.hits,
@@ -1700,15 +1731,19 @@ impl Shell {
                     _ => top_part,
                 };
                 let left = look(&self.data, part);
-                lay(g, self.page_glass, left, Glass::Sheet);
+                lay(g, self.page_glass, left, if m.kind == Hdmi { Glass::Drawer } else { Glass::Sheet });
+                g.square = squared(settings, part);
                 self.idle_hits.clear();
                 if m.kind == Inputs && own("picker") {
                     let now = get(&self.data, "inputs")["current"].as_str();
-                    picker_of(cfg)(g, &mut images, m, now, 1. - 0.7 * t, false, 0., &mut self.idle_hits);
+                    picker_of(cfg)(g, &mut images, m, left, now, 1. - 0.7 * t, false, 0., &mut self.idle_hits);
                 } else if matches!(m.kind, Inputs | ManageInputs) {
-                    overlays::picker(g, left, m, 1. - 0.7 * t, false, &mut self.idle_hits)
+                    let current = get(&self.data, "inputs")["current"].as_str();
+                    overlays::picker(g, &mut images, m, overlays::Picker { cfg: left, current, progress: 1. - 0.7 * t, waiting: false }, &mut self.idle_hits)
+                } else if m.kind == Hdmi {
+                    let scene = hdmi_view::Scene { data: &self.data, clock: &self.clock, line: &signal_line, progress: 1., dt: 0. };
+                    hdmi_view::draw(g, &mut images, &mut self.hdmi, scene, &mut self.idle_hits);
                 } else {
-                    g.square = squared(cfg, part);
                     preferences::options(
                         g,
                         m,
@@ -1739,9 +1774,11 @@ impl Shell {
         if let Some(menu) = &self.context_menu {
             let shown = entered(menu.opened);
             moving |= shown < 1.;
+            g.square = squared(settings, top_part);
             lay(g, self.page_glass, top_cfg, Glass::Sheet);
             gallery::context(g, menu, &mut self.hits, shown);
         }
+        g.square = false;
         g.page_glass(false);
         g.over_picture = behind == Behind::Screen;
         // Blue Crimson's and Tempest's tabs end lower.

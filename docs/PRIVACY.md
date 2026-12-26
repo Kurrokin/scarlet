@@ -88,6 +88,8 @@ Scarlet 0.4.0 translates the captions of wallpapers that only other editions nam
 
 A bug recorded with the wheel button (held 4.5 s) or "Record a bug" in Quick Settings keeps a picture of the whole screen, the titles of what is on it, and the end of the log. It stays on the TV, in its own folder, at most 30 of them. Nothing sends it to GitHub or anywhere else. `tools/get-bugs.ps1` copies them to the PC when you run it; the folder `bugs/` on the PC is not in Git.
 
+While a Wi-Fi password is typed on Scarlet's keyboard, no bug is recorded. The button log is left out for 30 minutes after that, so the presses that were typed cannot be read back. The password is neither logged nor kept by Scarlet or its service.
+
 ## Command line (ssh as root)
 ```sh
 /media/developer/aurora/privacyctl.sh status                 # everything, as JSON

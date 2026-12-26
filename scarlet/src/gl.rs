@@ -299,6 +299,32 @@ const ATLAS: [usize; 2] = [2048, 1024];
 const FADE: f32 = 0.18;
 /// Nothing is enlarged. Else: how much now, around which point, and how much in the end.
 pub const PLAIN_ZOOM: [f32; 4] = [1., 0., 0., 1.];
+pub const PLAIN_FIT: [f32; 3] = [1., 0., 0.];
+/// Where a place comes to lie at another size, on whole pixels.
+pub fn fitted([s, ox, oy]: [f32; 3], [x, y, w, h]: Rect) -> Rect {
+    if s == 1. {
+        return [x, y, w, h];
+    }
+    let at = |v: f32, o: f32| (o + (v - o) * s).round();
+    let (l, t) = (at(x, ox), at(y, oy));
+    [l, t, at(x + w, ox) - l, at(y + h, oy) - t]
+}
+/// A colour in the theme Black: greys with blue in them lose it and get darker, the cyan of Midnight's ring and pure white become the warm
+/// white. Colours that say something (green, red, a brand) stay.
+fn blacken([r, g, b, a]: Color) -> Color {
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    let warm = [0.925, 0.906, 0.875, a];
+    if least > 0.9 || (r - 0.584).abs() + (g - 0.906).abs() + (b - 0.922).abs() < 0.02 {
+        return warm;
+    }
+    // The theme's own greys are warm.
+    if a > 0.5 && most < 0.30 && r <= b + 0.005 {
+        // Surfaces: the darkest are black, the ones above them keep their steps.
+        let v = ((most - 0.12) * 0.55).max(0.);
+        return [v, v * 0.98, v * 0.95, a];
+    }
+    [r, g, b, a]
+}
 pub struct Gpu {
     /// Letters grow with the button they are on: the scale and the point it grows from.
     pub zoom: [f32; 4],
@@ -386,6 +412,13 @@ pub struct Gpu {
     pub midnight: bool,
     /// "Square corners": whatever is drawn now has none that are round.
     pub square: bool,
+    /// Everything drawn now is this much larger or smaller, seen from this point: the size of Quick Settings. Letters are drawn at the size
+    /// they end up with, so they are as sharp as the others.
+    fit: [f32; 3],
+    /// The coloured logos (assets/marks.png), from their first use on.
+    marks: Id,
+    /// A logo keeps its own colours in every theme.
+    own_colour: bool,
     /// Blue Crimson's own background, and its light in the picture behind the glass (not over another app).
     crimson: (bool, bool),
     pub shade: f32,
@@ -538,6 +571,9 @@ impl Gpu {
                 light_from: (0., 0.),
                 midnight: false,
                 square: false,
+                fit: PLAIN_FIT,
+                marks: 0,
+                own_colour: false,
                 crimson: (false, false),
                 shade: 0.5,
                 tint: [0.19, 0.19, 0.2, 1.],
@@ -561,6 +597,9 @@ impl Gpu {
             self.light = light;
             unsafe { glUniform1f(self.light_at, light) }
         }
+    }
+    pub fn light(&self) -> f32 {
+        self.light
     }
     /// The colour of the glass, and of what lies on it, from here on.
     pub fn set_look(&mut self, look: Look) {
@@ -642,13 +681,25 @@ impl Gpu {
     /// A large rounded shape goes out in pieces: only its corners and a line along its sides need the rounding, which costs four
     /// times as much a pixel. Each piece measures from its own corner or side: far from the middle of a wide shape the GPU's
     /// short numbers are too coarse for a smooth edge.
-    fn quad(&mut self, rect: Rect, uv: Rect, color: Color, mut params: Rect, tex: Id) {
+    fn quad(&mut self, rect: Rect, uv: Rect, mut color: Color, mut params: Rect, tex: Id) {
+        // Letters are at their place already (`text`).
+        let rect = if self.fit[0] == 1. || tex == self.atlas && params[1] == 2. { rect } else {
+            params[0] *= self.fit[0];
+            if params[1] == 10. {
+                params[2] *= self.fit[0]
+            }
+            fitted(self.fit, rect)
+        };
         let [x, y, w, h] = rect;
+        if self.black() && !self.own_colour && matches!(params[1] as u8, 0 | 2) {
+            color = blacken(color)
+        }
         // A radius over half the side is a circle, as in CSS. The shader's formula would bulge into a lens.
         if params[0] > 0. {
             // A shadow's radius has its blur in it. Not quite 0: that would be a surface without lines.
             let sharp = if params[1] == 10. { params[2] } else { 0.01 };
-            params[0] = if self.square { sharp } else { params[0] }.min(w.min(h) * 0.5)
+            // A dot says something by being one.
+            params[0] = if self.square && (w != h || w > 14.) { sharp } else { params[0] }.min(w.min(h) * 0.5)
         }
         let [r, mode, ..] = params;
         if params[0] == 0. || !matches!(mode as u8, 0 | 1 | 3) {
@@ -801,6 +852,9 @@ impl Gpu {
         self.leaf_of(q, r, soft)
     }
     pub fn leaf_of(&mut self, q: Rect, r: f32, c: Color) {
+        if self.black() {
+            return self.outline(q, r, c, 0.)
+        }
         let lit = if self.liquid && !self.midnight { 0.16 * self.alpha } else { 0. };
         self.quad(q, [0., 0., 1., 1.], c, [r, 0., lit, 0.], 0)
     }
@@ -809,6 +863,12 @@ impl Gpu {
         self.quad(q, [0., 0., 1., 1.], c, [r, 17., (lit * self.alpha).max(0.001), 0.], 0)
     }
     pub fn rect(&mut self, q: Rect, r: f32, c: Color) {
+        // What is a white plate elsewhere is an outline in Black: dark letters stand on every other one of them.
+        if self.black() && c[0] > 0.9 && c[1] > 0.9 && c[2] > 0.9 && c[3] > 0.85 && q[2].min(q[3]) >= 38. && !self.own_colour {
+            self.quad(q, [0., 0., 1., 1.], [0.925, 0.906, 0.875, 1.], [r, 0., 0., 0.], 0);
+            let n = 3.;
+            return self.quad([q[0] + n, q[1] + n, q[2] - 2. * n, q[3] - 2. * n], [0., 0., 1., 1.], [0., 0., 0., 1.], [(r - n).max(0.), 0., 0., 0.], 0)
+        }
         self.quad(q, [0., 0., 1., 1.], c, [r, 0., 0., 0.], 0)
     }
     // Draw the falloff from the same rounded rectangle as the surface. One
@@ -827,6 +887,9 @@ impl Gpu {
     }
     /// The same shadow without the part an opaque surface hides anyway. Under a settings card that is most of the screen.
     fn shadow_around(&mut self, q: Rect, r: f32, offset: f32, blur: f32, opacity: f32) {
+        if self.fit[0] != 1. {
+            return self.shadow(q, r, offset, blur, opacity)
+        }
         let [x, y, w, h] = q;
         let whole = [
             x - blur,
@@ -857,6 +920,10 @@ impl Gpu {
         }
     }
     pub fn glass(&mut self, q: Rect, r: f32) {
+        if self.black() {
+            self.quad(q, [0., 0., 1., 1.], [0., 0., 0., 1.], [r, 0., 0., 0.], 0);
+            return self.outline(q, r, [0.290, 0.278, 0.267, 1.], 0.)
+        }
         if self.midnight {
             self.rect(q, r, [61. / 255., 62. / 255., 70. / 255., 1.]);
             if q[2] > 4. && q[3] > 4. {
@@ -888,7 +955,7 @@ impl Gpu {
         if self.midnight {
             self.shadow_around(q, r, 10., 28., 0.267);
             self.glass(q, r)
-        } else if self.look.skin.is_some() && self.tint[3] < 1. {
+        } else if self.navy() && self.tint[3] < 1. {
             // The page shows through: a shadow with a hole in it would show as a frame.
             self.shadow(q, r, 18., 48., 0.30);
             self.glass(q, r)
@@ -914,11 +981,81 @@ impl Gpu {
     }
     /// The same without a shadow of its own: tabs, and bars that have one already.
     pub fn lit(&mut self, q: Rect, r: f32) {
+        if self.black() {
+            return self.rect(q, r, WHITE)
+        }
         self.ring(q, r);
         let c = self.look.skin.map_or([1., 1., 1., 0.95], |s| s.focus);
         self.rect(q, r, c)
     }
+    /// The colours of a bar: what is left of it, and how far it goes. `on`: on the light plate of the focus.
+    pub fn track(&self, on: bool) -> (Color, Color) {
+        if self.black() {
+            // The focus is an outline there, so the bar stays as it is.
+            ([0.169, 0.165, 0.157, 1.], [0.925, 0.906, 0.875, 1.])
+        } else if on {
+            ([0., 0., 0., 0.16], if self.look.skin.is_some() { self.accent() } else { self.look.on.unwrap_or([0.184, 0.486, 0.94, 1.]) })
+        } else {
+            ([1., 1., 1., 0.2], if self.look.skin.is_some() { self.accent() } else { self.line(1.) })
+        }
+    }
+    /// The disc of something that is on, with its symbol. Black says it with a light disc and a dark symbol: colour is for logos there.
+    pub fn on_disc(&mut self, q: Rect, r: f32, blue: Color, icon: &str, inset: f32) {
+        let i = [q[0] + inset, q[1] + inset, q[2] - 2. * inset, q[3] - 2. * inset];
+        if self.black() {
+            self.coloured(|g| {
+                g.rect(q, r, [0.925, 0.906, 0.875, 1.]);
+                g.icon(icon, i, [0.07, 0.07, 0.07, 1.])
+            })
+        } else {
+            self.picked(q, r, blue);
+            self.icon(icon, i, WHITE)
+        }
+    }
+    /// A switch: a plate with a knob that slides from 0 to 1. In Black on and off are a light plate and an empty one.
+    pub fn toggle(&mut self, q: Rect, yes: bool, on: bool, knob: f32) {
+        let [x, y, w, h] = q;
+        let side = h - 8.;
+        let k = [x + 4. + (w - 8. - side) * knob, y + 4., side, side];
+        if self.black() {
+            return self.coloured(|g| {
+                if yes {
+                    g.rect(q, h * 0.5, [0.925, 0.906, 0.875, 1.])
+                } else {
+                    g.rect(q, h * 0.5, [0.467, 0.451, 0.427, 1.]);
+                    g.rect([x + 2., y + 2., w - 4., h - 4.], h * 0.5 - 2., [0., 0., 0., 1.])
+                }
+                g.rect(k, side * 0.5, if yes { [0.05, 0.05, 0.05, 1.] } else { [0.659, 0.643, 0.62, 1.] })
+            });
+        }
+        let plate = match (yes, on) {
+            (true, false) => [0.204, 0.78, 0.349, 1.],
+            (true, true) => [0.184, 0.694, 0.31, 1.],
+            (false, false) => [1., 1., 1., 0.22],
+            (false, true) => [0., 0., 0., 0.4],
+        };
+        if yes { self.picked(q, h * 0.5, plate) } else { self.rect(q, h * 0.5, plate) }
+        self.rect(k, side * 0.5, WHITE)
+    }
+    /// The theme Black is drawn.
+    pub fn black(&self) -> bool {
+        self.look.skin.is_some_and(|s| s.black)
+    }
+    /// Blue Crimson's colours are drawn.
+    pub fn navy(&self) -> bool {
+        self.look.skin.is_some_and(|s| !s.black)
+    }
+    /// Everything from here on is drawn `scale` times as large, seen from this point; 1 ends it.
+    pub fn fit(&mut self, scale: f32, [x, y]: [f32; 2]) {
+        (self.fit, self.zoom) = if scale == 1. { (PLAIN_FIT, PLAIN_ZOOM) } else { ([scale, x, y], [scale, x, y, scale]) }
+    }
+    pub fn fitting(&self) -> [f32; 3] {
+        self.fit
+    }
     pub fn ring(&mut self, [x, y, w, h]: Rect, r: f32) {
+        if self.black() {
+            return;
+        }
         if self.midnight {
             for (n, c) in [
                 (6., [0.584, 0.906, 0.922, 1.]),
@@ -947,7 +1084,8 @@ impl Gpu {
     }
     pub fn clip(&mut self, area: Option<Rect>) {
         let lift = self.lift;
-        let area = area.map(|[x, y, w, h]| [x, y + lift, w, h]);
+        let fit = self.fit;
+        let area = area.map(|q| fitted(fit, q)).map(|[x, y, w, h]| [x, y + lift, w, h]);
         self.flush();
         unsafe {
             if let Some([x, y, w, h]) = area {
@@ -1101,10 +1239,10 @@ impl Gpu {
         if self.crimson.0 && (amount > 0. || self.wall.is_none()) {
             return self.crimson_field();
         }
-        if self.midnight {
+        if self.midnight && amount == 0. {
             // One colour over everything: the clear does it and costs nothing. As a layer it was about half of what a catalog page draws.
             if !self.dry {
-                let [r, g, b] = [12., 13., 19.].map(|v| v / 255. * self.light);
+                let [r, g, b] = if self.black() { [0.; 3] } else { [12., 13., 19.].map(|v| v / 255. * self.light) };
                 unsafe {
                     glClearColor(r, g, b, 1.);
                     glClear(0x4000)
@@ -1216,10 +1354,11 @@ impl Gpu {
     }
     // The layer is exactly the drawer's area, not a full 1080p framebuffer.
     // Preserve absolute wallpaper UVs with a translated viewport.
-    pub fn start_drawer(&mut self, [x, y, w, h]: Rect) -> bool {
+    /// `most`: how high it can get while it is open. Its picture is made that high at once: a new one for every height would stutter.
+    pub fn start_drawer(&mut self, [x, y, w, h]: Rect, most: f32) -> bool {
         self.flush();
-        // The drawer keeps one picture for every height; the deck's is exactly as high as it is.
-        let size = [w, if w == 440. { 1024. } else { h }];
+        let [x, y, w, h] = fitted(self.fit, [x, y, w, h.max(most)]);
+        let size = [w, h];
         unsafe {
             if self.drawer_size != size {
                 if self.drawer_tex != 0 {
@@ -1266,6 +1405,9 @@ impl Gpu {
     pub fn draw_drawer(&mut self, x: f32, y: f32, alpha: f32) {
         self.flush();
         self.alpha = alpha;
+        // Its picture has the size already.
+        let [x, y, ..] = fitted(self.fit, [x, y, 0., 0.]);
+        let fit = std::mem::replace(&mut self.fit, PLAIN_FIT);
         unsafe {
             glBlendFunc(1, 0x303);
         }
@@ -1276,6 +1418,7 @@ impl Gpu {
             [0., 7., 0., 0.],
             self.drawer_tex,
         );
+        self.fit = fit;
         self.flush();
         unsafe {
             glBlendFuncSeparate(0x302, 0x303, 1, 0x303);
@@ -1353,6 +1496,10 @@ impl Gpu {
     /// Goes on with that. False: nothing moves.
     pub fn fade_wall(&mut self) -> bool {
         let Some(at) = self.fade else { return false };
+        if self.dry {
+            // This pass only looks for letters: the picture crosses over in the one that is drawn.
+            return true;
+        }
         let part = (at.elapsed().as_secs_f32() / 0.16).min(1.);
         self.picture = self.light_from.0 + (self.light_from.1 - self.light_from.0) * part;
         if part >= 1. {
@@ -1450,6 +1597,7 @@ impl Gpu {
         }
     }
     pub fn clear_wall(&mut self) -> Result<(), String> {
+        self.fade = None;
         if let Some((old, _)) = self.wall_old.take() {
             self.flush();
             unsafe { glDeleteTextures(1, &old.tex) }
@@ -1612,6 +1760,10 @@ impl Gpu {
     pub fn face(&self) -> usize {
         self.face
     }
+    /// Back to a font that `face` gave.
+    pub fn use_face(&mut self, face: usize) {
+        self.face = face
+    }
     pub fn select_font(&mut self, name: &str) {
         self.face = match name {
             "DM Sans" => self.dm_sans,
@@ -1710,7 +1862,45 @@ impl Gpu {
             next.map(|(c, size)| g.glyph(c, size)).is_some()
         })
     }
-    pub fn icon(&mut self, name: &str, q: Rect, color: Color) {
+    /// A coloured logo (assets/marks.png). The sheet comes to the GPU when the first one is drawn.
+    pub fn mark(&mut self, name: &str, q: Rect) {
+        self.mark_tile(name, q, 0.)
+    }
+    /// A white logo in another colour.
+    pub fn mark_as(&mut self, name: &str, q: Rect, c: Color) {
+        self.mark_in(name, q, 0., c)
+    }
+    pub fn mark_tile(&mut self, name: &str, q: Rect, r: f32) {
+        self.mark_in(name, q, r, WHITE)
+    }
+    fn mark_in(&mut self, name: &str, q: Rect, r: f32, c: Color) {
+        let Ok(i) = crate::icons::MARKS.binary_search(&name) else { return };
+        if self.marks == 0 && !self.dry {
+            let Some(p) = crate::decode::decode(include_bytes!("../assets/marks.png"), 1024, 1024) else { return };
+            self.flush();
+            self.marks = texture(p.w, p.h, RGBA, Some(&p.rgba));
+            self.selected = self.marks
+        }
+        // Three sizes of each (icons.cjs): the one that is a little larger than the place, as it is on the screen.
+        let lines = crate::icons::MARKS.len().div_ceil(6) as f32;
+        let wide = q[2] * self.fit[0];
+        // The background of a tile is stretched over it, a little inside its edges: they would take in the empty pixels beside it.
+        let (cell, left, top, n) = if r > 0. { (128., 0., 0., 4.) } else if wide > 62. { (128., 0., 0., 2.) } else if wide > 30. { (64., 0., lines * 128., 1.) } else { (32., 384., lines * 128., 1.) };
+        let (side, high) = (cell - 2. * n, lines * 192.);
+        let part = [(left + (i % 6) as f32 * cell + n) / 768., (top + (i / 6) as f32 * cell + n) / high, side / 768., side / high];
+        self.quad(q, part, c, [r, 1., 0., 0.], self.marks)
+    }
+    /// What is drawn inside keeps its colours in the theme Black: the tile of a logo.
+    pub fn coloured<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
+        let was = std::mem::replace(&mut self.own_colour, true);
+        let r = draw(self);
+        self.own_colour = was;
+        r
+    }
+    pub fn icon(&mut self, name: &str, q: Rect, mut color: Color) {
+        if self.black() && !self.own_colour && color[..3].iter().all(|v| *v < 0.2) {
+            color = [0.925, 0.906, 0.875, color[3]]
+        }
         let Ok(i) = crate::icons::ICONS.binary_search(&name) else {
             return;
         };
@@ -1779,7 +1969,10 @@ impl Gpu {
     }
     pub fn text(&mut self, text: &str, q: Rect, size: u16, mut col: Color, center: bool) {
         if let Some(skin) = self.look.skin {
-            if col == SUB {
+            // Dark letters are for a white plate, and Black has none.
+            if skin.black && col[..3].iter().all(|v| *v < 0.2) {
+                col = [skin.ink[0], skin.ink[1], skin.ink[2], col[3]]
+            } else if col == SUB {
                 col = skin.sub
             } else if col == INK {
                 col = skin.ink
@@ -1823,7 +2016,8 @@ impl Gpu {
         }
         let y = (q[1] + q[3] * 0.5 + size as f32 * 0.34).round();
         let tall = size as f32;
-        let run = [x - 4., y + self.lift - 1.15 * tall, len + 0.1 * tall + 8., 1.6 * tall];
+        let run = fitted(self.fit, [x - 4., y - 1.15 * tall, len + 0.1 * tall + 8., 1.6 * tall]);
+        let run = [run[0], run[1] + self.lift, run[2], run[3]];
         let mut last = None;
         // The pen of enlarged text goes by the widths its letters have at that size.
         let [k, cx, cy, full] = self.zoom;
