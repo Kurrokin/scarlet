@@ -1,10 +1,10 @@
 # Tasks
 
-## Now (2026-12-26, Scarlet 0.11.0 and service 3.6.0): built, not deployed
+## Now (2026-12-26, Scarlet 0.11.0 and service 3.6.0): deployed
 
-- [ ] Deploy: `.\deploy.ps1` with the TV on and an app or input in front (`deploy.ps1`; 53d).
-- [ ] Live checks: the list "To see on the real TV" below. Create `picture-locked` in /media/developer/aurora before a test that changes the picture; remove it after (`scarletd/src/luna.rs`).
-- [ ] Push main (committed locally on 2026-12-26) after the deploy, then watch the release run on GitHub (`.github/workflows/release.yml`).
+- [x] Deploy: 15:10, Prime Video stayed in front; service 3.6.0 and Scarlet 0.11.0 are on the TV (2026-12-26).
+- [ ] Live checks. Done without touching the screen: every menu page of every input answers, and the settings of the TV stay the same. Open: the list "To see on the real TV" below. Create `picture-locked` in /media/developer/aurora before a test that changes the picture; remove it after (`scarletd/src/luna.rs`).
+- [x] Push main (2026-12-26); the push starts the release run on GitHub (`.github/workflows/release.yml`).
 - [x] Records for 0.11.0: HANDOFF.md stop point, this file, `docs/release-notes.md`, `docs/ARCHITECTURE.md`, checked against the code (2026-12-26).
 
 ## To see on the real TV (open)
@@ -17,7 +17,7 @@
 - [ ] Closing Quick Settings after switching AirPlay: the arrows reach the input at once (`scarlet/src/panel.rs` `panel_leaving`).
 - [ ] `voluntary_ctxt_switches` of hidden Home: about 300 per 10 s expected.
 - [ ] A jump while paused in Scarlet's player (`scarlet/src/player.rs`).
-- [ ] `picture-locked` removed from /media/developer/aurora after the tests.
+- [x] `picture-locked` removed from /media/developer/aurora after the tests.
 
 ## 2026-12-26, second list of the day: HDMI logos, HDMI tabs, HDMI tab quick settings (Scarlet 0.11.0)
 
@@ -71,7 +71,7 @@ The owner: the streaming app tasks are done, all of them. No questions; nothing 
 - [x] 53a. Layouter and coder plan it first, then are part of each step.
 - [x] 53b. Layouter, coder and debugger sweep these tasks, then all of the launcher's code.
 - [x] 53c. After the usual checks the debugger hunts for bugs and tries to cause them.
-- [ ] 53d. Deploy, records, push to main. Waits for the TV to be on.
+- [x] 53d. Deploy, records, push to main (2026-12-26).
 
 ## Earlier (2026-12-26, first list; the streaming app items are closed by the owner)
 
