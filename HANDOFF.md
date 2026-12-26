@@ -1,10 +1,10 @@
 # Handoff for Scarlet
 
-_Round of 2026-12-26 · service 3.5.1 (Rust, `scarletd`), Scarlet 0.10.0, both on the TV · branch main (the only one)_
+_Round of 2026-12-26 · service 3.5.2 (Rust, `scarletd`), Scarlet 0.10.0, both on the TV · branch main (the only one)_
 
-## Stop point 2026-12-26, 01:15 · branch main · Scarlet 0.10.0 · service 3.5.1
+## Stop point 2026-12-26 · branch main · Scarlet 0.10.0 · service 3.5.2
 
-**On the TV:** everything of 3.5.1, Scarlet 0.10.0, the PC player of `pc-player-build-3`. The owner took the TV over at 01:10, so the live checks stopped there; the last two review fixes in `buttons.rs` went in after that.
+**On the TV:** everything of 3.5.2, Scarlet 0.10.0, the PC player of `pc-player-build-3`. The owner took the TV over at 01:10, so the live checks stopped there; the last two review fixes in `buttons.rs` went in after that.
 
 **What 3.5.1 changes.** Netflix, Prime Video and Apple TV know no keys for subtitles or sound. `stream` in `scarletd/src/buttons.rs` walks to the lists with arrow keys. UP before every BACK, so BACK never meets a hidden bar and leaves the film; a walk stops when the viewer presses something. Keys the service sends arrive on /dev/input like the remote's (`OURS`).
 

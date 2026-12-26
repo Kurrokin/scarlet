@@ -8,7 +8,10 @@
 - [x] Coloured buttons in Prime Video and Apple TV (`scarletd/src/buttons.rs` `stream`): each opens its list, a second press closes it.
 - [x] The last lines of YouTube's extended settings hung out of the panel (`tv/youtube-page.js`).
 - [x] Aurora's measuring tools, `scarlet/bundle.sh` and `scarlet/verify-kits.sh` are gone.
-- [ ] Netflix: the walk is DOWN, DOWN, found by hand on the TV; not yet pressed with the coloured buttons of 3.5.1. Prime Video: once more BACK, an arrow, then green (changed after the last test there). The last review fixes (each sent key counts once, always a clean start) are unit-tested, not yet pressed on the TV; review 9.6 with them in.
+- [x] Prime Video retested with the last review fixes: green, blue, and BACK, an arrow, then green (2026-12-26).
+- [ ] Netflix: the first press stopped one row short; a third DOWN is in (3.5.2), not yet pressed on the TV. Apple TV: not pressed again since 3.5.1.
+- [ ] Highest quality (blue held 1 s) does nothing in Netflix, Prime Video and Apple TV: none of the apps has a quality setting on the TV. Measured with `com.webos.service.videooutput/getStatus` (sourceInput): Apple TV 3840x1920 Dolby Vision, Prime Video 3840x2160 HDR10, Netflix 1920x1080 Dolby Vision for 40 s on a fast line. Netflix's limit is the account's (plan, or "Data usage per screen" on the website): the owner has to look there.
+- [x] Owner's decision 2026-12-26: no work on previews in the streaming apps.
 - [ ] PC player: a film from the PC page, resume, Next, left and right with the bar hidden, back to the PC page. Its own tests were not run.
 - [ ] Quick Settings: press "Record a bug" and "Restart Scarlet" there. A coloured button with an own shortcut outside a video. Left and right in Scarlet's TV player with 3.5.1.
 - [ ] Glass over a visible HDMI picture.

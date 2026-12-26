@@ -1,6 +1,6 @@
 # Architecture
 
-## Scarlet 0.10.0 and service 3.5.1 (2026-12-26)
+## Scarlet 0.10.0 and service 3.5.2 (2026-12-26)
 
 **Streaming apps (`scarletd/src/buttons.rs` `stream`).** The coloured buttons walk to the subtitle and sound lists with arrow keys. `way` decides whether to close the list a button opened or to begin with UP and BACK (three times in Prime Video, once in Apple TV, not in Netflix).
 
@@ -20,7 +20,7 @@
 
 **PC player.** `native/pc-player.patch` fixes three things: the curtain no longer covers a profile picker or sign-in and quits (`deeplink.rs` `curtain()`); a resume launch keeps Next (`note_aurora()`); language preferences are not replaced by empty ones when plex.tv does not answer (`load_pc()`). Not yet built or seen live.
 
-**Service.** `scarletd` 3.5.1; 82 tests on the TV.
+**Service.** `scarletd` 3.5.2; 82 tests on the TV.
 
 **Rule: never call `systemctl daemon-reload` without need.** A reload makes `lsm-ready.path` start `lsm-ready.service`, which restarts `webapp-mgr.service`, and every web app ends. `enforce` in `scarletd/src/services.rs` reloads only for a new mask (or one systemd has not read yet); `core::web_free()` delays a reload until Scarlet or an input is in front; `tv/services.js` does not reload when the mask exists. Still open: switching an LG service or AirPlay/Chromecast on or off reloads.
 

@@ -1,3 +1,7 @@
+## Service 3.5.2 (2026-12-26)
+
+- **Netflix:** green, yellow and blue reach the row with soundtracks and subtitles on the first press.
+
 ## Service 3.5.1 (2026-12-26)
 
 - **Green, yellow and blue in Netflix, Prime Video and Apple TV** open the app's own list of subtitles or sound while a title is open; in Prime Video and Apple TV the same button closes it again. They did nothing there before.

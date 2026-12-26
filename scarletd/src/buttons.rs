@@ -76,7 +76,7 @@ fn stream_keys(app: &str, name: &str) -> &'static [&'static str] {
     };
     match (app, sound) {
         // One row under the bar holds the soundtracks and the subtitles.
-        (NETFLIX, _) => &["DOWN", "DOWN"],
+        (NETFLIX, _) => &["DOWN", "DOWN", "DOWN"],
         // The row of icons over the time line.
         (APPLE, false) => &["UP", "UP", "ENTER"],
         (APPLE, true) => &["UP", "UP", "RIGHT", "ENTER"],
