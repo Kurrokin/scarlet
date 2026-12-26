@@ -32,7 +32,7 @@ pub(in crate::shell) fn page(name: &str, port: u64, game: bool) -> Value {
         Some(v)
     };
     let rows: Vec<Value> = if name == "quick" {
-        ["picture.backlight", "picture.pictureMode", "sound.soundMode", "picture.hdrDynamicToneMapping", "other.blackStabilizer", "other.gameGenre", "other.inputOptimization", "other.fpsCounter", "sound.soundOutput", "picture.sharpness", "other.freesync", "picture.gamma"].iter().filter_map(|i| make(i)).collect()
+        ["picture.backlight", "picture.pictureMode", "sound.soundMode", "picture.hdrDynamicToneMapping", "other.blackStabilizer", "other.gameGenre", "other.inputOptimization", "other.fpsCounter", "sound.soundOutput", "picture.sharpness", "other.freesync", "picture.gamma", "picture.color", "sound.avSync", "sound.autoVolume"].iter().filter_map(|i| make(i)).collect()
     } else {
         list(&list(&t["hdmiPages"]).iter().find(|p| p["id"] == name).unwrap()["rows"]).iter().filter_map(|r| r.as_str().map_or_else(|| Some(r.clone()), &make)).collect()
     };
@@ -151,6 +151,74 @@ pub(super) fn shots(s: &mut Shell, g: &mut Gpu, cam: &Camera, settings: &dyn Fn(
                 s.hdmi.page = Some(0);
                 s.hdmi.lay(&s.data);
                 cam.time(s, g, &format!("menu-{layout}-page"), &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Up])
+            }
+        }
+        // The picture info as plain words, and editing the menu (2026-12-26, third list).
+        "edit-info" => {
+            for (name, overall, more) in [("plain", "glass", json!({})), ("boxes", "glass", json!({"quickInfoBoxes":true})), ("colours", "glass", json!({"quickInfoColour":true})), ("both", "glass", json!({"quickInfoBoxes":true,"quickInfoColour":true})),
+                ("black", "black", json!({})), ("midnight", "midnight", json!({})), ("card", "glass", json!({"layouts":{"quick":"crimson"}})), ("deck", "glass", json!({"layouts":{"quick":"tempest"}})), ("small", "glass", json!({"quickSize":"1"}))] {
+                known(s, 3, true);
+                put(s, overall, more);
+                quick(s, g, &format!("info-{name}"))
+            }
+        }
+        "edit" => {
+            for layout in ["scarlet", "hybrid", "original"] {
+                for game in [false, true] {
+                    known(s, 3, game);
+                    let end = if game { "-game" } else { "" };
+                    let open = |s: &mut Shell, g: &mut Gpu, more: Value| {
+                        let mut cfg = more;
+                        if layout != "scarlet" {
+                            cfg["hdmiMenuLayout"] = json!(layout)
+                        }
+                        put(s, "glass", cfg);
+                        s.show(Quick);
+                        cam.settle(s, g);
+                        s.show_hdmi(Some(3))
+                    };
+                    open(s, g, json!({}));
+                    s.hdmi_go("sound.soundMode".into());
+                    cam.shot(s, g, &format!("edit-{layout}{end}"));
+                    s.hdmi_hold();
+                    cam.shot(s, g, &format!("edit-{layout}{end}-held"));
+                    s.context_menu = None;
+                    s.act(MoveControl);
+                    s.press(Key::Up);
+                    cam.shot(s, g, &format!("edit-{layout}{end}-moving"));
+                    s.press(Key::Back);
+                    if !game && layout != "scarlet" {
+                        s.hdmi_page(Some(1), false);
+                        s.act(MoveControl);
+                        cam.shot(s, g, &format!("edit-{layout}-rail-moving"));
+                        s.press(Key::Back)
+                    }
+                    open(s, g, json!({"quickPins":["picture.sharpness","other.freesync","picture.gamma","picture.color","sound.avSync","sound.autoVolume"]}));
+                    cam.shot(s, g, &format!("edit-{layout}{end}-six"));
+                    open(s, g, json!({"hdmiMenuHidden":{"tiles":["act.sleep","sound.soundMode"],"game":["other.fpsCounter"],"pages":["calibration","network","info"]}}));
+                    cam.shot(s, g, &format!("edit-{layout}{end}-less"));
+                    if !game {
+                        s.hdmi.page = Some(8);
+                        s.hdmi.lay(&s.data);
+                        cam.shot(s, g, &format!("edit-{layout}-this-menu"))
+                    }
+                }
+            }
+        }
+        "edit-pages" => {
+            for design in ["split", "sidebar", "tiles"] {
+                put(s, "glass", json!({"settingsDesign":design,"quickPins":["picture.sharpness"]}));
+                for (page, down) in [("quick-info", 1), ("hdmi-menu", 2), ("hdmi-edit-tiles", 1), ("hdmi-edit-game", 1), ("hdmi-edit-pages", 1), ("hdmi-edit-add", 1), ("hdmi-menu-more", 0)] {
+                    s.menus.clear();
+                    s.show(Launcher);
+                    let group = s.menus[0].groups.iter().position(|r| r.key == "quick").unwrap();
+                    (s.menus[0].group, s.menus[0].side) = (group, false);
+                    s.open_page(page);
+                    for _ in 0..down {
+                        s.press(Key::Down)
+                    }
+                    cam.shot(s, g, &format!("in-{design}-{page}"))
+                }
             }
         }
         // What the last look of 2026-12-26 asked for.

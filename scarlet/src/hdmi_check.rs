@@ -23,12 +23,178 @@ fn look(b: &mut Bench, g: &mut Gpu, more: Value) {
 pub(super) fn all(g: &mut Gpu) {
     tabs(g);
     menu(g);
+    edit(g);
     steps(g);
     size(g);
     arrow(g);
     picker(g);
     keyboard(g);
     moments(g);
+}
+/// The menu of an input as the viewer wants it: moved, taken out, added, in all three layouts.
+fn edit(g: &mut Gpu) {
+    let ids = |b: &Bench, page: bool| -> Vec<String> {
+        b.0.hdmi.cells.iter().filter(|c| if page { matches!(c.what, What::Page(_)) } else { matches!(c.what, What::Tile | What::Bar | What::Row) }).map(|c| c.id.clone()).collect()
+    };
+    for layout in ["original", "hybrid", "scarlet"] {
+        let open = |more: Value, game: bool, g: &mut Gpu| {
+            let mut b = bench(json!({"hdmiMenuLayout":layout}));
+            b.0.data.insert("inputs".into(), inputs(4));
+            known(&mut b.0, 3, game);
+            look(&mut b, g, more);
+            b.0.show_hdmi(Some(3));
+            answer(&mut b, g, "hdmi:quick:3", Ok(page("quick", 3, game)));
+            quiet(&mut b);
+            b
+        };
+        // Taken up, moved and put down: one order goes out. BACK brings the old one back, and nothing goes out.
+        let mut b = open(json!({}), false, g);
+        let before = ids(&b, false);
+        assert!(before.len() >= 5, "{layout}: {before:?}");
+        for keep in [false, true] {
+            b.0.hdmi_go("act.screenOff".into());
+            b.0.hdmi_hold();
+            assert!(b.0.context_menu.take().is_some(), "{layout}: holding OK opens its menu");
+            b.0.act(MoveControl);
+            assert!(b.0.hdmi_moving() && !b.0.drawer.moving);
+            for k in [Key::Right, Key::Down, Key::Left, Key::Up] {
+                b.0.press(k);
+                if ids(&b, false) != before {
+                    break;
+                }
+            }
+            b.0.frame(g, 1. / 60.);
+            let moved = ids(&b, false);
+            assert!(moved != before && moved.len() == before.len(), "{layout}: {moved:?}");
+            assert_eq!(b.0.hdmi.at, "act.screenOff", "the focus goes with it");
+            assert!(sent(&mut b).is_empty(), "nothing is saved on the way");
+            b.0.press(if keep { Key::Ok } else { Key::Back });
+            assert!(!b.0.hdmi_moving() && b.0.menus.last().map(|m| m.kind) == Some(Hdmi));
+            let out = sent(&mut b);
+            if keep {
+                assert_eq!(ids(&b, false), moved);
+                assert!(out.len() == 1 && out[0].1["settingsRows"]["hdmi-edit-tiles"].as_array().is_some_and(|v| v.len() == before.len()), "{layout}: {out:?}")
+            } else {
+                assert!(ids(&b, false) == before && out.is_empty(), "{layout}: {out:?}")
+            }
+        }
+        // While something is being moved: a click elsewhere puts it down and changes nothing else; a game, or leaving, brings the old order back.
+        for how in ["click", "game", "leave", "settings"] {
+            let mut b = open(json!({"settingsRows":{"home":["a"]}}), false, g);
+            let before = ids(&b, false);
+            b.0.hdmi_go("act.screenOff".into());
+            b.0.act(MoveControl);
+            for k in [Key::Right, Key::Down, Key::Left, Key::Up] {
+                if ids(&b, false) == before {
+                    b.0.press(k)
+                }
+            }
+            let moved = ids(&b, false);
+            match how {
+                "click" => {
+                    b.0.frame(g, 1. / 60.);
+                    let i = b.0.hdmi.cells.iter().position(|c| c.id == "picture.backlight").unwrap();
+                    let q = b.0.hits.iter().find(|h| h.1 == Focus::Control(i)).unwrap().0;
+                    b.0.pointer(q[0] + q[2] * 0.5, q[1] + q[3] * 0.5, true);
+                    let out = sent(&mut b);
+                    assert!(out.len() == 1 && out[0].1["settingsRows"]["home"] == json!(["a"]), "{layout}: {out:?}");
+                    assert_eq!(ids(&b, false), moved)
+                }
+                "game" => {
+                    known(&mut b.0, 3, true);
+                    b.0.hdmi_again();
+                    assert!(sent(&mut b).is_empty())
+                }
+                "leave" => {
+                    b.0.menus.clear();
+                    b.0.update(g).unwrap();
+                    assert!(!sent(&mut b).iter().any(|v| v.0 == "/settings"))
+                }
+                _ => {
+                    b.0.data.get_mut("settings").unwrap()["settingsRows"] = json!({"home":["b"]});
+                    b.0.hdmi_again();
+                    assert_eq!(ids(&b, false), moved, "{layout}: read anew in the middle of it");
+                    b.0.press(Key::Ok);
+                    assert_eq!(sent(&mut b)[0].1["settingsRows"]["home"], json!(["b"]))
+                }
+            }
+            assert!(b.0.hdmi.moving.is_none(), "{layout}: {how}");
+            if matches!(how, "game" | "leave") {
+                assert!(get(&b.0.data, "settings")["settingsRows"]["hdmi-edit-tiles"].is_null(), "{layout}: {how}")
+            }
+        }
+        // The open page is taken out: the first that is left opens. The button at the top still leads to one that is not in the menu.
+        let mut b = open(json!({}), false, g);
+        b.0.hdmi_page(Some(3), true);
+        b.0.act(Save("hdmiMenuHidden", json!({"pages":["gaming","network"]})));
+        assert_eq!(b.0.hdmi.page, Some(0), "{layout}");
+        b.0.hdmi_page(None, false);
+        b.0.hdmi_go("corner:network".into());
+        if b.0.hdmi.cell().is_some_and(|c| c.id == "corner:network") {
+            b.0.press(Key::Ok);
+            b.0.hdmi_again();
+            assert_eq!(b.0.hdmi.page, Some(2), "{layout}")
+        }
+        // Taken out here, and still there in a game; the last page that leads back cannot go.
+        let hidden = json!({"hdmiMenuHidden":{"tiles":["sound.soundMode","act.sleep"],"pages":["calibration","menu","network"]},"quickPins":["picture.sharpness"]});
+        let mut b = open(hidden.clone(), false, g);
+        let now = ids(&b, false);
+        assert!(!now.iter().any(|i| i == "sound.soundMode" || i == "act.sleep") && now.iter().any(|i| i == "picture.sharpness"), "{layout}: {now:?}");
+        assert!(ids(&open(hidden.clone(), true, g), false).iter().any(|i| i == "sound.soundMode"), "{layout}: a game has its own list");
+        let first = super::super::hdmi::pages(get(&b.0.data, "settings"));
+        assert_eq!(first.len(), PAGES.len() - 2);
+        b.0.hdmi.page = Some(first[0]);
+        b.0.hdmi.lay(&b.0.data);
+        if layout != "scarlet" {
+            assert_eq!(ids(&b, true).len(), first.len(), "{layout}")
+        }
+        // The channel buttons pass what is hidden.
+        let mut seen = vec![first[0]];
+        for _ in 0..first.len() {
+            b.0.hdmi_turn(1);
+            seen.push(b.0.hdmi.page.unwrap())
+        }
+        seen.dedup();
+        assert_eq!(seen, first, "{layout}");
+        // With nothing left the menu still opens, draws, and lets go.
+        let none = json!({"hdmiMenuHidden":{"tiles":["picture.pictureMode","picture.backlight","sound.soundMode","act.screenOff","act.sleep"],"pages":PAGES.iter().map(|p| p.0).collect::<Vec<_>>()}});
+        let mut b = open(none, false, g);
+        b.0.frame(g, 1. / 60.);
+        assert!(ids(&b, false).is_empty() && b.0.hdmi.cell().is_some(), "{layout}");
+        for k in [Key::Down, Key::Up, Key::Left, Key::Right, Key::Ok, Key::Back, Key::Back, Key::Back] {
+            b.0.press(k);
+            b.0.frame(g, 1. / 60.);
+        }
+        // Six more buttons, all of them on the panel.
+        let six = json!({"quickPins":["picture.sharpness","other.freesync","picture.gamma","picture.color","sound.avSync","sound.autoVolume"]});
+        for more in [json!({}), json!({"hdmiTvInfo":true}), json!({"quickSize":"5","hdmiTvInfo":true}), json!({"quickSize":"1"})] {
+            let mut cfg = six.clone();
+            cfg.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            let b = open(cfg.clone(), true, g);
+            let end = b.0.hdmi.cells.iter().filter(|c| !c.moves).map(|c| c.q[1] + c.q[3]).fold(0., f32::max);
+            // Where the words at the bottom begin.
+            let low = b.0.hdmi.height - if layout == "original" { 58. + if cfg["hdmiTvInfo"] == true { 28. } else { 0. } } else { super::super::hdmi::foot(&cfg) };
+            assert!(end <= low + 0.5 && b.0.hdmi.height * b.0.hdmi.scale <= 1025., "{layout}: {end} of {low}, {} at {}: {more}", b.0.hdmi.height, b.0.hdmi.scale)
+        }
+        // Tone mapping is only there with HDR: moving another button without it does not send it to the end.
+        let mut b = open(json!({"settingsRows":{"hdmi-edit-game":["other.gameGenre","picture.hdrDynamicToneMapping","other.fpsCounter","other.inputOptimization","act.screenOff"]}}), true, g);
+        b.0.data.get_mut("signal").unwrap()["hdr"] = json!("SDR");
+        b.0.hdmi_again();
+        assert!(!ids(&b, false).iter().any(|i| i == "picture.hdrDynamicToneMapping"));
+        let before = ids(&b, false);
+        b.0.hdmi_go("act.screenOff".into());
+        b.0.act(MoveControl);
+        for k in [Key::Up, Key::Left, Key::Right, Key::Down] {
+            if ids(&b, false) == before {
+                b.0.press(k)
+            }
+        }
+        b.0.press(Key::Ok);
+        let order: Vec<String> = sent(&mut b)[0].1["settingsRows"]["hdmi-edit-game"].as_array().unwrap().iter().map(|v| strv(v).to_owned()).collect();
+        let at = |id: &str| order.iter().position(|v| v == id).unwrap();
+        assert!(at("picture.hdrDynamicToneMapping") < order.len() - 1 && at("picture.hdrDynamicToneMapping") > 0, "{layout}: {order:?}")
+    }
+    println!("Menu of an input: moved, taken out and added in three layouts OK")
 }
 /// What the debugger found on 2026-12-26: things that change while a panel is open, or between two times it is.
 fn moments(g: &mut Gpu) {

@@ -32,6 +32,8 @@ pub(super) struct Window {
     seen: String,
     /// The pictures themselves, small: one for each place, so the glass is there from the first frame on.
     kept: HashMap<String, crate::decode::Pixels>,
+    /// Over which apps and inputs the TV gives no picture of the screen: there the glass has Home's wallpaper, so it never goes away.
+    blind: HashSet<String>,
 }
 /// Whether Home's wallpaper lies behind the settings over this app or input.
 pub(super) fn home_glass(cfg: &Value, front: &str) -> bool {
@@ -51,7 +53,7 @@ impl Shell {
     pub(super) fn panel_wall(&mut self, g: &mut Gpu) -> Result<(), String> {
         let Some(p) = self.panel.as_ref().filter(|p| p.shown && !p.exit) else { return Ok(()) };
         let settings = self.menus.iter().any(|m| matches!(m.kind, Launcher | Television));
-        let home = settings && home_glass(get(&self.data, "settings"), &p.front);
+        let home = settings && home_glass(get(&self.data, "settings"), &p.front) || !p.shot.is_empty() && p.blind.contains(&p.front);
         if home && p.home.is_empty() && !p.asked {
             self.panel.as_mut().unwrap().asked = true;
             self.request("panel-wall", "/wallpaper", None);
@@ -92,8 +94,37 @@ impl Shell {
         }
         if !p.shown || !p.kept.contains_key(front) {
             p.kept.insert(front.to_owned(), px);
+            p.blind.remove(front);
         }
         Ok(())
+    }
+    /// The picture of the screen did not come, or it is black (a protected film, a device that sleeps). One of before goes on standing in for
+    /// it, and without one Home's wallpaper does.
+    pub(super) fn no_picture(&mut self, url: &str) {
+        let Some(p) = self.panel.as_mut().filter(|p| p.shown && p.shot == url) else { return };
+        // An input keeps the one of before. An app's was of its own pages, and now a film is there.
+        if p.front.starts_with("com.webos.app.hdmi") && p.kept.contains_key(&p.front) {
+            return;
+        }
+        p.kept.remove(&p.front);
+        if p.blind.insert(p.front.clone()) {
+            self.drain_replies = true
+        }
+    }
+    /// Over a place without a picture there is one now: it takes the wallpaper's place.
+    pub(super) fn sees_again(&mut self, g: &mut Gpu, url: &str, px: &crate::decode::Pixels) -> Result<bool, String> {
+        let Some(p) = self.panel.as_mut().filter(|p| p.shown && p.shot == url && self.wall != url) else { return Ok(false) };
+        if !p.blind.remove(&p.front) {
+            return Ok(false);
+        }
+        p.kept.insert(p.front.clone(), px.clone());
+        p.seen = url.to_owned();
+        let from = (!self.loaded.is_empty()).then_some(g.picture);
+        self.panel_wall(g)?;
+        if let Some(from) = from.filter(|_| self.wall == url) {
+            g.cross_wall(from)
+        }
+        Ok(true)
     }
     /// A picture for under the glass arrived.
     pub(super) fn keep_picture(&mut self, px: &crate::decode::Pixels) {
@@ -149,8 +180,8 @@ impl Shell {
     }
     /// Back out of sight: the next button starts from a clean panel with the data already read.
     pub fn park(&mut self, g: &mut Gpu) -> Result<(), String> {
-        let (home, kept) = self.panel.take().map(|p| (p.home, p.kept)).unwrap_or_default();
-        self.panel = Some(Window { resident: true, home, kept, ..Window::default() });
+        let (home, kept, blind) = self.panel.take().map(|p| (p.home, p.kept, p.blind)).unwrap_or_default();
+        self.panel = Some(Window { resident: true, home, kept, blind, ..Window::default() });
         self.cancel_press();
         self.drop_magic();
         self.menus.clear();
@@ -363,6 +394,10 @@ impl Shell {
         self.settle_pointer();
             if let Some(front) = new {
                 self.load_ahead(&front)
+            }
+            // The wallpaper stands there from the first picture on. The screen is asked all the same: a film may be over by now.
+            if let Some(shot) = self.panel.as_ref().filter(|p| !p.shot.is_empty() && p.blind.contains(&p.front)).map(|p| p.shot.clone()) {
+                self.svc.image(&shot, 480, 270);
             }
         }
         if key == "settings" && event["settings"].is_object() {
@@ -663,6 +698,42 @@ pub(super) fn check_glass(g: &mut Gpu, d: &Data) {
     s.update(g).unwrap();
     assert!(s.loaded == KEPT);
     s.park(g).unwrap();
+    // Over a place that gives no picture the glass has Home's wallpaper; from the second time on at once, until there is a picture again.
+    let url = "/wallpaper.jpg?id=2026-12-25";
+    let film = "amazon";
+    s.panel_home(url);
+    for (n, none) in [(6, true), (7, false)] {
+        open(&mut s, g, "quick", n, film);
+        if none {
+            assert!(s.loaded.is_empty());
+            tx.send(Reply::Image(s.wall.clone(), None)).unwrap();
+            s.update(g).unwrap();
+            s.update(g).unwrap();
+            assert_eq!(s.wall, url, "no picture of the screen: the wallpaper");
+            tx.send(Reply::Image(url.into(), Some(picture(100)))).unwrap();
+            s.update(g).unwrap();
+        } else {
+            assert!(s.wall == url && s.loaded == url, "from the first picture on");
+            let shot = s.panel.as_ref().unwrap().shot.clone();
+            tx.send(Reply::Image(shot.clone(), Some(picture(120)))).unwrap();
+            s.update(g).unwrap();
+            assert!(s.wall == shot && s.loaded == shot, "the film is over: its picture takes the place")
+        }
+        s.frame(g, 0.016);
+        assert!(!s.loaded.is_empty() && g.shade < 1.);
+        s.park(g).unwrap()
+    }
+    // An app's own pages first, and then a film in it: not those pages under the glass, but the wallpaper.
+    s.panel.as_mut().unwrap().kept.insert("netflix".into(), picture(120));
+    open(&mut s, g, "quick", 8, "netflix");
+    assert_eq!(s.loaded, KEPT);
+    tx.send(Reply::Image(s.wall.clone(), None)).unwrap();
+    s.update(g).unwrap();
+    s.update(g).unwrap();
+    assert_eq!(s.wall, url);
+    s.park(g).unwrap();
+    s.panel.as_mut().unwrap().blind.clear();
+    s.panel_home("");
     // Home's wallpaper behind the settings, where the viewer wants it.
     let url = "/wallpaper.jpg?id=2026-12-25";
     for (n, (v, front, home)) in [("", hdmi, false), ("everywhere", hdmi, true), ("apps", hdmi, false), ("hdmi", hdmi, true), ("apps", "netflix", true), ("hdmi", "netflix", false)].into_iter().enumerate() {

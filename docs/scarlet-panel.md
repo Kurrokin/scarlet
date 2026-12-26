@@ -10,7 +10,7 @@ The former setting `nativePanels` (Fast panels over HDMI and apps, in Launcher s
 
 1. The panel process starts once and waits with no window. It sleeps on a condition variable (36 wakeups in 10 s, no processor ticks, about 75 MB PSS). It drops root to the app user with the groups it needs (input, audio, video, compositor).
 2. `tv/scarlet-panel.js` keeps the waiting poll `GET /scarlet/panel?resident=1`. A button press opens a session. The known data (the shortcut and its current values) travels with the button; the rest is read about 0.3 s later.
-3. `scarlet/src/surface.rs` sets the overlay window type through SDL 2.0.14's own Wayland objects. Other SDL versions are refused, and the web overlay is used. Hiding attaches no buffer.
+3. `scarlet/src/surface.rs` sets the overlay window type through SDL 2.0.14's own Wayland objects. Other SDL versions are refused, and the web overlay is used. Hiding attaches no buffer, several times over 0.9 s: the driver can deliver the last picture later than that, which would bring the window back (docs/ARCHITECTURE.md, 0.12.0).
 4. The entrance waits for steady frames (at most 0.1 s). Recently opened darkens the picture by 55 % instead of hiding it.
 5. A panel that stops answering is closed after a farewell limit of 4.5 s (`gone()` when the process dies). Two failed openings in a row switch to the web overlay until aurorad restarts.
 

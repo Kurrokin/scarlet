@@ -12,11 +12,11 @@ const TEXT: &[&str] = &["theme", "activeProfile", "fwSpeed", "plexPlayer", "pcTh
 const FLAG: &[&str] = &["intro", "notifications", "dnd", "blueHold", "profilesOff", "nativeTvSettings", "scarletHome", "ccFeatureButtonsManaged",
     "ccPixelButtonsManaged", "ccCastTilesManaged", "askLgSettings", "btOpen", "dynamicHeader", "clockMerged", "clockTemp", "ccTemp", "ccDimButtonManaged",
     "startOnLauncher", "pictureShowAll", "ccTime", "ccDate", "clockDate", "keepPlaces", "homeReturns", "headerArrow", "youtubeThumbsAll", "mediaColours", "pointerLeaves",
-    "hdmiTabs", "hdmiTabDynamic", "hdmiTabColour", "hdmiTabDot", "quickInfo", "hdmiShrink", "hdmiMenuEdge", "hdmiTvInfo", "pickerLogos", "pickerDot", "pickerOff", "quickSlider"];
+    "hdmiTabs", "hdmiTabDynamic", "hdmiTabColour", "hdmiTabDot", "quickInfo", "quickInfoBoxes", "quickInfoColour", "hdmiShrink", "hdmiMenuEdge", "hdmiTvInfo", "pickerLogos", "pickerDot", "pickerOff", "quickSlider"];
 const NUMBER: &[&str] = &["idleSeconds", "pausedIdleSeconds", "uiLight"];
 const OBJECT: &[&str] = &["profiles", "ccOrder", "weather", "ccShown", "ccApps", "plexLibs", "headerHidden", "ccGridShown", "ccGridWidths",
     "hiddenLauncherApps", "settingsOrder", "tvSettingsOrder", "scarletTvPrefs", "scarletAnimePrefs", "picturePresets", "pictureHidden", "headerModes",
-    "themes", "layouts", "recentMenus", "homeInputs", "settingsRows", "wheel", "animeShelves", "animeHidden", "buttonHolds", "quickPins", "hdmiLooks", "squares"];
+    "themes", "layouts", "recentMenus", "homeInputs", "settingsRows", "wheel", "animeShelves", "animeHidden", "buttonHolds", "quickPins", "hdmiLooks", "hdmiMenuHidden", "squares"];
 const RETIRED: &[&str] = &["tvLaunchMode", "tvAppId", "streamingTheme", "glassTvSettings", "ccGlassButtonManaged", "tvSettingsLayout", "greenHold",
     "scarletTvGrid", "scarletAnimeGrid", "nativePanels", "crimson"];
 const THEMES: &[&str] = &["aurora", "glass", "midnight", "black", "crimson", "mylook", "dynamic"];
@@ -201,7 +201,10 @@ fn clean(s: &mut Table, mylook: bool) {
     part("squares", &|v| table(v).then(|| pick(v, PARTS, |x, _| *x == true)));
     // An input can have a menu of its own layout.
     part("hdmiLooks", &|v| table(v).then(|| pick(v, &["1", "2", "3", "4"], |x, _| x == "scarlet" || word(x, MENU_LAYOUTS))));
-    part("quickPins", &|v| v.is_array().then(|| distinct(v, 3, crate::tvset::pinnable)));
+    part("quickPins", &|v| v.is_array().then(|| distinct(v, 6, crate::tvset::pinnable)));
+    // What the viewer took out of the menu of an input.
+    part("hdmiMenuHidden", &|v| table(v).then(|| Value::Object(["tiles", "game", "pages"].iter().filter(|k| v[**k].is_array())
+        .map(|k| ((*k).to_owned(), distinct(&v[*k], 40, |s| re!(r"^[a-zA-Z.]{2,60}$").is_match(s)))).collect())));
     part("headerModes", &|v| table(v).then(|| pick(v, &["home", "pc", "tv", "anime"], |x, _| word(x, &["glass", "blend"]))));
     part("recentMenus", &|v| table(v).then(|| pick(v, &["plex", "tv", "anime"], |x, _| x.is_boolean())));
     part("homeInputs", &|v| table(v).then(|| pick(v, &["com.webos.app.hdmi1", "com.webos.app.hdmi2", "com.webos.app.hdmi3", "com.webos.app.hdmi4"], |x, _| x.is_boolean())));
@@ -516,13 +519,18 @@ mod tests {
         assert_eq!(cleaned(json!({"weather":{"city":"X","lat":99,"lon":0}})), json!({}));
     }
     #[test]
+    fn what_was_taken_out_of_the_menu() {
+        assert_eq!(cleaned(json!({"hdmiMenuHidden":{"tiles":["act.sleep","act.sleep","../x",7],"pages":["info"],"other":["a"],"game":"x"}})), json!({"hdmiMenuHidden":{"tiles":["act.sleep"],"pages":["info"]}}));
+        assert_eq!(cleaned(json!({"hdmiMenuHidden":[1]})), json!({}))
+    }
+    #[test]
     fn the_menu_of_an_input() {
         // The look of the HDMI tabs: one for every size, and names come and go by themselves where the tabs grow.
         assert_eq!(cleaned(json!({"hdmiTabLookSlim":"name","hdmiTabLookMedium":"glass","hdmiTabLookLarge":"neon","hdmiTabLookFull":"fill","hdmiTabLookDynamic":"name"})),
             json!({"hdmiTabLookSlim":"name","hdmiTabLookMedium":"glass","hdmiTabLookFull":"fill"}));
         assert_eq!(cleaned(json!({"inputPickerTheme":"regular","squares":{"home":true,"tv":false,"x":true},"hdmiLooks":{"1":"original","2":"scarlet","3":"x","5":"hybrid"},
             "quickPins":["picture.sharpness","picture.backlight","picture.sharpness","picture.wbRed","other.freesync","sound.avSync","sound.autoVolume"],"hdmiMenuLayout":"scarlet","hdmiTabSize":"full","brightStep":"3","overallTheme":"black"})),
-            json!({"squares":{"home":true,"picker":true},"hdmiLooks":{"1":"original","2":"scarlet"},"quickPins":["picture.sharpness","other.freesync","sound.avSync"],"hdmiTabSize":"full","overallTheme":"black"}));
+            json!({"squares":{"home":true,"picker":true},"hdmiLooks":{"1":"original","2":"scarlet"},"quickPins":["picture.sharpness","other.freesync","sound.avSync","sound.autoVolume"],"hdmiTabSize":"full","overallTheme":"black"}));
     }
     #[test]
     fn older_settings_become_todays() {

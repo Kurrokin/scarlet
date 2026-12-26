@@ -1,7 +1,7 @@
 //! Installed apps, the dock, the HDMI inputs, and closing what is in Recently opened (parts of tv/aurorad.js).
 use crate::{base::{lock, now, sleep, unix_ms}, core::{self, core, LAUNCHER, LG_HOME, OVERLAY}, home, http::encode, idle::is_input, log, luna, panel, places::{self, PLAYER, SCARLET}, settings, store::{self, list}, tvguard};
 use serde_json::{json, Value};
-use std::{path::Path, sync::Mutex};
+use std::{path::Path, sync::{atomic::{AtomicBool, Ordering}, Mutex}};
 
 const STORES: [&str; 2] = ["com.webos.app.discovery", "org.webosbrew.hbchannel"];
 fn id(a: &Value) -> &str {
@@ -186,15 +186,20 @@ pub fn catch_up() {
     let mut wait = lock(&WAIT);
     crate::base::cancel(*wait);
     *wait = crate::base::after(20_000, || {
-        let front = core::front();
-        if front.is_empty() || front == SCARLET || [PLAYER, tvguard::APP, places::PC_PLAYER].contains(&front.as_str()) || crate::saver::running() || crate::panel::active() || !core::awake() || !scarlet_there() {
-            return;
-        }
         let Some((_, digest)) = kit() else { return };
         // Tried once for each package: one the TV refuses is not tried at every change of the app in front.
-        if store::json("kits/installed.json")["sha256"] == digest.as_str() || std::mem::replace(&mut *lock(&TRIED), digest.clone()) == digest {
+        if store::json("kits/installed.json")["sha256"] == digest.as_str() || *lock(&TRIED) == digest {
             return;
         }
+        let front = core::front();
+        if front.is_empty() || front == SCARLET || [PLAYER, tvguard::APP, places::PC_PLAYER].contains(&front.as_str()) || crate::saver::running() || crate::panel::active() || !core::awake() || !scarlet_there() {
+            // The screensaver or an open panel in between: it is looked at again, also when nothing else comes in front.
+            if core::awake() && !front.is_empty() && front != SCARLET && scarlet_there() {
+                catch_up()
+            }
+            return;
+        }
+        *lock(&TRIED) = digest;
         match install_scarlet(false) {
             Ok((true, _)) => log!("the waiting Scarlet is in"),
             // It came forward at this moment: the next time then.
@@ -365,24 +370,52 @@ fn device_at(port: i32, d: &Value) -> String {
 }
 /// The devices as the TV told them just now. Several who ask at once share one question.
 static PORTS: Mutex<(f64, Value)> = Mutex::new((f64::MIN, Value::Null));
+/// The TV tells every change of them by itself.
+static TOLD: AtomicBool = AtomicBool::new(false);
+const INPUT_URI: &str = "luna://com.webos.service.eim/getAllInputStatus";
 fn ports() -> Value {
-    let mut kept = lock(&PORTS);
-    if now() - kept.0 > 800. {
-        let mut r = luna::call_for("luna://com.webos.service.eim/getAllInputStatus", json!({}), 3000);
-        if !r["devices"].is_array() || r["returnValue"] == false {
-            return Value::Null;
+    static ASK: Mutex<()> = Mutex::new(());
+    let _one = lock(&ASK);
+    {
+        let kept = lock(&PORTS);
+        if now() - kept.0 <= 800. {
+            return kept.1.clone()
         }
-        *kept = (now(), r["devices"].take())
     }
-    kept.1.clone()
+    // Not under the lock of what is known: a panel that opens meanwhile has its tabs at once.
+    let asked = now();
+    let mut r = luna::call_for(INPUT_URI, json!({}), 3000);
+    if !r["devices"].is_array() || r["returnValue"] == false {
+        return Value::Null;
+    }
+    let devices = r["devices"].take();
+    let mut kept = lock(&PORTS);
+    if kept.0 > asked {
+        // The TV has told a change since then.
+        return kept.1.clone();
+    }
+    *kept = (now(), devices.clone());
+    devices
+}
+pub fn watch_inputs() {
+    luna::subscribe(INPUT_URI, json!({}), || TOLD.store(false, Ordering::Relaxed), |mut r| {
+        let whole = r["devices"].is_array() && r["returnValue"] != false;
+        TOLD.store(whole, Ordering::Relaxed);
+        if whole {
+            *lock(&PORTS) = (now(), r["devices"].take())
+        }
+    })
 }
 pub fn inputs() -> Value {
     inputs_of(ports())
 }
 /// The same out of what the TV said last, for the first picture of a panel: nobody waits for it, and the panel asks anew by itself.
 pub fn known_inputs() -> Option<Value> {
-    // Being asked right now: then the answer is about to come anyway. An old one could show a tab of what is gone.
-    let kept = PORTS.try_lock().ok().filter(|k| now() - k.0 < 60_000.)?;
+    let kept = lock(&PORTS);
+    // Without the TV's own word an old one could show a tab of what is gone.
+    if !TOLD.load(Ordering::Relaxed) && now() - kept.0 >= 60_000. {
+        return None;
+    }
     let devices = kept.1.clone();
     drop(kept);
     devices.is_array().then(|| inputs_of(devices))

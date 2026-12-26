@@ -555,6 +555,13 @@ impl Shell {
             if !all.is_object() {
                 all = json!({})
             }
+            let mut ids = ids;
+            if key == hdmi::SIDES.0 {
+                // "This menu" has no switch there, and keeps its place.
+                let old = list(&all[key]).to_vec();
+                let at = old.iter().position(|v| v == "menu").or_else(|| hdmi::PAGES.iter().position(|p| p.0 == "menu")).unwrap_or(0);
+                ids.insert(at.min(ids.len()), json!("menu"))
+            }
             all[key] = json!(ids);
             return self.act(Save("settingsRows", all));
         }

@@ -61,9 +61,9 @@ const TYPES = { ccTime: 'boolean', ccDate: 'boolean', clockDate: 'boolean', head
   clockWeather: 'string', keepPlaces: 'boolean', homeReturns: 'boolean',
   // Scarlet's newer ones: scarletd checks their values (scarletd/src/settings.rs); this fallback only keeps them.
   pcEpisodes: 'string', submenuSettings: 'string', hdmiButtons: 'string', hdmiPlace: 'string', hdmiSide: 'string', pointerNav: 'string', settingsGlass: 'string', headerArrow: 'boolean', youtubeThumbsAll: 'boolean', animeShelves: 'object', animeHidden: 'object', buttonHolds: 'object',
-  hdmiTabs: 'boolean', hdmiTabDynamic: 'boolean', hdmiTabColour: 'boolean', hdmiTabDot: 'boolean', quickInfo: 'boolean', hdmiShrink: 'boolean', hdmiMenuEdge: 'boolean', hdmiTvInfo: 'boolean', pickerLogos: 'boolean',
+  hdmiTabs: 'boolean', hdmiTabDynamic: 'boolean', hdmiTabColour: 'boolean', hdmiTabDot: 'boolean', quickInfo: 'boolean', quickInfoBoxes: 'boolean', quickInfoColour: 'boolean', hdmiShrink: 'boolean', hdmiMenuEdge: 'boolean', hdmiTvInfo: 'boolean', pickerLogos: 'boolean',
   pickerDot: 'boolean', pickerOff: 'boolean', hdmiTabPress: 'string', hdmiTabSize: 'string', hdmiTabLookSlim: 'string', hdmiTabLookMedium: 'string', hdmiTabLookLarge: 'string', hdmiTabLookFull: 'string', hdmiTabLookDynamic: 'string', hdmiMenuLayout: 'string', hdmiMenuLook: 'string', hdmiMenuLight: 'string', brightStep: 'string', quickSide: 'string',
-  quickArrow: 'string', tvButton: 'string', quickSize: 'string', quickSlider: 'boolean', quickSliderStyle: 'string', appleTile: 'string', pcLogo: 'string', hdmiSymbols: 'string', quickPins: 'object', hdmiLooks: 'object', squares: 'object' };
+  quickArrow: 'string', tvButton: 'string', quickSize: 'string', quickSlider: 'boolean', quickSliderStyle: 'string', appleTile: 'string', pcLogo: 'string', hdmiSymbols: 'string', quickPins: 'object', hdmiLooks: 'object', hdmiMenuHidden: 'object', squares: 'object' };
 const pickOf = (from, keys, ok) => Object.fromEntries(keys.filter(k => ok(from[k], k)).map(k => [k, from[k]]));
 function clean(settings) {
   const plain = v => v && typeof v === 'object' && !Array.isArray(v);
@@ -78,6 +78,8 @@ function clean(settings) {
   part('homeInputs', v => pickOf(v, INPUTS, x => typeof x === 'boolean'));
   part('settingsRows', v => Object.fromEntries(Object.entries(v).slice(0, 60).filter(([k, rows]) => /^[a-z][\w-]{0,40}$/.test(k) && Array.isArray(rows))
     .map(([k, rows]) => [k, [...new Set(rows.filter(r => typeof r === 'string' && r && r.length <= 80))].slice(0, 40)])));
+  part('hdmiMenuHidden', v => Object.fromEntries(['tiles', 'game', 'pages'].filter(k => Array.isArray(v[k]))
+    .map(k => [k, [...new Set(v[k].filter(s => typeof s === 'string' && /^[a-zA-Z.]{2,60}$/.test(s)))].slice(0, 40)])));
   part('wheel', v => Object.fromEntries(['anime', 'tv'].filter(k => plain(v[k])).map(k => {
     const keys = x => [...new Set((Array.isArray(x) ? x : []).filter(s => typeof s === 'string' && s.length < 150))].slice(0, 80);
     return [k, { order: keys(v[k].order), hidden: keys(v[k].hidden) }];

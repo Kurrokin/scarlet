@@ -55,7 +55,7 @@ impl Shell {
             if let Some(menu) = self.context_menu.take() {
                 state["heldMenu"] = json!(menu.title);
                 self.context_out = None
-            } else if self.drawer.moving || self.menus.last().is_some_and(|m| m.reordering) || self.menus.len() > before {
+            } else if self.drawer.moving || self.hdmi_moving() || self.menus.last().is_some_and(|m| m.reordering) || self.menus.len() > before {
                 state["heldMenu"] = json!("moving, or a page of its own");
                 self.press(Key::Back)
             }

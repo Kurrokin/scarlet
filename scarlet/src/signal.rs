@@ -19,8 +19,22 @@ pub(crate) struct Line {
     pub marks: Vec<Mark>,
     /// Which marks give up room first.
     pub order: Vec<usize>,
+    /// A box around each mark; else a dot between them.
+    pub boxes: bool,
 }
-const PLAIN: [f32; 4] = [0.902, 0.902, 0.918, 1.];
+impl Line {
+    /// Plain words in white, unless the viewer wants the boxes or the colours back (the owner, 2026-12-26).
+    pub fn dressed(mut self, cfg: &Value) -> Self {
+        self.boxes = cfg["quickInfoBoxes"] == true;
+        if cfg["quickInfoColour"] != true {
+            for m in &mut self.marks {
+                m.colour = PLAIN
+            }
+        }
+        self
+    }
+}
+pub(crate) const PLAIN: [f32; 4] = [0.902, 0.902, 0.918, 1.];
 /// 4K is told by the width: Apple TV sends 3840 x 1920 for a wide film.
 fn size(w: i64, h: i64, interlaced: bool) -> String {
     match w {
@@ -43,7 +57,7 @@ pub(crate) fn line(s: &Value, out: &str) -> Line {
         let port = strv(&s["app"]).strip_prefix("com.webos.app.hdmi").unwrap_or("");
         let text = if port.is_empty() { "Nothing is playing".to_owned() } else { format!("HDMI {port} · No signal") };
         let marks: Vec<Mark> = if out.is_empty() || !port.is_empty() { vec![] } else { vec![Mark { glyph: "volume", ..mark(out, out, PLAIN) }] };
-        return Line { room: text.clone(), text, marks, order: vec![] };
+        return Line { room: text.clone(), text, marks, ..Line::default() };
     }
     let what = size(n("w"), n("h"), s["interlaced"] == true);
     // Over HDMI the frames a console really makes, where the TV follows them; else the rate the picture comes at.
@@ -74,7 +88,7 @@ pub(crate) fn line(s: &Value, out: &str) -> Line {
         order.push(marks.len());
         marks.push(mark(sound, if short == "Audio" { "Dolby" } else { short }, if sound.starts_with("Dolby") { [0.549, 0.769, 1., 1.] } else if sound == "DTS" { [1., 0.620, 0.490, 1.] } else { PLAIN }))
     }
-    Line { text, room, marks, order }
+    Line { text, room, marks, order, boxes: false }
 }
 /// The names of the sound outputs (tv/tv-settings.js).
 pub(crate) fn output(s: &Value) -> &'static str {
@@ -154,6 +168,10 @@ pub(super) fn check() {
     assert_eq!(words(json!({"app":"com.aurora.scarlet","w":0})), ("Nothing is playing".into(), "Optical".into()));
     assert_eq!(words(json!({"app":"com.webos.app.hdmi2","w":0})).0, "HDMI 2 · No signal");
     assert_eq!(line(&Value::Null, ""), Line::default());
+    let one = |cfg: Value| line(&hdmi(json!({"vrr":"VRR","fps":97})), "").dressed(&cfg);
+    assert!(!one(json!({})).boxes && one(json!({})).marks.iter().all(|m| m.colour == PLAIN), "clear, in black and white");
+    let old = one(json!({"quickInfoBoxes":true,"quickInfoColour":true}));
+    assert!(old.boxes && old.marks[0].colour != PLAIN);
     // The marks do not move with the numbers.
     assert_eq!(line(&hdmi(json!({"vrr":"VRR","fps":97})), "").room, line(&hdmi(json!({"vrr":"VRR","fps":119})), "").room);
     println!("The line about the picture OK")

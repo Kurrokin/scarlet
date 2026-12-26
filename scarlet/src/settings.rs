@@ -423,6 +423,57 @@ fn feature(data: &Data, id: &'static str) -> Tile {
     let t = switch(id, state["enabled"] == true, Connection(id[8..].into(), state["enabled"] != true));
     faint(t, state["available"] == false, "This TV does not have it.")
 }
+const MENU: &str = "The menu of an input";
+fn added(cfg: &Value) -> String {
+    match list(&cfg["quickPins"]).len() {
+        0 => "None".into(),
+        n => format!("{n} added"),
+    }
+}
+/// Settings that can be added to the menu of an input here. Any other of its pages can too: with OK held on it there.
+/// Names and lines are those of the menu (tv/tv-settings.js).
+const MORE: [(&str, &str, &str); 9] = [
+    ("picture.sharpness", "Sharpness", "How hard edges are drawn."),
+    ("picture.color", "Colour depth", "How strong the colours are."),
+    ("picture.colorTemperature", "White balance", "Warm to the left, cool to the right."),
+    ("picture.eyeComfortMode", "Eye comfort", "Less blue light for the evening."),
+    ("picture.superResolution", "Super resolution", "Adds detail to low resolutions."),
+    ("picture.gamma", "Gamma", "How the middle tones are spread."),
+    ("other.freesync", "FreeSync Premium", "For AMD graphics."),
+    ("sound.autoVolume", "Even volume", "Keeps channels and apps equally loud."),
+    ("sound.avSync", "Sound sync", "Allows a delay of the sound."),
+];
+/// The buttons of the menu's first view: a switch for each, and those the viewer added.
+fn menu_rows(cfg: &Value, of: (&'static str, &'static str)) -> Vec<Tile> {
+    use crate::shell::hdmi;
+    let mut v: Vec<Tile> = hdmi::usual(of).iter().map(|id| {
+        let (title, about) = match *id {
+            "picture.pictureMode" => ("Picture mode", "Cinema, Standard, Filmmaker and the others."),
+            "picture.backlight" => ("Brightness", "How much light the pixels give."),
+            "sound.soundMode" => ("Sound mode", "For the TV’s own speakers."),
+            "act.screenOff" => ("Screen off", "The sound goes on."),
+            "act.sleep" => ("Sleep timer", "Turns the TV off after a while."),
+            "picture.hdrDynamicToneMapping" => ("Tone mapping", "Only with HDR."),
+            "other.gameGenre" => ("Game type", "Standard, shooter, role play and the others."),
+            "other.inputOptimization" => ("Input delay", "How fast the TV follows the controller."),
+            "other.fpsCounter" => ("FPS counter", "LG’s own number on the picture."),
+            _ => ("Dark areas", "Lifts what is hard to see in the dark."),
+        };
+        let mut t = Tile::new(title, Save("hdmiMenuHidden", hdmi::hide(cfg, of, id)));
+        (t.id, t.glyph, t.toggle, t.with) = (id, hdmi::symbol(id), true, MENU);
+        t.checked = !hdmi::hidden(cfg, of, id);
+        t.about = about.into();
+        t
+    }).collect();
+    let pins = list(&cfg["quickPins"]);
+    v.extend(MORE.iter().filter(|m| pins.iter().any(|p| p == m.0)).map(|(id, title, _)| {
+        let mut t = Tile::new(title, Save("quickPins", crate::customize::toggle(pins.to_vec(), id)));
+        (t.id, t.glyph, t.toggle, t.checked, t.with) = (id, hdmi::symbol(id), true, true, MENU);
+        t.about = "Added by you. Off takes it out of the menu.".into();
+        t
+    }));
+    v
+}
 const BUTTONS: [(&str, &[&str]); 5] = [
     ("quick-picture", &["picture", "eco", "game", "uiDim", "screenOff", "pixelCleaning", "volume", "soundbar", "screensaver"]),
     ("quick-pages", &["input", "recent", "apps", "search", "wallpaper", "walls", "settings", "aurora", "dnd"]),
@@ -602,11 +653,19 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                 page("hdmi-menu", "hdmi-menu").note(label(data, "hdmiMenuLayout")),
                 page("quick-size", "quick-size").note(label(data, "quickSize")),
                 arrow,
-                save("quickInfo", on("quickInfo", true)),
+                page("quick-info", "quick-info").note(if on("quickInfo", true) { "On" } else { "Off" }),
                 page("quick-tiles", "quick-tiles"),
                 page("quick-cast", "quick-cast"),
                 page("quick-round", "quick-round"),
                 page("clock-quick", "clock-quick"),
+            ]
+        }
+        "quick-info" => {
+            let off = !on("quickInfo", true);
+            vec![
+                save("quickInfo", !off),
+                faint(save("quickInfoBoxes", on("quickInfoBoxes", false)), off, "Picture info is off."),
+                faint(save("quickInfoColour", on("quickInfoColour", false)), off, "Picture info is off."),
             ]
         }
         "quick-round" => vec![
@@ -657,16 +716,67 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
             }).into()
         }
         "hdmi-menu" => {
-            let old = cfg["hdmiMenuLayout"] == "original";
             vec![
                 pick("hdmiMenuLayout"),
                 pick("hdmiMenuLook"),
+                page("hdmi-edit-tiles", "hdmi-edit-tiles"),
+                page("hdmi-edit-game", "hdmi-edit-game"),
+                page("hdmi-edit-pages", "hdmi-edit-pages"),
+                page("hdmi-edit-add", "hdmi-edit-add").note(&added(cfg)),
                 pick("hdmiMenuLight"),
-                save("hdmiShrink", on("hdmiShrink", false)),
                 pick("brightStep"),
+                page("hdmi-menu-more", "hdmi-menu-more"),
+            ]
+        }
+        "hdmi-menu-more" => {
+            let old = cfg["hdmiMenuLayout"] == "original";
+            vec![
+                save("hdmiShrink", on("hdmiShrink", false)),
                 faint(save("hdmiMenuEdge", on("hdmiMenuEdge", false)), !old && cfg["hdmiMenuLook"] != "each", "For the layout Original."),
                 save("hdmiTvInfo", on("hdmiTvInfo", false)),
             ]
+        }
+        // The same four, as the menu itself opens them.
+        "hdmi-edit" => {
+            vec![
+                page("hdmi-edit-tiles", "hdmi-edit-tiles"),
+                page("hdmi-edit-game", "hdmi-edit-game"),
+                page("hdmi-edit-pages", "hdmi-edit-pages"),
+                page("hdmi-edit-add", "hdmi-edit-add").note(&added(cfg)),
+            ]
+        }
+        "hdmi-edit-tiles" => menu_rows(cfg, crate::shell::hdmi::TILES),
+        "hdmi-edit-game" => menu_rows(cfg, crate::shell::hdmi::GAME),
+        "hdmi-edit-pages" => {
+            use crate::shell::hdmi::{hidden, hide, PAGES, SIDES};
+            // "This menu" always stays: it leads back to all of this.
+            PAGES.iter().filter(|p| p.0 != "menu").map(|p| {
+                let mut t = Tile::new(p.1, Save("hdmiMenuHidden", hide(cfg, SIDES, p.0)));
+                (t.id, t.glyph, t.toggle, t.with) = (p.0, p.2, true, MENU);
+                t.checked = !hidden(cfg, SIDES, p.0);
+                t.about = match p.0 {
+                    "picture" => "Mode, light, contrast and colour.",
+                    "sound" => "Mode, output and delay.",
+                    "network" => "Wi-Fi, address and DNS.",
+                    "gaming" => "Input delay, VRR and dark areas.",
+                    "tone" => "Gamma, gamut and skin tones.",
+                    "motion" => "TruMotion and noise reduction.",
+                    "calibration" => "White balance and colour management.",
+                    "tv" => "Sleep timer, standby and pointer.",
+                    _ => "Signal, format and software.",
+                }.into();
+                t
+            }).collect()
+        }
+        "hdmi-edit-add" => {
+            let pins = list(&cfg["quickPins"]);
+            MORE.iter().map(|(id, title, about)| {
+                let on = pins.iter().any(|p| p == id);
+                let mut t = Tile::new(title, Save("quickPins", crate::customize::toggle(pins.to_vec(), id)));
+                (t.id, t.glyph, t.toggle, t.checked, t.with) = (id, crate::shell::hdmi::symbol(id), true, on, MENU);
+                t.about = (*about).into();
+                faint(t, !on && pins.len() >= crate::shell::hdmi::MOST_PINS, "Six are there already. Take one out first.")
+            }).collect()
         }
         "quick-tiles" => buttons(data, &["pictureCycle", "wifi", "bluetooth", "sleep", "dashboard", "wallpaperCycle", "pixelCleaningBig"], true),
         "quick-cast" => buttons(data, &["airplayBig", "chromecastBig", "miracastBig", "discoveryBig", "voiceBig", "webosBig"], true),
@@ -713,7 +823,7 @@ fn rows(data: &Data, id: &str) -> Vec<Tile> {
                     })
                 })
                 .collect();
-            v.extend([page("hdmiHome", "hdmi-home"), page("quick-hdmi", "quick-hdmi"), page("input-picker", "input-picker"), page("logos", "logos")]);
+            v.extend([page("hdmiHome", "hdmi-home"), page("quick-hdmi", "quick-hdmi"), page("hdmi-menu", "hdmi-menu").note(label(data, "hdmiMenuLayout")), page("input-picker", "input-picker"), page("logos", "logos")]);
             v
         }
         "input-picker" => vec![

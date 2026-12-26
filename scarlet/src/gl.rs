@@ -2061,3 +2061,11 @@ impl Gpu {
         }
     }
 }
+/// An empty, clear picture that still gives the graphics chip the work of a real one (lib.rs `hide_trial`).
+#[cfg(all(not(test), feature = "diagnostics"))]
+pub(super) unsafe fn empty() {
+    for _ in 0..40 {
+        glClearColor(0., 0., 0., 0.);
+        glClear(0x4000)
+    }
+}

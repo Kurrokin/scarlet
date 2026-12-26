@@ -250,7 +250,14 @@
   "input-picker": "Input picker",
   "logos": "Logos & status",
   "picker-order": "Order of the inputs",
-  "hdmi-tab-looks": "Look of the tabs"
+  "hdmi-tab-looks": "Look of the tabs",
+  "quick-info": "Picture info",
+  "hdmi-menu-more": "More",
+  "hdmi-edit": "Edit the menu",
+  "hdmi-edit-tiles": "Buttons",
+  "hdmi-edit-game": "Buttons in a game",
+  "hdmi-edit-pages": "Pages",
+  "hdmi-edit-add": "Add a button"
  },
  "rows": {
   "overallTheme": [
@@ -1273,8 +1280,26 @@
    "media-back",
    "The menu of an input, and what the tiles open"
   ],
-  "quickInfo": [
+  "quick-info": [
    "Picture info",
+   "HDR, resolution, frame rate and sound, at the bottom.",
+   "media-info",
+   "Quick Settings and the menu of an input"
+  ],
+  "quickInfoBoxes": [
+   "Boxes",
+   "A box around each word. Off: plain words.",
+   "apps",
+   "The picture info"
+  ],
+  "quickInfoColour": [
+   "Colours",
+   "Every kind in its own colour. Off: black and white.",
+   "tone",
+   "The picture info"
+  ],
+  "quickInfo": [
+   "Show it",
    "HDR, resolution, frame rate and sound, at the bottom.",
    "media-info",
    "Quick Settings and the menu of an input"
@@ -1452,6 +1477,42 @@
    "Which input stands first in the picker.",
    "move",
    "The input picker"
+  ],
+  "hdmi-edit": [
+   "Edit the menu",
+   "Its buttons and pages. In the menu: hold OK on one.",
+   "move",
+   "The menu of an input"
+  ],
+  "hdmi-menu-more": [
+   "More",
+   "Shrink while adjusting, screen edge, TV info.",
+   "sliders",
+   "The menu of an input"
+  ],
+  "hdmi-edit-tiles": [
+   "Buttons",
+   "On or off. To move one, hold OK on it in the menu.",
+   "apps",
+   "The menu of an input"
+  ],
+  "hdmi-edit-game": [
+   "Buttons in a game",
+   "What stands there while game mode is on.",
+   "game",
+   "The menu of an input"
+  ],
+  "hdmi-edit-pages": [
+   "Pages",
+   "Picture, Sound, Gaming and the others.",
+   "settings",
+   "The menu of an input"
+  ],
+  "hdmi-edit-add": [
+   "Add a button",
+   "Up to six more. Or hold OK on a setting in the menu.",
+   "add",
+   "The menu of an input"
   ],
   "hdmi-tab-looks": [
    "Look of the tabs",

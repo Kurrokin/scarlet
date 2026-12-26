@@ -1,3 +1,12 @@
+## Scarlet 0.12.0, service 3.7.0 (2026-12-26)
+
+- **Fixed: the remote did nothing on Home.** A closed Quick Settings or input picker could stay over everything, unseen, and take every button. Its window now stays away, and the service looks after each closing whether it is really gone.
+- **Glass that stays.** Where the TV gives no picture of the screen (it refuses one of copy-protected video), Home's wallpaper lies under the glass of Quick Settings and Launcher settings.
+- **HDMI tabs and the picture info** are there from the first moment Quick Settings opens.
+- **The menu of an HDMI input can be edited.** Hold OK on a button or a page to move it or take it out. The same under Launcher settings > Quick Settings > HDMI menu, with a list of its own for games and up to six more buttons.
+- **Picture info in plain white words**, without boxes and colours. Launcher settings > Quick Settings > Picture info brings either back.
+- A new version of the Home app that waits goes in by itself more reliably.
+
 ## Scarlet 0.11.0, service 3.6.0 (2026-12-26)
 
 - **HDMI tabs in Quick Settings.** One slim tab for every connected input, above the tiles and as wide as two of them; with none connected they are gone. Launcher settings: how thick they are (slim to a full icon), dynamic ones that grow and shrink, coloured logos, the status dot, and whether OK opens the input's menu or switches to it.

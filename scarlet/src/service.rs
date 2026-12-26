@@ -605,7 +605,8 @@ impl Service {
         {
             return false;
         }
-        let queue = if url.starts_with("https://") || url.starts_with("/plex/img?") {
+        // The picture of the screen can take the TV two seconds: logos do not wait behind it.
+        let queue = if url.starts_with("https://") || url.starts_with("/plex/img?") || url.starts_with("/glass-shot.jpg") && !url.contains("panel=ahead-") {
             &self.remote
         } else {
             &self.images

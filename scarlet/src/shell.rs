@@ -45,7 +45,7 @@ mod controls;
 #[path = "drawer.rs"]
 mod drawer;
 #[path = "hdmi.rs"]
-mod hdmi;
+pub(crate) mod hdmi;
 #[path = "signal.rs"]
 pub(crate) mod signal;
 #[path = "render.rs"]
@@ -2687,6 +2687,7 @@ impl Shell {
                 self.go(Apps);
             }
             MoveDock => self.moving_dock = true,
+            MoveControl if self.menus.last().is_some_and(|m| m.kind == Hdmi) => self.hdmi_grab(),
             MoveControl => {
                 self.drawer.moving = true;
                 self.drawer.dirty = true;
@@ -3522,7 +3523,7 @@ impl Shell {
     fn leave_light(&mut self, click: bool) -> bool {
         // What Quick Settings was left with says nothing once it is closed.
         let quick = self.menus.iter().any(|m| m.kind == Quick) && (self.drawer.moving || self.drawer.adjusting || self.drawer.sizing);
-        let moves = self.moving_dock || quick || self.menus.last().is_some_and(|m| m.reordering);
+        let moves = self.moving_dock || quick || self.hdmi_moving() || self.menus.last().is_some_and(|m| m.reordering);
         if click || moves || self.unlit || get(&self.data, "settings")["pointerLeaves"] != true {
             return false;
         }
@@ -3567,6 +3568,11 @@ impl Shell {
         true
     }
     pub fn pointer(&mut self, x: f32, y: f32, click: bool) -> bool {
+        // A click puts down what is being moved, wherever it lands, and changes nothing else.
+        if click && self.hdmi_moving() {
+            self.hdmi_drop(true);
+            return true;
+        }
         if click {
             self.play_featured = None;
         }
@@ -3734,13 +3740,13 @@ impl Shell {
                 let Some(c) = self.hdmi.cells.get(i) else { return false };
                 // Passing over the pages of the rail opens none of them: a press does.
                 let page = matches!(c.what, hdmi::What::Page(p) if self.hdmi.page.is_some_and(|now| now != p));
-                if page && click {
+                if page && click && self.hdmi.moving.is_none() {
                     let to = c.id.clone();
                     self.cancel_press();
                     self.hdmi_go(to);
                     return true;
                 }
-                if !page && self.hdmi.at != c.id {
+                if !page && self.hdmi.moving.is_none() && self.hdmi.at != c.id {
                     self.hdmi.at = c.id.clone();
                     self.hdmi.solo = None;
                     self.hdmi.reveal()
@@ -3869,6 +3875,10 @@ impl Shell {
     }
     pub fn update(&mut self, g: &mut Gpu) -> Result<bool, String> {
         self.typed_away();
+        // The menu was left another way than with OK or BACK while a button of it was being moved.
+        if self.hdmi.moving.is_some() && !self.hdmi_open() {
+            self.hdmi_drop(false)
+        }
         // At cold boot webOS can start the native app before the local daemon.
         // Retry reads only. Never replay a setting change or another action. An app chosen before
         // the service was there opens once, unless the viewer went elsewhere meanwhile (first_launch).
@@ -4859,6 +4869,15 @@ impl Shell {
                     }
                     let mut crossed = None;
                     self.pictures.remove(&k);
+                    if self.panel.is_some() && k.starts_with("/glass-shot.jpg") {
+                        match p.as_ref().filter(|p| !p.dark()) {
+                            None => self.no_picture(&k),
+                            Some(p) => if self.sees_again(g, &k, p)? {
+                                self.drain_replies = true;
+                                break;
+                            }
+                        }
+                    }
                     // A black picture (protected video, no signal) would only darken the glass: the panel keeps its graphite.
                     let p = p.filter(|p| self.panel.is_none() || k != self.wall || !p.dark());
                     if let Some(p) = p {

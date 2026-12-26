@@ -378,6 +378,7 @@ fn update(r: &Value) {
         }
         return;
     }
+    crate::apps::catch_up();
     spawn(|| {
         lan::check_route();
         wallpapers::woke();

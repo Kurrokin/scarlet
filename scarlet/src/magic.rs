@@ -114,7 +114,7 @@ impl Shell {
             return self.video_media(k);
         }
         self.cancel_press();
-        if self.closing || self.moving_dock || self.drawer.moving || self.menus.last().is_some_and(|m| m.reordering) {
+        if self.closing || self.moving_dock || self.drawer.moving || self.hdmi_moving() || self.menus.last().is_some_and(|m| m.reordering) {
             return;
         }
         match k {
@@ -484,6 +484,10 @@ impl Shell {
         };
         if m.kind == Quick && self.drawer.moving {
             self.drawer_key(Key::Ok);
+            return true;
+        }
+        if self.hdmi_moving() {
+            self.hdmi_key(Key::Ok);
             return true;
         }
         let page = matches!(m.kind, Launcher | Television | Episodes | Options(Section::Remote));

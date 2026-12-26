@@ -43,7 +43,7 @@ fn settings(d: &mut Dice) -> Value {
     ] {
         s[key] = json!(d.one(all))
     }
-    for key in ["hdmiTabs", "hdmiTabDynamic", "hdmiTabColour", "hdmiTabDot", "quickInfo", "hdmiShrink", "hdmiMenuEdge", "hdmiTvInfo", "pickerLogos", "pickerOff", "quickSlider", "pointerLeaves", "profilesOff"] {
+    for key in ["hdmiTabs", "hdmiTabDynamic", "hdmiTabColour", "hdmiTabDot", "quickInfo", "quickInfoBoxes", "quickInfoColour", "hdmiShrink", "hdmiMenuEdge", "hdmiTvInfo", "pickerLogos", "pickerOff", "quickSlider", "pointerLeaves", "profilesOff"] {
         if d.below(3) > 0 {
             s[key] = json!(d.below(2) == 0)
         }
@@ -56,7 +56,9 @@ fn settings(d: &mut Dice) -> Value {
     }
     s["ccGridShown"] = json!((0..d.below(10)).map(|_| *d.one(&["pictureCycle", "wifi", "bluetooth", "sleep", "dashboard", "quickSize", "airplayBig", "wallpaperCycle", "pixelCleaningBig", "voiceBig"])).collect::<BTreeSet<_>>());
     s["ccShown"] = json!((0..d.below(14)).map(|_| *d.one(&["settings", "eco", "game", "volume", "input", "wallpaper", "bug", "hdmiLayout", "recent", "uiDim", "thumbs", "dnd"])).collect::<BTreeSet<_>>());
-    s["quickPins"] = json!((0..d.below(4)).map(|_| *d.one(&["picture.sharpness", "other.freesync", "picture.gamma", "nobody.knows"])).collect::<Vec<_>>());
+    s["hdmiMenuHidden"] = json!({"tiles":(0..d.below(5)).map(|_| *d.one(&["picture.pictureMode", "picture.backlight", "sound.soundMode", "act.sleep", "act.screenOff"])).collect::<Vec<_>>(),
+        "game":(0..d.below(4)).map(|_| *d.one(&["other.gameGenre", "picture.backlight", "act.screenOff"])).collect::<Vec<_>>(),"pages":(0..d.below(11)).map(|_| d.one(&crate::shell::hdmi::PAGES).0).collect::<Vec<_>>()});
+    s["quickPins"] = json!((0..d.below(7)).map(|_| *d.one(&["picture.sharpness", "other.freesync", "picture.gamma", "nobody.knows"])).collect::<Vec<_>>());
     s["settingsRows"]["picker-order"] = json!([d.one(&["hdmi3", "hdmi9"]), "hdmi1"]);
     s
 }

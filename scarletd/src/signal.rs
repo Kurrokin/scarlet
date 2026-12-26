@@ -6,6 +6,12 @@ use serde_json::{json, Value};
 use std::{net::TcpStream, sync::Mutex};
 
 const EXT: &str = "luna://com.webos.service.utp.extinputs/";
+const VIDEO: &str = "luna://com.webos.service.videooutput/getStatus";
+/// The picture on the screen as the TV said it last, listened to all the time, and what else was known the last time somebody looked. So the
+/// first picture of a panel has its line (the owner, 2026-12-26).
+static LAST: Mutex<(Value, Value)> = Mutex::new((Value::Null, Value::Null));
+/// How many pictures for the glass are about to be taken: the live frame rate waits for them.
+static HELD: Mutex<u32> = Mutex::new(0);
 /// After a change of the input or the picture mode the TV takes a while to make up its mind: a PS5 is a game, no game, and a game again.
 const QUIET: f64 = 1500.;
 const LONGEST: f64 = 6000.;
@@ -71,12 +77,71 @@ impl Eyes {
         }
     }
     fn deaf(&mut self) {
+        if self.v["app"].is_string() {
+            lock(&LAST).1 = std::mem::take(&mut self.v)
+        }
         self.turn += 1;
         self.ears.clear();
+        self.release()
+    }
+    /// The HDMI input is let go; what is known of it stays.
+    fn release(&mut self) {
         self.inner.clear();
         self.pipe = None;
         self.pipeline.clear();
         self.bound = false
+    }
+}
+pub fn watch() {
+    luna::subscribe(VIDEO, json!({}), || lock(&LAST).0 = Value::Null, |r| if r["video"].is_array() {
+        lock(&LAST).0 = video(&r)
+    })
+}
+/// What is on the screen over this app without asking anybody.
+fn remembered(app: &str) -> Option<Value> {
+    let (mut v, old) = lock(&LAST).clone();
+    if !v.is_object() {
+        return None;
+    }
+    if old["app"] == app {
+        // Only what belongs to the same kind of picture; how many frames come has to be said anew.
+        for k in ["mode", "game", "out", "vrr", "audio"] {
+            if v[k].is_null() && !old[k].is_null() {
+                v[k] = old[k].clone()
+            }
+        }
+    }
+    (v["app"], v["calm"]) = (json!(app), json!(true));
+    Some(v)
+}
+pub fn known() -> Option<Value> {
+    let app = core::front();
+    eyes(|e| (!e.ears.is_empty() && e.v["app"] == app.as_str() && !e.v["w"].is_null()).then(|| e.answer())).or_else(|| remembered(&app).map(|mut v| {
+        v["n"] = json!(0);
+        v
+    }))
+}
+/// While this lives nobody holds the HDMI input: the TV gives no picture of one for the glass as long as the live frame rate is listened to.
+pub struct Hold(());
+/// The second: whether the input was held until now.
+pub fn hold() -> (Hold, bool) {
+    *lock(&HELD) += 1;
+    (Hold(()), eyes(|e| {
+        let was = e.pipe.is_some();
+        e.release();
+        was
+    }))
+}
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let left = {
+            let mut n = lock(&HELD);
+            *n -= 1;
+            *n
+        };
+        if left == 0 {
+            eyes(|e| if !e.ears.is_empty() { bind(e) })
+        }
     }
 }
 fn settle(turn: u64) {
@@ -131,9 +196,13 @@ fn listen(turn: u64, uri: String, params: Value, word: impl Fn(&mut Eyes, &Value
 fn start(e: &mut Eyes) {
     e.deaf();
     let turn = e.turn;
-    e.v = json!({"calm":true});
+    e.v = remembered(&core::front()).unwrap_or_else(|| json!({"calm":true}));
+    // Another mode than the last time is no change under way.
+    if let Some(v) = e.v.as_object_mut() {
+        v.remove("mode");
+    }
     e.n += 1;
-    e.ears.push(listen(turn, "luna://com.webos.service.videooutput/getStatus".into(), json!({"subscribe":true}), move |e, r| {
+    e.ears.push(listen(turn, VIDEO.into(), json!({"subscribe":true}), move |e, r| {
         if !r["video"].is_array() {
             return;
         }
@@ -180,7 +249,7 @@ fn start(e: &mut Eyes) {
 /// this subscription does, and changes with the input.
 /// Only over a picture that stands: while the TV makes up its mind it goes dark by itself.
 fn bind(e: &mut Eyes) {
-    if e.v["source"] != "HDMI" || e.muted || e.bound || e.v["calm"] == false || store::config()["signalBind"] == false || strikes() > 1 {
+    if e.v["source"] != "HDMI" || e.muted || e.bound || e.v["calm"] == false || *lock(&HELD) > 0 || store::config()["signalBind"] == false || strikes() > 1 {
         return;
     }
     e.bound = true;
@@ -312,6 +381,17 @@ mod tests {
         assert_eq!((&v["w"], &v["hz"], &v["hdr"], &v["allm"], &v["vrr"]), (&json!(3840), &json!(120), &json!("HDR10"), &json!(true), &Value::Null));
         // Nothing on the screen: what was known of the last picture goes.
         assert_eq!(video(&json!({"video":[{"sink":"MAIN","connected":false,"width":0}]}))["fps"], 0);
+    }
+    #[test]
+    fn a_first_line_out_of_what_is_known() {
+        *lock(&LAST) = (Value::Null, json!({"app":"com.webos.app.hdmi3","game":true,"fps":97,"vrr":"VRR","mode":"game"}));
+        assert!(remembered("com.webos.app.hdmi3").is_none(), "the TV has said nothing yet");
+        lock(&LAST).0 = json!({"w":3840,"h":2160,"hz":120,"source":"HDMI"});
+        let v = remembered("com.webos.app.hdmi3").unwrap();
+        assert!(v["w"] == 3840 && v["game"] == true && v["vrr"] == "VRR" && v["fps"].is_null() && v["calm"] == true && v["app"] == "com.webos.app.hdmi3");
+        let v = remembered("com.webos.app.hdmi1").unwrap();
+        assert!(v["w"] == 3840 && v["game"].is_null() && v["app"] == "com.webos.app.hdmi1", "another input knows nothing of a game");
+        *lock(&LAST) = (Value::Null, Value::Null)
     }
     /// Alone in this test: the state is one for the whole service.
     #[test]

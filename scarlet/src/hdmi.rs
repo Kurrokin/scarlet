@@ -6,7 +6,7 @@ use super::drawer::{share, thickness, Button, Tab};
 use crate::customize::Section;
 
 /// The pages: id, name, symbol, and whether they belong to the picture on the screen.
-pub(super) const PAGES: [(&str, &str, &str, bool); 10] = [
+pub(crate) const PAGES: [(&str, &str, &str, bool); 10] = [
     ("picture", "Picture", "image", true),
     ("sound", "Sound", "volume", false),
     ("network", "Network", "wifi", false),
@@ -18,6 +18,46 @@ pub(super) const PAGES: [(&str, &str, &str, bool); 10] = [
     ("menu", "This menu", "sliders", false),
     ("info", "Info", "media-info", false),
 ];
+/// The three lists of the menu a viewer can edit: the settings page each has, whose rows keep its order, and its name in `hdmiMenuHidden`.
+pub(crate) const TILES: (&str, &str) = ("hdmi-edit-tiles", "tiles");
+pub(crate) const GAME: (&str, &str) = ("hdmi-edit-game", "game");
+pub(crate) const SIDES: (&str, &str) = ("hdmi-edit-pages", "pages");
+/// The buttons of the quick view, as they stand there until somebody moves one.
+pub(crate) fn usual(of: (&str, &str)) -> &'static [&'static str] {
+    if of == GAME {
+        &["picture.hdrDynamicToneMapping", "other.gameGenre", "other.inputOptimization", "other.fpsCounter", "picture.backlight", "other.blackStabilizer", "sound.soundMode", "act.screenOff"]
+    } else if of == TILES {
+        &["picture.pictureMode", "picture.backlight", "sound.soundMode", "act.screenOff", "act.sleep"]
+    } else {
+        &[]
+    }
+}
+/// How many settings can be added to the quick view.
+pub(crate) const MOST_PINS: usize = 6;
+pub(crate) fn hidden(cfg: &Value, of: (&str, &str), id: &str) -> bool {
+    list(&cfg["hdmiMenuHidden"][of.1]).iter().any(|v| v == id)
+}
+/// With one more hidden, or shown again.
+pub(crate) fn hide(cfg: &Value, of: (&str, &str), id: &str) -> Value {
+    let mut all = cfg["hdmiMenuHidden"].clone();
+    if !all.is_object() {
+        all = json!({})
+    }
+    all[of.1] = crate::customize::toggle(list(&all[of.1]).to_vec(), id);
+    all
+}
+/// In the viewer's order; what they never moved stays behind that in its own.
+fn ordered<T>(cfg: &Value, of: (&str, &str), mut all: Vec<T>, id: impl Fn(&T) -> &str) -> Vec<T> {
+    let order = list(&cfg["settingsRows"][of.0]);
+    if !order.is_empty() {
+        all.sort_by_key(|t| order.iter().position(|v| v == id(t)).unwrap_or(usize::MAX))
+    }
+    all
+}
+/// The pages that are shown, in their order. "This menu" always is: it leads to all the others.
+pub(super) fn pages(cfg: &Value) -> Vec<usize> {
+    ordered(cfg, SIDES, (0..PAGES.len()).collect(), |i| PAGES[*i].0).into_iter().filter(|i| PAGES[*i].0 == "menu" || !hidden(cfg, SIDES, PAGES[*i].0)).collect()
+}
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(super) enum Look {
     Original,
@@ -83,6 +123,12 @@ impl Cell {
         }
     }
 }
+pub(super) struct Moving {
+    pub id: String,
+    of: (&'static str, &'static str),
+    before: Value,
+    order: Option<Value>,
+}
 #[derive(Default)]
 pub(super) struct State {
     pub port: Option<u64>,
@@ -104,6 +150,10 @@ pub(super) struct State {
     pub turned: Option<(Instant, bool)>,
     /// The only row that is drawn, since when nothing of it changed.
     pub solo: Option<(String, Instant)>,
+    /// A button that is being moved, with the order from before.
+    pub moving: Option<Moving>,
+    /// A page that was taken out of the menu and is open all the same: the button at the top led to it.
+    pub visit: Option<usize>,
     /// A held arrow: which way, how often, and when last.
     run: (i32, u32, Option<Instant>),
     /// The left edge while the panel gets wider or narrower.
@@ -195,7 +245,7 @@ fn short(id: &str) -> Option<&'static str> {
 fn row_name(id: &str, title: String) -> String {
     if matches!(id, "other.blackStabilizer" | "other.fpsCounter") { short(id).map_or(title, str::to_owned) } else { title }
 }
-fn symbol(id: &str) -> &'static str {
+pub(crate) fn symbol(id: &str) -> &'static str {
     match id {
         "picture.backlight" => "sun",
         "picture.pictureMode" => "picture",
@@ -263,6 +313,7 @@ fn acts(data: &Data, name: &str) -> Vec<Value> {
             vec![open("sleep", "Sleep timer", &if left == 0 { "Off".to_owned() } else { format!("{left} min") }, "Turns the TV off after a while.")]
         }
         "screenOff" => vec![open("screenOff", "Screen off", "Sound stays", "The sound goes on. Any button brings the picture back.")],
+        "edit" => vec![open("edit", "Edit this menu", "", "Which buttons and pages it has. To move one, hold OK on it in the menu.")],
         "look" => {
             let port = get(data, "hdmi-port").as_u64();
             if cfg["hdmiMenuLook"] == "each" && port.is_some() {
@@ -305,11 +356,15 @@ fn acts(data: &Data, name: &str) -> Vec<Value> {
 fn rows(data: &Data, page: &str, port: Option<u64>) -> Vec<Value> {
     let state = get(data, &key(page, port));
     if state["items"].is_array() {
-        return list(&state["items"]).iter().flat_map(|i| i["act"].as_str().map_or_else(|| vec![i.clone()], |a| acts(data, a))).collect();
+        let mut v: Vec<Value> = list(&state["items"]).iter().flat_map(|i| i["act"].as_str().map_or_else(|| vec![i.clone()], |a| acts(data, a))).collect();
+        if page == "menu" {
+            v.splice(0..0, acts(data, "edit"));
+        }
+        return v;
     }
     // Pages without a setting of the TV are there at once.
     match page {
-        "menu" => ["look", "light", "step", "solo", "info", "arrow", "opens"].iter().flat_map(|a| acts(data, a)).collect(),
+        "menu" => ["edit", "look", "light", "step", "solo", "info", "arrow", "opens"].iter().flat_map(|a| acts(data, a)).collect(),
         "info" => ["signal", "format", "range", "variable", "usage", "model", "software", "pixel", "restart", "lg"].iter().flat_map(|a| acts(data, a)).collect(),
         _ => {
             let (title, label) = if state["failed"] == true { ("The TV did not answer", "OK asks again") } else { ("Reading the TV’s settings…", "") };
@@ -377,6 +432,15 @@ fn pinnable(c: &Cell) -> bool {
 }
 /// What the quick view holds: the settings, in their order.
 fn quick(data: &Data, port: Option<u64>) -> Vec<Value> {
+    let cfg = get(data, "settings");
+    let (of, all) = quick_all(data, port);
+    match of {
+        Some(of) => all.into_iter().filter(|i| !hidden(cfg, of, strv(&i["id"]))).collect(),
+        None => all,
+    }
+}
+/// The same with what is hidden, and which list it is; none for an input that is not on the screen.
+fn quick_all(data: &Data, port: Option<u64>) -> (Option<(&'static str, &'static str)>, Vec<Value>) {
     let state = get(data, &key("quick", port));
     let find = |id: &str| list(&state["items"]).iter().find(|i| i["id"] == id).cloned();
     let sleep = acts(data, "sleep");
@@ -390,7 +454,7 @@ fn quick(data: &Data, port: Option<u64>) -> Vec<Value> {
         v.extend(find("sound.soundOutput"));
         v.extend(sleep);
         v.extend(dark);
-        return v;
+        return (None, v);
     }
     let ids: &[&str] = if game {
         &["picture.hdrDynamicToneMapping", "other.gameGenre", "other.inputOptimization", "other.fpsCounter", "picture.backlight", "other.blackStabilizer", "sound.soundMode"]
@@ -402,8 +466,10 @@ fn quick(data: &Data, port: Option<u64>) -> Vec<Value> {
     if !game {
         v.extend(sleep)
     }
-    v.extend(list(&get(data, "settings")["quickPins"]).iter().filter_map(|p| find(strv(p))));
-    v
+    let cfg = get(data, "settings");
+    v.extend(list(&cfg["quickPins"]).iter().filter_map(|p| find(strv(p))));
+    let of = if game { GAME } else { TILES };
+    (Some(of), ordered(cfg, of, v, |i| strv(&i["id"])))
 }
 /// The name of the thing the figures are drawn for: only where the TV follows the frames of a game.
 fn figures(data: &Data, port: Option<u64>) -> bool {
@@ -494,6 +560,7 @@ impl State {
         let inner = w - 2. * pad;
         let tiles = self.look == Look::Scarlet;
         let items = quick(data, self.port);
+        let sides = pages(cfg);
         // The pages alone, when there is no input: the button for the TV's settings opened it.
         let alone = self.port.is_none();
         let mut end = 0.;
@@ -512,13 +579,16 @@ impl State {
                 y += 88. + gap
             }
             if alone && tiles {
-                for (i, p) in PAGES.iter().enumerate() {
-                    let mut c = Cell::new(&format!("page:{}", p.0), What::Page(i), [if i % 2 == 0 { pad } else { right }, y + (i / 2) as f32 * (72. + gap), half, 72.]);
+                let n = sides.len();
+                for (i, page) in sides.iter().enumerate() {
+                    let p = &PAGES[*page];
+                    let last = i + 1 == n && n % 2 == 1;
+                    let mut c = Cell::new(&format!("page:{}", p.0), What::Page(*page), [if i % 2 == 0 { pad } else { right }, y + (i / 2) as f32 * (72. + gap), if last { inner } else { half }, 72.]);
                     // The first word where all of them have no room.
                     (c.title, c.icon) = (p.1.split(" & ").next().unwrap_or(p.1).into(), p.2);
                     self.cells.push(c)
                 }
-                y += 5. * (72. + gap)
+                y += n.div_ceil(2) as f32 * (72. + gap)
             }
             let mut left = true;
             let mut bars = vec![];
@@ -541,6 +611,10 @@ impl State {
                 }
                 let wide = matches!(id, "picture.pictureMode" | "act.switch");
                 if wide && !left {
+                    // The one before it stands alone in its line and takes all of it.
+                    if let Some(c) = self.cells.iter_mut().rfind(|c| c.what == What::Tile) {
+                        c.q[2] = inner
+                    }
                     (left, y) = (true, y + tile_h + gap)
                 }
                 let q = [if left { pad } else { right }, y, if wide { inner } else { half }, if wide { large } else { tile_h }];
@@ -570,13 +644,14 @@ impl State {
             }
             if tiles && !alone {
                 y += 4.;
-                for (i, p) in PAGES.iter().enumerate() {
+                for (i, page) in sides.iter().enumerate() {
+                    let p = &PAGES[*page];
                     let step = (inner - 58.) / 4.;
-                    let mut c = Cell::new(&format!("page:{}", p.0), What::Page(i), [(pad + step * (i % 5) as f32).round(), y + (i / 5) as f32 * pitch, 58., 58.]);
+                    let mut c = Cell::new(&format!("page:{}", p.0), What::Page(*page), [(pad + step * (i % 5) as f32).round(), y + (i / 5) as f32 * pitch, 58., 58.]);
                     (c.title, c.icon) = (p.1.into(), p.2);
                     self.cells.push(c)
                 }
-                y += 2. * pitch - (pitch - 58.)
+                y += sides.len().div_ceil(5) as f32 * pitch - (pitch - 58.)
             } else {
                 y -= if tiles { gap } else { 2. }
             }
@@ -629,13 +704,18 @@ impl State {
             }
             self.back([23., 23., 64., 64.])
         }
-        // Info stands at the bottom of the rail where there is room for that.
-        let last = PAGES.len() - 1;
-        for (i, p) in PAGES.iter().enumerate() {
-            let y = if i == last { (most - 24. - cell - if old { 0. } else { 9. }).max(top + pitch * i as f32) } else { top + pitch * i as f32 };
-            let mut c = Cell::new(&format!("page:{}", p.0), What::Page(i), [x, y, cell, cell]);
+        // Info stands at the bottom of the rail where there is room for that, unless it was moved.
+        let mut sides = pages(get(data, "settings"));
+        if !sides.contains(&now) {
+            sides.push(now)
+        }
+        let info = sides.iter().position(|i| PAGES[*i].0 == "info").filter(|i| i + 1 == sides.len());
+        for (i, page) in sides.iter().enumerate() {
+            let p = &PAGES[*page];
+            let y = if info == Some(i) { (most - 24. - cell - if old { 0. } else { 9. }).max(top + pitch * i as f32) } else { top + pitch * i as f32 };
+            let mut c = Cell::new(&format!("page:{}", p.0), What::Page(*page), [x, y, cell, cell]);
             (c.title, c.icon) = (p.1.into(), p.2);
-            c.pin = i == now;
+            c.pin = *page == now;
             self.cells.push(c)
         }
         let (left, from, high, gap) = if old { (118., 96., 60., 0.) } else { (103., 156., 54., 6.) };
@@ -698,7 +778,7 @@ impl State {
             return rows.iter().find(|r| !r.dim).or(rows.first()).map(|r| r.id.clone());
         }
         if c.moves && self.look != Look::Scarlet && matches!(k, Key::Left | Key::Up) {
-            return self.cells.iter().find(|c| rail(c) && c.pin).map(|c| c.id.clone());
+            return self.cells.iter().find(|c| rail(c) && c.pin).or_else(|| self.cells.iter().find(|c| rail(c))).map(|c| c.id.clone());
         }
         let sideways = matches!(k, Key::Left | Key::Right);
         let mut best = None;
@@ -752,18 +832,21 @@ impl State {
             self.cells.push(c)
         }
         let mut items = quick(data, self.port);
+        let of = quick_all(data, self.port).0;
+        let game = of == Some(GAME);
+        // Its own order, until the viewer made one.
+        let usual = of.is_none_or(|of| list(&cfg["settingsRows"][of.0]).is_empty());
         // Brightness stands first there.
-        if let Some(i) = items.iter().position(|i| i["id"] == "picture.backlight").filter(|_| items.iter().any(|i| i["id"] == "picture.pictureMode")) {
+        if let Some(i) = items.iter().position(|i| i["id"] == "picture.backlight").filter(|_| usual && items.iter().any(|i| i["id"] == "picture.pictureMode")) {
             let b = items.remove(i);
             items.insert(0, b)
         }
         let order = ["picture.hdrDynamicToneMapping", "other.blackStabilizer", "picture.backlight", "other.gameGenre", "other.inputOptimization", "other.fpsCounter", "sound.soundMode", "act.screenOff"];
-        if items.iter().any(|i| i["id"] == "other.gameGenre") {
+        if usual && game {
             items.sort_by_key(|i| order.iter().position(|o| i["id"] == *o).unwrap_or(order.len()))
         }
         let read = figures(data, self.port);
         let extra = list(&cfg["quickPins"]).len();
-        let game = items.iter().any(|i| i["id"] == "other.gameGenre");
         let mut y = 88.;
         // While a game is on, or with pins, the inputs stand in one line.
         let n = all.len();
@@ -803,15 +886,17 @@ impl State {
             c.moves = false;
             c.title = if id == "picture.backlight" && !tall { "Brightness".into() } else { row_name(id, c.title) };
             y += high;
-            if game && id == "other.fpsCounter" {
+            if usual && game && id == "other.fpsCounter" {
                 // What belongs to the game ends here.
                 y += 16.
             }
             self.cells.push(c)
         }
         self.back([24., 16., 64., 64.]);
-        self.room = (0., most);
-        most
+        // With all of six added buttons it is longer than the screen, and `lay` draws it a little smaller.
+        let h = most.max(y + 58. + if cfg["hdmiTvInfo"] == true { 28. } else { 0. });
+        self.room = (0., h);
+        h
     }
 }
 /// The buttons that open it, for Quick Settings' own list (drawer.rs): what a press on a tab does.
@@ -845,8 +930,9 @@ impl Shell {
         }
         // Hybrid and Original have their pages on a rail: without an input the first one is open at once.
         if port.is_none() && look_of(get(&self.data, "settings"), None) != Look::Scarlet {
-            self.hdmi.page = Some(0);
-            self.hdmi.at = format!("page:{}", PAGES[0].0)
+            let first = pages(get(&self.data, "settings"))[0];
+            self.hdmi.page = Some(first);
+            self.hdmi.at = format!("page:{}", PAGES[first].0)
         }
         self.data.insert("hdmi-port".into(), json!(port));
         self.hdmi.lay(&self.data);
@@ -912,8 +998,24 @@ impl Shell {
     }
     /// Something the menu shows has changed.
     pub(super) fn hdmi_again(&mut self) {
-        if self.hdmi_open() {
-            self.hdmi.lay(&self.data)
+        if !self.hdmi_open() {
+            return;
+        }
+        // Settings that were read meanwhile do not know of a move under way.
+        if let Some((of, order)) = self.hdmi.moving.as_ref().and_then(|m| Some((m.of, m.order.clone()?))) {
+            self.put_order(of, order)
+        }
+        // The open page was taken out of the menu: the first one that is left.
+        if let Some(p) = self.hdmi.page.filter(|p| self.hdmi.visit != Some(*p)) {
+            let all = pages(get(&self.data, "settings"));
+            if !all.contains(&p) {
+                return self.hdmi_page(Some(all[0]), false);
+            }
+        }
+        self.hdmi.lay(&self.data);
+        // A game began, or what was being moved is gone: nothing is left to move.
+        if self.hdmi.moving.as_ref().is_some_and(|m| m.id != self.hdmi.at || self.hdmi_list() != Some(m.of)) {
+            self.hdmi_drop(false)
         }
     }
     /// Another input, picture mode or range is on the screen, or the TV has made up its mind about it.
@@ -933,8 +1035,9 @@ impl Shell {
         self.hdmi.lay(&self.data);
         (self.hdmi.offset, self.unlit) = (self.hdmi.goal, false)
     }
-    fn hdmi_page(&mut self, page: Option<usize>, inside: bool) {
+    pub(super) fn hdmi_page(&mut self, page: Option<usize>, inside: bool) {
         let from = self.hdmi.page;
+        self.hdmi.visit = self.hdmi.visit.filter(|v| page == Some(*v));
         (self.hdmi.page, self.hdmi.list) = (page, None);
         self.hdmi.at = match (page, from) {
             // Back from a page: on the button it was opened with.
@@ -957,7 +1060,93 @@ impl Shell {
         }
         self.hdmi_leave()
     }
+    /// Takes up the button under focus: the arrows move it, OK puts it down, BACK brings the old order back.
+    pub(super) fn hdmi_grab(&mut self) {
+        let (Some(of), Some(c)) = (self.hdmi_list(), self.hdmi.cell()) else { return };
+        let before = get(&self.data, "settings")["settingsRows"][of.0].clone();
+        self.hdmi.moving = Some(Moving { id: c.id.clone(), of, before, order: None })
+    }
+    fn put_order(&mut self, of: (&str, &str), order: Value) {
+        let Some(cfg) = self.data.get_mut("settings").filter(|v| v.is_object()) else { return };
+        if !cfg["settingsRows"].is_object() {
+            cfg["settingsRows"] = json!({})
+        }
+        if order.is_null() {
+            cfg["settingsRows"].as_object_mut().unwrap().remove(of.0);
+        } else {
+            cfg["settingsRows"][of.0] = order
+        }
+    }
+    /// The button is put down: its new order is kept, or the one from before comes back.
+    pub(super) fn hdmi_drop(&mut self, keep: bool) {
+        let Some(m) = self.hdmi.moving.take() else { return };
+        match m.order.filter(|o| keep && *o != m.before) {
+            Some(order) => {
+                self.put_order(m.of, order);
+                let all = get(&self.data, "settings")["settingsRows"].clone();
+                self.act(Save("settingsRows", all))
+            }
+            None => self.put_order(m.of, m.before),
+        }
+        self.hdmi_again()
+    }
+    pub(super) fn hdmi_moving(&self) -> bool {
+        self.hdmi.moving.is_some() && self.menus.last().is_some_and(|m| m.kind == Hdmi)
+    }
+    /// Which list the button under focus belongs to.
+    fn hdmi_list(&self) -> Option<(&'static str, &'static str)> {
+        let c = self.hdmi.cell()?;
+        match c.what {
+            What::Page(_) => Some(SIDES),
+            What::Tile | What::Bar | What::Row if self.hdmi.page.is_none() && self.hdmi.list.is_none() && c.id != "act.wait" => quick_all(&self.data, self.hdmi.port).0,
+            _ => None,
+        }
+    }
+    fn hdmi_move(&mut self, k: Key) {
+        if matches!(k, Key::Ok | Key::Back) {
+            return self.hdmi_drop(matches!(k, Key::Ok));
+        }
+        let (Some(of), Some(from)) = (self.hdmi_list(), self.hdmi.cell().cloned()) else { return };
+        let Some(to) = self.hdmi.neighbor(k).and_then(|id| self.hdmi.cells.iter().find(|c| c.id == id)).cloned() else { return };
+        // Only among its own kind: tiles, bars and pages each have their place in a layout.
+        if std::mem::discriminant(&from.what) != std::mem::discriminant(&to.what) || to.id == "act.switch" {
+            return;
+        }
+        let name = |id: &str| id.strip_prefix("page:").unwrap_or(id).to_owned();
+        let mut all: Vec<String> = if of == SIDES {
+            ordered(get(&self.data, "settings"), of, (0..PAGES.len()).collect(), |i| PAGES[*i].0).into_iter().map(|i| PAGES[i].0.to_owned()).collect()
+        } else {
+            // As they stand there now: the original has an order of its own until this one. What is hidden keeps its place behind them.
+            let mut seen: Vec<String> = self.hdmi.cells.iter().filter(|c| matches!(c.what, What::Tile | What::Bar | What::Row)).map(|c| c.id.clone()).collect();
+            for i in quick_all(&self.data, self.hdmi.port).1 {
+                if !seen.iter().any(|s| *s == i["id"]) {
+                    seen.push(strv(&i["id"]).to_owned())
+                }
+            }
+            seen
+        };
+        // What is not there at this moment, such as the tone mapping without HDR, keeps its place behind the one it stood behind.
+        let kept = list(&get(&self.data, "settings")["settingsRows"][of.0]).to_vec();
+        let old: Vec<String> = if kept.is_empty() { usual(of).iter().map(|id| (*id).to_owned()).collect() } else { kept.iter().map(|v| strv(v).to_owned()).collect() };
+        for (i, id) in old.iter().enumerate() {
+            if !id.is_empty() && !all.contains(id) {
+                let at = old[..i].iter().rev().find_map(|p| all.iter().position(|a| a == p)).map_or(0, |n| n + 1);
+                all.insert(at, id.clone())
+            }
+        }
+        let place = |id: &str| all.iter().position(|v| v == id);
+        let (Some(a), Some(b)) = (place(&name(&from.id)), place(&name(&to.id))) else { return };
+        let one = all.remove(a);
+        all.insert(b, one);
+        if let Some(m) = &mut self.hdmi.moving {
+            m.order = Some(json!(all))
+        }
+        self.hdmi_again()
+    }
     pub(super) fn hdmi_key(&mut self, k: Key) {
+        if self.hdmi.moving.is_some() {
+            return self.hdmi_move(k);
+        }
         let Some(c) = self.hdmi.cell().cloned() else {
             if matches!(k, Key::Back) {
                 self.hdmi_back()
@@ -1005,9 +1194,12 @@ impl Shell {
                 return self.show_hdmi(port);
             }
             What::Corner => return match c.id.as_str() {
-                "corner:network" => self.hdmi_page(Some(2), true),
+                "corner:network" => {
+                    self.hdmi.visit = Some(2);
+                    self.hdmi_page(Some(2), true)
+                }
                 "corner:off" => self.hdmi_act("screenOff"),
-                _ => self.hdmi_page(Some(0), true),
+                _ => self.hdmi_page(pages(get(&self.data, "settings")).first().copied(), true),
             },
             What::Page(i) => return if self.hdmi.page.is_some() {
                 // On the rail: into the page that is open.
@@ -1040,6 +1232,7 @@ impl Shell {
     }
     fn hdmi_act(&mut self, name: &str) {
         match name {
+            "edit" => self.show(Options(Section::Page("hdmi-edit"))),
             "bluetooth" => self.show(Options(Section::Bluetooth)),
             "wifi" => self.show(Options(Section::Wifi)),
             "sleep" => self.show(Options(Section::Sleep)),
@@ -1151,11 +1344,15 @@ impl Shell {
             self.tv_due = Some(Instant::now() + Duration::from_millis(400))
         }
     }
-    /// Pins a setting to the quick view, or takes it away; the oldest of three makes room for a fourth. A tab has a menu.
+    /// Pins a setting to the quick view, or takes it away; the oldest of six makes room for a seventh. A tab, a page and what stands in the
+    /// quick view have a menu.
     pub(super) fn hdmi_hold(&mut self) {
         let Some(c) = self.hdmi.cell().cloned() else { return };
         if let Some(t) = &c.tab {
             return self.tab_menu(t.clone(), c.q);
+        }
+        if let Some(of) = self.hdmi_list() {
+            return self.hdmi_edit(of, &c);
         }
         if !pinnable(&c) {
             return;
@@ -1165,12 +1362,30 @@ impl Shell {
             pins.retain(|p| *p != c.id.as_str())
         } else {
             pins.push(json!(c.id));
-            if pins.len() > 3 {
+            if pins.len() > MOST_PINS {
                 pins.remove(0);
             }
         }
         self.act(Save("quickPins", Value::Array(pins)));
         self.hdmi_again()
+    }
+    /// The menu of a button of the quick view, or of a page.
+    fn hdmi_edit(&mut self, of: (&'static str, &'static str), c: &Cell) {
+        let cfg = get(&self.data, "settings");
+        let id = c.id.strip_prefix("page:").unwrap_or(&c.id);
+        let mut items = vec![controls::choice("Move", "move", MoveControl)];
+        if c.pin && of != SIDES {
+            items.push(controls::choice("Remove from this menu", "remove", Save("quickPins", crate::customize::toggle(list(&cfg["quickPins"]).to_vec(), id))))
+        } else if id != "menu" {
+            // One that is open although it was taken out can come back.
+            let (title, icon) = if hidden(cfg, of, id) { ("Show in this menu", "add") } else { ("Remove from this menu", "remove") };
+            items.push(controls::choice(title, icon, Save("hdmiMenuHidden", hide(cfg, of, id))))
+        }
+        items.push(controls::choice("Edit this menu", "sliders", Show(Options(Section::Page("hdmi-edit")))));
+        let [x, y] = self.hdmi.corner();
+        let (p, q) = (self.hdmi.panel, c.q);
+        let place = crate::gl::fitted([self.hdmi.scale, x, y], [p[0] + q[0], p[1] + q[1] + 16., q[2], q[3] - 16.]);
+        self.context_menu = Some(controls::Context::new(&c.title, place, items))
     }
     /// The menu of a tab: whichever of the two a press does not do, its logos, and the way to hide it.
     pub(super) fn tab_menu(&mut self, t: Tab, q: Rect) {
@@ -1193,12 +1408,17 @@ impl Shell {
     }
     /// The held OK does something here.
     pub(super) fn hdmi_target(&self) -> Option<&str> {
-        self.hdmi.cell().filter(|c| c.tab.is_some() || pinnable(c)).map(|c| c.id.as_str())
+        self.hdmi.cell().filter(|c| self.hdmi.moving.is_none() && (c.tab.is_some() || pinnable(c) || self.hdmi_list().is_some())).map(|c| c.id.as_str())
     }
     /// The next page or the one before (the channel buttons).
     pub(super) fn hdmi_turn(&mut self, dir: i32) {
         let Some(p) = self.hdmi.page.filter(|_| self.hdmi.list.is_none()) else { return };
-        let to = step(p, dir, PAGES.len());
+        let mut all = pages(get(&self.data, "settings"));
+        if !all.contains(&p) {
+            all.push(p)
+        }
+        let Some(at) = all.iter().position(|i| *i == p) else { return };
+        let to = all[step(at, dir, all.len())];
         if to != p {
             let inside = !self.hdmi.cell().is_some_and(|c| matches!(c.what, What::Page(_)));
             self.hdmi_page(Some(to), inside)

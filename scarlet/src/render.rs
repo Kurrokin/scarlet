@@ -54,6 +54,21 @@ enum Behind {
     Nothing,
 }
 /// The glass of one kind of surface: Aurora's tint, shade and edges (app/themes.css).
+/// Black, as the original menu of an input is. What was there before, for `lighten`.
+fn blacken(g: &mut Gpu, on: bool) -> Option<(tints::Look, bool, bool)> {
+    let was = on.then_some((g.look, g.midnight, g.liquid));
+    if on {
+        g.set_look(tints::BLACK);
+        (g.midnight, g.liquid) = (true, true)
+    }
+    was
+}
+fn lighten(g: &mut Gpu, was: Option<(tints::Look, bool, bool)>) {
+    if let Some((look, midnight, liquid)) = was {
+        g.set_look(look);
+        (g.midnight, g.liquid) = (midnight, liquid)
+    }
+}
 fn surface(g: &mut Gpu, cfg: &Value, kind: Glass, behind: Behind) {
     let bar = matches!(kind, Glass::Bar | Glass::Port);
     if skinned(cfg) {
@@ -574,7 +589,7 @@ impl Shell {
         let layer = |kind: Panel| if matches!(kind, Quick | Hdmi) { Glass::Drawer } else { Glass::Sheet };
         // The line about the picture, for Quick Settings and the menu of an input.
         // Only for the panels that show it.
-        let signal_line = if !self.menus.iter().any(|m| matches!(m.kind, Quick | Hdmi)) { Default::default() } else { let s = get(&self.data, "signal"); crate::shell::signal::line(s, crate::shell::signal::output(s)) };
+        let signal_line = if !self.menus.iter().any(|m| matches!(m.kind, Quick | Hdmi)) { Default::default() } else { let s = get(&self.data, "signal"); crate::shell::signal::line(s, crate::shell::signal::output(s)).dressed(get(&self.data, "settings")) };
         let title_page = (catalog || self.page == Pc) && self.menus.last().is_some_and(|m| m.kind == Episodes);
         // Progress in the catalog's own accent.
         let site = self.page == Tv && matches!(layout, "Watched" | "");
@@ -1761,11 +1776,15 @@ impl Shell {
                 self.leaving = None
             }
         }
+        // Over the original menu of an input, which is black whatever the theme, its own small menus are too.
+        let black = self.menus.last().is_some_and(|m| m.kind == Hdmi) && self.hdmi.look == hdmi::Look::Original;
         if let Some((menu, since)) = &self.context_out {
             let t = since.elapsed().as_secs_f32() / LEAVE;
             if t < 1. && self.context_menu.is_none() {
                 lay(g, self.page_glass, top_cfg, Glass::Sheet);
+                let was = blacken(g, black);
                 gallery::context(g, menu, &mut self.idle_hits, 1. - t);
+                lighten(g, was);
                 moving = true
             } else {
                 self.context_out = None
@@ -1776,7 +1795,9 @@ impl Shell {
             moving |= shown < 1.;
             g.square = squared(settings, top_part);
             lay(g, self.page_glass, top_cfg, Glass::Sheet);
+            let was = blacken(g, black);
             gallery::context(g, menu, &mut self.hits, shown);
+            lighten(g, was);
         }
         g.square = false;
         g.page_glass(false);

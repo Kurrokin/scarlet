@@ -220,6 +220,7 @@ fn steps(g: &mut Gpu, [x, y, w, h]: Rect, step: usize, style: &str, on: bool, he
         }
     }
 }
+const DOT: &str = " · ";
 /// The sizes of that line: larger in the original menu, which has the room.
 struct Strip {
     size: u16,
@@ -236,6 +237,16 @@ impl Strip {
             Self { size: 17, small: if high > 27. { 16 } else { 15 }, round: 8., pad: 8., gap: 5. }
         }
     }
+    /// Without boxes a dot stands between the words, as in the words before them.
+    fn plain(mut self, g: &mut Gpu, line: &crate::shell::signal::Line) -> Self {
+        if !line.boxes {
+            (self.pad, self.small, self.gap) = (0., self.size, g.measure(DOT, self.size))
+        }
+        self
+    }
+    fn lead(&self, line: &crate::shell::signal::Line) -> f32 {
+        if line.boxes { 12. } else { self.gap }
+    }
     fn mark(&self, g: &mut Gpu, m: &crate::shell::signal::Mark, short: bool) -> f32 {
         let words = if short { &m.short } else { &m.text };
         let icon = if m.glyph.is_empty() { 0. } else { 20. };
@@ -245,7 +256,7 @@ impl Strip {
     /// Shorter words, one after another, until all have room; then the last ones go. Never a cut one. With them: how many are shown,
     /// and how wide the line gets.
     fn fit(&self, g: &mut Gpu, line: &crate::shell::signal::Line, room: f32) -> (Vec<bool>, usize, f32) {
-        let start = if line.text.is_empty() { 0. } else { g.measure(&line.room, self.size) + 12. };
+        let start = if line.text.is_empty() { 0. } else { g.measure(&line.room, self.size) + self.lead(line) };
         let mut short = vec![false; line.marks.len()];
         let mut shown = line.marks.len();
         loop {
@@ -253,7 +264,7 @@ impl Strip {
             for (i, m) in line.marks.iter().take(shown).enumerate() {
                 wide += self.mark(g, m, short[i]) + self.gap
             }
-            wide -= if shown > 0 { self.gap } else { 12f32.min(start) };
+            wide -= if shown > 0 { self.gap } else { self.lead(line).min(start) };
             // Half a pixel is the rounding of who measured it before.
             if wide - 0.5 <= room || shown == 0 {
                 return (short, shown, wide);
@@ -267,27 +278,37 @@ impl Strip {
 }
 /// How wide the line is that `strip` draws, up to `room`.
 pub(super) fn strip_width(g: &mut Gpu, line: &crate::shell::signal::Line, room: f32, high: f32) -> f32 {
-    Strip::of(high).fit(g, line, room).2.min(room)
+    Strip::of(high).plain(g, line).fit(g, line, room).2.min(room)
 }
 /// One line about the picture on the screen. Its numbers keep their room, so the marks after them stand still.
 pub(super) fn strip(g: &mut Gpu, q: Rect, line: &crate::shell::signal::Line) {
-    let s = Strip::of(q[3]);
+    let s = Strip::of(q[3]).plain(g, line);
     let (size, small) = (s.size, s.small);
     if !line.text.is_empty() {
-        g.text(&line.text, q, size, [1., 1., 1., if line.marks.is_empty() { 0.84 } else { 0.95 }], false)
+        let c = if line.boxes || line.marks.is_empty() { [1., 1., 1., if line.marks.is_empty() { 0.84 } else { 0.95 }] } else { crate::shell::signal::PLAIN };
+        g.text(&line.text, q, size, c, false)
     }
-    let mut x = q[0] + if line.text.is_empty() { 0. } else { g.measure(&line.room, size) + 12. };
+    let mut x = q[0] + if line.text.is_empty() { 0. } else { g.measure(&line.room, size) + s.lead(line) };
+    // Where the words before end: a dot stands in the middle, also where a number leaves a little room.
+    let mut end = q[0] + g.measure(&line.text, size);
     let (short, shown, _) = s.fit(g, line, q[2]);
     for (i, m) in line.marks.iter().take(shown).enumerate() {
         let w = s.mark(g, m, short[i]);
         let c = [x, q[1] + 0.5, w, q[3] - 1.];
         let [r, gr, b, _] = m.colour;
-        if q[3] > 30. {
-            g.coloured(|g| g.rect(c, s.round, [r, gr, b, 0.12]))
+        if !line.boxes {
+            if i > 0 || !line.text.is_empty() {
+                g.text("·", [end, q[1], x - end, q[3]], size, m.colour, true)
+            }
+            end = x + w
         } else {
-            g.rect(c, s.round, [0., 0., 0., 0.30])
+            if q[3] > 30. {
+                g.coloured(|g| g.rect(c, s.round, [r, gr, b, 0.12]))
+            } else {
+                g.rect(c, s.round, [0., 0., 0., 0.30])
+            }
+            g.outline(c, s.round, [r, gr, b, 0.42], 0.)
         }
-        g.outline(c, s.round, [r, gr, b, 0.42], 0.);
         let mut left = x + s.pad;
         if !m.glyph.is_empty() {
             g.icon(m.glyph, [left, c[1] + (c[3] - 20.) * 0.5, 20., 20.], m.colour);

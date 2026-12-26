@@ -19,6 +19,27 @@
 - [ ] A jump while paused in Scarlet's player (`scarlet/src/player.rs`).
 - [x] `picture-locked` removed from /media/developer/aurora after the tests.
 
+## 2026-12-26, third list of the day (the owner, 15:40, after the deploy of 0.11.0)
+
+- [ ] 55a. **First of all:** the remote froze on Home. A closed Quick Settings or input picker stayed over Home, unseen, and took every button (`scarlet/src/surface.rs` `hide`, `scarlet/src/lib.rs`). Fix the root of it.
+- [ ] 55b. The glass of Quick Settings is gone again over HDMI (every "glass capture VIDEO" failed after the TV started at 15:04; `scarletd/src/saver.rs`).
+- [ ] 55c. Launcher settings have no glass over HDMI.
+- [ ] 55d. The HDMI tabs come late in Quick Settings, and so does the picture info at the bottom.
+- [ ] 55e. The menu that opens after a press on an HDMI tab: three layouts to choose from in Launcher settings (Original, Hybrid, Scarlet). They exist; tell the owner where.
+- [ ] 55f. A way to edit the menu of an HDMI tab.
+- [ ] 55g. (added by the owner at 16:05) The picture info at the bottom of Quick Settings: clear, with no squares around the marks. A switch in Launcher settings brings them back.
+- [ ] 55h. (added by the owner at 16:05) The same line in black and white only. A switch in Launcher settings brings the colours back.
+
+## 2026-12-26, fourth list of the day (the owner, 16:20): after all of the above is done
+
+- [ ] 56a. Go back over the owner's old messages: whatever was missed is done.
+- [ ] 56b. Layouter goes over Launcher settings: explained and organised.
+- [ ] 56c. Layouter goes over the HDMI tabs of Quick Settings in all layouts.
+- [ ] 56d. Coder goes over all of Scarlet, every line, so that everything that belongs together agrees: no collisions, no bugs.
+- [ ] 56e. Debugger goes over Launcher settings, tries to cause bugs and reports them.
+- [ ] 56f. Layouter looks for visual inconsistencies in all of the launcher.
+- [ ] 56g. Doco documents everything that changed.
+
 ## 2026-12-26, second list of the day: HDMI logos, HDMI tabs, HDMI tab quick settings (Scarlet 0.11.0)
 
 Checked in pictures and tests (hidden checks), not yet seen on the real screen; the live checks are in "To see on the real TV" above. Lines below name only what differs from the wish.

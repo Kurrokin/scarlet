@@ -165,10 +165,12 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
         }
         let parked = app.panel_parked();
         let wait = if parked || away {
+            let again = over.as_ref().and_then(|o| o.rest());
             if warm || away {
                 let rung = BELL.0.lock().unwrap();
                 // The last step of the volume waits for its moment, not for half a second.
                 let time = std::time::Duration::from_millis(if app.panel_leaving() { 30 } else { 500 });
+                let time = again.map_or(time, |a| a.min(time));
                 *BELL.1.wait_timeout_while(rung, time, |rung| !*rung).unwrap().0 = false
             }
             0
@@ -359,6 +361,9 @@ unsafe fn run(window: Handle, panel: bool, over: Option<surface::Surface>) -> Re
         }
         let parked = parked || std::mem::take(&mut away);
         if parked {
+            if let Some(over) = &over {
+                over.back()
+            }
             // Out of sight the compositor may never have confirmed the last picture: the first one does not wait for that.
             SDL_GL_SetSwapInterval(0);
             draw = true;
@@ -463,9 +468,68 @@ unsafe fn startup() -> Result<(), String> {
     SDL_DestroyWindow(w);
     result
 }
+/// Shows an empty, clear window and takes it away as a closing panel does. With WAYLAND_DEBUG=client the TV's own library writes down in which
+/// order the pictures and the word to go really leave: a picture after that word brings the window back, unseen, and it takes every button.
+#[cfg(all(not(test), feature = "diagnostics"))]
+unsafe fn hide_trial(times: u32) -> Result<(), String> {
+    surface::drop_rights()?;
+    if SDL_Init(0x20) != 0 {
+        return Err(error());
+    }
+    for (attr, v) in [(21, 4), (17, 2), (18, 0), (5, 1), (0, 8), (1, 8), (2, 8), (3, 8), (6, 0)] {
+        SDL_GL_SetAttribute(attr, v);
+    }
+    let w = SDL_CreateWindow(c"Scarlet".as_ptr().cast(), 0, 0, 1920, 1080, 7);
+    if w.is_null() {
+        return Err(error());
+    }
+    let over = surface::Surface::overlay(w).ok_or("No overlay window on this TV")?;
+    if SDL_GL_CreateContext(w).is_null() {
+        return Err(error());
+    }
+    let _gpu = gl::Gpu::new([1920, 1080])?;
+    let wait: u64 = std::env::var("SCARLET_HIDE_WAIT").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    // Without it: as it was up to 0.11.0.
+    let again = std::env::var("SCARLET_HIDE_ONCE").is_err();
+    let mut ev = Event::default();
+    for n in 0..times {
+        SDL_GL_SetSwapInterval(0);
+        for frame in 0..5 {
+            gl::empty();
+            SDL_GL_SwapWindow(w);
+            if frame == 0 {
+                SDL_GL_SetSwapInterval(1);
+            }
+            while SDL_PollEvent(&mut ev) > 0 {}
+        }
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        eprintln!("HIDE {n}");
+        over.hide();
+        let since = Instant::now();
+        while since.elapsed().as_millis() < std::env::var("SCARLET_HIDE_REST").ok().and_then(|n| n.parse().ok()).unwrap_or(120) {
+            while SDL_PollEvent(&mut ev) > 0 {}
+            if again {
+                over.rest();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5))
+        }
+        over.back();
+        eprintln!("REST {n}")
+    }
+    Ok(())
+}
 #[cfg(all(not(test), feature = "diagnostics"))]
 #[no_mangle]
 pub extern "C" fn main() -> i32 {
+    if let Some(n) = std::env::var("SCARLET_HIDE").ok().and_then(|n| n.parse().ok()) {
+        return match unsafe { hide_trial(n) } {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        };
+    }
     check::check();
     0
 }

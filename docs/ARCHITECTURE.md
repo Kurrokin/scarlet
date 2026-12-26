@@ -1,5 +1,17 @@
 # Architecture
 
+## Scarlet 0.12.0 and service 3.7.0 (2026-12-26)
+
+**The window of a closed panel (`scarlet/src/surface.rs`, `scarlet/src/lib.rs`).** The graphics driver hands the last picture to the compositor from a thread of its own, after `SDL_GL_SwapWindow` has returned. When the empty buffer of `hide` overtakes it, that picture maps the window again: clear, over everything, and with the focus, so Home gets no button. Measured on the C4: hidden at once, the window was still there in 22 of 25 times; 50 ms later in 0 of 15; with the repeats in 0 of 40. So `hide` begins a row of repeats (`AGAIN`, 12 to 900 ms, sent by `rest` from the main loop) and `back` ends it before the window is drawn again. The measurement is in the diagnostics program: `SCARLET_HIDE=<times>`, `SCARLET_HIDE_REST=<ms>`, `SCARLET_HIDE_ONCE=1` for the old way.
+
+**The service's look (`scarletd/src/panel.rs` `left_behind`).** 1.6 s after each closing the TV is asked once (`getForegroundAppInfo` with `extraInfo`) whether the panel's window is still among those on the screen. If it says so twice and no other panel was opened, the process is ended and a new one prepared.
+
+**Glass without a picture.** `com.webos.service.capture` refuses `VIDEO` over copy-protected video (errorCode 12, REFUSED_PERMISSION_DENIED; seen over Prime Video) and without a signal (errorCode 11). The reason is in the log. The service tells a failure at once, and the panel (`scarlet/src/panel.rs` `blind`, `no_picture`, `sees_again`) puts Home's wallpaper under the glass until there is a picture again. The live frame rate lets go of the HDMI input while a picture is taken (`signal.rs` `hold`).
+
+**Known before a panel opens.** The service listens to `eim/getAllInputStatus` and `videooutput/getStatus` all the time, and `panel_data` carries the inputs and the line about the picture. The panel still asks both anew after its entrance.
+
+**Editing the menu of an input (`scarlet/src/hdmi.rs`).** Three lists: `TILES`, `GAME` and `SIDES`. Their order is in `settingsRows` under the name of their settings page (`hdmi-edit-tiles`, `hdmi-edit-game`, `hdmi-edit-pages`), what was taken out in `hdmiMenuHidden`, what was added in `quickPins` (up to six). The page "This menu" always stays.
+
 ## Scarlet 0.11.0 and service 3.6.0 (2026-12-26)
 
 Not yet on the TV; the state and the order of the remaining work are in [HANDOFF.md](../HANDOFF.md).

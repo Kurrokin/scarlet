@@ -1,12 +1,14 @@
 //! Scarlet's panel over other apps and inputs (tv/scarlet-panel.js): one process stays running out of sight and waits here for the next
 //! button. Each opening is a session of its own, so ending an earlier one cannot dismiss a new one.
-use crate::{base::{after, cancel, lock, now, unix_ms}, core, http::{Answer, Bell, Request}, log, saver, settings, store};
+use crate::{base::{after, cancel, lock, now, spawn, unix_ms}, core, http::{Answer, Bell, Request}, log, luna, saver, settings, store};
 use serde_json::{json, Value};
 use std::{net::TcpStream, os::unix::process::CommandExt, process::{Command, Stdio}, sync::{mpsc, Mutex}, time::Duration};
 
 const ACK: u64 = 3200;
 const HEARTBEAT: u64 = 12_000;
 const FAREWELL: u64 = 4500;
+/// The panel takes its window away for the last time after 0.9 s (scarlet/src/surface.rs).
+const LOOK: u64 = 1600;
 struct Session {
     id: String,
     origin: String,
@@ -34,8 +36,10 @@ struct Panel {
     process: Option<u32>,
     misses: u32,
     prepare: u64,
+    /// The look whether its window is really gone.
+    look: u64,
 }
-static PANEL: Mutex<Panel> = Mutex::new(Panel { current: None, serial: 0, leaving: 0, idle: None, idle_seen: f64::MIN, starting: f64::MIN, process: None, misses: 0, prepare: 0 });
+static PANEL: Mutex<Panel> = Mutex::new(Panel { current: None, serial: 0, leaving: 0, idle: None, idle_seen: f64::MIN, starting: f64::MIN, process: None, misses: 0, prepare: 0, look: 0 });
 fn folder() -> std::path::PathBuf {
     store::base().join("panel")
 }
@@ -92,6 +96,12 @@ impl Panel {
             cancel(self.leaving);
             self.leaving = after(FAREWELL, || end("native panel did not leave the screen"))
         }
+        if s.claimed {
+            cancel(self.look);
+            self.look = after(LOOK, || {
+                spawn(left_behind);
+            })
+        }
         if let Some(p) = s.pending.take() {
             p.say(json!({"key":"exit"}));
         }
@@ -103,13 +113,38 @@ impl Panel {
         self.current.as_ref().is_some_and(|s| s.id == id)
     }
 }
+/// Whether the TV still counts the panel's window among those on the screen.
+fn stands(r: &Value) -> bool {
+    store::list(&r["foregroundAppInfo"]).iter().any(|a| a["appId"] == "com.aurora.scarlet.panel")
+}
+/// A closed panel whose window stayed is unseen and takes every button of the remote, over Home as well (2026-12-26). The TV is asked once after
+/// each closing; twice when it says so, as its answer may be of a moment ago.
+fn left_behind() {
+    let serial = lock(&PANEL).serial;
+    for look in 0..2 {
+        if active() || !stands(&luna::call_for("luna://com.webos.applicationManager/getForegroundAppInfo", json!({"extraInfo":true}), 2500)) {
+            return;
+        }
+        if look == 0 {
+            crate::base::sleep(300)
+        }
+    }
+    let mut p = lock(&PANEL);
+    if p.current.is_none() && p.serial == serial {
+        kill(&mut p, "its window stayed over everything");
+        drop(p);
+        prepare_later()
+    }
+}
 /// Ends the process.
 pub fn end(why: &str) {
-    let mut p = lock(&PANEL);
+    kill(&mut lock(&PANEL), why)
+}
+fn kill(p: &mut Panel, why: &str) {
     if let Some(pid) = p.process.take() {
         log!("closed the native panel ({why})");
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-        gone(&mut p)
+        gone(p)
     }
 }
 /// The process ended: nobody will answer this session any more.
@@ -424,6 +459,14 @@ pub fn poll(r: &Request, stream: &TcpStream) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_window_that_stayed_is_seen() {
+        let app = |id: &str| json!({"appId":id,"windowType":"_WEBOS_WINDOW_TYPE_OVERLAY"});
+        assert!(stands(&json!({"foregroundAppInfo":[app("com.aurora.scarlet"),app("com.aurora.scarlet.panel")]})));
+        for r in [json!({"foregroundAppInfo":[app("com.aurora.scarlet")]}), json!({"returnValue":false}), Value::Null] {
+            assert!(!stands(&r), "{r}")
+        }
+    }
     /// A panel that was told to go and waits for the next button already has left the screen: nothing ends it later.
     #[test]
     fn a_panel_that_waits_again_is_left_alone() {

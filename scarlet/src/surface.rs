@@ -1,7 +1,7 @@
 //! The panel's own window: over another application instead of in its place, and out of sight without ending the process.
 //! SDL has no call for either, so this talks to the compositor through the objects SDL already made.
 use super::Handle;
-use std::ffi::{c_char, c_void, CStr};
+use std::{cell::Cell, ffi::{c_char, c_void, CStr}, time::{Duration, Instant}};
 extern "C" {
     fn SDL_GetVersion(version: *mut u8);
     fn SDL_GetWindowWMInfo(window: Handle, info: *mut Info) -> i32;
@@ -20,7 +20,13 @@ pub struct Surface {
     surface: Handle,
     send: Send,
     flush: unsafe extern "C" fn(Handle) -> i32,
+    /// Since when it is out of sight, and how often it was taken away again.
+    left: Cell<Option<(Instant, usize)>>,
 }
+/// The graphics driver hands the last picture to the compositor after the swap has returned, from a thread of its own. When the word to go
+/// overtakes it, that picture brings the window back: clear, so nobody sees it, and over everything, so it takes every button of the remote
+/// (2026-12-26 on the C4: 22 of 25 times when hidden at once, never 50 ms later). So the window is taken away again, in ms after the first time.
+const AGAIN: [u64; 6] = [12, 30, 60, 120, 300, 900];
 impl Surface {
     /// None when this TV's SDL or compositor is not the one this was made for; the caller then does without.
     pub unsafe fn overlay(window: Handle) -> Option<Self> {
@@ -56,10 +62,32 @@ impl Surface {
         }
         // wl_webos_shell_surface.set_property
         send(shell, 2, c"_WEBOS_WINDOW_TYPE".as_ptr(), c"_WEBOS_WINDOW_TYPE_OVERLAY".as_ptr());
-        Some(Self { display: info.display, surface: info.surface, send, flush })
+        Some(Self { display: info.display, surface: info.surface, send, flush, left: Cell::new(None) })
     }
-    /// Takes the picture away. The next swap brings the window back.
+    /// Takes the picture away. The next swap brings the window back; `rest` belongs to the time until then.
     pub unsafe fn hide(&self) {
+        self.left.set(Some((Instant::now(), 0)));
+        self.send_away()
+    }
+    /// Out of sight: sees to it that it stays so. How long until it has to be asked again, None once that is over.
+    pub unsafe fn rest(&self) -> Option<Duration> {
+        let (since, mut done) = self.left.get()?;
+        let gone = since.elapsed();
+        let due = |n: usize| AGAIN.get(n).map(|ms| Duration::from_millis(*ms));
+        if due(done).is_some_and(|at| gone >= at) {
+            self.send_away();
+            while due(done).is_some_and(|at| gone >= at) {
+                done += 1
+            }
+        }
+        self.left.set(due(done).map(|_| (since, done)));
+        due(done).map(|at| at.saturating_sub(gone).max(Duration::from_millis(1)))
+    }
+    /// It is about to be drawn again.
+    pub fn back(&self) {
+        self.left.set(None)
+    }
+    unsafe fn send_away(&self) {
         (self.send)(self.surface, 1, std::ptr::null_mut::<c_void>(), 0i32, 0i32);
         (self.send)(self.surface, 6);
         (self.flush)(self.display);

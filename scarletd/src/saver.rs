@@ -310,12 +310,17 @@ fn capture(method: &str) -> bool {
     };
     *lock(&SHOT_AT) = 0;
     let t = now();
-    let r = luna::call_for("luna://com.webos.service.capture/executeOneShot", json!({"path":SHOT,"method":method,"width":480,"height":270,"format":"JPEG"}), 900);
-    let ok = luna::done(&r);
-    if ok {
-        *lock(&SHOT_AT) = unix_ms()
+    let take = || luna::call_for("luna://com.webos.service.capture/executeOneShot", json!({"path":SHOT,"method":method,"width":480,"height":270,"format":"JPEG"}), 900);
+    let mut r = take();
+    if luna::why(&r).contains("BUSY") {
+        // Somebody else had the picture at this moment.
+        sleep(250);
+        r = take()
     }
-    log!("glass capture {method} {:.0}ms {}", now() - t, if ok { "ok" } else { "failed" });
+    let ok = luna::done(&r);
+    // None: the panel hears it at once and takes Home's wallpaper for its glass.
+    *lock(&SHOT_AT) = if ok { unix_ms() } else { -1 };
+    log!("glass capture {method} {:.0}ms {}", now() - t, if ok { "ok".into() } else { format!("failed: {}", luna::why(&r)) });
     ok
 }
 /* Over an input or a playing title only the video is taken: the panel is not in that picture, so it opens at once and the picture comes
@@ -328,11 +333,15 @@ pub fn panel_glass(key: &str) -> bool {
         let known = (front, crate::panel::process());
         let later = known.1 != 0 && std::mem::replace(&mut *lock(&SEEN), known.clone()) == known;
         *lock(&SHOT_AT) = 0;
+        let (held, was) = crate::signal::hold();
         spawn(move || {
             if later {
                 sleep(420)
+            } else if was {
+                sleep(150)
             }
             capture("VIDEO");
+            drop(held)
         });
         return true;
     }
@@ -362,6 +371,10 @@ pub fn take_ahead(id: &str) {
                 // Another input may have come in front while it was taken: it would be filed under the wrong one. And a device that still
                 // wakes up gives a black one, which the panel does not use.
                 let new = ahead(&id) + ".new";
+                let (_held, was) = crate::signal::hold();
+                if was {
+                    sleep(150)
+                }
                 if !capture("VIDEO") || core::front() != id || black(std::path::Path::new(SHOT)) || std::fs::copy(SHOT, &new).and_then(|_| std::fs::rename(&new, &file)).is_err() {
                     return;
                 }
@@ -400,7 +413,7 @@ pub fn shot(which: &str) -> Answer {
     }
     let t = now();
     // One that is still to begin counts too.
-    while (*lock(&SHOT_AT) == 0 || CAPTURE.try_lock().is_err()) && now() - t < 1200. {
+    while (*lock(&SHOT_AT) == 0 || CAPTURE.try_lock().is_err()) && now() - t < 2600. {
         sleep(8)
     }
     if unix_ms() - *lock(&SHOT_AT) < 8000 { Answer::File(SHOT.into(), false) } else { refuse(404, "no picture") }

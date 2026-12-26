@@ -130,6 +130,14 @@ pub(super) fn draw(g: &mut Gpu, images: &mut Images<'_>, s: &mut State, v: Scene
         g.alpha = if still { whole } else { whole * come };
         let q = at(if still { [x, py] } else { body }, c.q);
         let lit = on(c, g);
+        if lit && s.moving.is_some() {
+            // As a tile of Quick Settings that is being moved.
+            // A lit tile is a little larger than its place.
+            let large = c.what == What::Tile || matches!(c.what, What::Page(_)) && q[2] > 100.;
+            let full = if large { [q[0] - q[2] * 0.015, q[1] - q[3] * 0.015, q[2] * 1.03, q[3] * 1.03] } else { q };
+            let r = if large || c.what == What::Bar { 27. } else if q[2] - q[3] < 8. && s.page.is_none() { q[3] * 0.5 + 5. } else if old { 21. } else { 23. };
+            g.rect(grow(full, 5.), r, [0.5, 0.7, 1., 1.])
+        }
         match c.what {
             What::Arrow if old => old_button(g, q, "media-back", 30., lit, false),
             What::Arrow => quick::arrow(g, q, if q[2] > 60. { 28. } else if s.card { 26. } else { 24. }, lit),
@@ -273,7 +281,7 @@ fn footer(g: &mut Gpu, s: &State, data: &Data, line: &crate::shell::signal::Line
     let here = s.port.is_none() || s.port == Some(crate::model::port_here(data));
     let shown = if here { line.clone() } else {
         let text = if s.state.is_empty() { String::new() } else { format!("{}, not on the screen", s.state) };
-        crate::shell::signal::Line { room: text.clone(), text, ..Default::default() }
+        crate::shell::signal::Line { room: text.clone(), text, boxes: line.boxes, ..Default::default() }
     };
     let info = cfg["quickInfo"] != false;
     let tv = (cfg["hdmiTvInfo"] == true).then(|| {
@@ -288,7 +296,7 @@ fn footer(g: &mut Gpu, s: &State, data: &Data, line: &crate::shell::signal::Line
         let (a, b) = if old { (DIM, FAINT) } else { ([1., 1., 1., 0.85], SUB) };
         let (size, step) = if old { (19, 28.) } else { (18, 26.) };
         g.alpha = whole * come;
-        if c.is_some_and(|c| c.moves) || !info {
+        if c.is_some_and(|c| c.moves) || s.moving.is_some() || !info {
             let lines = preferences::wrap(g, &words, size, room);
             for (i, l) in lines.iter().take(2).enumerate() {
                 g.text(l, [x + left, low + step * i as f32, room, step], size, a, false)
@@ -311,7 +319,9 @@ fn footer(g: &mut Gpu, s: &State, data: &Data, line: &crate::shell::signal::Line
             low -= 28.;
             g.text(&tv, [x + 24., low, w - 48., 24.], 18, FAINT, true)
         }
-        if info {
+        if s.moving.is_some() {
+            g.text(moves(s), [x + 24., low - 34., w - 48., 34.], 19, WARM, true)
+        } else if info {
             middle(g, [x + 24., low - 34., w - 48., 34.], &shown)
         }
         return;
@@ -353,7 +363,8 @@ fn middle(g: &mut Gpu, [x, y, w, h]: Rect, line: &crate::shell::signal::Line) {
 fn help(c: &Cell, s: &State) -> String {
     match c.what {
         What::Value(_) => if c.pin { "In use now. BACK keeps it.".into() } else { "OK chooses it, and the list stays open to compare.".into() },
-        What::Page(_) => format!("OK opens {}.", c.title),
+        _ if s.moving.is_some() => moves(s).into(),
+        What::Page(_) => format!("OK opens {}. Hold OK to edit.", c.title),
         What::Arrow => back_words(s),
         What::Tab => c.help.clone(),
         _ => c.help.clone(),
@@ -375,22 +386,29 @@ fn pin_words(c: &Cell, _s: &State) -> &'static str {
 }
 /// One line under the quick view.
 fn hint(c: &Cell, s: &State, cfg: &Value) -> String {
+    if s.moving.is_some() {
+        return moves(s).into();
+    }
     match c.what {
         What::Arrow => back_words(s),
         What::Corner if c.id == "corner:pages" => "OK opens all settings".into(),
         What::Corner => c.title.clone(),
-        What::Page(_) => c.title.clone(),
+        What::Page(_) => format!("{} · hold OK to edit", c.title),
         What::Tab => {
             let open = c.tab.as_ref().is_some_and(|t| Some(t.port()) == s.port);
             if open { format!("{} · OK leads back to the tiles", c.title) } else if cfg["hdmiTabPress"] == "switch" { format!("{} · OK switches to it", c.title) } else { format!("{} · OK opens its menu", c.title) }
         }
         _ if c.dim => c.help.split(". ").next().unwrap_or("").trim_end_matches('.').to_owned(),
         _ if c.id == "act.switch" => "Its picture can be changed when it is on the screen".into(),
-        _ if c.steps() && c.kind() == "range" => "◀ ▶ changes it".into(),
-        _ if c.steps() => "◀ ▶ changes it · OK opens the list".into(),
-        _ if c.kind() == "choice" => "OK opens the list".into(),
-        _ => c.title.clone(),
+        _ if c.steps() && c.kind() == "range" => "◀ ▶ changes it · hold OK to edit".into(),
+        _ if c.steps() => "◀ ▶ changes it · OK opens the list · hold OK to edit".into(),
+        _ if c.kind() == "choice" => "OK opens the list · hold OK to edit".into(),
+        _ => format!("{} · hold OK to edit", c.title),
     }
+}
+/// In a list there is no sideways.
+fn moves(s: &State) -> &'static str {
+    if s.look == Look::Scarlet && s.page.is_none() { "◀ ▶ ▲ ▼ move it · OK saves · BACK cancels" } else { "▲ ▼ move it · OK saves · BACK cancels" }
 }
 /// FPS and Hz: what the console really makes, and what the TV can follow.
 fn numbers(g: &mut Gpu, q: Rect, s: &Value, old: bool) {
@@ -459,7 +477,7 @@ fn old_input(g: &mut Gpu, images: &mut Images<'_>, q: Rect, t: &drawer::Tab, on:
     g.alpha = whole
 }
 /// The value at the right end of a row, with what changes it: where the words of the row have to end.
-fn control(g: &mut Gpu, c: &Cell, [x, y, w, h]: Rect, b: Bar, on: bool, old: bool) -> f32 {
+fn control(g: &mut Gpu, c: &Cell, [x, y, w, h]: Rect, b: Bar, on: bool, old: bool, moving: bool) -> f32 {
     let ink = if old { if on { WARM } else { DIM } } else if on { INK } else { [1., 1., 1., 0.78] };
     let end = x + w - if old { 24. } else { 20. };
     if let Some((share, zero)) = c.bar().filter(|_| c.kind() == "range") {
@@ -469,7 +487,7 @@ fn control(g: &mut Gpu, c: &Cell, [x, y, w, h]: Rect, b: Bar, on: bool, old: boo
         let left = end - b.number - 10. - b.long;
         let mid = y + (h - b.high) * 0.5;
         let (rest, full) = if old { (TRACK, WARM) } else { g.track(on) };
-        if old && on && !c.dim {
+        if old && on && !c.dim && !moving {
             g.text("‹", [left - 24., y - 2., 14., h], 30, WARM, true);
             g.text("›", [end + 5., y - 2., 14., h], 30, WARM, true)
         }
@@ -500,7 +518,7 @@ fn control(g: &mut Gpu, c: &Cell, [x, y, w, h]: Rect, b: Bar, on: bool, old: boo
         g.toggle(q, yes, on, if yes { 1. } else { 0. });
         return q[0] - 12.;
     }
-    let arrows = on && c.steps();
+    let arrows = on && c.steps() && !moving;
     // What it leads to says its name already.
     if c.id == "act.switch" {
         g.text("›", [end - 12., y, 14., h], 24, ink, false);
@@ -566,7 +584,7 @@ fn row(g: &mut Gpu, s: &State, c: &Cell, q: Rect, on: bool) {
         }
         g.icon(c.icon, [icon[0], y + (h - side) * 0.5, side, side], ink)
     }
-    let end = control(g, c, q, bar, on, old);
+    let end = control(g, c, q, bar, on, old, s.moving.is_some());
     let room = end - x - left;
     // A long name wins from the bar, which its number replaces.
     named(g, old, |g| g.text(&c.title, [x + left, y, room, h], size, ink, false));

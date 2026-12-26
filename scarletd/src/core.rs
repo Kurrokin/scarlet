@@ -491,6 +491,9 @@ pub fn panel_data() -> Value {
     if let Some(i) = crate::apps::known_inputs() {
         d["inputs"] = i
     }
+    if let Some(s) = crate::signal::known() {
+        d["signal"] = s
+    }
     d
 }
 /// When the TV turns off, and the two timers for that.
@@ -656,6 +659,8 @@ pub fn start() {
             c.net = net
         }
     });
+    crate::apps::watch_inputs();
+    crate::signal::watch();
     spawn(|| {
         crate::base::sleep(2000);
         watch_memory()
